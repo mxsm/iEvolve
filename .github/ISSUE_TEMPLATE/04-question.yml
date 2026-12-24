@@ -1,0 +1,18 @@
+name: Question
+description: Ask about iEvolve's design, planned behavior, or usage.
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      placeholder: If I turn off learning, can iEvolve still recall decisions from earlier sessions?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Describe your use case or link to the section of the documentation that prompted your question.
