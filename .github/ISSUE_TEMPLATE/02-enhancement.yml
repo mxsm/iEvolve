@@ -1,0 +1,28 @@
+name: Enhancement
+description: Suggest an improvement to an existing iEvolve capability.
+title: "[Enhancement] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: current-behavior
+    attributes:
+      label: Current behavior
+      description: Which existing capability do you use, and where does it fall short?
+      placeholder: The memory search shows older matches first, so I have to scroll to find the latest decision.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-improvement
+    attributes:
+      label: Proposed improvement
+      description: How should the existing behavior change?
+      placeholder: When two memories are equally relevant, show the more recent one first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: How to verify the improvement
+      description: Give an example or measurement that would show the change helped.

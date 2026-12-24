@@ -1,0 +1,38 @@
+name: Feature
+description: Propose a new capability for iEvolve.
+title: "[Feature] "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What task do you want to accomplish that iEvolve cannot handle today?
+      placeholder: I use a different test command in each project and have to repeat it in every session.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-feature
+    attributes:
+      label: Proposed feature
+      description: Describe the new capability and how you would use it.
+      placeholder: Let me save a test command for each project, recall it in later sessions, and clear it when it changes.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: List observable results that a reviewer can verify.
+      placeholder: |
+        - [ ] A new session in project A recalls its saved test command.
+        - [ ] Project B cannot retrieve the command saved in project A.
+        - [ ] Clearing the command removes it from future sessions.
+
+  - type: textarea
+    id: implementation-notes
+    attributes:
+      label: Implementation notes
+      description: Include relevant design decisions, dependencies, or links to related issues.
