@@ -52,7 +52,13 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
   useEffect(() => { setSearch(false); setQuery(''); }, [path]);
   const matches = sessions.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase()));
 
-  return <nav className="sidebar" aria-label="侧栏">
+  return <nav className="sidebar" aria-label="侧栏" onKeyDown={event => {
+    if (search && event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) {
+      // Dismissing search must not also reject an approval or interrupt a task.
+      event.preventDefault();
+      setSearch(false);
+    }
+  }}>
     <div className="brand" data-tauri-drag-region>
       <Logo/><span className="grow" data-tauri-drag-region/>
       <IconButton icon="side" label="收起侧栏" onClick={collapse}/>
@@ -68,7 +74,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
       {search ? <>
         <div className="side-box">
           <input className="grow" autoFocus ref={input} value={query} placeholder="搜索会话" aria-label="关键词"
-            onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) setSearch(false); }}/>
+            onChange={e => setQuery(e.target.value)}/>
           <IconButton small label="退出搜索" icon="close" onClick={() => setSearch(false)}/>
         </div>
         {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}

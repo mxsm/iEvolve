@@ -18,8 +18,8 @@ function Flow({ row, selected, pick, local }: { row: Connection; selected: boole
   const open = status === 'granted' || status === 'revoked';
   const text = status === 'pending' ? states.pending : (status === 'blocked' ? '拦下 ' : '') + format.format(count) + ' 次';
   const statusText = open && local ? '已停用' : states[status];
-  return <button className="access-flow" data-state={status} onClick={pick} aria-expanded={selected}
-    aria-label={[agent, destination, host, text, statusText].join('，')}>
+  const showState = open && (local || status === 'revoked');
+  return <button className="access-flow" data-state={status} onClick={pick} aria-expanded={selected}>
     <span className="access-source">{agent}</span>
     <span className="access-wire">
       <svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">
@@ -30,9 +30,10 @@ function Flow({ row, selected, pick, local }: { row: Connection; selected: boole
     </span>
     <span className="access-destination">
       <span>{destination}</span><code className="mute">{host}</code>
-      {open && (local || status === 'revoked') && <span className="small mute">{statusText}</span>}
+      {showState && <span className="small mute">{statusText}</span>}
     </span>
     <span>{text}</span>
+    {!showState && status !== 'pending' && <span className="sr">{statusText}</span>}
   </button>;
 }
 

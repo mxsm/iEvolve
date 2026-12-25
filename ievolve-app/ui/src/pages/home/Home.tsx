@@ -73,6 +73,8 @@ export function Home({ readOnly, project, projects, scene }: Props) {
   const text = draft ?? (scene === 'confirm' ? data?.sample ?? '' : '');
   const memories = data?.carried.filter(item => item.kind === 'mem').length ?? 0;
   const packs = (data?.carried.length ?? 0) - memories;
+  const executor = executors.find(item => item.key === who)?.name;
+  const grant = modes.find(item => item.key === mode)?.name;
 
   function change(value: string) {
     setDraft(value);
@@ -114,11 +116,11 @@ export function Home({ readOnly, project, projects, scene }: Props) {
           <IconButton icon="plus" label="插入示例任务" disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>
           {readOnly ? <span className="actions small"><Icon name="lock"/>原生内核 · 只读</span> : <>
-          <ChoiceMenu label="执行器" options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
+          <ChoiceMenu label={'执行器，' + executor} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
-              {executors.find(item => item.key === who)?.name}</>}/>
-          <ChoiceMenu label="授权方式" options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
-            showValue={<><Icon name="shield" size={16}/>{modes.find(item => item.key === mode)?.name}</>}/>
+              {executor}</>}/>
+          <ChoiceMenu label={'授权方式，' + grant} options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
+            showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
           </>}
           <span className="grow"/>
           <IconButton icon="task" label="查看完成标准" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
@@ -128,7 +130,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
         </div>
       </div>
       <div className="home-meta small mute">
-        <ChoiceMenu label="项目" value={project} options={projects.map(({ name }) => ({ key: name, name }))}
+        <ChoiceMenu label={'项目，' + project} value={project} options={projects.map(({ name }) => ({ key: name, name }))}
           showValue={<><Icon name="folder" size={16}/>{project}</>}
           onChange={name => { location.hash = href('/', { project: name }); }}
           placement={expanded ? 'down' : 'up'}/>

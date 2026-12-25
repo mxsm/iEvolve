@@ -81,7 +81,7 @@ export const SESSIONS: Record<string, Session> = {
       { kind: 'text', text: '每个优惠一条明细，金额用整数分，和你们别处一致。' },
       { kind: 'step', icon: 'edit', text: '改了 `order_created.rs`', add: 31, del: 4, open: 'diff:order_created.rs' },
       { kind: 'step', icon: 'edit', text: '改了 `messages.md`', add: 6, del: 1, open: 'diff:messages.md' },
-      { kind: 'text', text: '**2.3 读不了新消息。**它碰到不认识的字段会直接报错，光加字段不行。' },
+      { kind: 'text', text: '**2.3 读不了新消息**。它碰到不认识的字段会直接报错，光加字段不行。' },
       { kind: 'step', icon: 'bad', text: '`compat_v23` 没通过', detail: ['v2.3 decode: unknown field `discount_lines` at line 1'] },
       { kind: 'text', text: '改成按版本发：发给 2.3 的消息不带新字段，其他版本照常带。' },
       { kind: 'step', icon: 'edit', text: '改了 `version.rs`', add: 14, del: 0, open: 'diff:version.rs' },

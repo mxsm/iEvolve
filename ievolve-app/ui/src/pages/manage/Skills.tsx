@@ -103,8 +103,8 @@ export function Skills({ scene }: { scene?: string }) {
             return <div key={origin} data-origin={origin} style={{ flexGrow: group.reduce((sum, s) => sum + s.tokens, 0) }}>
               {group.map(skill =>
                 <button key={skill.name} style={{ flexGrow: skill.tokens }} onClick={() => pick(skill.name)}
-                  aria-pressed={selected === skill && !writing} aria-label={skill.name + '，全文 ' + skill.tokens + ' token'}>
-                  <b>{skill.name}</b><span>{count.format(skill.tokens)}</span>
+                  aria-pressed={selected === skill && !writing}>
+                  <b>{skill.name}</b><span>{count.format(skill.tokens)}<span className="sr"> token</span></span>
                 </button>)}
               <span>{origins[origin]}</span>
             </div>;

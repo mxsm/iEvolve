@@ -1,6 +1,6 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). It currently opens a window with its own title bar and a placeholder page. The pages come next and will use sample data first (#5).
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The desktop pages use in-memory examples (#5). No execution kernel is connected. Appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 
@@ -12,7 +12,7 @@ Install these first:
 - Visual Studio Build Tools with the "Desktop development with C++" workload.
 - [Node.js](https://nodejs.org) 24.
 
-Windows 11 already includes the WebView2 runtime.
+Windows 11 already includes the WebView2 runtime. The desktop tests use the installed Microsoft Edge browser.
 
 Run every command in this guide from the repository root.
 
@@ -33,7 +33,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm --prefix ievolve-app/ui run typecheck
 npm --prefix ievolve-app/ui test
+npm --prefix ievolve-app/ui run test:desktop
 ```
+
+The Edge run starts its own local Vite server. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
 ## Build the packaged app
 
@@ -42,5 +45,13 @@ npm --prefix ievolve-app/ui exec -- tauri build
 ```
 
 The program is written to `target/release/ievolve-app.exe`, and an unsigned installer to `target/release/bundle/nsis/`.
+
+Close any running iEvolve instance, including the tray, and run this local Windows check against the release executable.
+
+```sh
+npm --prefix ievolve-app/ui run test:packaged
+```
+
+The checker uses a temporary WebView2 profile and a loopback debugging port for that process only. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
 
 Test anything related to security in the packaged app. `tauri dev` loads the pages from the Vite server, which does not apply the content security policy, and it leaves browser shortcuts such as F5 and F12 enabled.

@@ -9,18 +9,26 @@ import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
 import { ErrorCard } from '../components/ErrorCard';
 import { usePreferences } from './preferences';
-const Setup = lazy(() => import('../pages/setup/Setup').then(m => ({ default: m.Setup })));
-const Settings = lazy(() => import('../pages/settings/Settings').then(m => ({ default: m.Settings })));
-const Overview = lazy(() => import('../pages/monitor/Overview').then(m => ({ default: m.Overview })));
-const Compare = lazy(() => import('../pages/monitor/Compare').then(m => ({ default: m.Compare })));
-const Delivery = lazy(() => import('../pages/monitor/Delivery').then(m => ({ default: m.Delivery })));
+import { Setup } from '../pages/setup/Setup';
+import { Settings } from '../pages/settings/Settings';
+import { Overview } from '../pages/monitor/Overview';
+import { Compare } from '../pages/monitor/Compare';
+import { Delivery } from '../pages/monitor/Delivery';
+import { Memory } from '../pages/manage/Memory';
+import { Packs } from '../pages/manage/Packs';
+import { Executors } from '../pages/manage/Executors';
+import { Mcp } from '../pages/manage/Mcp';
+import { Skills } from '../pages/manage/Skills';
+import { Access } from '../pages/manage/Access';
+
+// Keep local pages ready for the first navigation without a Suspense fallback.
 const management = {
-  '/manage/memory': lazy(() => import('../pages/manage/Memory').then(m => ({ default: m.Memory }))),
-  '/manage/packs': lazy(() => import('../pages/manage/Packs').then(m => ({ default: m.Packs }))),
-  '/manage/executors': lazy(() => import('../pages/manage/Executors').then(m => ({ default: m.Executors }))),
-  '/manage/mcp': lazy(() => import('../pages/manage/Mcp').then(m => ({ default: m.Mcp }))),
-  '/manage/skills': lazy(() => import('../pages/manage/Skills').then(m => ({ default: m.Skills }))),
-  '/manage/access': lazy(() => import('../pages/manage/Access').then(m => ({ default: m.Access }))),
+  '/manage/memory': Memory,
+  '/manage/packs': Packs,
+  '/manage/executors': Executors,
+  '/manage/mcp': Mcp,
+  '/manage/skills': Skills,
+  '/manage/access': Access,
 };
 const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 
@@ -47,9 +55,12 @@ export function App() {
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
 
+  if (States && route.path === '/dev/states' && route.scene === 'errors') {
+    return <Suspense fallback="正在加载…"><States errorsOnly/></Suspense>;
+  }
   if (route.path === '/setup') return <div className="main setup-window">
     <TitleBar/>
-    <Suspense fallback={<main className="state-page">正在加载…</main>}><Setup scene={route.scene}/></Suspense>
+    <Setup scene={route.scene}/>
   </div>;
   return <div className="app">
     {!collapsed && <Sidebar readOnly={readOnly} projects={projects} route={route} theme={theme} collapse={() => collapse(true)}/>}
@@ -72,14 +83,12 @@ export function App() {
           {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{error ? '重试' : '返回示例'}</Button>}
         </main> :
         route.path === '/' && project ? <Home readOnly={readOnly} key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
-        Management ? <Suspense fallback={<main className="state-page">正在加载…</main>}><Management scene={route.scene}/></Suspense> :
-        route.section === 'monitor' ? <Suspense fallback={<main className="state-page">正在加载…</main>}>
-          {route.path === '/monitor' ? <Overview/> : route.path === '/monitor/compare' ? <Compare/> : <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/>}
-        </Suspense> :
+        Management ? <Management scene={route.scene}/> :
+        route.path === '/monitor' ? <Overview/> :
+        route.path === '/monitor/compare' ? <Compare/> :
+        route.path === '/monitor/delivery' ? <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/> :
         route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar}/> :
-        <Suspense fallback={<main className="state-page">正在加载…</main>}>
-          <Settings tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>
-        </Suspense>}
+        <Settings tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>}
     </div>
   </div>;
 }
