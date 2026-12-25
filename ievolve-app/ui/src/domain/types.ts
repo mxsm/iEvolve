@@ -15,6 +15,11 @@ export interface FileDiff { dir: string; name: string; add: number; del: number;
 
 export interface Criterion { name: string; from: string; how?: string; state: 'ok' | 'now' | 'bad' | 'idle' }
 export interface CarriedItem { kind: 'mem' | 'pack'; text: string; note: string; local?: boolean }
+export interface Preflight {
+  sample: string;
+  criteria: Array<{ name: string; from: string; how: string; mark: 'you' | 'mem' | 'folder' }>;
+  carried: CarriedItem[];
+}
 
 export interface ApprovalRequest {
   id: string; digest: string; session: string; who: string; task: string; title: string; short: string;

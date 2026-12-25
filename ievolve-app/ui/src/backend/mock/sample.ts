@@ -1,6 +1,19 @@
-import type { Project, Session } from '../../domain/types';
+import type { Preflight, Project, Session, SessionItem, Status } from '../../domain/types';
 import type { Action, Args, Backend, Data, Result, SessionEvent, Snapshot, View } from '../contract';
-import { PROJECTS, SESSIONS } from './sessions';
+import { PREFLIGHT, PROJECTS, SESSIONS } from './sessions';
+
+function preflight({ text, project = 'shop-core' }: Args<'home'>): Preflight {
+  const task = text?.trim() || PREFLIGHT.sample;
+  if (task === PREFLIGHT.sample && project === 'shop-core') return PREFLIGHT;
+  return {
+    sample: PREFLIGHT.sample,
+    criteria: [
+      { name: task, from: '你说的', how: '按任务描述核对结果', mark: 'you' },
+      { name: '原有测试没有新增失败', from: '项目必测', how: '运行项目测试', mark: 'folder' },
+    ],
+    carried: project === 'shop-core' ? PREFLIGHT.carried.filter(item => item.note.startsWith('你置顶的')) : [],
+  };
+}
 
 function page<T>(rows: T[], { offset, limit }: { offset: number; limit: number }) {
   if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
@@ -9,7 +22,15 @@ function page<T>(rows: T[], { offset, limit }: { offset: number; limit: number }
   return { rows: rows.slice(offset, offset + limit), total: rows.length, offset };
 }
 
-function summary({ files, output: _output, log: _log, ...session }: Session) {
+function summary({ files, output: _output, log: _log, ...session }: Session, scene?: string) {
+  if (scene === 'unsafe') {
+    session.items = [...session.items, { kind: 'text', text: '<script>alert(1)</script><form><button>测试按钮</button></form>' }];
+  }
+  if (scene === 'long') {
+    session.items = Array.from({ length: 1000 }, (_, i) => ({
+      kind: i % 2 ? 'text' : 'user', text: `第 ${i + 1} 条消息，核对订单字段和兼容性测试。`,
+    }));
+  }
   return { ...session, files: files.map(({ lines, ...file }) => ({ ...file, count: lines.length })) };
 }
 
@@ -20,6 +41,8 @@ export class SampleBackend implements Backend {
   private events = new Map<string, SessionEvent[]>();
   private followers = new Set<(event: SessionEvent) => void>();
   private listeners = new Set<(view: View) => void>();
+  private timers = new Map<string, ReturnType<typeof setInterval>>();
+  private nextTask = 1;
 
   private session(id: string) {
     const session = this.sessions.get(id);
@@ -28,8 +51,9 @@ export class SampleBackend implements Backend {
   }
 
   private readers: { [V in View]: (args: Args<V>) => Data<V> } = {
+    home: preflight,
     projects: ({ scene }) => scene === 'empty' ? [] : this.projects,
-    session: ({ id }) => summary(this.session(id)),
+    session: ({ id, scene }) => summary(this.session(id), scene),
     diff: args => page(this.session(args.id).files[args.file]?.lines ?? [], args),
     output: args => page(this.session(args.id).output, args),
     log: args => page(this.session(args.id).log, args),
@@ -66,16 +90,114 @@ export class SampleBackend implements Backend {
     this.listeners.forEach(refresh => refresh('projects'));
   }
 
+  private status(session: Session, status: Status) {
+    session.running = status === 'now';
+    session.hint = session.running ? '插一句话，它做完手上这步就会看到' : '接着说';
+    const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === session.id);
+    if (entry) {
+      entry.status = status;
+      entry.when = status === 'done' ? '刚刚' : undefined;
+    }
+  }
+
+  private stop(id: string) {
+    clearInterval(this.timers.get(id));
+    this.timers.delete(id);
+  }
+
+  private reply(session: Session, text: string) {
+    const { id } = session;
+    this.stop(id);
+    this.status(session, 'now');
+    const reply: SessionItem = { kind: 'text', text: '收到。' };
+    session.items.push({ kind: 'user', text }, reply);
+    const chunks = ['先核对任务描述，', '再看项目结构', '和相关测试。', '我会按完成标准', '逐项检查，', '整理需要留意的地方。', '\n\n这是示例回复，', '没有实际修改文件。'];
+    this.timers.set(id, setInterval(() => {
+      reply.text += chunks.shift();
+      if (!chunks.length) {
+        this.stop(id);
+        if (session.queued) {
+          const queued = session.queued;
+          delete session.queued;
+          this.reply(session, queued);
+        } else {
+          this.status(session, 'done');
+        }
+      }
+      this.changed(id);
+    }, 500));
+  }
+
+  private start(action: Extract<Action, { type: 'start' }>): Result {
+    const project = this.projects.find(p => p.name === action.project);
+    const text = action.text.trim();
+    if (!project || !text) return { kind: 'refused', reason: '请选择项目并描述任务' };
+    const id = 'task-' + this.nextTask++;
+    const name = [...text].slice(0, 40).join('');
+    const { criteria, carried } = preflight(action);
+    const session: Session = {
+      id, project: project.name, name, who: action.who, mode: action.mode,
+      checks: { passed: 0, running: 0, total: criteria.length },
+      criteria: criteria.map(({ name, from, how }) => ({ name, from, how, state: 'idle' })),
+      carried: structuredClone(carried), usage: '上下文用了 1%', running: true,
+      items: [], hint: '', tabs: ['diff', 'term', 'check'], panelOpen: false,
+      files: [], commands: [], output: [], log: [], scope: [],
+    };
+    this.sessions.set(id, session);
+    project.sessions.unshift({ id, name, status: 'now' });
+    this.reply(session, text);
+    this.changed(id);
+    return { kind: 'done', session: id };
+  }
+
   async act(action: Action): Promise<Result> {
+    if (action.type === 'start') return this.start(action);
     const session = this.sessions.get(action.id);
     if (!session) return { kind: 'refused', reason: '找不到这个会话' };
-    const index = session.items.findIndex(item => item.kind === 'approval'
-      && item.request.id === action.request && item.request.digest === action.digest);
-    if (index < 0) return { kind: 'stale' };
-    session.items[index] = { kind: 'text', text: action.allow ? '你允许了这一次下载，正在获取依赖。' : '你拒绝了下载，已停止，没有联网。' };
-    session.running = action.allow;
-    const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === session.id);
-    if (entry) entry.status = action.allow ? 'now' : 'bad';
+    if (action.type !== 'approve' && session.items.some(item => item.kind === 'approval')) {
+      return { kind: 'refused', reason: '请先处理审批请求' };
+    }
+    if (action.type === 'message') {
+      const text = action.text.trim();
+      if (!text) return { kind: 'refused', reason: '请输入消息' };
+      if (action.queue && session.running) {
+        session.queued = [session.queued, text].filter(Boolean).join('\n');
+      } else {
+        this.reply(session, text);
+      }
+    } else if (action.type === 'queue') {
+      if (!session.queued) return { kind: 'stale' };
+      if (action.send) this.reply(session, session.queued);
+      delete session.queued;
+    } else if (action.type === 'interrupt') {
+      if (!session.running) return { kind: 'stale' };
+      this.stop(session.id);
+      this.status(session, 'bad');
+      session.items.push({ kind: 'text', text: '已中断，保留已有对话。' });
+      delete session.queued;
+    } else if (action.type === 'skipMemory') {
+      const item = session.items[action.index];
+      if (item?.kind !== 'memory') return { kind: 'stale' };
+      session.items[action.index] = { kind: 'text', text: item.skipped };
+      session.criteria = session.criteria.filter(c => !c.from.startsWith('来自记忆'));
+      session.carried = session.carried.filter(c => !c.text.includes('2.3'));
+      session.checks = {
+        passed: session.criteria.filter(c => c.state === 'ok').length,
+        running: session.criteria.filter(c => c.state === 'now').length,
+        total: session.criteria.length,
+      };
+    } else {
+      const index = session.items.findIndex(item => item.kind === 'approval'
+        && item.request.id === action.request && item.request.digest === action.digest);
+      if (index < 0) return { kind: 'stale' };
+      session.items[index] = { kind: 'text', text: action.allow ? '你允许了这一次下载，正在获取依赖。' : '你拒绝了下载，已停止，没有联网。' };
+      this.status(session, action.allow ? 'now' : 'bad');
+      const command = session.commands.find(c => c.result === '等你同意');
+      if (command) {
+        command.state = action.allow ? 'now' : 'bad';
+        command.result = action.allow ? '正在获取依赖' : '已拒绝';
+      }
+    }
     this.changed(session.id);
     return { kind: 'done' };
   }

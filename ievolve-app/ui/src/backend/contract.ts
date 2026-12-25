@@ -1,4 +1,4 @@
-import type { DiffLine, FileDiff, LogLine, Project, Session } from '../domain/types';
+import type { DiffLine, ExecutorId, FileDiff, GrantMode, LogLine, Preflight, Project, Session } from '../domain/types';
 
 export type SessionView = Omit<Session, 'files' | 'output' | 'log'> & {
   files: Array<Omit<FileDiff, 'lines'> & { count: number }>;
@@ -7,6 +7,7 @@ export type Page<T> = { rows: T[]; offset: number; total: number };
 type Range = { id: string; offset: number; limit: number };
 
 export interface Views {
+  home: [args: { project?: string; text?: string }, data: Preflight];
   projects: [args: object, data: Project[]];
   session: [args: { id: string }, data: SessionView];
   diff: [args: Range & { file: number }, data: Page<DiffLine>];
@@ -19,6 +20,11 @@ export type Data<V extends View> = Views[V][1];
 export type Snapshot<T> = { seq: number; data: T };
 export type SessionEvent = { seq: number; id: string; kind: 'changed' };
 export type Action =
+  | { type: 'start'; text: string; project: string; who: ExecutorId; mode: GrantMode }
+  | { type: 'message'; id: string; text: string; queue: boolean }
+  | { type: 'queue'; id: string; send: boolean }
+  | { type: 'interrupt'; id: string }
+  | { type: 'skipMemory'; id: string; index: number }
   | { type: 'approve'; id: string; request: string; digest: string; allow: boolean };
 export type Result =
   | { kind: 'done'; session?: string }

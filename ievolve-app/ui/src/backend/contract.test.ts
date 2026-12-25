@@ -1,9 +1,9 @@
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { Action, Backend } from './contract';
 import { SampleBackend } from './mock/sample';
 
 function contract(create: () => Backend) {
-  async function request(backend: Backend): Promise<Action> {
+  async function request(backend: Backend): Promise<Extract<Action, { type: 'approve' }>> {
     const { data } = await backend.load('session', { id: 'tokio' });
     const item = data.items.find(item => item.kind === 'approval');
     if (!item) throw new Error('Expected a pending request');
@@ -63,3 +63,69 @@ function contract(create: () => Backend) {
   });
 }
 contract(() => new SampleBackend());
+
+afterEach(() => { vi.useRealTimers(); });
+
+test('home preview and started task agree, with project-local recalled memories', async () => {
+  vi.useFakeTimers();
+  const backend = new SampleBackend();
+  const { data: home } = await backend.load('home', {});
+  const { data: other } = await backend.load('home', { project: 'infra-tools', text: home.sample });
+  expect(home.carried.length).toBeGreaterThan(0);
+  expect(other.carried).toEqual([]);
+  const result = await backend.act({ type: 'start', project: 'shop-core', text: home.sample, mode: 'read', who: 'codex' });
+  if (result.kind !== 'done' || !result.session) throw new Error('Expected a new session');
+  const id = result.session;
+  const { data } = await backend.load('session', { id });
+  expect(data).toMatchObject({ who: 'codex', mode: 'read', running: true, carried: home.carried });
+  expect(data.criteria.map(c => c.name)).toEqual(home.criteria.map(c => c.name));
+  expect((await backend.load('projects', {})).data[0]?.sessions[0]).toMatchObject({ id, status: 'now' });
+  const stream = vi.fn();
+  const stop = backend.follow(id, 1, stream);
+  vi.advanceTimersByTime(1000);
+  expect(stream).toHaveBeenCalledTimes(2);
+  const partial = await backend.load('session', { id });
+  expect(partial.data.items.at(-1)).not.toEqual(data.items.at(-1));
+  expect(partial.data.running).toBe(true);
+  await backend.act({ type: 'message', id, text: '补充说明', queue: true });
+  expect((await backend.load('session', { id })).data.queued).toBe('补充说明');
+  vi.runAllTimers();
+  const final = await backend.load('session', { id });
+  expect(final.data.items).toContainEqual({ kind: 'user', text: '补充说明' });
+  expect(final.data.queued).toBeUndefined();
+  expect(final.data.running).toBe(false);
+  expect((await backend.load('projects', {})).data[0]?.sessions[0]?.status).toBe('done');
+  stop();
+});
+
+test('sending immediately and interrupting cancels outstanding replies without dropping history', async () => {
+  vi.useFakeTimers();
+  const backend = new SampleBackend();
+  const id = 'order';
+  const before = await backend.load('session', { id });
+  await backend.act({ type: 'queue', id, send: true });
+  await backend.act({ type: 'message', id, text: '先做兼容性测试', queue: false });
+  vi.advanceTimersByTime(500);
+  await backend.act({ type: 'interrupt', id });
+  const stopped = await backend.load('session', { id });
+  expect(stopped.data.running).toBe(false);
+  expect(stopped.data.items).toContainEqual({ kind: 'user', text: before.data.queued });
+  expect(stopped.data.items).toContainEqual({ kind: 'user', text: '先做兼容性测试' });
+  expect(stopped.data.items.at(-1)).toMatchObject({ text: expect.stringContaining('已中断') });
+  vi.runAllTimers();
+  expect(await backend.load('session', { id })).toEqual(stopped);
+});
+
+test('ignoring a recalled memory removes only its associated criterion for this session', async () => {
+  const backend = new SampleBackend();
+  const id = 'order';
+  const { data } = await backend.load('session', { id });
+  const index = data.items.findIndex(i => i.kind === 'memory');
+  await backend.act({ type: 'skipMemory', id, index });
+  const updated = await backend.load('session', { id });
+  expect(updated.data.items[index]?.kind).toBe('text');
+  expect(updated.data.checks.total).toBe(data.checks.total - 1);
+  expect(updated.data.carried.length).toBe(data.carried.length - 1);
+  expect((await backend.act({ type: 'skipMemory', id, index })).kind).toBe('stale');
+  expect((await backend.load('home', {})).data.carried).toHaveLength(4);
+});

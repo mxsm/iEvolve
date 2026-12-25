@@ -1,0 +1,7 @@
+.approval-card { padding: 18px 20px; overflow-wrap: anywhere; }
+.approval-card h3 { margin: 14px 0 6px; font-weight: 600; }
+.approval-card .kv > div { display: contents; }
+.approval-card dd { white-space: pre-wrap; }
+.approval-card .claim { margin: 14px 0 18px; padding: 10px 14px; background: var(--bg); border-radius: 9px; }
+.approval-card .claim h3 { margin: 0 0 4px; color: var(--mute); font-size: 13px; }
+.approval-card button span { font: 11px var(--mono); }

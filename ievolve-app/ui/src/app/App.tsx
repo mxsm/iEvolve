@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useView } from '../backend/context';
 import { Atom, Button, Icon, IconButton } from '../components/ui';
 import { href, titles, useRoute } from './routes';
+import { SessionPage } from './SessionPage';
+import { Home } from '../pages/home/Home';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
@@ -10,6 +12,7 @@ const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 export function App() {
   const route = useRoute();
   const theme = useTheme();
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [collapsed, collapse] = useState(false);
   const { snapshot, error } = useView('projects', { scene: route.scene });
   const projects = snapshot?.data ?? [];
@@ -35,6 +38,7 @@ export function App() {
           {route.section === 'develop' && project ? <><Icon name="folder" size={16}/>{project.name}</> : titles[route.section]}
           <span data-tauri-drag-region>/</span><span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>
         </div>
+        {route.id && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
       </TitleBar>
       {States && route.path === '/dev/states' ? <Suspense fallback="正在加载…"><States/></Suspense> :
         error || !projects.length ? <main className="state-page" role="status">
@@ -42,6 +46,8 @@ export function App() {
           <h1 className="h2">{error || (snapshot ? '还没有项目' : '正在加载…')}</h1>
           {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{error ? '重试' : '返回示例'}</Button>}
         </main> :
+        route.path === '/' && project ? <Home key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
+        route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar}/> :
         <main className="state-page"><Atom size={140}/><h1 className="h1">{heading}</h1><p>页面正在制作</p></main>}
     </div>
   </div>;
