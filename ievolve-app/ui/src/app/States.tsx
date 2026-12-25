@@ -1,0 +1,24 @@
+import { sections, href, type Path } from './routes';
+
+const screens: Array<[Path, string, string?]> = [
+  ['/', '首页'], ['/', '发送前确认', 'confirm'],
+  ['/session/order', '开发'], ['/session/tokio', '等待审批'], ['/session/export', '网页预览'],
+  ['/session/pay', '执行器中断'], ['/session/flag', '崩溃后接手'],
+  ...Object.values(sections).flat().map(([path, name]): [Path, string] => [path, name]),
+  ['/setup', '首次启动'], ['/setup', '沙箱不可用', 'sandbox'],
+  ['/', '加载缓慢', 'slow'], ['/', '加载失败', 'failed'], ['/', '没有数据', 'empty'],
+];
+
+export default function States() {
+  return <main className="page scroll">
+    <h1 className="h1">界面状态</h1>
+    <div className="actions">{screens.map(([path, title, scene]) =>
+      <a className="btn" key={title} href={href(path, scene ? { scene } : {})}>{title}</a>)}</div>
+    <h2 className="h2">独立窗口</h2>
+    <div className="actions">
+      <a className="btn" href="approval.html">审批窗</a>
+      <a className="btn" href="tray.html">托盘小窗</a>
+      <a className="btn" href="splash.html">开机动画</a>
+    </div>
+  </main>;
+}
