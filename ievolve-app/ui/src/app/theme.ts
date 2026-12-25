@@ -1,0 +1,41 @@
+import { useEffect, useSyncExternalStore } from 'react';
+
+export const themes = [
+  { key: 'system', name: '跟随系统' },
+  { key: 'dark', name: '深色' },
+  { key: 'light', name: '浅色' },
+] as const;
+export type Theme = typeof themes[number]['key'];
+
+function read(): Theme {
+  const saved = localStorage.getItem('theme');
+  return saved === 'dark' || saved === 'light' ? saved : 'system';
+}
+
+export function setTheme(theme: Theme) {
+  localStorage.setItem('theme', theme);
+  window.dispatchEvent(new Event('theme'));
+}
+
+function subscribe(update: () => void) {
+  window.addEventListener('theme', update);
+  window.addEventListener('storage', update);
+  return () => {
+    window.removeEventListener('theme', update);
+    window.removeEventListener('storage', update);
+  };
+}
+
+export function useTheme() {
+  const theme = useSyncExternalStore(subscribe, read);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      document.documentElement.dataset.theme = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+    };
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [theme]);
+  return theme;
+}
