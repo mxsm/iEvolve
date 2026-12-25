@@ -1,0 +1,99 @@
+/* Design tokens. Components only use these variables, never raw colors.
+   Orange (--sun) marks the selected item, sending, and things waiting for the user.
+   Status colors always come with their own shape: run, ok, bad, term. */
+:root {
+  --sans: 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --disp: 'Outfit Variable', 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
+  --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Noto Sans SC', monospace;
+  --close: #c42b1c;
+  --closeink: #ffffff;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #191a1d;
+  --nav: #141518;
+  --panel: #1e2024;
+  --raise: #27292e;
+  --hover: #2d3036;
+  --line: #303238;
+  --line2: #4a4d56;
+  --ink: #f3f3f5;
+  --soft: #d3d3da;
+  --mute: #a9adb6;
+  --faint: #9b9fa9;
+  --pri: #f1f1f3;
+  --priink: #242527;
+  --sun: #ff883e;
+  --sunink: #241006;
+  --sunon: #241006;
+  --suntext: #ffa368;
+  --sundim: #5b402d;
+  --sunwash: #3a2a21;
+  --glow: #33251b;
+  --ok: #50c99b;
+  --okwash: #19342d;
+  --bad: #ff9084;
+  --badwash: #402629;
+  --badsoft: #282022;
+  --badline: #633b3d;
+  --gold: #ff883e;
+  --goldwash: #2a2320;
+  --goldline: #5b402d;
+  --run: #6da4ee;
+  --runwash: #1f2c40;
+  --term: #b298ed;
+  --w1: #6e93cb;
+  --w2: #50698f;
+  --w3: #3e4c64;
+  --code: #191a1d;
+  --dock: #1b2029;
+  --shadow: rgba(0,0,0,.42);
+  --lift: rgba(0,0,0,.28);
+  --seg: #2d3036;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --nav: #f6f6f7;
+  --panel: #f8f8f9;
+  --raise: #f1f1f2;
+  --hover: #eeeeef;
+  --line: #e6e6e9;
+  --line2: #cdced5;
+  --ink: #232327;
+  --soft: #4b4c54;
+  --mute: #5c5e68;
+  --faint: #696b76;
+  --pri: #202022;
+  --priink: #ffffff;
+  --sun: #ea6318;
+  --sunink: #241006;
+  --sunon: #ffffff;
+  --suntext: #b0440b;
+  --sundim: #f6dabc;
+  --sunwash: #ffebd9;
+  --glow: #ffefe2;
+  --ok: #08784f;
+  --okwash: #e5f6ee;
+  --bad: #bc3838;
+  --badwash: #fce9e7;
+  --badsoft: #fef5f4;
+  --badline: #f0cbc7;
+  --gold: #e05f15;
+  --goldwash: #fff5e9;
+  --goldline: #f6dabc;
+  --run: #2c66bf;
+  --runwash: #e6effc;
+  --term: #7a55bf;
+  --w1: #6c97d8;
+  --w2: #98b6e2;
+  --w3: #bccfec;
+  --code: #ffffff;
+  --dock: #f0f5fc;
+  --shadow: rgba(32,32,40,.16);
+  --lift: rgba(32,32,40,.07);
+  --seg: #eaeaec;
+}

@@ -1,0 +1,23 @@
+/* Shared layout and controls. Page specific rules live next to the pages. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/22px var(--sans); overflow: hidden; }
+h1, p { margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: transparent; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+
+/* Window frame */
+.app { display: flex; flex-direction: column; height: 100%; }
+.titlebar { flex: none; display: flex; align-items: center; justify-content: space-between; height: 52px; padding-left: 20px; border-bottom: 1px solid var(--line); user-select: none; }
+.logo { display: flex; align-items: center; gap: 9px; font: 600 19px/30px var(--disp); letter-spacing: -.01em; }
+.win-controls { align-self: stretch; display: flex; }
+.win-controls button { width: 46px; display: grid; place-items: center; color: var(--mute); }
+.win-controls button:hover { background: var(--hover); color: var(--ink); }
+.win-controls button:last-child:hover { background: var(--close); color: var(--closeink); }
+.win-controls button:focus-visible { outline-offset: -3px; }
+
+.placeholder { flex: 1; min-height: 0; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 32px; text-align: center; color: var(--mute); }
+.placeholder h1 { font-size: 26px; line-height: 38px; font-weight: 700; color: var(--ink); }
+.placeholder textarea { width: min(560px, 80vw); margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line2); border-radius: 14px; background: var(--bg); color: var(--ink); text-align: left; resize: none; }
+.placeholder textarea::placeholder { color: var(--faint); opacity: 1; }
