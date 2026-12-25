@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useBackend } from '../../backend/context';
@@ -15,6 +16,7 @@ const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a
 
 // Keep raw HTML as visible text. Links are inert even when the target looks local.
 export const Reply = memo(function Reply({ text }: { text: string }) {
+  if (!/[\n*_`~<>[\]\\|#:]/.test(text)) return <div className="reply"><p>{text}</p></div>;
   return <div className="reply">
     <Markdown remarkPlugins={[remarkGfm]} allowedElements={elements} unwrapDisallowed
       components={{ a: ({ children, href }) => <span>{children}{href && <>（{href}）</>}</span> }}>
@@ -61,6 +63,13 @@ export function Conversation({ session, onOpen, extra }: Props) {
   const pinned = useRef(true);
   const { id, items, running, queued } = session;
   const awaiting = items.some(item => item.kind === 'approval');
+  const long = items.length > 100;
+  const virtual = useVirtualizer({
+    count: items.length, enabled: long,
+    getScrollElement: () => list.current,
+    estimateSize: index => items[index]?.kind === 'user' ? 45 : 25,
+    gap: 14, overscan: 8,
+  });
   const active = running && !awaiting;
 
   useLayoutEffect(() => {
@@ -143,9 +152,14 @@ export function Conversation({ session, onOpen, extra }: Props) {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
       }}>
-      <div className="chat-content">{items.map((item, index) => (
+      {long ? <div className="chat-content" style={{ position: 'relative', height: virtual.getTotalSize() }}>
+        {virtual.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtual.measureElement}
+          className="chat-entry" style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
+          {renderItem(items[row.index]!, row.index)}
+        </div>)}
+      </div> : <div className="chat-content">{items.map((item, index) => (
         <div className={'chat-entry entry-' + item.kind} key={index}>{renderItem(item, index)}</div>
-      ))}</div>
+      ))}</div>}
     </div>
     <div className="chat-bottom">
       {error && <p role="alert" className="c-bad small">{error}</p>}

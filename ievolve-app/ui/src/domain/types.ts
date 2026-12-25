@@ -55,6 +55,7 @@ export interface Session {
   usage: string; running: boolean; items: SessionItem[];
   hint: string; queued?: string;
   tabs: PanelTab[]; panelOpen: boolean; diffNote?: string;
+  preview?: { title: string; columns: string[]; rows: string[][]; action: string };
   files: FileDiff[]; commands: CommandRun[]; output: string[]; log: LogLine[];
   criteria: Criterion[]; carried: CarriedItem[]; scope: Array<{ icon: IconName; text: string }>;
 }

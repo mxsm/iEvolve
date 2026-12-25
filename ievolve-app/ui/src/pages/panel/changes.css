@@ -1,0 +1,17 @@
+.changes { flex: 1; container-type: inline-size; }
+.change-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
+.change-file { border-top: 1px solid var(--line); }
+.file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
+.file-head code { min-width: 0; }
+.file-head .reason { margin-left: auto; }
+.file-head:hover { background: var(--hover); }
+.changes .diff-line { width: 100%; }
+.changes button:focus-visible { outline-offset: -2px; }
+.changes .diff-line:is(:hover, [aria-pressed=true]) { box-shadow: inset 3px 0 var(--sun); }
+.big-diff { height: clamp(280px, 60vh, 900px); }
+.big-diff .diff-line { height: 24px; line-height: 24px; width: max-content; min-width: 100%; }
+.big-diff .t { white-space: pre; }
+.line-comment { border-radius: 10px; border: 1px solid var(--sun); padding: 10px; margin: 6px 12px 8px 42px; }
+.line-comment textarea { padding: 2px 4px; margin-bottom: 10px; }
+.change-file > [role=status] { padding: 6px 14px; }
+@container (width < 470px) { .file-head .reason { margin-left: 20px; width: 100%; } }

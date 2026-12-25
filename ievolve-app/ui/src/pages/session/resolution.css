@@ -1,0 +1,26 @@
+.resolution.error-card { font-size: .94em; line-height: 22px; padding: 18px 20px; gap: 14px; }
+.resolution.error-card h2 { font-size: 1.2em; line-height: 26px; }
+.resolution .options { display: grid; gap: 6px; }
+.resolution .option { background: var(--bg); }
+.resolution .option[aria-checked="false"] { border-color: transparent; }
+.resolution .option[aria-checked="false"]:hover { border-color: var(--line2); }
+.resolution .option b, .resolution h3 { font-weight: 600; }
+.resolution .actions { margin-top: 0; }
+.resolution h2 + p { margin-top: -8px; }
+.recovery-steps, .recovered-files { background: var(--bg); border-radius: 12px; }
+.recovery-steps { padding: 6px 16px; }
+.recovery-steps li, .recovered-file button { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.recovery-steps li + li, .recovered-file + .recovered-file { border-top: 1px solid var(--line); }
+.recovery-steps li > :last-child { max-width: 48%; }
+.recovered-files { overflow: hidden; margin-top: -6px; }
+.recovered-file button { width: 100%; padding: 6px 14px 6px 10px; }
+.recovered-file button:hover { background: var(--hover); }
+.recovered-file button:focus-visible { outline-offset: -3px; }
+.recovered-file button .mute { margin-left: auto; text-align: right; }
+@container (width < 500px) {
+  .resolution.error-card { padding: 14px; gap: 12px; }
+  .resolution .kv { grid-template-columns: 4em minmax(0, 1fr); gap: 6px 10px; }
+  .resolution .option { gap: 8px; padding: 8px; }
+  .recovery-steps { padding-inline: 10px; }
+  .resolution .btn.m { padding-inline: 10px; }
+}
