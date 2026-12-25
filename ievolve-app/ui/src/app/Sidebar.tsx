@@ -82,6 +82,14 @@ export function Sidebar({ projects, route, theme, collapse }: Props) {
       </> : <>
         <h2 className="side-title">{titles[section]}</h2>
         {sections[section].map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{text}</a>)}
+        {section === 'monitor' && <div className="monitor-counts">
+          <h2 className="side-title">任务状态</h2>
+          {([['ask', '等你决定'], ['now', '正在做'], ['bad', '已中断'], ['done', '做完了']] as const).map(([key, title]) =>
+            <div className="side-row small" key={key}>
+              <Mark kind={key === 'done' ? 'ok' : key}/><span className="grow">{title}</span>
+              <span className={key === 'ask' && waiting ? 'badge' : 'count'}>{sessions.filter(item => item.status === key).length}</span>
+            </div>)}
+        </div>}
       </>}
     </div>
     <div className="side-foot">

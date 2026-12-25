@@ -1,0 +1,128 @@
+.overview {
+  --task-columns: 25% 36% 24% 15%;
+  --action: 92px;
+  width: 100%;
+  max-width: 1664px;
+  margin-inline: auto;
+  gap: 18px;
+}
+.overview > * { flex: none; }
+.overview-head, .monitor-task {
+  display: grid;
+  grid-template-columns: var(--task-columns);
+  align-items: center;
+}
+.overview-head { margin-right: var(--action); padding-bottom: 8px; }
+.overview-axis, .overview-spark { position: relative; margin: 0 32px 0 15px; }
+.overview-axis > span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: 12px/18px var(--mono);
+}
+.overview-axis > span:last-child { white-space: nowrap; color: var(--suntext); font-family: inherit; }
+.overview-row {
+  min-height: 53px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  --trail: var(--run);
+}
+.overview-row[data-status="ask"] { --trail: var(--sun); }
+.overview-row[data-status="ask"] .overview-progress { color: var(--suntext); }
+.overview-row[data-status="term"] { --trail: var(--term); }
+.overview-row[data-status="bad"] { --trail: var(--bad); }
+.overview-row[data-current="true"] {
+  background: var(--goldwash);
+  box-shadow: inset 3px 0 var(--sun);
+}
+.overview-row > .btn { margin-right: 10px; }
+.monitor-task {
+  width: calc(100% - var(--action));
+  min-height: 52px;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.monitor-task:hover .overview-name b { text-decoration: underline; text-underline-offset: 3px; }
+.overview-progress { padding-right: 10px; }
+.overview-name { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 11px; }
+.overview-name b { display: block; font-weight: 600; }
+.overview-spark {
+  display: block;
+  height: 30px;
+  color: var(--trail);
+}
+.overview-spark::after {
+  position: absolute;
+  top: -11px;
+  bottom: -11px;
+  right: 0;
+  border-right: 1px solid var(--sundim);
+  content: '';
+}
+.overview-end {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.overview-spark svg, .overview-graph > svg { display: block; width: 100%; height: 100%; }
+.overview-spark path, .overview-graph > svg path { fill: none; vector-effect: non-scaling-stroke; }
+.overview-line { stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.overview-guide { stroke: var(--line2); stroke-dasharray: 2 4; }
+.overview-grid { stroke: var(--line); }
+.overview-goal { stroke: var(--ok); stroke-dasharray: 5 5; }
+.overview-cursor { stroke: var(--soft); }
+.overview-detail {
+  display: grid;
+  grid-template-columns: minmax(224px, 21%) 1fr;
+  gap: 16px;
+  border: 1px solid var(--line);
+  padding: 17px 22px;
+  overflow-wrap: anywhere;
+}
+.point-detail { margin: 9px 0 14px; }
+.point-detail p + p { margin-top: 5px; }
+.overview-plot > .mute { display: flex; justify-content: space-between; gap: 8px; }
+.overview-graph {
+  position: relative;
+  height: clamp(112px, 14vh, 180px);
+  margin: 10px 14px;
+  color: var(--run);
+}
+.timeline-point {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.timeline-point .mark { background: var(--panel); border-radius: 50%; }
+.timeline-point[aria-pressed="true"], .timeline-point:hover { background: var(--hover); z-index: 1; }
+.timeline-point[aria-pressed="true"] .mark { box-shadow: 0 0 0 4px var(--hover); }
+.overview-today {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 42px;
+  padding: 4px 10px 0;
+}
+.overview-today p { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.token-source { width: 76px; }
+.token-bar { height: 8px; background: var(--raise); border-radius: 5px; }
+.token-bar span { display: block; height: 100%; background: var(--mute); border-radius: inherit; }
+@media (max-width: 1260px) {
+  .overview { --task-columns: 26% 34% 26% 14%; --action: 80px; gap: 14px; }
+  .overview-head { font-size: 12px; }
+  .monitor-task { font-size: 13px; }
+  .overview-name { gap: 6px; padding-inline: 7px 0; }
+  .overview-axis, .overview-spark { margin-inline: 15px 22px; }
+  .overview-row > .btn { margin-right: 4px; }
+  .overview-today { gap: 20px; }
+  .overview-detail { padding: 14px; grid-template-columns: 190px 1fr; }
+  .overview-axis > span:nth-child(even) { display: none; }
+}

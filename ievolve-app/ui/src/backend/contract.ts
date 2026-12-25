@@ -1,4 +1,5 @@
 import type { DiffLine, ExecutorId, FileDiff, GrantMode, LogLine, Preflight, Project, Session } from '../domain/types';
+import type { Comparison, Delivery, Overview } from '../domain/monitor';
 
 export type SessionView = Omit<Session, 'files' | 'output' | 'log'> & {
   files: Array<Omit<FileDiff, 'lines'> & { count: number }>;
@@ -7,6 +8,9 @@ export type Page<T> = { rows: T[]; offset: number; total: number };
 type Range = { id: string; offset: number; limit: number };
 
 export interface Views {
+  overview: [args: object, data: Overview];
+  delivery: [args: object, data: Delivery];
+  compare: [args: object, data: Comparison];
   home: [args: { project?: string; text?: string }, data: Preflight];
   projects: [args: object, data: Project[]];
   session: [args: { id: string }, data: SessionView];
@@ -20,6 +24,8 @@ export type Data<V extends View> = Views[V][1];
 export type Snapshot<T> = { seq: number; data: T };
 export type SessionEvent = { seq: number; id: string; kind: 'changed' };
 export type Action =
+  | { type: 'extra'; decision: 'keep' | 'remove' }
+  | { type: 'choose'; who: string }
   | { type: 'comment'; id: string; file: number; line: number; text: string; scene?: string }
   | { type: 'resolve'; id: string; choice: number }
   | { type: 'start'; text: string; project: string; who: ExecutorId; mode: GrantMode }

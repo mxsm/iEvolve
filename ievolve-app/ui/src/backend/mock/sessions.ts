@@ -113,7 +113,7 @@ export const SESSIONS: Record<string, Session> = {
   },
   tokio: {
     ...base, id: 'tokio', project: 'shop-core', name: '升级 tokio 到新版本', note: '在副本里改，你的项目不动', who: 'codex',
-    checks: { passed: 1, running: 0, total: 3 }, usage: '上下文用了 21%', running: true, hint: '插一句话，它做完手上这步就会看到',
+    checks: { passed: 1, running: 0, total: 3 }, usage: '上下文用了 21%', hint: '等你决定是否允许下载',
     items: [
       { kind: 'user', text: '把 tokio 升到最新的 1.x，看看有没有要跟着改的地方。' },
       { kind: 'by', who: 'Codex' },
