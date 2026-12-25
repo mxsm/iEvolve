@@ -20,6 +20,8 @@ export type Data<V extends View> = Views[V][1];
 export type Snapshot<T> = { seq: number; data: T };
 export type SessionEvent = { seq: number; id: string; kind: 'changed' };
 export type Action =
+  | { type: 'comment'; id: string; file: number; line: number; text: string; scene?: string }
+  | { type: 'resolve'; id: string; choice: number }
   | { type: 'start'; text: string; project: string; who: ExecutorId; mode: GrantMode }
   | { type: 'message'; id: string; text: string; queue: boolean }
   | { type: 'queue'; id: string; send: boolean }

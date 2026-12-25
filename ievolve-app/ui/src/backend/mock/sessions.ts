@@ -122,7 +122,7 @@ export const SESSIONS: Record<string, Session> = {
       { kind: 'step', icon: 'edit', text: '改了 `Cargo.toml`', add: 1, del: 1, open: 'diff:Cargo.toml' },
       { kind: 'approval', request: TOKIO_APPROVAL },
     ],
-    files: [{ dir: '', name: 'Cargo.toml', add: 1, del: 1, why: '为了用上最新的 1.x', lines: lines('24-tokio = { version = "1.48", features = ["full"] }', '24+tokio = { version = "1.55", features = ["full"] }') }],
+    files: [{ dir: '', name: 'Cargo.toml', add: 1, del: 1, why: '为了只有一个 tokio 版本', lines: lines('24-tokio = { version = "1.48", features = ["full"] }', '24+tokio = { version = "1.55", features = ["full"] }') }],
     commands: [{ cmd: 'cargo tree -i tokio', result: '2 秒', state: 'ok' }, { cmd: 'cargo fetch', result: '等你同意', state: 'now' }],
     output: ['$ cargo tree -i tokio', 'tokio v1.48.0', '├── shop-api v2.4.0', '├── shop-jobs v2.4.0', '└── shop-pay v2.4.0'],
     criteria: [
@@ -136,6 +136,19 @@ export const SESSIONS: Record<string, Session> = {
     ...base, id: 'export', project: 'shop-admin', name: '对账单支持导出表格', who: 'native', mode: 'each',
     checks: { passed: 4, running: 0, total: 4 }, usage: '上下文用了 12%', hint: '接着说，或者在右边选一个元素',
     tabs: ['diff', 'preview', 'check'], panelOpen: true,
+    preview: {
+      title: '每日对账单', action: '导出表格',
+      columns: ['日期', '订单', '应收', '优惠', '实收'],
+      rows: [
+        ['12/18', '23', '2,372.00', '168.40', '2,203.60'],
+        ['12/19', '28', '2,415.00', '201.00', '2,214.00'],
+        ['12/20', '25', '1,813.00', '153.00', '1,660.00'],
+        ['12/21', '33', '2,330.00', '199.00', '2,131.00'],
+        ['12/22', '24', '2,745.00', '194.00', '2,551.00'],
+        ['12/23', '27', '2,820.00', '220.00', '2,600.00'],
+        ['12/24', '30', '2,772.00', '151.00', '2,621.00'],
+      ],
+    },
     items: [
       { kind: 'earlier', text: '周二做完，3 条标准都通过' },
       { kind: 'user', text: '导出的表里少了优惠那一列，要和页面上的数一样。' },
@@ -144,7 +157,7 @@ export const SESSIONS: Record<string, Session> = {
       { kind: 'step', icon: 'ok', text: '导出测试通过，7 行都对得上', detail: ['12 月 18 日到 12 月 24 日，页面和表格逐格相同'] },
       { kind: 'text', text: '补好了，7 天合计 1,286.40，和页面一致。' },
     ],
-    files: [{ dir: 'src/statements/', name: 'export.ts', add: 9, del: 2, why: '为了导出的列和页面一样', lines: lines(
+    files: [{ dir: 'src/statements/', name: 'export.ts', add: 9, del: 2, why: '为了列和页面一样', lines: lines(
       "31-const COLUMNS = ['date', 'orders', 'due', 'paid'];",
       "31+const COLUMNS = ['date', 'orders', 'due', 'discount', 'paid'];",
       '32 export function toRows(days: Day[]) {',
@@ -175,8 +188,8 @@ export const SESSIONS: Record<string, Session> = {
       } },
     ],
     files: [
-      { dir: 'src/pay/', name: 'error.rs', add: 46, del: 12, why: '为了三套写法并成一套', lines: lines('8+/// 对外的码值不能变，tests/pay_codes.rs 会查', '9+pub enum PayError {', '10+    CardDeclined,       // P1001', '11+    InsufficientFunds,  // P1002', '12+    GatewayTimeout,     // P2001', '13+}') },
-      { dir: 'src/pay/', name: 'gateway.rs', add: 12, del: 19, why: '为了三套写法并成一套', lines: lines('71-return Err("P2001".to_string());', '71+return Err(PayError::GatewayTimeout);', '...', '96-Err(code) if code == "P1001" => decline(),', '96+Err(PayError::CardDeclined) => decline(),') },
+      { dir: 'src/pay/', name: 'error.rs', add: 46, del: 12, why: '为了只剩一套写法', lines: lines('8+/// 对外的码值不能变，tests/pay_codes.rs 会查', '9+pub enum PayError {', '10+    CardDeclined,       // P1001', '11+    InsufficientFunds,  // P1002', '12+    GatewayTimeout,     // P2001', '13+}') },
+      { dir: 'src/pay/', name: 'gateway.rs', add: 12, del: 19, why: '为了只剩一套写法', lines: lines('71-return Err("P2001".to_string());', '71+return Err(PayError::GatewayTimeout);', '...', '96-Err(code) if code == "P1001" => decline(),', '96+Err(PayError::CardDeclined) => decline(),') },
     ],
     log: [
       { at: '14:33:41', text: '改 src/pay/gateway.rs，成功' }, { at: '14:33:58', text: '请求模型' }, { at: '14:34:09', text: '连接被重置', bad: true },
@@ -200,13 +213,13 @@ export const SESSIONS: Record<string, Session> = {
           { state: 'again', verb: '读', what: 'docs/flags.md', result: '断了一半，已经重读一遍' }, { state: 'ask', verb: '跑', what: './scripts/prune-flags.sh', result: '断了一半，查不出来' },
         ],
         files: [
-          { dir: 'config/', name: 'flags.toml', add: 0, del: 12, why: '删了 3 个过期开关', lines: lines('14-[old_checkout]', '15-enabled = false', '16-expires = "2026-09-30"', '17-owner = "pay"') },
-          { dir: 'docs/', name: 'flags.md', add: 0, del: 9, why: '删了对应的说明', lines: lines('31-| old_checkout | 旧结算页，9 月底下线 |', '32-| gift_card_v1 | 旧礼品卡，已经没人用 |') },
+          { dir: 'config/', name: 'flags.toml', add: 0, del: 12, why: '为了过期的开关都找到了', lines: lines('14-[old_checkout]', '15-enabled = false', '16-expires = "2026-09-30"', '17-owner = "pay"') },
+          { dir: 'docs/', name: 'flags.md', add: 0, del: 9, why: '为了没有地方再用它们', lines: lines('31-| old_checkout | 旧结算页，9 月底下线 |', '32-| gift_card_v1 | 旧礼品卡，已经没人用 |') },
         ],
         footnote: '退回只影响这条命令改的 2 个文件',
       } },
     ],
-    files: [{ dir: 'src/', name: 'flags.rs', add: 0, del: 27, why: '为了过期的开关都清掉', lines: lines('40-    OldCheckout,', '41-    GiftCardV1,', '42-    BetaSearch,') }],
+    files: [{ dir: 'src/', name: 'flags.rs', add: 0, del: 27, why: '为了没有地方再用它们', lines: lines('40-    OldCheckout,', '41-    GiftCardV1,', '42-    BetaSearch,') }],
     commands: [{ cmd: 'cargo check', result: '7 秒', state: 'ok' }],
     output: ['$ cargo check', '    Finished `dev` profile in 7.02s'],
     criteria: [

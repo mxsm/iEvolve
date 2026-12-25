@@ -1,6 +1,7 @@
 import type { Preflight, Project, Session, SessionItem, Status } from '../../domain/types';
 import type { Action, Args, Backend, Data, Result, SessionEvent, Snapshot, View } from '../contract';
 import { PREFLIGHT, PROJECTS, SESSIONS } from './sessions';
+import { Changes, checkRange, isLarge, largeCount, resolveRun, unsafeText } from './panel';
 
 function preflight({ text, project = 'shop-core' }: Args<'home'>): Preflight {
   const task = text?.trim() || PREFLIGHT.sample;
@@ -16,22 +17,26 @@ function preflight({ text, project = 'shop-core' }: Args<'home'>): Preflight {
 }
 
 function page<T>(rows: T[], { offset, limit }: { offset: number; limit: number }) {
-  if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
-    throw new Error('分页范围无效');
-  }
+  checkRange({ offset, limit });
   return { rows: rows.slice(offset, offset + limit), total: rows.length, offset };
 }
 
 function summary({ files, output: _output, log: _log, ...session }: Session, scene?: string) {
   if (scene === 'unsafe') {
-    session.items = [...session.items, { kind: 'text', text: '<script>alert(1)</script><form><button>测试按钮</button></form>' }];
+    session.items = [...session.items, { kind: 'text', text: unsafeText }];
+    if (!session.tabs.includes('log')) session.tabs = [...session.tabs, 'log'];
   }
   if (scene === 'long') {
     session.items = Array.from({ length: 1000 }, (_, i) => ({
       kind: i % 2 ? 'text' : 'user', text: `第 ${i + 1} 条消息，核对订单字段和兼容性测试。`,
     }));
   }
-  return { ...session, files: files.map(({ lines, ...file }) => ({ ...file, count: lines.length })) };
+  const changes = files.map(({ lines, ...file }, i) => {
+    if (scene === 'unsafe' && i === 0) file.name = unsafeText + '.rs';
+    if (isLarge(session.id, i, scene)) return { ...file, add: largeCount, del: 0, count: largeCount };
+    return { ...file, count: lines.length };
+  });
+  return { ...session, files: changes };
 }
 
 /** Every instance owns its data. Only UI preferences survive an application restart. */
@@ -43,6 +48,7 @@ export class SampleBackend implements Backend {
   private listeners = new Set<(view: View) => void>();
   private timers = new Map<string, ReturnType<typeof setInterval>>();
   private nextTask = 1;
+  private changes = new Changes();
 
   private session(id: string) {
     const session = this.sessions.get(id);
@@ -54,9 +60,15 @@ export class SampleBackend implements Backend {
     home: preflight,
     projects: ({ scene }) => scene === 'empty' ? [] : this.projects,
     session: ({ id, scene }) => summary(this.session(id), scene),
-    diff: args => page(this.session(args.id).files[args.file]?.lines ?? [], args),
-    output: args => page(this.session(args.id).output, args),
-    log: args => page(this.session(args.id).log, args),
+    diff: args => this.changes.page(this.session(args.id), args),
+    output: args => {
+      const { output } = this.session(args.id);
+      return page(args.scene === 'unsafe' ? [unsafeText, ...output] : output, args);
+    },
+    log: args => {
+      const { log } = this.session(args.id);
+      return page(args.scene === 'unsafe' ? [{ at: '14:35:00', text: unsafeText }, ...log] : log, args);
+    },
   };
 
   async load<V extends View>(view: V, args: Args<V>): Promise<Snapshot<Data<V>>> {
@@ -154,10 +166,19 @@ export class SampleBackend implements Backend {
     if (action.type === 'start') return this.start(action);
     const session = this.sessions.get(action.id);
     if (!session) return { kind: 'refused', reason: '找不到这个会话' };
-    if (action.type !== 'approve' && session.items.some(item => item.kind === 'approval')) {
+    if (action.type !== 'approve' && action.type !== 'comment' && session.items.some(item => item.kind === 'approval')) {
       return { kind: 'refused', reason: '请先处理审批请求' };
     }
-    if (action.type === 'message') {
+    if (action.type === 'comment') {
+      const result = this.changes.comment(session, action);
+      if (result.kind !== 'done') return result;
+      this.listeners.forEach(refresh => refresh('diff'));
+    } else if (action.type === 'resolve') {
+      const status = resolveRun(session, action.choice);
+      if (!status) return { kind: 'stale' };
+      this.status(session, status);
+      this.listeners.forEach(refresh => refresh('diff'));
+    } else if (action.type === 'message') {
       const text = action.text.trim();
       if (!text) return { kind: 'refused', reason: '请输入消息' };
       if (action.queue && session.running) {

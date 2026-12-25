@@ -6,7 +6,7 @@ const screens: Array<[Path, string, string?]> = [
   ['/session/pay', '执行器中断'], ['/session/flag', '崩溃后接手'],
   ...Object.values(sections).flat().map(([path, name]): [Path, string] => [path, name]),
   ['/setup', '首次启动'], ['/setup', '沙箱不可用', 'sandbox'],
-  ['/session/order', '不可信文本', 'unsafe'], ['/session/order', '长对话', 'long'],
+  ['/session/order', '不可信文本', 'unsafe'], ['/session/order', '长对话', 'long'], ['/session/order', '五千行改动', 'large'],
   ['/', '加载缓慢', 'slow'], ['/', '加载失败', 'failed'], ['/', '没有数据', 'empty'],
 ];
 
