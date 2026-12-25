@@ -1,0 +1,28 @@
+.error-card[data-error] { flex: none; gap: 14px; overflow-wrap: anywhere; }
+.error-card .error-info { flex: 1; min-width: 0; }
+.error-info dt { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--mute); }
+.error-card[data-error] .actions { margin: 0; }
+.error-card [role='status'] { padding: 8px 10px; border-radius: 8px; background: var(--raise); }
+.error-card [role='status']:empty { display: none; }
+.error-card.compact {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.error-card.compact h2 { gap: 7px; font-size: 14px; line-height: 22px; }
+.error-card.compact dt { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.error-card.compact dd { display: inline; font-size: 13px; color: var(--mute); }
+.error-card.compact dd + dt + dd { margin-left: 7px; }
+.error-card.compact [role='status'] { grid-column: 1/-1; font-size: 13px; padding-block: 4px; }
+.error-gallery { container-type: inline-size; }
+.error-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; margin-top: 18px; }
+.error-grid > section { display: flex; flex-direction: column; gap: 12px; }
+.error-grid h3 { display: flex; align-items: center; gap: 8px; }
+.error-grid .error-card[data-error] { flex: 1; }
+@container (max-width: 1060px) {
+  .error-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

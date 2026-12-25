@@ -9,6 +9,10 @@ import { MemoryStore } from './memory';
 import { ToolsStore } from './tools';
 import { AccessStore } from './access';
 
+import { SettingsStore } from './settings';
+import { SetupStore } from './setup';
+import { ErrorStore } from './errors';
+
 function initialCriteria({ text, project = 'shop-core' }: Args<'home'>): Preflight {
   const task = text?.trim() || PREFLIGHT.sample;
   if (task === PREFLIGHT.sample && project === 'shop-core') return PREFLIGHT;
@@ -47,6 +51,9 @@ function summary({ files, output: _output, log: _log, ...session }: Session, sce
 
 /** Every instance owns its data. Only UI preferences survive an application restart. */
 export class SampleBackend implements Backend {
+  private setup = new SetupStore();
+  private settings = new SettingsStore();
+  private errors = new ErrorStore();
   private packs = structuredClone(packs);
   private memory = new MemoryStore();
   private tools = new ToolsStore();
@@ -96,6 +103,9 @@ export class SampleBackend implements Backend {
     delivery: () => delivery(this.session('order'), this.decision),
     compare: () => ({ ...comparison, selected: this.selected }),
     home: args => this.preflight(args),
+    setup: ({ scene }) => this.setup.read(scene),
+    settings: () => this.settings.read(),
+    errors: () => this.errors.read(),
     packs: ({ scene }) => scene === 'empty' ? [] : this.packs,
     memory: ({ scene }) => this.memory.read(scene === 'empty'),
     tools: ({ scene }) => this.tools.read(scene === 'empty'),
@@ -211,6 +221,19 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'error' || action.type === 'setup' || action.type === 'settings') {
+      const result = action.type === 'error' ? this.errors.act(action) :
+        action.type === 'setup' ? this.setup.act(action) : this.settings.act(action);
+      if (result.kind === 'done') this.listeners.forEach(refresh => refresh(action.type === 'error' ? 'errors' : action.type));
+      return result;
+    }
+    if (this.setup.read().readOnly) {
+      if (action.type === 'start') return this.start({ ...action, mode: 'read', who: 'native' });
+      if (action.type === 'resolve' || action.type === 'choose' || action.type === 'extra' ||
+          action.type === 'tools' || (action.type === 'approve' && action.allow)) {
+        return { kind: 'refused', reason: '当前为只读模式，请先完成沙箱检查' };
+      }
+    }
     if (action.type === 'pack') {
       const pack = this.packs.find(p => p.name === action.name);
       if (!pack || pack.enabled === action.enabled) return { kind: 'stale' };

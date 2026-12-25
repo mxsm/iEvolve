@@ -1,4 +1,5 @@
 import { useView } from '../backend/context';
+import { ErrorCard } from '../components/ErrorCard';
 import { Panel } from '../pages/panel/Panel';
 import { Resolution } from '../pages/session/Resolution';
 import { CheckBars, IconButton } from '../components/ui';
@@ -13,7 +14,7 @@ export function SessionPage({ id, scene, toolbar }: { id: string; scene?: string
   const { snapshot, error } = useView('session', { id, scene });
   if (!snapshot) return <main className="state-page" role="status">{error ?? '正在加载…'}</main>;
   const session = snapshot.data;
-  const show = visible ?? session.panelOpen;
+  const show = visible ?? (session.panelOpen && !['model', 'timeout', 'isolation'].includes(scene ?? ''));
   const tools: ReactNode = <>
     <span className="mute small clip grow">{session.note}</span>
     <CheckBars {...session.checks}/>
@@ -24,6 +25,8 @@ export function SessionPage({ id, scene, toolbar }: { id: string; scene?: string
     {toolbar && createPortal(tools, toolbar)}
     <main className="with-aside">
       <Conversation session={session} onOpen={open}
+        notice={scene && ['model', 'timeout', 'isolation'].includes(scene) && <ErrorCard id={scene}/>}
+        readOnly={scene === 'terminal'}
         extra={item => <Resolution item={item} id={id} onLog={() => open('log')}/>}/>
       {show && <Panel session={session} scene={scene} target={target} onOpen={open} onClose={() => setVisible(false)}/>}
     </main>

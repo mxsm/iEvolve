@@ -6,6 +6,10 @@ import type { MemoryAction, MemoryData } from '../domain/memory';
 import type { ToolsAction, ToolsData } from '../domain/tools';
 import type { AccessAction, AccessData } from '../domain/access';
 
+import type { SettingsAction, SettingsData } from '../domain/settings';
+import type { SetupAction, SetupData } from '../domain/setup';
+import type { ErrorAction, ErrorData } from '../domain/errors';
+
 export type SessionView = Omit<Session, 'files' | 'output' | 'log'> & {
   files: Array<Omit<FileDiff, 'lines'> & { count: number }>;
 };
@@ -13,6 +17,9 @@ export type Page<T> = { rows: T[]; offset: number; total: number };
 type Range = { id: string; offset: number; limit: number };
 
 export interface Views {
+  settings: [args: object, data: SettingsData];
+  setup: [args: object, data: SetupData];
+  errors: [args: object, data: ErrorData];
   packs: [args: object, data: Pack[]];
   memory: [args: object, data: MemoryData];
   tools: [args: object, data: ToolsData];
@@ -33,6 +40,7 @@ export type Data<V extends View> = Views[V][1];
 export type Snapshot<T> = { seq: number; data: T };
 export type SessionEvent = { seq: number; id: string; kind: 'changed' };
 export type Action =
+  | SetupAction | SettingsAction | ErrorAction
   | MemoryAction | ToolsAction | AccessAction
   | { type: 'pack'; name: string; enabled: boolean }
   | { type: 'extra'; decision: 'keep' | 'remove' }

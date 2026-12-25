@@ -46,6 +46,7 @@ test('direct URLs support failed and empty loads and production excludes the cat
   await userEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('示例数据');
   await screen.findByRole('link', { name: '总览' });
+  await screen.findByRole('heading', { name: /件等你决定/ });
   cleanup();
   open('#/?scene=empty');
   await screen.findByText('还没有项目');

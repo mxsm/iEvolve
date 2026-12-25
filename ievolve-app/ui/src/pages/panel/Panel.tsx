@@ -3,6 +3,7 @@ import { useBackend, useView } from '../../backend/context';
 import type { SessionView } from '../../backend/contract';
 import { Button, CheckBars, Icon, IconButton, Mark } from '../../components/ui';
 import type { PanelTab } from '../../domain/types';
+import { ErrorCard } from '../../components/ErrorCard';
 import { Changes } from './Changes';
 import './panel.css';
 
@@ -48,7 +49,7 @@ export function Panel({ session, scene, target, onOpen, onClose }: Props) {
       {active === 'diff' && <Changes session={session} scene={scene} target={target}/>}
       {active === 'term' && <Terminal session={session} scene={scene}/>}
       {active === 'check' && <Checks session={session}/>}
-      {active === 'preview' && <Preview session={session}/>}
+      {active === 'preview' && (scene === 'preview' ? <div className="panel-content scroll"><ErrorCard id="preview"/></div> : <Preview session={session}/>)}
       {active === 'log' && <Log session={session} scene={scene}/>}
     </div>
   </aside>;

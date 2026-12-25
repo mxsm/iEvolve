@@ -36,6 +36,15 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .bars .passed { height: 15px; background: var(--ok); }
 .bars .checking { height: 11px; background: var(--run); }
 .win-controls button:focus-visible { outline-offset: -3px; }
+.setup-window { height: 100%; }
+.setup-window .titlebar .logo { margin-right: auto; }
+:root[data-size=small] { --text-size: 13px; --small-size: 12px; --heading-size: 23px; }
+:root[data-size=large] { --text-size: 16px; --small-size: 14px; --heading-size: 29px; }
+:root[data-size] body { font-size: var(--text-size, 14px); }
+:root[data-size] .small { font-size: var(--small-size, 13px); }
+:root[data-size] :is(.page-head h1, .h1) { font-size: var(--heading-size, 26px); }
+:root[data-size] :is(.home-box, .chat-box) textarea { font-size: calc(var(--text-size, 14px) + 2px); }
+:root[data-size] .h2 { font-size: calc(var(--text-size, 14px) + 3px); }
 .app { display: flex; height: 100%; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .titlebar { flex: none; display: flex; align-items: center; gap: 9px; height: 52px; padding-left: 32px; border-bottom: 1px solid var(--line); user-select: none; }

@@ -56,9 +56,9 @@ function Summary({ data }: { data: Preflight }) {
   </div>;
 }
 
-type Props = { project: string; projects: Project[]; scene?: string };
+type Props = { readOnly?: boolean; project: string; projects: Project[]; scene?: string };
 
-export function Home({ project, projects, scene }: Props) {
+export function Home({ readOnly, project, projects, scene }: Props) {
   const backend = useBackend();
   const [draft, setDraft] = useState<string>();
   const [expanded, setExpanded] = useState(scene === 'confirm');
@@ -113,11 +113,13 @@ export function Home({ project, projects, scene }: Props) {
         <div className="home-tools">
           <IconButton icon="plus" label="插入示例任务" disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>
+          {readOnly ? <span className="actions small"><Icon name="lock"/>原生内核 · 只读</span> : <>
           <ChoiceMenu label="执行器" options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
               {executors.find(item => item.key === who)?.name}</>}/>
           <ChoiceMenu label="授权方式" options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{modes.find(item => item.key === mode)?.name}</>}/>
+          </>}
           <span className="grow"/>
           <IconButton icon="task" label="查看完成标准" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
           <button className="send" aria-label="发送任务" disabled={!text.trim() || busy || !!error} onClick={send}>
