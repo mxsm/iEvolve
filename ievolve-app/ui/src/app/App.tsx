@@ -7,6 +7,9 @@ import { Home } from '../pages/home/Home';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
+const Overview = lazy(() => import('../pages/monitor/Overview').then(m => ({ default: m.Overview })));
+const Compare = lazy(() => import('../pages/monitor/Compare').then(m => ({ default: m.Compare })));
+const Delivery = lazy(() => import('../pages/monitor/Delivery').then(m => ({ default: m.Delivery })));
 const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 
 export function App() {
@@ -47,6 +50,9 @@ export function App() {
           {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{error ? '重试' : '返回示例'}</Button>}
         </main> :
         route.path === '/' && project ? <Home key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
+        route.section === 'monitor' ? <Suspense fallback={<main className="state-page">正在加载…</main>}>
+          {route.path === '/monitor' ? <Overview/> : route.path === '/monitor/compare' ? <Compare/> : <Delivery/>}
+        </Suspense> :
         route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar}/> :
         <main className="state-page"><Atom size={140}/><h1 className="h1">{heading}</h1><p>页面正在制作</p></main>}
     </div>

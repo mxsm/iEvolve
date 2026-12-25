@@ -2,6 +2,7 @@ import type { Preflight, Project, Session, SessionItem, Status } from '../../dom
 import type { Action, Args, Backend, Data, Result, SessionEvent, Snapshot, View } from '../contract';
 import { PREFLIGHT, PROJECTS, SESSIONS } from './sessions';
 import { Changes, checkRange, isLarge, largeCount, resolveRun, unsafeText } from './panel';
+import { comparison, delivery, overview } from './monitor';
 
 function preflight({ text, project = 'shop-core' }: Args<'home'>): Preflight {
   const task = text?.trim() || PREFLIGHT.sample;
@@ -49,6 +50,8 @@ export class SampleBackend implements Backend {
   private timers = new Map<string, ReturnType<typeof setInterval>>();
   private nextTask = 1;
   private changes = new Changes();
+  private selected?: string;
+  private decision?: Data<'delivery'>['decision'];
 
   private session(id: string) {
     const session = this.sessions.get(id);
@@ -57,6 +60,9 @@ export class SampleBackend implements Backend {
   }
 
   private readers: { [V in View]: (args: Args<V>) => Data<V> } = {
+    overview: () => overview(this.projects, this.sessions),
+    delivery: () => delivery(this.session('order'), this.decision),
+    compare: () => ({ ...comparison, selected: this.selected }),
     home: preflight,
     projects: ({ scene }) => scene === 'empty' ? [] : this.projects,
     session: ({ id, scene }) => summary(this.session(id), scene),
@@ -99,7 +105,12 @@ export class SampleBackend implements Backend {
     history.push(event);
     this.events.set(id, history);
     this.followers.forEach(receive => receive(event));
-    this.listeners.forEach(refresh => refresh('projects'));
+    this.listeners.forEach(refresh => {
+      refresh('projects');
+      refresh('overview');
+      if (id === 'order') refresh('delivery');
+      if (id === 'recon') refresh('compare');
+    });
   }
 
   private status(session: Session, status: Status) {
@@ -163,6 +174,21 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'extra') {
+      this.decision = action.decision;
+      this.listeners.forEach(refresh => refresh('delivery'));
+      return { kind: 'done' };
+    }
+    if (action.type === 'choose') {
+      const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === 'recon');
+      if (this.selected || !entry) return { kind: 'stale' };
+      if (!comparison.candidates.some(c => c.who === action.who)) return { kind: 'refused', reason: '找不到这个结果' };
+      this.selected = action.who;
+      entry.status = 'done';
+      entry.when = '刚刚';
+      this.changed(entry.id);
+      return { kind: 'done' };
+    }
     if (action.type === 'start') return this.start(action);
     const session = this.sessions.get(action.id);
     if (!session) return { kind: 'refused', reason: '找不到这个会话' };

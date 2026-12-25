@@ -1,0 +1,63 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { BackendContext } from '../../backend/context';
+import { SampleBackend } from '../../backend/mock/sample';
+import { Delivery } from './Delivery';
+
+afterEach(cleanup);
+
+function setup(backend = new SampleBackend()) {
+  render(<BackendContext value={backend}><Delivery/></BackendContext>);
+  return { backend, user: userEvent.setup() };
+}
+
+test('each criterion owns its evidence and inspectable files', async () => {
+  const { backend, user } = setup();
+  const { data } = await backend.load('delivery', {});
+  await screen.findByRole('heading', { name: data.name });
+  expect(data.items.length).toBeGreaterThan(0);
+  for (const item of data.items) {
+    const section = within(screen.getByRole('region', { name: item.name }));
+    expect(item.proof.length).toBeGreaterThan(0);
+    for (const proof of item.proof) {
+      expect(section.getByText(proof.title)).toBeTruthy();
+      expect(section.getByText(proof.text)).toBeTruthy();
+    }
+    const files = section.queryAllByRole('button');
+    expect(files).toHaveLength(item.files.length);
+    for (const [i, file] of item.files.entries()) {
+      const button = files[i]!;
+      expect(button.textContent).toContain(file.dir + file.name);
+      await user.click(button);
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(button.parentElement?.textContent).toContain(file.lines[0]?.text);
+    }
+    expect(section.queryByText(data.extra.name)).toBeNull();
+  }
+});
+
+test('the separate change can be kept or removed by keyboard and the decision survives remount', async () => {
+  const { backend, user } = setup();
+  const extra = within(await screen.findByRole('complementary', { name: '未对应完成标准的改动' }));
+  expect(extra.getByText('log.rs')).toBeTruthy();
+  extra.getByRole('button', { name: '保留改动' }).focus();
+  await user.keyboard('{Enter}');
+  await extra.findByText('已保留这项改动。');
+  await user.tab();
+  await user.keyboard(' ');
+  await extra.findByText('已移除这项改动。');
+  cleanup();
+  setup(backend);
+  await screen.findByText('已移除这项改动。');
+  expect(screen.getByRole('button', { name: '移除改动' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test('a refused change cannot be marked as kept', async () => {
+  const { backend, user } = setup();
+  vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'refused', reason: '已锁定' });
+  const keep = await screen.findByRole('button', { name: '保留改动' });
+  await user.click(keep);
+  await screen.findByText('已锁定');
+  expect(keep.getAttribute('aria-pressed')).toBe('false');
+});
