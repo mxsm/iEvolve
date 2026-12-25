@@ -17,6 +17,7 @@ target/
 # Desktop app frontend
 node_modules/
 dist/
+ievolve-app/ui/test-results/
 
 # Local configuration and secrets
 .env

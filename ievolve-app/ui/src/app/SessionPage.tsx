@@ -24,6 +24,7 @@ export function SessionPage({ id, scene, toolbar }: { id: string; scene?: string
   return <>
     {toolbar && createPortal(tools, toolbar)}
     <main className="with-aside">
+      <h1 className="sr">{session.name}</h1>
       <Conversation session={session} onOpen={open}
         notice={scene && ['model', 'timeout', 'isolation'].includes(scene) && <ErrorCard id={scene}/>}
         readOnly={scene === 'terminal'}

@@ -17,7 +17,7 @@ function show(Page: typeof Access, scene?: string) {
 
 test('connections expose destinations, counts, blocked hosts and the pending session by keyboard', async () => {
   const { user } = show(Access);
-  const row = await screen.findByRole('button', { name: /Codex，OpenAI，api\.openai\.com，1,284 次/ });
+  const row = await screen.findByRole('button', { name: /^Codex\s*OpenAI\s*api\.openai\.com\s*1,284 次\s*已允许$/ });
   row.focus();
   await user.keyboard('{Enter}');
   expect(screen.getByRole('status').textContent).toContain('读到的代码');

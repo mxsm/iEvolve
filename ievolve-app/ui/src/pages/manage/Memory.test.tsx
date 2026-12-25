@@ -52,7 +52,7 @@ test('the waterline supports keyboard exploration and switches projects without 
   expect(points[1]?.getAttribute('aria-label')).toContain('金额一律用整数分');
   await user.keyboard('{End}');
   expect(document.activeElement).toBe(points[167]);
-  await user.click(screen.getByRole('button', { name: '记忆项目' }));
+  await user.click(screen.getByRole('button', { name: '记忆项目，shop-core' }));
   await user.keyboard('{ArrowDown}{Enter}');
   await screen.findByRole('heading', { name: '对账单导出的列和页面一致' });
   expect((await backend.load('memory', {})).data.records).toHaveLength(1);

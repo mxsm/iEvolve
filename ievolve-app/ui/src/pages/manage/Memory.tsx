@@ -59,7 +59,7 @@ function Waterline({ records, item, select }: MapProps) {
           const y = (r.pinned && r.depth ? 4 + r.y % 23 : r.y) + '%';
           const description = depth ? '水下第 ' + depth + ' 层' : '水面以上';
           return <g key={r.id} role="radio" tabIndex={active ? 0 : -1} aria-checked={active}
-            aria-label={r.topic + '，' + r.text + '，' + description + (r.pinned ? '，已置顶' : '')}
+            aria-label={[r.label, r.topic, r.text, description, r.pinned && '已置顶'].filter(Boolean).join('，')}
             onClick={() => select(r.id)} onKeyDown={e => navigate(e, i)}>
             <title>{r.text}</title>
             <circle cx={x} cy={y} r="10" fill="transparent"/>
@@ -110,7 +110,7 @@ function Detail({ item, project, change }: { item: MemoryRecord; project: string
     <section><h3 className="label">用之前先看</h3><div className="actions"><Mark kind="ok" size={15}/>{item.verify}</div></section>
     <p className="small mute"><Icon name={item.external ? 'globe' : 'lock'} size={16}/>{item.external ? '能发给外部模型，是你打开的' : '只留在本机'}</p>
     {mode === 'read' ? <div className="actions">
-      <Button aria-label="编辑记忆" onClick={() => set('edit')}>改一下</Button>
+      <Button onClick={() => set('edit')}>编辑记忆</Button>
       <Button onClick={() => set('pin')}>{pin}</Button>
       <Button variant="danger" onClick={() => set('delete')}>删干净</Button>
     </div> : <section className="memory-confirm">
@@ -160,7 +160,7 @@ function ProjectMemories({ data }: { data: MemoryData }) {
       <header className="page-head">
         <h1>{drafts.length ? '昨晚整理出 ' + drafts.length + ' 条' : '项目记忆'}</h1>
         {drafts.length > 0 && <p className="small">你点头才算数，30 天没处理就作废</p>}
-        <ChoiceMenu label="记忆项目" options={projects.map(key => ({ key, name: key }))} value={project} placement="down" align="right"
+        <ChoiceMenu label={'记忆项目，' + project} options={projects.map(key => ({ key, name: key }))} value={project} placement="down" align="right"
           onChange={name => change({ type: 'memory', op: 'project', project: name }, '')}/>
         {drafts.length > 0 && <Button onClick={() => confirm(!dismiss)}><Icon name="undo" size={16}/>这批都不要</Button>}
       </header>

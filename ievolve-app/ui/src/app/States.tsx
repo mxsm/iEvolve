@@ -16,11 +16,13 @@ const screens: Array<[Path, string, string?]> = [
   ['/', '加载缓慢', 'slow'], ['/', '加载失败', 'failed'], ['/', '没有数据', 'empty'],
 ];
 
-export default function States() {
+export default function States({ errorsOnly = false }: { errorsOnly?: boolean }) {
+  if (errorsOnly) return <main className="error-sheet scroll"><ErrorGallery/></main>;
   return <main className="page scroll">
     <h1 className="h1">界面状态</h1>
     <div className="actions">{screens.map(([path, title, scene]) =>
       <a className="btn" key={title} href={href(path, scene ? { scene } : {})}>{title}</a>)}</div>
+    <a href="#/dev/states?scene=errors">查看所有出错卡片</a>
     <h2 className="h2">独立窗口</h2>
     <div className="actions">
       <a className="btn" href="approval.html">审批窗</a>

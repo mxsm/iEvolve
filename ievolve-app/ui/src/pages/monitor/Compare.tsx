@@ -36,7 +36,7 @@ function Option({ candidate, comparison, busy, choose }: {
     </div>
     <p>{candidate.tradeoff}</p>
     {extra && <p className="actions small c-bad"><Mark kind="bad"/>{extra}</p>}
-    <pre className="scroll" tabIndex={0} aria-label={who + ' 的关键改动'}><code>{candidate.code}</code></pre>
+    <pre className="scroll" role="region" tabIndex={0} aria-label={who + ' 的关键改动'}><code>{candidate.code}</code></pre>
     <p className="small mute">{candidate.changed} · {candidate.cost}</p>
     <Button variant={chosen ? 'primary' : 'plain'} disabled={busy || !!comparison.selected} onClick={choose}>
       {chosen && <Icon name="check" size={16}/>}{chosen ? '已选 ' : '选用 '}{who}

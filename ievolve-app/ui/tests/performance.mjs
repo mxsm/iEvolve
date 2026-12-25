@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+
+const transitions = [
+  ['/session/order', '.diff-line'],
+  ['/session/tokio', '.approval-card'],
+  ['/session/export', '.preview-sheet'],
+  ['/session/pay', '.resolution.bad'],
+  ['/session/flag', '.recovery-steps'],
+  ['/monitor', '.overview h1'],
+  ['/monitor/delivery', '.delivery h1'],
+  ['/monitor/compare', '.comparison h1'],
+  ['/manage/memory', '.memory-page h1'],
+  ['/manage/packs', '.packs h1'],
+  ['/manage/executors', '.tools-page h1'],
+  ['/manage/skills', '.skill-page h1'],
+  ['/manage/mcp', '.tools-page h1'],
+  ['/manage/access', '.access-page h1'],
+  ['/settings/model', '.settings-page h1'],
+  ['/setup', '.setup h1'],
+  ['/', '.home-shortcuts'],
+];
+
+// Measure inside the webview so a slow automation round trip cannot inflate a switch.
+async function switchPage(page, [hash, marker]) {
+  return page.evaluate(async ({ hash, marker }) => {
+    const start = performance.now();
+    location.hash = hash;
+    do {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (document.querySelector(marker)?.getClientRects().length) return performance.now() - start;
+    } while (performance.now() - start < 3000);
+    throw new Error('No visible content for ' + hash);
+  }, { hash, marker });
+}
+
+async function scroll(page, scene, selector, count) {
+  await switchPage(page, ['/session/order?scene=' + scene, selector]);
+  const sample = await page.locator(selector).evaluate(async node => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await document.fonts.ready;
+    await frame();
+    await frame();
+    const intervals = [];
+    const tasks = [];
+    const observer = new PerformanceObserver(list => tasks.push(...list.getEntries().map(e => e.duration)));
+    observer.observe({ type: 'longtask' });
+    const extent = node.scrollHeight - node.clientHeight;
+    let last = await frame();
+    for (let i = 0; i <= 160; i++) {
+      node.scrollTop = extent * i / 160;
+      const now = await frame();
+      intervals.push(now - last);
+      last = now;
+    }
+    await frame();
+    await frame();
+    observer.disconnect();
+    return {
+      extent, max: Math.max(...intervals), p95: intervals.toSorted((a, b) => a - b)[152], tasks,
+      tail: node.innerText.slice(-80), rows: node.querySelectorAll('.diff-line,.chat-entry').length,
+    };
+  });
+  assert.ok(sample.extent > 0 && sample.tail.includes(String(count)), scene + ' did not reach the end');
+  assert.ok(sample.rows > 0 && sample.rows < 100, 'Expected a virtualized list');
+  console.log(scene, count, 'rows, p95', sample.p95.toFixed(1), 'ms, long tasks', sample.tasks);
+  report(scene + ' worst frame', sample.max, 50);
+}
+
+// Hardware-dependent budgets are reported separately from functional assertions.
+function report(name, duration, budget) {
+  console.log(name, duration.toFixed(1), 'ms /', budget, 'ms', duration <= budget ? 'within target' : 'OVER TARGET');
+}
+
+export async function measure(page, readyMs) {
+  report('Process start to home with fonts (including debugger attachment)', readyMs, 1500);
+  for (const route of transitions) {
+    report(route[0], await switchPage(page, route), 100);
+  }
+  await scroll(page, 'large', '.big-diff', 5000);
+  await switchPage(page, ['/', '.home-shortcuts']);
+  await scroll(page, 'long', '.chat-log', 1000);
+  await switchPage(page, ['/', '.home-shortcuts']);
+}

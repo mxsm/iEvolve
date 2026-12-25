@@ -48,17 +48,20 @@ export function ErrorCard({ id, compact }: { id: string; compact?: boolean }) {
   const { snapshot, error } = useView('errors', {});
   const notice = snapshot?.data.find(item => item.id === id);
   if (error) return <p role="alert">{error}</p>;
-  return notice ? <Notice key={id} notice={notice} compact={compact}/> : null;
+  if (!notice) return null;
+  const card = <Notice key={id} notice={notice} compact={compact}/>;
+  return compact ? <section aria-label="会话和存储提醒">{card}</section> : card;
 }
 
 export function ErrorGallery() {
   const { snapshot, error } = useView('errors', {});
   if (!snapshot) return <p>{error || '正在加载…'}</p>;
   return <section className="error-gallery">
-    <h2 className="h1">怎么了，现在怎样，你能怎么办</h2>
+    <h1 className="h1">怎么了，现在怎样，你能怎么办</h1>
+    <p className="mute">每张出错卡都按这个顺序说完，左上角标出它出现在哪</p>
     <div className="error-grid">{snapshot.data.map(notice =>
       <section key={notice.id}>
-        <h3 className="mute small"><Icon name={notice.id === 'preview' ? 'panel' : 'side'}/>{notice.place}</h3>
+        <p className="mute small"><span className="error-location" data-place={notice.id} aria-hidden="true"/>{notice.place}</p>
         <Notice notice={notice}/>
       </section>)}</div>
   </section>;
