@@ -6,14 +6,24 @@ import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BackendContext } from './backend/context';
 import { SampleBackend } from './backend/mock/sample';
+import { serveWindows } from './backend/windows';
 import { App } from './app/App';
-import { uiReady } from './platform/shell';
+import { inShell, uiReady } from './platform/shell';
 
 /** Reports to the shell after the first page has been painted. */
 function Root() {
   useEffect(() => {
-    // A hidden window may never run requestAnimationFrame, so wait for the fonts instead.
-    void document.fonts.ready.then(uiReady);
+    // Hidden WebViews can suspend animation frames. Wait for real content and fonts instead.
+    const observer = new MutationObserver(report);
+    let active = true;
+    function report() {
+      if (!document.querySelector('main:not(.state-page)')) return;
+      observer.disconnect();
+      void document.fonts.ready.then(() => { if (active) void uiReady(); });
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    report();
+    return () => { active = false; observer.disconnect(); };
   }, []);
   return <App />;
 }
@@ -22,5 +32,9 @@ function Root() {
 if (import.meta.env.PROD) window.addEventListener('contextmenu', (event) => event.preventDefault());
 
 const backend = new SampleBackend();
+if (inShell()) {
+  const disconnect = serveWindows(backend, path => { location.hash = path; });
+  import.meta.hot?.dispose(disconnect);
+}
 const root = document.getElementById('root');
 if (root) createRoot(root).render(<StrictMode><BackendContext value={backend}><Root /></BackendContext></StrictMode>);

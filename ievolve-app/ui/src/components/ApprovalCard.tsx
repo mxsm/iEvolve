@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useBackend } from '../backend/context';
 import type { ApprovalRequest } from '../domain/types';
+import { inShell, showApproval } from '../platform/shell';
 import { Button, Mark } from './ui';
 import './approval.css';
 
@@ -59,6 +60,7 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
         onKeyDown={e => { if (e.key === 'Enter' && !e.ctrlKey) e.preventDefault(); }}
         onClick={() => void answer(true)}>允许一次 <span className="small">Ctrl + Enter</span></Button>
       <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>拒绝 <span className="small">Esc</span></Button>
+      {!onAnswered && inShell() && <Button onClick={showApproval}>单独审批</Button>}
       <span role="status">{notice}</span>
     </div>
   </section>;

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 
-const defaults = { size: 'normal', calm: false } as const;
-export type Preferences = { size: 'small' | 'normal' | 'large'; calm: boolean };
+const defaults = { size: 'normal', calm: false, startup: true } as const;
+export type Preferences = { size: 'small' | 'normal' | 'large'; calm: boolean; startup: boolean };
 const key = 'appearance';
 
 function subscribe(update: () => void) {
@@ -21,6 +21,7 @@ export function usePreferences() {
     prefs = {
       size: value.size === 'small' || value.size === 'large' ? value.size : 'normal',
       calm: value.calm === true,
+      startup: value.startup !== false,
     };
   } catch { /* Fall back to defaults for an unreadable preference. */ }
   const { size, calm } = prefs;

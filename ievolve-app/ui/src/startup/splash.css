@@ -1,0 +1,2 @@
+body { margin: 0; overflow: hidden; background: var(--nav); user-select: none; }
+video, img { width: 100vw; height: 100vh; object-fit: contain; pointer-events: none; }

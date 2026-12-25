@@ -29,11 +29,62 @@
         "decorations": false,
         "visible": false,
         "backgroundColor": "#191a1d"
+      },
+      {
+        "label": "splash",
+        "url": "splash.html",
+        "create": false,
+        "title": "iEvolve Startup",
+        "width": 960,
+        "height": 540,
+        "center": true,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#08090d"
+      },
+      {
+        "label": "approval",
+        "url": "approval.html",
+        "create": false,
+        "title": "iEvolve Approval",
+        "width": 640,
+        "height": 620,
+        "center": true,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "visible": false,
+        "backgroundColor": "#191a1d"
+      },
+      {
+        "label": "tray",
+        "url": "tray.html",
+        "create": false,
+        "title": "iEvolve Tray",
+        "width": 400,
+        "height": 620,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#191a1d"
       }
     ],
     "security": {
       "capabilities": [
-        "main"
+        "main",
+        "splash",
+        "approval",
+        "tray"
       ],
       "csp": {
         "default-src": "'none'",

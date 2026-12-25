@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "splash",
+  "description": "Display this animation and report completion",
+  "windows": ["splash"],
+  "permissions": ["allow-show-splash", "allow-splash-finished"]
+}
