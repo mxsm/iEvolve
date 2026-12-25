@@ -28,6 +28,8 @@ export const Reply = memo(function Reply({ text }: { text: string }) {
 type Props = {
   session: SessionView;
   onOpen?: (target: string) => void;
+  notice?: ReactNode;
+  readOnly?: boolean;
   extra?: (item: SessionItem) => ReactNode;
 };
 
@@ -51,7 +53,7 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
   </div>;
 }
 
-export function Conversation({ session, onOpen, extra }: Props) {
+export function Conversation({ session, onOpen, extra, notice, readOnly }: Props) {
   const backend = useBackend();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -70,7 +72,7 @@ export function Conversation({ session, onOpen, extra }: Props) {
     estimateSize: index => items[index]?.kind === 'user' ? 45 : 25,
     gap: 14, overscan: 8,
   });
-  const active = running && !awaiting;
+  const active = running && !awaiting && !readOnly;
 
   useLayoutEffect(() => {
     const el = list.current;
@@ -159,9 +161,9 @@ export function Conversation({ session, onOpen, extra }: Props) {
         </div>)}
       </div> : <div className="chat-content">{items.map((item, index) => (
         <div className={'chat-entry entry-' + item.kind} key={index}>{renderItem(item, index)}</div>
-      ))}</div>}
+      ))}{notice}</div>}
     </div>
-    <div className="chat-bottom">
+    {!readOnly && <div className="chat-bottom">
       {error && <p role="alert" className="c-bad small">{error}</p>}
       {queued && <div className="chat-queue small">
         <span className="mute">做完后</span><span className="grow scroll">{queued}</span>
@@ -195,6 +197,6 @@ export function Conversation({ session, onOpen, extra }: Props) {
         <span id="chat-help">{awaiting ? '等待你决定' : active ? '回车插话，Tab 排到做完后，Esc 停下' : '回车发送，Shift + 回车换行'}</span>
         <span>{session.usage}</span>
       </div>
-    </div>
+    </div>}
   </section>;
 }

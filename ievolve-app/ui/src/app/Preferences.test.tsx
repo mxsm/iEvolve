@@ -1,0 +1,43 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { BackendContext } from '../backend/context';
+import { SampleBackend } from '../backend/mock/sample';
+import { App } from './App';
+
+beforeEach(() => vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false })));
+afterEach(() => {
+  cleanup();
+  history.replaceState(null, '', '/');
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+test('appearance settings take effect globally, persist and can be reversed', async () => {
+  const user = userEvent.setup();
+  history.replaceState(null, '', '#/settings/appearance');
+  const mount = () => render(<BackendContext value={new SampleBackend()}><App/></BackendContext>);
+  mount();
+  await user.click(await screen.findByRole('button', { name: '深色' }));
+  await user.click(screen.getByRole('button', { name: '大' }));
+  await user.click(screen.getByRole('switch', { name: '减少动画' }));
+  expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', calm: 'true', size: 'large' });
+  cleanup();
+  mount();
+  const motion = await screen.findByRole('switch', { name: '减少动画' });
+  expect(motion.getAttribute('aria-checked')).toBe('true');
+  await user.click(motion);
+  expect(document.documentElement.dataset.calm).toBe('false');
+});
+
+test('read-only choice survives navigation and disallows simulated writes', async () => {
+  history.replaceState(null, '', '#/setup?scene=sandbox');
+  const backend = new SampleBackend();
+  render(<BackendContext value={backend}><App/></BackendContext>);
+  await userEvent.click(await screen.findByText('先这样用'));
+  await screen.findByText('只读模式');
+  await userEvent.click(screen.getByRole('link', { name: '设置' }));
+  await waitFor(() => expect(location.hash).toBe('#/settings/general'));
+  expect(screen.getByText('只读模式')).toBeTruthy();
+  expect((await backend.act({ type: 'resolve', id: 'pay', choice: 0 })).kind).toBe('refused');
+});

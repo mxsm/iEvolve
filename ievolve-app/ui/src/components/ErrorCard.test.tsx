@@ -1,0 +1,42 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { BackendContext } from '../backend/context';
+import { SampleBackend } from '../backend/mock/sample';
+import { ErrorCard, ErrorGallery } from './ErrorCard';
+
+afterEach(cleanup);
+
+test('every error explains what happened and what remains, and each action reports its own result', async () => {
+  const backend = new SampleBackend();
+  const user = userEvent.setup();
+  const { data } = await backend.load('errors', {});
+  expect(data.map(n => n.id)).toEqual(['model', 'timeout', 'isolation', 'terminal', 'conflict', 'preview', 'signature', 'disk']);
+  render(<BackendContext value={backend}><ErrorGallery/></BackendContext>);
+  expect(await screen.findAllByRole('article')).toHaveLength(8);
+  for (const notice of data) {
+    const card = within(screen.getByRole('article', { name: notice.title }));
+    expect(card.getByText(notice.what)).toBeTruthy();
+    expect(card.getByText(notice.now)).toBeTruthy();
+    expect(card.getAllByRole('button')).toHaveLength(notice.actions.length);
+    for (const action of notice.actions) {
+      card.getByRole('button', { name: action.label }).focus();
+      await user.keyboard('{Enter}');
+      await card.findByText('示例结果：' + action.result);
+    }
+  }
+  expect((await new SampleBackend().load('errors', {})).data.every(n => !n.result)).toBe(true);
+  expect((await backend.act({ type: 'error', id: 'disk', index: 99 })).kind).toBe('stale');
+});
+
+test('a compact card retains all information and never reports success for a refused action', async () => {
+  const backend = new SampleBackend();
+  vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'refused', reason: '示例操作被拒绝' });
+  render(<BackendContext value={backend}><ErrorCard id="disk" compact/></BackendContext>);
+  const banner = within(await screen.findByRole('article', { name: /D 盘/ }));
+  expect(banner.getByText(/再拍快照/)).toBeTruthy();
+  expect(banner.getByText(/3 个任务停在原地/)).toBeTruthy();
+  await userEvent.click(banner.getByRole('button'));
+  await banner.findByText('示例操作被拒绝');
+  expect(banner.queryByText(/示例结果/)).toBeNull();
+});

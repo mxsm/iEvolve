@@ -30,9 +30,9 @@ function ProjectList({ project, route }: { project: Project; route: Route }) {
   </>;
 }
 
-type Props = { projects: Project[]; route: Route; theme: Theme; collapse: () => void };
+type Props = { readOnly?: boolean; projects: Project[]; route: Route; theme: Theme; collapse: () => void };
 
-export function Sidebar({ projects, route, theme, collapse }: Props) {
+export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -93,7 +93,7 @@ export function Sidebar({ projects, route, theme, collapse }: Props) {
       </>}
     </div>
     <div className="side-foot">
-      <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">本地沙箱</span><span className="c-ok">已启用</span></a>
+      <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">本地沙箱</span>{readOnly ? <span className="c-sun">仅查看</span> : <span className="c-ok">已启用</span>}</a>
       <div className="bottom">
         <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>设置</a>
         <ChoiceMenu className="icon-btn" label="切换主题" value={theme} options={themes}

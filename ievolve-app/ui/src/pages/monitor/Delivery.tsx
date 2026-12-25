@@ -90,11 +90,12 @@ function ExtraChange({ extra, decision }: Pick<Report, 'extra' | 'decision'>) {
   </aside>;
 }
 
-export function Delivery() {
+export function Delivery({ notice }: { notice?: import('react').ReactNode }) {
   const { snapshot, error } = useView('delivery', {});
   if (!snapshot) return <main className="state-page" role="status">{error || '正在加载交付记录…'}</main>;
   const { name, summary, minutes, items, extra, decision } = snapshot.data;
   return <main className="delivery page scroll">
+    {notice}
     <header className="page-head">
       <h1>{name}</h1>
       <p>{summary}</p>
