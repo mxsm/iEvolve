@@ -1,0 +1,138 @@
+.access-page, .skill-page { width: 100%; max-width: 1664px; margin-inline: auto; }
+.access-page > *, .skill-page .page > *, .skill-detail > * { flex: none; }
+.access-policies, .access-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.access-policies button { padding: 12px 16px; border: 2px solid var(--line); border-radius: 12px; }
+.access-policies button:hover { background: var(--hover); }
+.access-policies [aria-pressed="true"] { border-color: var(--sun); background: var(--sunwash); }
+.access-policies b { display: block; margin-bottom: 3px; }
+.access-confirm { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.access-map {
+  --operation: 72px;
+  --source: 106px;
+  --volume: 94px;
+  --axis: var(--source) minmax(0, 1fr) minmax(0, 1fr) var(--volume);
+  padding: 18px 20px;
+}
+.access-axis, .access-flow { display: grid; grid-template-columns: var(--axis); align-items: center; }
+.access-axis { margin: 0 var(--operation) 6px 0; }
+.access-axis > :first-child { grid-column: span 2; }
+.access-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--operation);
+  justify-items: end;
+  align-items: center;
+}
+.access-flow { width: 100%; overflow-wrap: anywhere; }
+.access-flow:hover, .access-flow[aria-expanded="true"] { background: var(--hover); }
+.access-flow:focus-visible { outline-offset: -1px; }
+.access-source {
+  padding-left: 16px;
+  font-weight: 600;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  background: var(--okwash);
+}
+.access-wire { display: flex; min-width: 0; align-items: center; position: relative; min-height: 50px; align-self: stretch; margin-right: 12px; }
+.access-wire::before {
+  content: '';
+  position: absolute;
+  inset: 0 30% 0 0;
+  background: var(--okwash);
+  border-right: 8px solid var(--ok);
+}
+.access-wire svg:not(.mark) { position: relative; width: 100%; min-width: 0; height: 20px; }
+.access-wire .mark { position: absolute; left: 70%; transform: translateX(-50%); background: var(--panel); border-radius: 50%; }
+.access-flow[data-state="pending"] .access-wire { color: var(--sun); }
+.access-flow[data-state="blocked"] .access-wire { color: var(--bad); }
+.access-destination { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 4px 8px 4px 0; }
+.access-destination > span:first-child { font-weight: 600; }
+.access-note { grid-column: 1 / -1; width: 100%; padding: 10px 16px; background: var(--bg); line-height: 24px; }
+.access-map figcaption, .access-rules { margin-top: 14px; }
+.access-rules h3 { font-weight: 700; }
+.access-rules p { padding: 6px 0 0 24px; }
+.skill-page .page-head { align-items: center; gap: 8px 14px; }
+.skill-shelf { padding-top: 38px; }
+.skill-books {
+  height: clamp(178px, 22vh, 240px);
+  display: flex;
+  gap: clamp(12px, 2.2vw, 36px);
+  padding: 0 18px 0 6px;
+  border-bottom: 4px solid var(--line2);
+  margin-bottom: 40px;
+}
+.skill-books > div { position: relative; display: flex; gap: 5px; }
+.skill-books > div > span { position: absolute; bottom: -32px; font-size: 13px; color: var(--mute); white-space: nowrap; }
+.skill-books .skill-directory { width: 68px; }
+.skill-books .skill-directory::before {
+  content: '';
+  width: 16px;
+  background: var(--sun);
+  border-radius: 6px 6px 0 0;
+}
+.skill-books button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 1px 6px;
+  border-radius: 7px 7px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  flex-basis: 0;
+  background: var(--raise);
+}
+.skill-books button b {
+  writing-mode: vertical-rl;
+  font: 600 13px/20px var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-books [data-origin="user"] button { background: var(--pri); color: var(--priink); }
+.skill-books [data-origin="project"] button { background: var(--bg); border: 2px solid var(--line2); border-bottom: 0; }
+.skill-books button[aria-pressed="true"] { margin-top: -26px; box-shadow: inset 0 0 0 2px var(--sun); border: 0; }
+.skill-books button:hover { outline: 1px solid var(--mute); }
+.skill-page .table { overflow-wrap: anywhere; }
+.skill-page .table button { font-weight: 600; }
+.skill-page .table button:hover, .skill-page .table button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+.skill-detail { overflow-wrap: anywhere; }
+.skill-detail h2 { margin: 12px 0; font: 600 19px/24px var(--mono); }
+.skill-detail code + p, .skill-detail .options + p { margin-top: 8px; }
+.skill-detail .options { display: grid; gap: 5px; }
+.skill-detail .option { padding: 7px 12px; }
+.skill-detail .card { padding: 15px; }
+.skill-detail .card h3 { margin-bottom: 6px; font-weight: 700; }
+.skill-detail label :is(input,textarea), .skill-detail pre {
+  display: block;
+  padding: 8px;
+  width: 100%;
+  margin-top: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.skill-detail .skill-more { margin-top: auto; }
+.skill-detail .skill-more .btn { width: 100%; margin-top: 8px; }
+@media (max-width: 1320px) {
+  .skill-page .skill-detail { flex-basis: 284px; padding: 16px; gap: 14px; }
+  .skill-page .page-head h1 { font-size: 21px; }
+  .skill-books { gap: 14px; padding-right: 4px; }
+  .skill-books .skill-directory { width: 52px; }
+  .skill-books [data-origin] { gap: 3px; }
+  .skill-books button { min-width: 37px; font-size: 11px; padding: 8px 0; }
+  .skill-books button b { font-size: 12px; }
+  .skill-page .table :is(th,td) { padding-right: 6px; font-size: 13px; }
+  .skill-page .table tr > :last-child { min-width: 62px; }
+  .access-map {
+    --source: 82px;
+    --volume: 76px;
+    --axis: var(--source) minmax(0, .75fr) minmax(0, 1.25fr) var(--volume);
+    padding: 14px;
+  }
+  .access-flow { font-size: 13px; }
+  .access-source { padding-left: 10px; }
+  .access-policies button { padding: 10px; }
+}

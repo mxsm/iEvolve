@@ -1,6 +1,11 @@
 import type { DiffLine, ExecutorId, FileDiff, GrantMode, LogLine, Preflight, Project, Session } from '../domain/types';
 import type { Comparison, Delivery, Overview } from '../domain/monitor';
 
+import type { Pack } from '../domain/packs';
+import type { MemoryAction, MemoryData } from '../domain/memory';
+import type { ToolsAction, ToolsData } from '../domain/tools';
+import type { AccessAction, AccessData } from '../domain/access';
+
 export type SessionView = Omit<Session, 'files' | 'output' | 'log'> & {
   files: Array<Omit<FileDiff, 'lines'> & { count: number }>;
 };
@@ -8,6 +13,10 @@ export type Page<T> = { rows: T[]; offset: number; total: number };
 type Range = { id: string; offset: number; limit: number };
 
 export interface Views {
+  packs: [args: object, data: Pack[]];
+  memory: [args: object, data: MemoryData];
+  tools: [args: object, data: ToolsData];
+  access: [args: object, data: AccessData];
   overview: [args: object, data: Overview];
   delivery: [args: object, data: Delivery];
   compare: [args: object, data: Comparison];
@@ -24,6 +33,8 @@ export type Data<V extends View> = Views[V][1];
 export type Snapshot<T> = { seq: number; data: T };
 export type SessionEvent = { seq: number; id: string; kind: 'changed' };
 export type Action =
+  | MemoryAction | ToolsAction | AccessAction
+  | { type: 'pack'; name: string; enabled: boolean }
   | { type: 'extra'; decision: 'keep' | 'remove' }
   | { type: 'choose'; who: string }
   | { type: 'comment'; id: string; file: number; line: number; text: string; scene?: string }

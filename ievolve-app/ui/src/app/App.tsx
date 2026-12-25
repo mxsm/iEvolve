@@ -10,6 +10,14 @@ import { useTheme } from './theme';
 const Overview = lazy(() => import('../pages/monitor/Overview').then(m => ({ default: m.Overview })));
 const Compare = lazy(() => import('../pages/monitor/Compare').then(m => ({ default: m.Compare })));
 const Delivery = lazy(() => import('../pages/monitor/Delivery').then(m => ({ default: m.Delivery })));
+const management = {
+  '/manage/memory': lazy(() => import('../pages/manage/Memory').then(m => ({ default: m.Memory }))),
+  '/manage/packs': lazy(() => import('../pages/manage/Packs').then(m => ({ default: m.Packs }))),
+  '/manage/executors': lazy(() => import('../pages/manage/Executors').then(m => ({ default: m.Executors }))),
+  '/manage/mcp': lazy(() => import('../pages/manage/Mcp').then(m => ({ default: m.Mcp }))),
+  '/manage/skills': lazy(() => import('../pages/manage/Skills').then(m => ({ default: m.Skills }))),
+  '/manage/access': lazy(() => import('../pages/manage/Access').then(m => ({ default: m.Access }))),
+};
 const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 
 export function App() {
@@ -17,7 +25,8 @@ export function App() {
   const theme = useTheme();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [collapsed, collapse] = useState(false);
-  const { snapshot, error } = useView('projects', { scene: route.scene });
+  const Management = route.section === 'manage' ? management[route.path as keyof typeof management] : undefined;
+  const { snapshot, error } = useView('projects', { scene: Management && route.scene === 'empty' ? undefined : route.scene });
   const projects = snapshot?.data ?? [];
   const project = projects.find(p => route.id ? p.sessions.some(s => s.id === route.id) : p.name === route.project) ?? projects[0];
   const session = project?.sessions.find(s => s.id === route.id);
@@ -50,6 +59,7 @@ export function App() {
           {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{error ? '重试' : '返回示例'}</Button>}
         </main> :
         route.path === '/' && project ? <Home key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
+        Management ? <Suspense fallback={<main className="state-page">正在加载…</main>}><Management scene={route.scene}/></Suspense> :
         route.section === 'monitor' ? <Suspense fallback={<main className="state-page">正在加载…</main>}>
           {route.path === '/monitor' ? <Overview/> : route.path === '/monitor/compare' ? <Compare/> : <Delivery/>}
         </Suspense> :

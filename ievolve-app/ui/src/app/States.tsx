@@ -4,6 +4,7 @@ const screens: Array<[Path, string, string?]> = [
   ['/', '首页'], ['/', '发送前确认', 'confirm'],
   ['/session/order', '开发'], ['/session/tokio', '等待审批'], ['/session/export', '网页预览'],
   ['/session/pay', '执行器中断'], ['/session/flag', '崩溃后接手'],
+  ...sections.manage.map(([path, name]): [Path, string, string] => [path, name + ' · 空', 'empty']),
   ...Object.values(sections).flat().map(([path, name]): [Path, string] => [path, name]),
   ['/setup', '首次启动'], ['/setup', '沙箱不可用', 'sandbox'],
   ['/session/order', '不可信文本', 'unsafe'], ['/session/order', '长对话', 'long'], ['/session/order', '五千行改动', 'large'],

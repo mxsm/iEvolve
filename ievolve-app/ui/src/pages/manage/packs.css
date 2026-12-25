@@ -1,0 +1,16 @@
+.packs { width: 100%; max-width: 1500px; margin-inline: auto; }
+.pack-grid { display: grid; grid-template-columns: minmax(300px, 38%) 1fr; gap: clamp(20px, 3vw, 54px); }
+.pack-grid > * { display: flex; flex-direction: column; gap: 14px; }
+.pack-entry { display: flex; align-items: center; width: 100%; gap: 12px; padding: 15px; border: 2px solid var(--line); border-radius: 12px; }
+.pack-entry:hover { background: var(--hover); }
+.pack-entry[aria-pressed=true] { border-color: var(--sun); background: var(--sunwash); }
+.pack-entry .grow span { display: block; margin-top: 4px; }
+.pack-grid section > h2 { margin-top: 14px; }
+.pack-trials { padding: 20px 24px 12px; }
+.pack-score { padding: 16px 0; gap: 18px; }
+.pack-score b { font: 500 30px/40px var(--disp); }
+@media (max-width: 1160px) {
+  .pack-entry { gap: 7px; padding: 10px; }
+  .pack-trials { padding: 14px; }
+  .pack-score b { font-size: 23px; }
+}

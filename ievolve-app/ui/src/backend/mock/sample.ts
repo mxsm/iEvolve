@@ -4,7 +4,12 @@ import { PREFLIGHT, PROJECTS, SESSIONS } from './sessions';
 import { Changes, checkRange, isLarge, largeCount, resolveRun, unsafeText } from './panel';
 import { comparison, delivery, overview } from './monitor';
 
-function preflight({ text, project = 'shop-core' }: Args<'home'>): Preflight {
+import { packs } from './packs';
+import { MemoryStore } from './memory';
+import { ToolsStore } from './tools';
+import { AccessStore } from './access';
+
+function initialCriteria({ text, project = 'shop-core' }: Args<'home'>): Preflight {
   const task = text?.trim() || PREFLIGHT.sample;
   if (task === PREFLIGHT.sample && project === 'shop-core') return PREFLIGHT;
   return {
@@ -42,6 +47,33 @@ function summary({ files, output: _output, log: _log, ...session }: Session, sce
 
 /** Every instance owns its data. Only UI preferences survive an application restart. */
 export class SampleBackend implements Backend {
+  private packs = structuredClone(packs);
+  private memory = new MemoryStore();
+  private tools = new ToolsStore();
+  private access = new AccessStore();
+
+  private preflight(args: Args<'home'>): Preflight {
+    const base = initialCriteria(args);
+    const project = args.project ?? 'shop-core';
+    const records = this.memory.read(false, project).records;
+    const sample = !args.text || args.text === PREFLIGHT.sample;
+    const carried: Preflight['carried'] = [];
+    for (const record of records) {
+      const index = ['m-142', 'm-143', 'm-144'].indexOf(record.id);
+      if (!record.pinned && !(sample && (index === 0 || index === 1))) continue;
+      const original = PREFLIGHT.carried[index];
+      carried.push({ kind: 'mem', text: record.label && original ? original.text : record.text, local: !record.external,
+        note: record.pinned ? (record.external ? '你置顶的。你允许它发给外部模型' : '你置顶的。只留在本机') : original?.note ?? '来自这个项目' });
+    }
+    if (project === 'shop-core') this.packs.forEach((pack, i) => {
+      if (pack.enabled && [/订单消息|对外消息/, /退款/, /对账/][i]?.test(args.text || PREFLIGHT.sample)) {
+        carried.push({ kind: 'pack', text: pack.name, note: pack.description });
+      }
+    });
+    const criteria = base.criteria.filter(item => item.mark !== 'mem' || records.some(record => record.id === 'm-142'));
+    return { ...base, criteria, carried };
+  }
+
   private projects: Project[] = structuredClone(PROJECTS);
   private sessions = new Map(Object.entries(structuredClone(SESSIONS)));
   private events = new Map<string, SessionEvent[]>();
@@ -63,7 +95,11 @@ export class SampleBackend implements Backend {
     overview: () => overview(this.projects, this.sessions),
     delivery: () => delivery(this.session('order'), this.decision),
     compare: () => ({ ...comparison, selected: this.selected }),
-    home: preflight,
+    home: args => this.preflight(args),
+    packs: ({ scene }) => scene === 'empty' ? [] : this.packs,
+    memory: ({ scene }) => this.memory.read(scene === 'empty'),
+    tools: ({ scene }) => this.tools.read(scene === 'empty'),
+    access: ({ scene }) => this.access.read(scene === 'empty', this.session('tokio').items.some(i => i.kind === 'approval')),
     projects: ({ scene }) => scene === 'empty' ? [] : this.projects,
     session: ({ id, scene }) => summary(this.session(id), scene),
     diff: args => this.changes.page(this.session(args.id), args),
@@ -108,6 +144,7 @@ export class SampleBackend implements Backend {
     this.listeners.forEach(refresh => {
       refresh('projects');
       refresh('overview');
+      if (id === 'tokio') refresh('access');
       if (id === 'order') refresh('delivery');
       if (id === 'recon') refresh('compare');
     });
@@ -157,7 +194,7 @@ export class SampleBackend implements Backend {
     if (!project || !text) return { kind: 'refused', reason: '请选择项目并描述任务' };
     const id = 'task-' + this.nextTask++;
     const name = [...text].slice(0, 40).join('');
-    const { criteria, carried } = preflight(action);
+    const { criteria, carried } = this.preflight(action);
     const session: Session = {
       id, project: project.name, name, who: action.who, mode: action.mode,
       checks: { passed: 0, running: 0, total: criteria.length },
@@ -174,6 +211,22 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'pack') {
+      const pack = this.packs.find(p => p.name === action.name);
+      if (!pack || pack.enabled === action.enabled) return { kind: 'stale' };
+      pack.enabled = action.enabled;
+      this.listeners.forEach(refresh => { refresh('packs'); refresh('home'); });
+      return { kind: 'done' };
+    }
+    if (action.type === 'memory' || action.type === 'tools' || action.type === 'access') {
+      const result = action.type === 'memory' ? this.memory.act(action) :
+        action.type === 'tools' ? this.tools.act(action) : this.access.act(action);
+      if (result.kind === 'done') this.listeners.forEach(refresh => {
+        refresh(action.type);
+        if (action.type === 'memory') refresh('home');
+      });
+      return result;
+    }
     if (action.type === 'extra') {
       this.decision = action.decision;
       this.listeners.forEach(refresh => refresh('delivery'));
