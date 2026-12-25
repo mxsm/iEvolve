@@ -4,7 +4,7 @@ import { Segmented, Switch } from '../../components/ui';
 import './appearance.css';
 
 export function Appearance() {
-  const { size, calm, update } = usePreferences();
+  const { size, calm, startup, update } = usePreferences();
   const theme = useTheme();
   return <section className="appearance" aria-label="外观">
     <h2 className="h2">外观</h2>
@@ -18,6 +18,9 @@ export function Appearance() {
     </div>
     <div><span className="grow">减少动画<p className="small mute">系统已要求减少动画时，始终遵循系统设置。</p></span>
       <Switch on={calm} label="减少动画" onChange={value => update({ calm: value })}/>
+    </div>
+    <div><span className="grow">开机动画<p className="small mute">下次打开应用时生效，播放时按任意键可跳过。</p></span>
+      <Switch on={startup} label="开机动画" onChange={value => update({ startup: value })}/>
     </div>
   </section>;
 }

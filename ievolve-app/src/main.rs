@@ -3,25 +3,63 @@
 
 mod commands;
 mod main_window;
+mod startup;
+mod tray;
 
-use tauri::{Builder, Runtime};
+use main_window::{APPROVAL, MAIN, SPLASH, TRAY};
+use startup::Step;
+use std::time::Instant;
+use tauri::{AppHandle, Builder, Manager, Runtime, WindowEvent};
 
 /// Everything the real app and the tests share.
-fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builder<R> {
     builder
-        .manage(main_window::Shown::default())
-        .invoke_handler(tauri::generate_handler![commands::ui_ready])
+        .manage(startup::Startup::default())
+        .manage(commands::Exit(exit))
+        .invoke_handler(tauri::generate_handler![
+            commands::ui_ready,
+            commands::show_splash,
+            commands::splash_finished,
+            commands::show_main,
+            commands::show_approval,
+            commands::dismiss,
+            commands::quit,
+        ])
 }
 
 fn main() -> Result<(), tauri::Error> {
-    configure(Builder::default())
+    let started = Instant::now();
+    configure(Builder::default(), |app| app.exit(0))
         // Has to be the first plugin, so a second launch stops before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            main_window::focus(app);
+            startup::advance(app, Step::Reopen);
         }))
-        .setup(|app| {
-            main_window::create(app.handle())?;
+        .setup(move |app| {
+            let app = app.handle();
+            main_window::create(app, MAIN)?;
+            startup::watchdog(app.clone(), started);
+            if main_window::create(app, SPLASH).is_err() {
+                startup::advance(app, Step::SplashFinished);
+            }
+            main_window::create(app, APPROVAL)?;
+            main_window::create(app, TRAY)?;
+            tray::create(app)?;
+            startup::advance(app, Step::Created);
             Ok(())
+        })
+        .on_window_event(|window, event| match (window.label(), event) {
+            (MAIN | APPROVAL | TRAY, WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            (SPLASH, WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                startup::advance(window.app_handle(), Step::SplashFinished);
+            }
+            (TRAY, WindowEvent::Focused(false)) => {
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
 }
@@ -56,7 +94,7 @@ mod tests {
     #[test]
     fn only_granted_commands_run() -> Outcome {
         const APP: &str = "http://tauri.localhost";
-        let app = super::configure(mock_builder()).build(tauri::generate_context!())?;
+        let app = super::configure(mock_builder(), |_| {}).build(tauri::generate_context!())?;
         let main = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
         let other = WebviewWindowBuilder::new(&app, "other", Default::default()).build()?;
 
@@ -74,6 +112,38 @@ mod tests {
                 "{cmd} from {page} in {}: {error:?}",
                 window.label()
             );
+        }
+
+        let approval = WebviewWindowBuilder::new(&app, "approval", Default::default()).build()?;
+        let splash = WebviewWindowBuilder::new(&app, "splash", Default::default()).build()?;
+        let tray = WebviewWindowBuilder::new(&app, "tray", Default::default()).build()?;
+        for window in [&main, &other, &approval, &splash, &tray] {
+            for (cmd, labels) in [
+                ("ui_ready", &["main"][..]),
+                ("show_splash", &["splash"]),
+                ("splash_finished", &["splash"]),
+                ("show_main", &["approval", "tray"]),
+                ("show_approval", &["main", "tray"]),
+                ("dismiss", &["approval", "tray"]),
+                ("quit", &["tray"]),
+                ("plugin:window|show", &[]),
+                ("plugin:window|destroy", &[]),
+                ("plugin:webview|create_webview_window", &[]),
+            ] {
+                for page in [APP, "https://example.com"] {
+                    let result = call(window, cmd, page);
+                    let allowed = page == APP && labels.contains(&window.label());
+                    assert!(
+                        if allowed {
+                            result.is_ok()
+                        } else {
+                            result.as_ref().is_err_and(|e| e.contains("not allowed"))
+                        },
+                        "{cmd} from {page} in {}: {result:?}",
+                        window.label()
+                    );
+                }
+            }
         }
         Ok(())
     }

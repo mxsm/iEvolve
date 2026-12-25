@@ -9,6 +9,9 @@ export default defineConfig({
     target: 'es2023',
     // The content security policy does not allow data: URLs.
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      input: ['index.html', 'approval.html', 'tray.html', 'splash.html'],
+    },
   },
   test: { environment: 'jsdom' },
 });

@@ -1,20 +1,14 @@
-//! Creates the main window and decides when it appears.
-
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::Duration,
-};
+//! Creates each window under the same network, navigation and permission policy.
 
 use tauri::{
     AppHandle, Manager, Runtime, Url, WebviewWindowBuilder,
     webview::{NewWindowResponse, PermissionResponse},
 };
 
-const LABEL: &str = "main";
-
-/// The window must open even if the UI never reports back.
-const GIVE_UP_AFTER: Duration = Duration::from_secs(8);
+pub const MAIN: &str = "main";
+pub const SPLASH: &str = "splash";
+pub const APPROVAL: &str = "approval";
+pub const TRAY: &str = "tray";
 
 /// Keeps the webview off the network. Refusing a navigation is not enough: WebView2
 /// sends the request before it asks, so a link in untrusted text could leak data.
@@ -35,16 +29,13 @@ fn browser_args(dev_server: Option<&Url>) -> String {
     .join(" ")
 }
 
-#[derive(Default)]
-pub struct Shown(AtomicBool);
-
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
+pub fn create(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let config = app
         .config()
         .app
         .windows
         .iter()
-        .find(|window| window.label == LABEL)
+        .find(|window| window.label == label)
         .ok_or(tauri::Error::WindowNotFound)?;
     let dev_server = app
         .config()
@@ -64,28 +55,18 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .general_autofill_enabled(false)
         .build()?;
 
-    let app = app.clone();
-    thread::spawn(move || {
-        thread::sleep(GIVE_UP_AFTER);
-        show_once(&app);
-    });
     Ok(())
 }
 
-/// Shows the window the first time it is called. Later calls do nothing, so a
-/// page reload does not pull the window to the front.
-pub fn show_once<R: Runtime>(app: &AppHandle<R>) {
-    if !app.state::<Shown>().0.swap(true, Ordering::Relaxed) {
-        focus(app);
+pub fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
+    let window = app
+        .get_webview_window(label)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    window.show()?;
+    if label == MAIN {
+        window.unminimize()?;
     }
-}
-
-pub fn focus<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    window.set_focus()
 }
 
 /// Pages bundled with the app, or the dev server while developing.
@@ -101,6 +82,18 @@ fn is_app_page(url: &Url, dev_server: Option<&Url>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_dev_host_gets_a_resolver_exception() -> Result<(), Box<dyn std::error::Error>> {
+        let dev = Url::parse("http://localhost:5183/")?;
+        let bundled = browser_args(None);
+        assert!(bundled.contains(r#"--host-resolver-rules="MAP * ~NOTFOUND""#));
+        assert!(bundled.contains("--disable-background-networking"));
+        assert!(bundled.contains("--no-proxy-server"));
+        assert!(!bundled.contains("EXCLUDE"));
+        assert!(browser_args(Some(&dev)).contains("EXCLUDE localhost"));
+        Ok(())
+    }
 
     #[test]
     fn only_app_pages_can_be_opened() -> Result<(), Box<dyn std::error::Error>> {
