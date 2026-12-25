@@ -1,0 +1,3 @@
+interface:
+  display_name: "iEvolve PR Submitter"
+  short_description: "Draft and validate iEvolve PRs and squash commit messages"
