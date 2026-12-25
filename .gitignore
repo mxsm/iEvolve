@@ -1,0 +1,29 @@
+# Editors and IDEs
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Rust build output (Cargo.lock is committed on purpose)
+target/
+*.pdb
+**/*.rs.bk
+
+# Desktop app frontend
+node_modules/
+dist/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Logs and temporary files
+*.log
+*.tmp
