@@ -15,6 +15,7 @@ const RULE: Color = Color::Rgb(69, 85, 102);
 
 pub(crate) struct View<'a> {
     pub project: &'a str,
+    pub model: &'a str,
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: &'a str,
@@ -104,10 +105,18 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     } else {
         role.to_owned()
     };
+    let model = safe(view.model);
+    let inline = model.width() + right.width() + 12 <= width;
+    let tag = if inline {
+        format!("  {model}")
+    } else {
+        String::new()
+    };
+    let gap = width.saturating_sub(7 + tag.width() + right.width()).max(1);
     let mut rows = vec![Line::from(vec![
         "iEvolve".fg(AQUA).bold(),
-        " ".repeat(width.saturating_sub(7 + right.width()).max(1))
-            .into(),
+        tag.fg(MUTED),
+        " ".repeat(gap).into(),
         right.fg(tint),
     ])];
     let mut project = safe(view.project).into_owned();
@@ -148,6 +157,9 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     } else {
         rows.push(Line::from(project).fg(MUTED));
     }
+    if !inline {
+        rows.push(Line::from(model.into_owned()).fg(MUTED));
+    }
     for (index, job) in view.jobs.iter().enumerate() {
         let label = if index == 0 {
             format!("jobs {}  ", view.jobs.len())
@@ -172,7 +184,7 @@ fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
         let (name, text) = entry.split_once("  ").unwrap_or(("", entry));
         let color = match name {
             "You" => Some(Color::White),
-            "Agent" | "Changes" | "Fork" => Some(AQUA),
+            "Agent" | "Changes" | "Fork" | "Model" => Some(AQUA),
             "Review" | "Question" | "Stopped" => Some(AMBER),
             "Tool" if text == "failed" => Some(Color::LightRed),
             "Error" => Some(Color::LightRed),
@@ -212,6 +224,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         (_, Some(_)) => vec![("Enter", "answer"), ("Esc", "stop")],
         ("ready", _) => vec![
             ("Enter", "send"),
+            ("/model", ""),
             ("/undo N", ""),
             ("/fork N", ""),
             ("/compact", ""),
@@ -361,6 +374,7 @@ mod tests {
     fn sample<'a>() -> View<'a> {
         View {
             project: "project",
+            model: "gpt-6.1-terra · medium · OpenAI",
             session: Some(ID),
             mode: "ask",
             status: "running",
@@ -390,6 +404,38 @@ mod tests {
             })
             .collect::<Vec<_>>();
         Ok((rows.join("\n"), backend.clone()))
+    }
+
+    #[test]
+    fn header_identifies_the_selected_model_and_shows_the_idle_switch_command() -> io::Result<()> {
+        for width in [44, 100] {
+            let (text, _) = screen(
+                width,
+                20,
+                View {
+                    status: "ready",
+                    ..sample()
+                },
+            )?;
+            assert!(
+                text.contains(sample().model) && text.contains("/model"),
+                "{text}"
+            );
+        }
+        let (text, _) = screen(
+            72,
+            20,
+            View {
+                status: "watch",
+                model: "qwen3:1.7b · none · local",
+                ..sample()
+            },
+        )?;
+        assert!(
+            text.contains("qwen3:1.7b") && !text.contains("/model"),
+            "{text}"
+        );
+        Ok(())
     }
 
     #[test]

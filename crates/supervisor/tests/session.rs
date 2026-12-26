@@ -14,6 +14,8 @@ mod checks;
 mod events;
 #[path = "session/fork.rs"]
 mod fork;
+#[path = "session/models.rs"]
+mod models;
 #[path = "session/recovery.rs"]
 mod recovery;
 #[path = "session/segments.rs"]

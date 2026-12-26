@@ -84,6 +84,8 @@ pub fn guidance(error: &ModelError) -> &'static str {
         }
         ModelError::Interrupted => "The partial reply was discarded. OpenAI may have billed it.",
         ModelError::NeedsUser { code } => match code.as_str() {
+            "ollama_unavailable" => "Start Ollama on this computer and try again.",
+            "model_unavailable" => "Install qwen3:1.7b in Ollama and try again.",
             "project_consent_required" => "Run ievolve egress allow openai in the project first.",
             "credential_unavailable" => {
                 "Check the system credential store or import the key again."

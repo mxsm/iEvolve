@@ -184,6 +184,24 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
         &["resume", "--json", SESSION, "--max-usd", "0", "question"],
         "Invalid limit",
     )?;
+    for prefix in [
+        &["run", "--json"][..],
+        &["resume", "--json", SESSION],
+        &["tui"],
+    ] {
+        for (model, level, code) in [
+            ("unknown", "medium", "unsupported_model"),
+            ("qwen3:1.7b", "medium", "unsupported_effort"),
+            ("gpt-6.2-sol", "none", "unsupported_effort"),
+        ] {
+            let mut args = prefix.to_vec();
+            args.extend(["--model", model, "--effort", level]);
+            if prefix[0] != "tui" {
+                args.push("goal");
+            }
+            rejected(&args, code)?;
+        }
+    }
     // A valid local lookup neither prompts for egress nor creates a session.
     rejected(&["watch", "--json", SESSION], "session_missing")?;
     rejected(&["undo", SESSION, "1"], "session_missing")?;

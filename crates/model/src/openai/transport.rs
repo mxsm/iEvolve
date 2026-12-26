@@ -1,4 +1,4 @@
-use super::{Authorized, OpenAi, PriceTable, Report, errors};
+use super::{Access, Authorized, OpenAi, PriceTable, Report, errors, ollama};
 use ievolve_core::{ModelError, ModelRequest};
 use reqwest::{
     Client, Response, Url,
@@ -21,7 +21,7 @@ struct Reasoning<'a> {
 }
 
 #[derive(Serialize)]
-struct Input<'a> {
+pub(super) struct Input<'a> {
     model: &'a str,
     reasoning: Reasoning<'a>,
     input: &'a [ievolve_core::Item],
@@ -76,6 +76,20 @@ impl OpenAi {
         prices: PriceTable,
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<Self, ModelError> {
+        Self::build(
+            base,
+            Access::Cloud(std::sync::Arc::new(authorize)),
+            prices,
+            report,
+        )
+    }
+
+    pub(super) fn build(
+        base: &str,
+        access: Access,
+        prices: PriceTable,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<Self, ModelError> {
         let mut base = Url::parse(base).map_err(|_| reject("invalid_endpoint"))?;
         let local = base
             .host_str()
@@ -105,7 +119,7 @@ impl OpenAi {
         Ok(Self {
             client,
             base,
-            authorize: std::sync::Arc::new(authorize),
+            access,
             prices: prices.into(),
             report: std::sync::Arc::new(report),
         })
@@ -160,17 +174,26 @@ impl OpenAi {
         &self,
         op: &Operation<'_>,
     ) -> Result<Response, (Option<u16>, ModelError)> {
+        let authorize = match &self.access {
+            Access::Cloud(authorize) => authorize.clone(),
+            Access::Ollama(before) => return self.send_local(op, before.clone()).await,
+        };
         let original = match op {
-            Operation::Create(r) | Operation::Count(r) => Some((*r).clone()),
+            Operation::Create(r) | Operation::Count(r) => {
+                self.access.validate(r).map_err(|e| (None, e))?;
+                Some((*r).clone())
+            }
             Operation::List => None,
         };
-        let authorize = self.authorize.clone();
         // Credential services may perform blocking IPC. Cancelling this future
         // drops the result before any HTTP request can be started.
         let Authorized { key, request } = tokio::task::spawn_blocking(move || authorize(original))
             .await
             .map_err(|_| (None, reject("authorization_failed")))?
             .map_err(|e| (None, e))?;
+        if let Some(request) = &request {
+            self.access.validate(request).map_err(|e| (None, e))?;
+        }
         let mut url = self.base.clone();
         let (path, body) = match (op, request.as_ref()) {
             (Operation::Create(_), Some(r)) => {
@@ -230,13 +253,19 @@ impl OpenAi {
         retries: &mut u32,
         stream: bool,
     ) -> Result<(), ModelError> {
-        let discard = stream && (status == Some(200) || error == ModelError::Interrupted);
+        let local = matches!(self.access, Access::Ollama(_));
+        let error = if local && status == Some(200) {
+            ollama::stream_error(error)
+        } else {
+            error
+        };
+        let discard = !local && stream && (status == Some(200) || error == ModelError::Interrupted);
         (self.report)(Report::Failure {
             status,
             error: error.clone(),
             may_have_been_billed: discard,
         });
-        if *retries >= 2 {
+        if local || *retries >= 2 {
             return Err(error);
         }
         let wait = match error {

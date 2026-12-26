@@ -35,7 +35,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 
 | View | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `settings` | Unavailable | No model profile catalog, benchmark history or persistent desktop preferences. |
+| `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
 | `packs` | Unavailable | No pack catalog, trials or enablement state. |

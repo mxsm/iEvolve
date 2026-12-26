@@ -27,6 +27,10 @@ enum Record {
         sequence: u64,
         event: AgentEvent,
     },
+    ModelSelected {
+        model: String,
+        effort: String,
+    },
     Segment {
         request: ModelRequest,
         summary: String,
@@ -122,6 +126,8 @@ pub struct Session {
 struct History {
     last_event: u64,
     progress: segments::Progress,
+    // Destination is a user preference, independent of rewindable context.
+    selection: Option<(String, String)>,
     request: Option<ModelRequest>,
     awaiting_reply: bool,
     call_ids: HashSet<String>,
@@ -186,6 +192,7 @@ impl History {
         if !matches!(
             record,
             Record::Event { .. }
+                | Record::ModelSelected { .. }
                 | Record::CommandFinished { .. }
                 | Record::CommandUncertain { .. }
                 | Record::ReadStarted { .. }
@@ -199,6 +206,11 @@ impl History {
         }
         match record {
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
+            Record::ModelSelected { model, effort }
+                if model.trim().is_empty() || effort.trim().is_empty() =>
+            {
+                Err(failed())
+            }
             Record::Segment { request, summary }
                 if summary.trim().is_empty() || !Self::paired(&request.items)? =>
             {
@@ -290,7 +302,15 @@ impl History {
                 self.progress.observe(&event);
                 return Ok(Some(Observation::Event(sequence, event)));
             }
+            Record::ModelSelected { model, effort } => self.selection = Some((model, effort)),
             Record::Segment { request, .. } => {
+                // A switch commits the selection and summary in one frame.
+                // Plain compaction of a rewound request must not switch back.
+                if self.request.as_ref().is_some_and(|prior| {
+                    prior.model != request.model || prior.effort != request.effort
+                }) {
+                    self.selection = Some((request.model.clone(), request.effort.clone()));
+                }
                 self.request = Some(request);
                 self.awaiting_reply = false;
                 self.progress.last_input = 0;
@@ -522,6 +542,38 @@ impl Session {
     /// A pending intent after a restart needs verification before continuing.
     pub fn pending_command(&self) -> Option<&ToolCall> {
         self.history.pending.as_ref().map(|p| &p.call)
+    }
+
+    /// Persist a preference even before the first request. This neither sends
+    /// a request nor settles work that still needs recovery.
+    pub fn select_model(&mut self, model: &str, effort: &str) -> Result<(), RunError> {
+        if self
+            .history
+            .selection
+            .as_ref()
+            .is_some_and(|(name, level)| name == model && level == effort)
+        {
+            return Ok(());
+        }
+        self.append(Record::ModelSelected {
+            model: model.into(),
+            effort: effort.into(),
+        })
+    }
+
+    /// Includes a model change even if no request has been sent since the switch.
+    pub fn selected(
+        root: &Path,
+        vault: &dyn Credentials,
+        id: &str,
+    ) -> Result<Option<(String, String)>, RunError> {
+        let records = Store::observe(root, vault, id).map_err(storage_error)?;
+        let history = History::load(&records, |_| {})?;
+        Ok(history.selection.or_else(|| {
+            history
+                .request
+                .map(|request| (request.model, request.effort))
+        }))
     }
 
     /// Read the authenticated prefix without taking ownership of the session.

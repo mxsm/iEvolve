@@ -11,7 +11,7 @@ use std::{
 
 const USAGE: &str = "Usage: ievolve
        ievolve --project <ancestor> run|resume|tui ...
-       ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>]
+       ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>] [--model <name>] [--effort <level>]
        ievolve --version
        ievolve auth openai --from-file <path>
        ievolve egress allow openai
@@ -23,6 +23,7 @@ const USAGE: &str = "Usage: ievolve
        ievolve events --json <session-id> --after <sequence>
        ievolve undo <session-id> <message-number>
 Options for run and resume
+       [--model <name>] [--effort <level>]
        [--mode read-only|ask|auto | --sandbox] [--deny-write <relative-path>]
        [--check <requirement=command>] [--remove-check <requirement>]
        [--max-seconds <count>] [--max-turns <count>] [--max-tokens <count>] [--max-usd <amount>]

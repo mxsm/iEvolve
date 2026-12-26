@@ -4,7 +4,7 @@ use crate::{
     meter::Meter,
 };
 use ievolve_core::{AgentEvent, ModelError, ModelProvider, ModelRequest, NewInput, RunError};
-use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL, PriceTable};
+use ievolve_model::openai::{OpenAi, PriceTable};
 use ievolve_supervisor::Session;
 use std::{
     path::Path,
@@ -107,17 +107,30 @@ impl CloudAccess {
         let project = project
             .canonicalize()
             .map_err(|_| error("invalid_project"))?;
-        if !self.check_consent(&project) {
-            return Err(error("project_consent_required"));
+        let explicit = self.selection.clone();
+        if id.is_none() || explicit.is_some() {
+            self.authorize_model(&project, &explicit.clone().unwrap_or_default())?;
         }
         let initial = Meter::limited(limits);
         let deadline = initial.deadline();
         let root = self
             .consent
             .state_root(&project, id.is_none())
-            .map_err(|_| error("session_missing"))?;
+            .map_err(|_| {
+                if explicit.is_none() && !self.check_consent(&project) {
+                    error("project_consent_required")
+                } else {
+                    error("session_missing")
+                }
+            })?;
         let vault = self.credentials.clone();
         let _lease = id.map(|id| self.control_for(&root, id)).transpose()?;
+        let selection = match (explicit, id) {
+            (Some(model), _) => model,
+            (None, Some(id)) => self.session_model(&project, id)?,
+            (None, None) => crate::Selection::default(),
+        };
+        self.authorize_model(&project, &selection)?;
         let id = id.map(str::to_owned);
         let working = project.clone();
         let (mut session, mut files) = tokio::task::spawn_blocking(move || {
@@ -127,23 +140,27 @@ impl CloudAccess {
         })
         .await
         .map_err(|_| error("session_failed"))??;
-        let key = self
-            .credentials
+        let redaction = self.redaction(&selection);
+        let key = redaction
             .get(crate::access::NAME)
             .map_err(|_| error("credential_unavailable"))?;
         let mut feed = crate::interface::Feed::new(key.clone());
         let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
+        session.select_model(&selection.model, &selection.effort)?;
         let id = session.id().into();
         early(&mut session, AgentEvent::Session { id })?;
         crate::recovery::recover(
             &project,
             &files,
             &mut session,
-            &*self.credentials,
+            &*redaction,
             options.user,
             &mut early,
         )
         .await?;
+        if let Some(summary) = crate::switching::transition(&mut session, &selection, mode)? {
+            early(&mut session, AgentEvent::Compacted { summary })?;
+        }
         let history = session.history()?;
         let instructions = if history.is_none() {
             crate::context::instructions(&project, self.folder.as_deref())?
@@ -171,28 +188,38 @@ impl CloudAccess {
         let capture = record.map(|_| Capture::default());
         let log = RunLog {
             session: Arc::new(Mutex::new(session)),
-            vault: self.credentials.clone(),
+            vault: redaction,
             example: capture.clone(),
         };
         let requests = log.clone();
-        let cloud = self
-            .checked_provider(
-                project.clone(),
-                prices.clone(),
+        let rates = prices.clone();
+        let before = move |req: &ModelRequest| {
+            reserve
+                .lock()
+                .map_err(|_| ModelError::InvalidItem)?
+                .reserve(&rates, req)?;
+            requests.sent(req)
+        };
+        let report = move |notice| {
+            if let Ok(mut m) = settle.lock() {
+                m.report(notice);
+            }
+        };
+        let provider = if selection.local() {
+            let mask = key.clone();
+            OpenAi::ollama(
                 move |req| {
-                    reserve
-                        .lock()
-                        .map_err(|_| ModelError::InvalidItem)?
-                        .reserve(&prices, req)?;
-                    requests.sent(req)
+                    let safe = ievolve_store::redact::sanitize_request(req, &mask)?;
+                    before(&safe)?;
+                    Ok(safe)
                 },
-                move |notice| {
-                    if let Ok(mut m) = settle.lock() {
-                        m.report(notice);
-                    }
-                },
+                report,
             )
-            .map_err(|_| error("provider_unavailable"))?;
+            .map_err(|_| error("ollama_unavailable"))?
+        } else {
+            self.checked_provider(project.clone(), prices, before, report)
+                .map_err(|_| error("provider_unavailable"))?
+        };
         let (channel, mut inbox) = crate::interaction::Channel::new();
         let commands = Arc::new(crate::terminal::Commands::controlled(
             &project,
@@ -222,6 +249,7 @@ impl CloudAccess {
             meter: meter.clone(),
         };
         let mut services = Services {
+            selection,
             control: crate::context::automatic(
                 control.clone(),
                 log.clone(),
@@ -242,7 +270,7 @@ impl CloudAccess {
             plan,
             approved: options.approve_plan,
         };
-        let recording = RecordingProvider(&cloud, log.clone());
+        let recording = RecordingProvider(&provider, log.clone());
         let receipts = || {
             meter
                 .lock()
@@ -424,6 +452,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    selection: crate::Selection,
     instructions: Option<Arc<str>>,
     control: crate::Control,
     log: Option<RunLog>,
@@ -443,6 +472,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            selection: Default::default(),
             instructions: None,
             control: Default::default(),
             log: None,
@@ -463,6 +493,7 @@ impl Services {
 #[cfg(test)]
 pub(crate) async fn replay_interactive(
     provider: &dyn ModelProvider,
+    selection: crate::Selection,
     project: &Path,
     goal: &str,
     plan: bool,
@@ -491,6 +522,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        selection,
         instructions: None,
         control: Default::default(),
         log: None,
@@ -593,8 +625,8 @@ async fn drive_with_tools(
     let mut request = match history {
         Some(previous) => previous,
         None => ModelRequest {
-            model: DEFAULT_MODEL.into(),
-            effort: DEFAULT_EFFORT.into(),
+            model: services.selection.model,
+            effort: services.selection.effort,
             tools: ievolve_kernel::definitions(&tools)?,
             items: vec![encode(NewInput::Guidance(guidance))?],
             max_output_tokens: 2048,
@@ -708,6 +740,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            selection: Default::default(),
             instructions: None,
             control: Default::default(),
             log: None,
@@ -768,13 +801,14 @@ mod tests {
             }));
         let replay = Replay::new(plan)?;
         let mut events = vec![];
-        replay_interactive(&replay, project.path(),"Use update_plan once with the single step Inspect cart tests. Do not execute commands. Reply only with the plan text Inspect cart tests.",true,None,|e|{events.push(e);Ok(())}).await?;
+        replay_interactive(&replay, Default::default(), project.path(),"Use update_plan once with the single step Inspect cart tests. Do not execute commands. Reply only with the plan text Inspect cart tests.",true,None,|e|{events.push(e);Ok(())}).await?;
         assert_eq!(replay.remaining()?, 0);
         assert!(events.contains(&AgentEvent::Plan(vec!["Inspect cart tests.".into()])));
         let next = Replay::new(Recording::load(&base.join("replays/plan-approved.json"))?)?;
         let mut output = String::new();
         replay_interactive(
             &next,
+            Default::default(),
             project.path(),
             "Read cart.test.js and tell me only the expected total for two products. No commands.",
             false,
