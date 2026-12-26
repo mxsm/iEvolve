@@ -1,0 +1,123 @@
+# Runtime interface
+
+The terminal and other native clients use [`ievolve-runtime`](../crates/runtime/src/lib.rs) to control a project. The desktop app still runs against its sample backend. This document maps the [desktop contract](../ievolve-app/ui/src/backend/contract.ts) to runtime capabilities and identifies what a future desktop adapter would need.
+
+## Using the Rust interface
+
+Create a `CloudAccess::system()` client and keep the canonical project path with its session ID. Front ends never open storage or start sandboxes.
+
+- Await `act(project, Action::Run { goal, options }, callback)`. Supply `options.id` to resume. The callback gets each committed `Update { sequence, event }`. The session event identifies the new session. A separate `User::answer` handles questions and confirmations after display. Observing a prompt cannot grant approval.
+- Use `events(project, id, 0)` for a snapshot. Sequence numbers start at one and continue across resumes and undo. Keep the last sequence applied. `events(project, id, after)` returns only later updates, or `invalid_cursor` for a future sequence. Older journals have no UI events until their next run.
+- To subscribe, call `follow(project, id, after)` and await `next()` on the returned handle. Drop it to unsubscribe. A follower reads the authenticated journal without taking the controller lock. Idle polls wait 250 ms. A reconnect can use a different process and needs no model access.
+- Await `act(project, Action::Undo { id, message }, callback)` to restore files and conversation. The result acknowledges the operation. The audit stream keeps the original events. Use `watch(project, id)` to inspect model requests separately.
+
+The controller combines consecutive text or thinking deltas for about 30 ms, up to 32 KiB per update. Other events flush pending text first. A failure returns `Refusal { code, details }`. For example, `project_consent_required` carries `action` and `provider`. Undo includes the message number and a cursor error includes the requested offset. Localize by code and treat all text as untrusted.
+
+## Desktop contract coverage
+
+The tables cover all 16 keys in `Views` and all 43 action variants, counting each distinct `type` and `op` pair once. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. No row implies that a desktop command or permission has been added.
+
+### Backend methods
+
+| Desktop method | Coverage | Mapping and gaps |
+| --- | --- | --- |
+| `load(view, args)` | Partial | Build a session snapshot from ordered runtime updates for the selected project and session. Return the last sequence actually applied as `Snapshot.seq`. Other views need the data listed below. The optional `scene` selector belongs to the demo. |
+| `act(action)` | Partial | Dispatch supported requests through the runtime. A successful start supplies the session ID. Translate refusal codes with their details in the UI. The current `Result.refused` has only a `reason` string. A bridge must preserve structured details until localization and distinguish stale choices from refusals. |
+| `follow(id, after, listener)` | Partial | Use `follow` after the last applied sequence to catch up, including events between the initial load and subscription. Apply each update once and emit a session-scoped `changed` notification. The adapter must provide the listener, unsubscribe and reconnect behavior. |
+| `onChanged(listener)` | Unavailable | No global view invalidation feed. A session update only identifies activity in that session. |
+
+Keep the project and session together when saving a cursor. Use runtime sequence numbers for ordering. A bridge must check that each Rust `u64` fits a JavaScript safe integer before assigning it to `seq`. Never round a cursor. A `Page.offset` addresses rows within one view and cannot serve as an event cursor. The sample backend's paging and subscription behavior is exercised in [contract.test.ts](../ievolve-app/ui/src/backend/contract.test.ts).
+
+### Views
+
+The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/types.ts), the reporting views in [monitor.ts](../ievolve-app/ui/src/domain/monitor.ts) and the pack catalog in [packs.ts](../ievolve-app/ui/src/domain/packs.ts).
+
+| View | Coverage | Mapping and gaps |
+| --- | --- | --- |
+| `settings` | Unavailable | No model profile catalog, benchmark history or persistent desktop preferences. |
+| `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
+| `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
+| `packs` | Unavailable | No pack catalog, trials or enablement state. |
+| `memory` | Unavailable | No project memory records, drafts, history or graph. |
+| `tools` | Unavailable | No executor inventory, MCP services, repository service grants or upgrade information. |
+| `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
+| `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
+| `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
+| `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
+| `home` | Partial | `Acceptance` lists configured checks before edits. The pre-start preview from project and text, sample prompt, source labels and carried items are unavailable. |
+| `projects` | Unavailable | Callers provide the project and keep session IDs. No catalog of named projects, sessions, statuses or routes. |
+| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Missing fields include file counts, command history, queued messages, memory, preview and panel state. |
+| `diff` | Unavailable | `Summary.changed` lists paths. There is no paged line diff by file index, line annotation or addition/deletion count. |
+| `output` | Unavailable | A check result includes its own output. There is no paged terminal transcript by session. |
+| `log` | Partial | Ordered tool and check events can populate activity entries. The runtime lacks a paged, timestamped `LogLine` view with stable offsets and totals. |
+
+In a session, append `Text` deltas to the provisional answer and clear that attempt on `Discarded`. Pair `ToolStarted` and `ToolFinished` by call ID. Keep questions separate from approvals. A model's final sentence and a successful tool call cannot establish that a changed task passed. Use the independent `Summary.verdict` and preserve `not_verified` as a distinct outcome.
+
+### Session and review actions
+
+| Action | Coverage | Mapping and gaps |
+| --- | --- | --- |
+| `start` | Partial | Use `Action::Run` with a new session and the submitted goal. Only `who = native` is available. Resolve the selected project to a trusted directory. Map `read`, `each` and `auto` to `ReadOnly`, `Ask` and `Auto`, respectively. No `codex`, `dsh` or `all` executor selection. |
+| `message` | Partial | Resume an idle session with `Action::Run` and its ID. No mid-run steering or queued delivery. |
+| `queue` | Unavailable | No stored message queue to send or discard. |
+| `interrupt` | Unavailable | No session cancellation action. Disconnecting an observer only stops delivery to that observer. |
+| `approve` | Partial | An active controller can answer the exact `ApprovalRequested` prompt through `User::answer`. The desktop's asynchronous request ID and digest exchange needs a bridge that rejects stale, mismatched and repeated responses. |
+| `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
+| `comment` | Unavailable | No line comments or quoted diff references. |
+| `skipMemory` | Unavailable | No recalled memory or linked criterion to skip. |
+| `extra` | Unavailable | No keep/remove decision for an extra delivery file. |
+| `choose` | Unavailable | No candidate selection. |
+| `pack` | Unavailable | No toggle for named packs. |
+
+### Setup, settings and errors
+
+Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [setup.ts](../ievolve-app/ui/src/domain/setup.ts), [settings.ts](../ievolve-app/ui/src/domain/settings.ts) and [errors.ts](../ievolve-app/ui/src/domain/errors.ts).
+
+| Action | Coverage | Mapping and gaps |
+| --- | --- | --- |
+| `setup.readonly` | Partial | Select read-only permissions and disable writes for a run. No persistent wizard state. |
+| `setup.start` | Partial | The runtime enforces sandbox readiness on use. There is no wizard completion action or persistent switch to enable writes. |
+| `setup.wsl` | Unavailable | No action to install or select a WSL distribution. |
+| `setup.retry` | Partial | Call the runtime self-check again. Per-probe wizard results and retry counts are unavailable. |
+| `setup.update` | Unavailable | No OS update action. |
+| `setup.docker` | Unavailable | No Docker setup action. |
+| `setup.model` | Unavailable | No setup-time model picker. |
+| `setup.project` | Partial | A caller can supply the project directory for a run. There is no persistent project picker. |
+| `setup.learn` | Unavailable | No learning opt-in. |
+| `setup.skip` | Unavailable | No learning preference to skip or store. |
+| `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review, pack evaluation or notifications. Run checks are specified explicitly. |
+| `settings.select` | Unavailable | No profile selection action. |
+| `settings.retest` | Unavailable | No profile retest action. |
+| `settings.address` | Unavailable | No endpoint editor. |
+| `error` | Unavailable | No indexed remedy for a notice about a model, timeout, isolation, terminal, conflict, preview, signature or disk. |
+
+### Memory, tools and access
+
+These actions come from [memory.ts](../ievolve-app/ui/src/domain/memory.ts), [tools.ts](../ievolve-app/ui/src/domain/tools.ts) and [access.ts](../ievolve-app/ui/src/domain/access.ts).
+
+| Action | Coverage | Mapping and gaps |
+| --- | --- | --- |
+| `memory.project` | Unavailable | No memory project selection. |
+| `memory.edit` | Unavailable | No record editor. |
+| `memory.remember` | Unavailable | No draft acceptance or suggestion storage. |
+| `memory.pin` | Unavailable | No record pinning. |
+| `memory.delete` | Unavailable | No confirmed record deletion. |
+| `memory.dismiss` | Unavailable | No individual or bulk draft dismissal. |
+| `tools.approve` | Unavailable | No repository service launch or environment variable grant. A session approval cannot authorize a service. |
+| `tools.disable` | Unavailable | No service disable action. |
+| `tools.review` | Unavailable | No service grant review. |
+| `tools.addService` | Unavailable | No MCP service registration. |
+| `tools.addExecutor` | Unavailable | No external executor registration. |
+| `tools.trial` | Unavailable | No executor trial task. |
+| `tools.upgrade` | Unavailable | No executor upgrade action. |
+| `access.usage` | Unavailable | No skill usage modes. |
+| `access.create` | Unavailable | No skill creation. |
+| `access.policy` | Unavailable | No editable `local`, `listed` or `any` destination policy. |
+| `access.permit` | Partial | `CloudAccess::set` records explicit project consent for OpenAI. It cannot grant arbitrary hosts or agents access. |
+
+## Safety boundaries
+
+- Keep database, journal, credential, sandbox and process access inside the runtime and its services. A UI must never query storage or launch a sandbox directly. Keep the desktop webview offline.
+- Only the active controller may authorize an operation. An observer catching up on an old approval event must never answer it. Preserve the exact request and effects, and require a fresh decision if they change.
+- Enforce project consent separately from tool permission. Keep `watch` output private because saved model requests can include project text. Never use it as a general event log.
+- Treat model text, paths, commands and outputs as untrusted data. Render them as text and localize the surrounding labels and refusal codes. Unsupported actions must stay unavailable even if the sample backend can simulate them.

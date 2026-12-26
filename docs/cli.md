@@ -30,10 +30,15 @@ The first event of an authorized run gives the session ID. Keep that ID to conti
 
 ```sh
 ievolve watch --json <session-id>
+ievolve events --json <session-id> --after 0
 ievolve resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 ```
 
 `watch` prints a point-in-time snapshot of the saved JSON request bodies in order. It can run while another terminal controls the session. Run it again to see newer requests. It does not require cloud access. Keep this output private. The bodies contain the conversation and any project data sent to the model, with recognized credentials masked. No HTTP headers are included.
+
+`events` reads a snapshot of saved events from the local encrypted journal, even while another terminal controls the session. Each line includes the event and its sequence number. For example, a text update can look like `{"sequence":12,"event":{"Text":"Parser found."}}`. Live `run --json` and `resume --json` output continues to contain just the event on each line.
+
+Use `--after 0` to read all recorded events. To catch up, run the command again with the last sequence number you processed. For example, `--after 12` starts at 13 and prints nothing if 12 is the latest event. A cursor past the end returns `invalid_cursor`. Sequence numbers start at one in each session and continue across resume and undo. Keep event output private because it can include conversation text and command results.
 
 Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and resolves interrupted work before sending the follow-up. If the previous reply was interrupted, the last saved input is available.
 

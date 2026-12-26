@@ -215,12 +215,19 @@ async fn trial(index: usize, delay: u8) -> Result {
     }
     let ambiguous = point == Conflict || (tool == "shell" && point != Finished);
     let mut prompts = vec![];
-    let first = recover(&project, &files, &mut session, &vault, None, &mut |event| {
-        if let AgentEvent::ApprovalRequested { request, .. } = event {
-            prompts.push(request);
-        }
-        Ok(())
-    })
+    let first = recover(
+        &project,
+        &files,
+        &mut session,
+        &vault,
+        None,
+        &mut |_, event| {
+            if let AgentEvent::ApprovalRequested { request, .. } = event {
+                prompts.push(request);
+            }
+            Ok(())
+        },
+    )
     .await;
     unchanged()?;
     if ambiguous {
@@ -245,7 +252,7 @@ async fn trial(index: usize, delay: u8) -> Result {
                 &mut session,
                 &vault,
                 Some(&Answer("no")),
-                &mut |_| Ok(())
+                &mut |_, _| Ok(())
             )
             .await
             .is_err()
@@ -260,7 +267,7 @@ async fn trial(index: usize, delay: u8) -> Result {
             &mut session,
             &vault,
             Some(&Answer("yes")),
-            &mut |_| Ok(()),
+            &mut |_, _| Ok(()),
         )
         .await?;
     } else {
@@ -271,9 +278,14 @@ async fn trial(index: usize, delay: u8) -> Result {
     drop(session);
     let mut reopened = open()?;
     assert!(reopened.pending_command().is_none());
-    recover(&project, &files, &mut reopened, &vault, None, &mut |_| {
-        Ok(())
-    })
+    recover(
+        &project,
+        &files,
+        &mut reopened,
+        &vault,
+        None,
+        &mut |_, _| Ok(()),
+    )
     .await?;
     let [(recorded, result)] = reopened.unreported() else {
         return Err("expected exactly one durable outcome".into());

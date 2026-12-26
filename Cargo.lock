@@ -2006,6 +2006,7 @@ dependencies = [
  "ievolve-tools",
  "ievolve-workspace",
  "secrecy",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

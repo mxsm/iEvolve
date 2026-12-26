@@ -10,6 +10,8 @@ use secrecy::SecretString;
 
 #[path = "session/checks.rs"]
 mod checks;
+#[path = "session/events.rs"]
+mod events;
 #[path = "session/recovery.rs"]
 mod recovery;
 
