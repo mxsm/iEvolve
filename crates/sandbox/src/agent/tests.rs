@@ -14,6 +14,7 @@ fn line(child: &mut Agent) -> io::Result<Vec<u8>> {
     while start.elapsed() < Duration::from_secs(10) {
         match child.poll()? {
             Some(Frame::Line(line)) => return Ok(line),
+            Some(Frame::Model(_)) => break,
             Some(Frame::Finished) => break,
             None => thread::sleep(Duration::from_millis(10)),
         }
@@ -68,5 +69,57 @@ fn time_limit_preserves_changes_and_bad_links_never_escape() -> io::Result<()> {
     )?;
     let (status, changes) = child.finish(false)?;
     assert!(status.unsupported && changes.is_empty());
+    Ok(())
+}
+#[test]
+#[ignore = "requires a private network namespace"]
+fn only_the_exact_chat_route_crosses_the_bridge() -> io::Result<()> {
+    let script = r#"import socket
+assert socket.socket().connect_ex(('192.0.2.1',443))!=0
+assert socket.socket().connect_ex(('127.0.0.1',11434))!=0
+path = b'POST /v1/chat/completions HTTP/1.1\r\n'
+host = b'Host: 127.0.0.1:8080\r\n'
+body = b'Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}'
+for req in [b'CONNECT example.com:443 HTTP/1.1\r\n\r\n', path+b'Host: example.com\r\n'+body,
+            path+host+b'Content-Length: 2\r\n'+body,path+host+b'Transfer-Encoding: chunked\r\n'+body,
+            path.replace(b'chat/completions',b'feedback')+host+body,
+            path+host+b'Authorization: Bearer fake\r\n'+body]:
+    with socket.create_connection(('127.0.0.1',8080),5) as sock:
+        sock.sendall(req)
+        print(sock.makefile('rb').read().split(b'\r\n')[0].decode(),flush=True)
+"#;
+    let mut agent = Agent::open_proxied(
+        vec![],
+        &["python3".into(), "-I".into(), "-c".into(), script.into()],
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(20),
+    )?;
+    for i in 0..6 {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            assert!(Instant::now() < deadline);
+            match agent.poll()? {
+                Some(Frame::Model(body)) => {
+                    if i == 5 {
+                        assert_eq!(body, b"{}");
+                        agent.respond(200, b"data: [DONE]\n\n")?;
+                    } else {
+                        assert!(body.is_empty());
+                        agent.respond(403, b"")?;
+                    }
+                    break;
+                }
+                None => thread::sleep(Duration::from_millis(10)),
+                frame => return Err(io::Error::other(format!("unexpected {frame:?}"))),
+            }
+        }
+        assert!(line(&mut agent)?.starts_with(if i == 5 {
+            b"HTTP/1.1 200"
+        } else {
+            b"HTTP/1.1 403"
+        }));
+    }
+    assert_eq!(agent.finish(false)?.0.status, Some(0));
     Ok(())
 }

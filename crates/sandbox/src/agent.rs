@@ -1,4 +1,5 @@
 use super::{Process, Update};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{collections::BTreeMap, io, time::Duration};
 
 pub struct Agent {
@@ -10,6 +11,7 @@ pub struct Agent {
 
 #[derive(Debug)]
 pub enum Frame {
+    Model(Vec<u8>),
     Line(Vec<u8>),
     Finished,
 }
@@ -21,11 +23,15 @@ pub(super) const BRIDGE: &str = "import sys;exec(compile(sys.stdin.buffer.read(i
 const CODE: &str = concat!(
     include_str!("writable.py"),
     "\n",
+    include_str!("proxy.py"),
+    "\n",
+    include_str!("agent_proxy.py"),
+    "\n",
     include_str!("agent.py"),
     "\n",
     include_str!("host.py")
 );
-const LIMIT: usize = 4 * 1024 * 1024;
+const LIMIT: usize = 16 * 1024 * 1024;
 type Files = Vec<(String, String)>;
 
 impl Agent {
@@ -35,6 +41,27 @@ impl Agent {
         env: &BTreeMap<String, String>,
         tools: &[String],
         limit: Duration,
+    ) -> io::Result<Self> {
+        Self::launch(files, args, env, tools, limit, false)
+    }
+
+    pub fn open_proxied(
+        files: Files,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        tools: &[String],
+        limit: Duration,
+    ) -> io::Result<Self> {
+        Self::launch(files, args, env, tools, limit, true)
+    }
+
+    fn launch(
+        files: Files,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        tools: &[String],
+        limit: Duration,
+        proxy: bool,
     ) -> io::Result<Self> {
         if limit.is_zero()
             || limit > Duration::from_secs(3600)
@@ -47,7 +74,7 @@ impl Agent {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         super::writable::validate(&files)?;
-        let setup = serde_json::to_string(&(args, env))?;
+        let setup = serde_json::to_string(&(args, env, proxy))?;
         if setup.len() > 32768 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -80,6 +107,16 @@ impl Agent {
         }
         self.process.send(&[b"A".as_slice(), line, b"\n"].concat())
     }
+    pub fn respond(&self, status: u16, body: &[u8]) -> io::Result<()> {
+        if self.done || !(200..=599).contains(&status) || body.len() > 1024 * 1024 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let frame = format!("R{status} {}\n", STANDARD.encode(body));
+        for chunk in frame.as_bytes().chunks(65536) {
+            self.process.send(chunk)?;
+        }
+        Ok(())
+    }
     pub fn poll(&mut self) -> io::Result<Option<Frame>> {
         if self.done {
             return Ok(Some(Frame::Finished));
@@ -89,7 +126,7 @@ impl Agent {
         self.offset += data.len();
         self.pending.extend(data);
         if let Some(pos) = self.pending.iter().position(|b| *b == b'\n') {
-            if pos > 1024 * 1024 + 1 {
+            if pos > 1_500_000 {
                 return Err(super::unavailable());
             }
             let line = self.pending.drain(..=pos).collect::<Vec<_>>();
@@ -97,12 +134,18 @@ impl Agent {
                 self.done = true;
                 return Ok(Some(Frame::Finished));
             }
+            if line[0] == b'P' {
+                let body = STANDARD
+                    .decode(&line[1..pos])
+                    .map_err(|_| super::unavailable())?;
+                return Ok(Some(Frame::Model(body)));
+            }
             if line[0] != b'A' {
                 return Err(super::unavailable());
             }
             return Ok(Some(Frame::Line(line[1..pos].to_vec())));
         }
-        if finished || self.pending.len() > 1024 * 1024 + 1 {
+        if finished || self.pending.len() > 1_500_000 {
             return Err(super::unavailable());
         }
         Ok(None)
@@ -122,7 +165,7 @@ impl Agent {
             .output
             .strip_prefix(super::START)
             .ok_or_else(super::unavailable)?;
-        while wire.starts_with(b"A") {
+        while wire.starts_with(b"A") || wire.starts_with(b"P") {
             let end = wire
                 .iter()
                 .position(|b| *b == b'\n')

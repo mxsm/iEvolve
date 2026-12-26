@@ -8,6 +8,10 @@ use std::{
 };
 
 pub trait Controller {
+    /// An empty body represents a malformed request. Deny by default.
+    fn model(&mut self, _body: &[u8]) -> (u16, Vec<u8>) {
+        (403, vec![])
+    }
     fn progress(&mut self, update: &Value);
     fn approve(&mut self, detail: &Value) -> bool;
     fn cancelled(&self) -> bool;
@@ -62,6 +66,10 @@ fn exchange(
             continue;
         };
         match frame {
+            Frame::Model(body) => {
+                let (status, reply) = owner.model(&body);
+                agent.respond(status, &reply)?;
+            }
             Frame::Finished => return Ok("interrupted".into()),
             Frame::Line(line) => {
                 let step = client
@@ -80,5 +88,47 @@ fn exchange(
                 }
             }
         }
+    }
+}
+
+pub use ievolve_netproxy::model::Model;
+use ievolve_store::consent::{ConsentStore, Level};
+use std::path::Path;
+
+fn authorize(store: &ConsentStore, project: &Path, target: &str, live: bool) -> bool {
+    let allow = live
+        && !target.is_empty()
+        && store.settings(project).is_ok_and(|scope| {
+            target == "127.0.0.1" || scope.level != Level::Local && scope.domains.contains(target)
+        });
+    let domain = if target.is_empty() { "invalid" } else { target };
+    let result = if allow { "attempt" } else { "blocked" };
+    crate::egress::record(store, project, "agent", domain, result).is_ok() && allow
+}
+
+impl crate::CloudAccess {
+    /// The host selects one provider for the whole run. A cloud route also
+    /// needs an exact project domain grant on each individual request.
+    pub fn agent_request(
+        &self,
+        project: &Path,
+        route: &Model<'_>,
+        body: &[u8],
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> (u16, Vec<u8>) {
+        route.send(
+            body,
+            deadline.saturating_duration_since(Instant::now()),
+            |target| {
+                authorize(
+                    &self.consent,
+                    project,
+                    target,
+                    !cancelled() && Instant::now() < deadline,
+                )
+            },
+            || cancelled() || Instant::now() >= deadline,
+        )
     }
 }
