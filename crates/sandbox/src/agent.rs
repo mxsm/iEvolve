@@ -1,0 +1,134 @@
+use super::{Process, Update};
+use std::{collections::BTreeMap, io, time::Duration};
+
+pub struct Agent {
+    process: Process,
+    offset: usize,
+    pending: Vec<u8>,
+    done: bool,
+}
+
+#[derive(Debug)]
+pub enum Frame {
+    Line(Vec<u8>),
+    Finished,
+}
+#[cfg(test)]
+mod tests;
+pub(super) const BRIDGE: &str = "import sys;exec(compile(sys.stdin.buffer.read(int(sys.stdin.buffer.readline())), '<sandbox>', 'exec'))";
+// Sent as a fixed, length-delimited prefix before any caller data. WSL has a
+// much smaller argument limit than Linux. No host file is created.
+const CODE: &str = concat!(
+    include_str!("writable.py"),
+    "\n",
+    include_str!("agent.py"),
+    "\n",
+    include_str!("host.py")
+);
+const LIMIT: usize = 4 * 1024 * 1024;
+type Files = Vec<(String, String)>;
+
+impl Agent {
+    pub fn open(
+        files: Files,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        tools: &[String],
+        limit: Duration,
+    ) -> io::Result<Self> {
+        if limit.is_zero()
+            || limit > Duration::from_secs(3600)
+            || args.first().is_none_or(|p| p.is_empty())
+            || args.iter().any(|s| s.contains('\0'))
+            || env
+                .iter()
+                .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        super::writable::validate(&files)?;
+        let setup = serde_json::to_string(&(args, env))?;
+        if setup.len() > 32768 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut spec = super::launcher("agent", tools)?;
+        spec.timeout = limit + Duration::from_secs(12);
+        spec.output_limit = LIMIT + super::snapshot::MAX_BYTES + super::snapshot::MAX_NAMES + 65536;
+        let process = Process::spawn(spec)?;
+        process.send(format!("{}\n", CODE.len()).as_bytes())?;
+        process.send(CODE.as_bytes())?;
+        let mut input = serde_json::to_vec(&(setup, true, files, limit.as_millis()))?;
+        input.push(b'\n');
+        for chunk in input.chunks(65536) {
+            process.send(chunk)?;
+        }
+        let mut job = super::started(process, true, 0, &|| false)?;
+        Ok(Self {
+            process: job.process.take().ok_or_else(super::unavailable)?,
+            offset: job.offset,
+            pending: vec![],
+            done: false,
+        })
+    }
+    pub fn send(&self, line: &[u8]) -> io::Result<()> {
+        if self.done
+            || line.is_empty()
+            || line.len() > 128 * 1024
+            || line.iter().any(|c| matches!(c, b'\n' | b'\r' | 0))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.process.send(&[b"A".as_slice(), line, b"\n"].concat())
+    }
+    pub fn poll(&mut self) -> io::Result<Option<Frame>> {
+        if self.done {
+            return Ok(Some(Frame::Finished));
+        }
+        let finished = self.process.is_finished();
+        let data = self.process.output_since(self.offset)?;
+        self.offset += data.len();
+        self.pending.extend(data);
+        if let Some(pos) = self.pending.iter().position(|b| *b == b'\n') {
+            if pos > 1024 * 1024 + 1 {
+                return Err(super::unavailable());
+            }
+            let line = self.pending.drain(..=pos).collect::<Vec<_>>();
+            if line == b"Z\n" {
+                self.done = true;
+                return Ok(Some(Frame::Finished));
+            }
+            if line[0] != b'A' {
+                return Err(super::unavailable());
+            }
+            return Ok(Some(Frame::Line(line[1..pos].to_vec())));
+        }
+        if finished || self.pending.len() > 1024 * 1024 + 1 {
+            return Err(super::unavailable());
+        }
+        Ok(None)
+    }
+    /// Close input or stop just this namespace, then read the supervisor's
+    /// collection frame. Agent output is always framed separately.
+    pub fn finish(self, kill: bool) -> io::Result<(Update, Files)> {
+        if !self.done {
+            let _ = self.process.send(if kill { b"K\n" } else { b"Q\n" });
+        }
+        let report = self.process.wait()?;
+        if report.outcome != super::Outcome::Exited(0) || report.total != report.output.len() as u64
+        {
+            return Err(super::unavailable());
+        }
+        let mut wire = report
+            .output
+            .strip_prefix(super::START)
+            .ok_or_else(super::unavailable)?;
+        while wire.starts_with(b"A") {
+            let end = wire
+                .iter()
+                .position(|b| *b == b'\n')
+                .ok_or_else(super::unavailable)?;
+            wire = &wire[end + 1..];
+        }
+        super::writable::decode(wire.strip_prefix(b"Z\n").ok_or_else(super::unavailable)?)
+    }
+}

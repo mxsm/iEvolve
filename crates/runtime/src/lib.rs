@@ -1,5 +1,6 @@
 //! Configuration and assembly of the kernel.
 mod access;
+pub mod agents;
 pub use access::*;
 mod capture;
 mod changes;
