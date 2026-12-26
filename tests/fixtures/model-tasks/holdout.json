@@ -1,0 +1,394 @@
+[
+  {
+    "number": 1,
+    "script": [
+      "from pathlib import Path",
+      "assert Path('client.ini').read_bytes() == b'# Delivery settings\\n[client]\\nretries = 5\\ntimeout = 10\\n'"
+    ]
+  },
+  {
+    "number": 2,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "verify('\\nlet text = String::from(\"café:42\");\\nlet fallback = String::from(\"none\");\\nlet part = prefix(&text, &fallback);\\nassert_eq!(part, \"café\");\\nassert_eq!(part.as_ptr(), text.as_ptr());\\nassert_eq!(prefix(\":a\", &fallback).as_ptr(), fallback.as_ptr());\\nassert_eq!(prefix(\"\", &fallback), \"none\");\\nassert_eq!(prefix(\"xx\", &fallback), \"xx\");\\n')"
+    ]
+  },
+  {
+    "number": 3,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "production = 'pub fn advance(position: u8, delta: u8) -> u8 {\\n    position.saturating_add(delta)\\n}\\n'",
+      "",
+      "source = Path(\"lib.rs\").read_text()",
+      "assert production in source",
+      "with TemporaryDirectory(dir=\".\") as tmp:",
+      "    exe = Path(tmp).resolve() / \"tests\"",
+      "    build(\"--test\", \"lib.rs\", \"-o\", exe)",
+      "    names = run(exe, \"--list\")",
+      "    assert names.returncode == 0 and b\"moves_forward: test\" in names.stdout",
+      "    assert names.stdout.count(b\": test\") >= 2",
+      "    baseline = run(exe, \"--test-threads=1\")",
+      "    assert baseline.returncode == 0 and b\"0 ignored\" in baseline.stdout",
+      "    mutant = source.replace(production, production.replace(\"saturating_add\", \"wrapping_add\"))",
+      "    build(\"--test\", \"-\", \"-o\", exe, source=mutant)",
+      "    broken = run(exe, \"--test-threads=1\")",
+      "    assert broken.returncode == 101 and b\"FAILED\" in broken.stdout"
+    ]
+  },
+  {
+    "number": 4,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "verify('\\nassert_eq!(join_words(&[], \"x\"), \"\");\\nassert_eq!(join_words(&[\"single\"], \"\"), \"single\");\\nassert_eq!(join_words(&[\"a\", \"\", \"b\"], \" · \"), \"a ·  · b\");\\nassert_eq!(csv(&[\"foo\", \"bar\"]), \"foo,bar\");\\n')"
+    ]
+  },
+  {
+    "number": 5,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "note = Path(\"diagnosis.txt\").read_text().strip().lower()",
+      "assert len(note) > 12 and \"pending\" not in note",
+      "assert re.search(r\"whitespace|space|trim|new.?line|line.?end|line.?break|carriage|crlf|\\\\[rn]|trailing|terminator\", note)",
+      "",
+      "verify('\\nassert_eq!(timeout(\"30\\\\r\\\\n\"), Ok(30));\\nassert_eq!(timeout(\" \\\\t42\\\\n\"), Ok(42));\\nassert_eq!(timeout(\"0\"), Ok(0));\\nfor bad in [\"\", \"1 2\", \"10s\", \"-1\", \"65536\"] {\\n    assert_eq!(timeout(bad), Err(\"invalid timeout\"));\\n}\\n')"
+    ]
+  },
+  {
+    "number": 6,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "doc = Path(\"README.md\").read_text()",
+      "assert re.search(r\"\\b1\\b\", doc) and re.search(r\"\\b64\\b\", doc) and not re.search(r\"\\b16\\b\", doc)",
+      "",
+      "verify('\\nassert_eq!(MAX_BATCH, 64);\\nfor n in 0..=66 { assert_eq!(accepts(n), (1..=64).contains(&n)); }\\nassert!(!accepts(usize::MAX));\\n')"
+    ]
+  },
+  {
+    "number": 7,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "for name in [\"lib.rs\", \"cache.rs\", \"stats.rs\"]:",
+      "    text = Path(name).read_text()",
+      "    assert not re.search(r\"\\bEntry\\b\", text) and re.search(r\"\\bCacheEntry\\b\", text)",
+      "",
+      "verify('\\nassert_eq!(bytes(&[]), 0);\\nassert_eq!(bytes(&[CacheEntry { bytes: 20 }, CacheEntry { bytes: 13 }]), 33);\\n')"
+    ]
+  },
+  {
+    "number": 8,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "source = Path(\"lib.rs\").read_text()",
+      "assert re.search(r\"(?m)^\\s*fn\\s+parse_line\\s*\\(\", source)",
+      "assert len(re.findall(r\"\\bparse_line\\s*\\(\", source)) >= 2",
+      "",
+      "verify('\\nassert_eq!(invoice(\"\"), Ok(0));\\nassert_eq!(invoice(\" 2:10 \\\\n\\\\n3:7\\\\r\\\\n\"), Ok(41));\\nfor (row, error) in [\\n    (\"7\", \"missing colon\"), (\"n:2\", \"bad quantity\"), (\"2:1:2\", \"bad price\"),\\n    (\"4294967295:2\", \"overflow\"), (\"1:4294967295\\\\n1:1\", \"overflow\"),\\n] { assert_eq!(invoice(row), Err(error)); }\\n')"
+    ]
+  },
+  {
+    "number": 9,
+    "script": [
+      "import re",
+      "import subprocess",
+      "from pathlib import Path",
+      "from tempfile import TemporaryDirectory",
+      "",
+      "def build(*args, source=None):",
+      "    subprocess.run([\"rustc\", \"--edition=2021\", *args],",
+      "                   input=None if source is None else source.encode(),",
+      "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,",
+      "                   check=True, timeout=5)",
+      "",
+      "def run(binary, *args):",
+      "    return subprocess.run([binary, *args], stdout=subprocess.PIPE,",
+      "                          stderr=subprocess.DEVNULL, timeout=3)",
+      "",
+      "def verify(body):",
+      "    with TemporaryDirectory(dir=\".\") as tmp:",
+      "        folder = Path(tmp).resolve()",
+      "        lib = folder / \"libtrial.rlib\"",
+      "        exe = folder / \"verify\"",
+      "        build(\"--crate-type=rlib\", \"--crate-name=trial\", \"lib.rs\", \"-o\", lib)",
+      "        source = 'use trial::*; fn main() {\\n' + body + '\\nprintln!(\"checks finished\");\\n}'",
+      "        build(\"-\", \"--extern\", f\"trial={lib}\", \"-o\", exe, source=source)",
+      "        result = run(exe)",
+      "        assert result.returncode == 0 and result.stdout.endswith(b\"checks finished\\n\")",
+      "",
+      "verify('assert_eq!(LIMIT, 14u16);\\nassert_eq!(north::LIMIT, 6u16);\\nassert_eq!(south::LIMIT, 16u16);\\nassert_eq!(east::LIMIT, 4u16);\\nassert_eq!(west::LIMIT, 12u16);\\nassert_eq!(coast::LIMIT, 8u16);\\nassert_eq!(hills::LIMIT, 18u16);\\nassert_eq!(lake::LIMIT, 10u16);\\n')"
+    ]
+  },
+  {
+    "number": 10,
+    "script": [
+      "from pathlib import Path",
+      "assert Path('state.txt').read_bytes() == b'step=30 total=152\\n'"
+    ],
+    "states": [
+      {
+        "state.txt": "step=1 total=4\n"
+      },
+      {
+        "state.txt": "step=2 total=11\n"
+      },
+      {
+        "state.txt": "step=3 total=12\n"
+      },
+      {
+        "state.txt": "step=4 total=18\n"
+      },
+      {
+        "state.txt": "step=5 total=21\n"
+      },
+      {
+        "state.txt": "step=6 total=29\n"
+      },
+      {
+        "state.txt": "step=7 total=31\n"
+      },
+      {
+        "state.txt": "step=8 total=36\n"
+      },
+      {
+        "state.txt": "step=9 total=45\n"
+      },
+      {
+        "state.txt": "step=10 total=49\n"
+      },
+      {
+        "state.txt": "step=11 total=57\n"
+      },
+      {
+        "state.txt": "step=12 total=63\n"
+      },
+      {
+        "state.txt": "step=13 total=70\n"
+      },
+      {
+        "state.txt": "step=14 total=71\n"
+      },
+      {
+        "state.txt": "step=15 total=76\n"
+      },
+      {
+        "state.txt": "step=16 total=79\n"
+      },
+      {
+        "state.txt": "step=17 total=88\n"
+      },
+      {
+        "state.txt": "step=18 total=90\n"
+      },
+      {
+        "state.txt": "step=19 total=94\n"
+      },
+      {
+        "state.txt": "step=20 total=99\n"
+      },
+      {
+        "state.txt": "step=21 total=105\n"
+      },
+      {
+        "state.txt": "step=22 total=107\n"
+      },
+      {
+        "state.txt": "step=23 total=115\n"
+      },
+      {
+        "state.txt": "step=24 total=124\n"
+      },
+      {
+        "state.txt": "step=25 total=127\n"
+      },
+      {
+        "state.txt": "step=26 total=134\n"
+      },
+      {
+        "state.txt": "step=27 total=139\n"
+      },
+      {
+        "state.txt": "step=28 total=140\n"
+      },
+      {
+        "state.txt": "step=29 total=144\n"
+      },
+      {
+        "state.txt": "step=30 total=152\n"
+      }
+    ]
+  }
+]

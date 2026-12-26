@@ -14,7 +14,7 @@ use ievolve_core::{
 use reqwest::{Client, Url};
 use std::{sync::Arc, time::Duration};
 
-pub const DEFAULT_MODEL: &str = "gpt-6.2-sol";
+pub const DEFAULT_MODEL: &str = "gpt-6.1-terra";
 pub const DEFAULT_EFFORT: &str = "medium";
 
 /// Attempt-level notices are separate from committed conversation events.

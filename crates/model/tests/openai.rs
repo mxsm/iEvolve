@@ -30,7 +30,8 @@ fn request() -> Result<ModelRequest> {
     let reasoning = r#"{ "type":"reasoning", "encrypted_content":"[redacted]", "n":1.00 }"#;
     let tool = r#"{"type":"function","name":"read","strict":true,"parameters":{"type":"object","properties":{},"additionalProperties":false}}"#;
     Ok(ModelRequest {
-        model: DEFAULT_MODEL.into(),
+        // This fixture exercises the Sol rate card independently of the default.
+        model: "gpt-6.2-sol".into(),
         effort: DEFAULT_EFFORT.into(),
         items: vec![
             encode(NewInput::Guidance("guide".into()))?,

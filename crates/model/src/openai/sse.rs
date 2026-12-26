@@ -59,9 +59,18 @@ struct Tokens {
     output_tokens_details: Option<OutputDetails>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct InputDetails {
     cached_tokens: u64,
+    #[serde(default)]
+    cache_write_tokens: u64,
+    cache_write_tokens_details: Option<CacheWrites>,
+}
+
+#[derive(Deserialize)]
+struct CacheWrites {
+    ttl_30m_tokens: u64,
+    ttl_12h_tokens: u64,
 }
 
 #[derive(Deserialize)]
@@ -213,16 +222,23 @@ impl Response {
             return Err(ModelError::InvalidItem);
         }
         let tokens = self.usage.ok_or(ModelError::InvalidItem)?;
+        let details = tokens.input_tokens_details.unwrap_or_default();
+        // The client requests only default retention. Never price extended writes as 30m.
+        if details.cache_write_tokens_details.is_some_and(|writes| {
+            writes.ttl_12h_tokens != 0 || writes.ttl_30m_tokens != details.cache_write_tokens
+        }) {
+            return Err(ModelError::InvalidItem);
+        }
         let usage = Usage {
             input: tokens.input_tokens,
-            cached: tokens.input_tokens_details.map_or(0, |d| d.cached_tokens),
-            cache_write: 0,
+            cached: details.cached_tokens,
+            cache_write: details.cache_write_tokens,
             output: tokens.output_tokens,
             reasoning: tokens
                 .output_tokens_details
                 .map_or(0, |d| d.reasoning_tokens),
         };
-        if usage.cached > usage.input || usage.reasoning > usage.output {
+        if super::pricing::ordinary_input(&usage).is_none() || usage.reasoning > usage.output {
             return Err(ModelError::InvalidItem);
         }
         if completed && self.incomplete_details.is_some() {
@@ -361,6 +377,71 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn cache_write_counts_survive_streaming_with_or_without_a_ttl_breakdown()
+    -> Result<(), ModelError> {
+        for details in [
+            serde_json::json!({"cached_tokens":2, "cache_write_tokens":5}),
+            serde_json::json!({"cached_tokens":2, "cache_write_tokens":5,
+                "cache_write_tokens_details":{"ttl_30m_tokens":5, "ttl_12h_tokens":0}}),
+        ] {
+            let data = cache_event(8, details);
+            let frames = decode(data.as_bytes().chunks(1))?;
+            assert!(matches!(
+                frames.as_slice(),
+                [Frame::Terminal {
+                    usage: Usage {
+                        input: 8,
+                        cached: 2,
+                        cache_write: 5,
+                        ..
+                    },
+                    ..
+                }]
+            ));
+        }
+        Ok(())
+    }
+
+    fn cache_event(input: u64, details: serde_json::Value) -> String {
+        let event = serde_json::json!({
+            "type":"response.completed",
+            "response":{"output":[], "usage":{
+                "input_tokens":input,
+                "input_tokens_details":details,
+                "output_tokens":1
+            }}
+        });
+        format!("data: {event}\n\n")
+    }
+
+    #[test]
+    fn cache_write_counts_reject_long_retention_and_inconsistent_totals() {
+        for (input, details) in [
+            (
+                8,
+                serde_json::json!({"cached_tokens":2, "cache_write_tokens":5,
+                "cache_write_tokens_details":{"ttl_30m_tokens":4, "ttl_12h_tokens":1}}),
+            ),
+            (
+                8,
+                serde_json::json!({"cached_tokens":2, "cache_write_tokens":5,
+                "cache_write_tokens_details":{"ttl_30m_tokens":4, "ttl_12h_tokens":0}}),
+            ),
+            (
+                8,
+                serde_json::json!({"cached_tokens":4, "cache_write_tokens":5}),
+            ),
+            (
+                u64::MAX,
+                serde_json::json!({"cached_tokens":u64::MAX, "cache_write_tokens":1}),
+            ),
+        ] {
+            let data = cache_event(input, details);
+            assert_eq!(decode([data.as_bytes()]), Err(ModelError::InvalidItem));
+        }
     }
 
     #[test]
