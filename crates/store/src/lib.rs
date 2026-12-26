@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod database;
 pub mod journal;
 pub mod redact;
+mod watch;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -24,9 +25,14 @@ pub enum StoreError {
     Corrupt,
     #[error("storage credential unavailable")]
     Credential,
-    #[error("store already open")]
+    #[error("store or session already in use")]
     Busy,
+    #[error("unknown session")]
+    Missing,
 }
+
+/// An owned journal with an exclusive session lock, independent of the catalog.
+pub type Controller = journal::Journal<'static>;
 
 pub struct Store {
     root: PathBuf,
@@ -43,18 +49,7 @@ impl Store {
     /// Use only a dedicated, user-owned project state directory outside the workspace.
     pub fn open_in(root: &Path, vault: &dyn Credentials) -> Result<Self, StoreError> {
         private_dir(root)?;
-        let lock_path = root.join("store.lock");
-        check_file(&lock_path)?;
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(lock_path)?;
-        lock.try_lock().map_err(|e| match e {
-            std::fs::TryLockError::WouldBlock => StoreError::Busy,
-            std::fs::TryLockError::Error(err) => StoreError::Io(err),
-        })?;
+        let lock = exclusive(&root.join("store.lock"))?;
         let sessions = root.join("sessions");
         let blobs = root.join("blobs");
         private_dir(&sessions)?;
@@ -94,26 +89,69 @@ impl Store {
         File::open(&dir)?.sync_all()?;
         self.db
             .execute("INSERT INTO session(id) VALUES(?1)", [&id])?;
+        watch::publish(&dir, &self.db, &id, &self.cipher)?;
         Ok(id)
     }
 
-    /// A mutable borrow prevents concurrent writers from forking the record chain.
+    /// Keep the exclusive catalog lock and also exclude detached controllers.
     pub fn journal(&mut self, id: &str) -> Result<journal::Journal<'_>, StoreError> {
-        if !cipher::valid_id(id)
-            || !self
-                .db
-                .prepare("SELECT 1 FROM session WHERE id=?1")?
-                .exists([id])?
-        {
-            return Err(StoreError::Corrupt);
-        }
-        let dir = self.root.join("sessions");
-        private_dir(&dir)?;
-        let path = dir.join(format!("{id}.log"));
-        check_file(&path)?;
-        let file = OpenOptions::new().read(true).write(true).open(path)?;
-        journal::Journal::load(file, &self.cipher, id)
+        writer(
+            &self.root,
+            &self.db,
+            id,
+            journal::Key::Borrowed(&self.cipher),
+        )
     }
+
+    /// Release the catalog lock only after acquiring this session's writer lock.
+    pub fn control(self, id: &str) -> Result<Controller, StoreError> {
+        writer(&self.root, &self.db, id, journal::Key::Owned(self.cipher))
+    }
+}
+
+fn writer<'a>(
+    root: &Path,
+    db: &Connection,
+    id: &str,
+    key: journal::Key<'a>,
+) -> Result<journal::Journal<'a>, StoreError> {
+    if !cipher::valid_id(id)
+        || !db
+            .prepare("SELECT 1 FROM session WHERE id=?1")?
+            .exists([id])?
+    {
+        return Err(StoreError::Missing);
+    }
+    let dir = root.join("sessions");
+    check_dir(&dir)?;
+    // On Windows locking the log itself would also prevent reading it.
+    let lock = exclusive(&dir.join(format!("{id}.lock")))?;
+    let registered = watch::verified(&dir, id, &key)?;
+    let path = dir.join(format!("{id}.log"));
+    check_file(&path)?;
+    let file = OpenOptions::new().read(true).write(true).open(path)?;
+    let journal = journal::Journal::writer(file, lock, key, id)?;
+    // Existing sessions predate observer metadata. Publish it only after
+    // authenticating their journal with the stored key.
+    if !registered {
+        watch::publish(&dir, db, id, &journal.cipher)?;
+    }
+    Ok(journal)
+}
+
+fn exclusive(path: &Path) -> Result<File, StoreError> {
+    check_file(path)?;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    lock.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => StoreError::Busy,
+        std::fs::TryLockError::Error(err) => StoreError::Io(err),
+    })?;
+    Ok(lock)
 }
 
 fn check_file(path: &Path) -> Result<(), StoreError> {
@@ -127,6 +165,10 @@ fn check_file(path: &Path) -> Result<(), StoreError> {
 
 fn private_dir(path: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(path)?;
+    check_dir(path)
+}
+
+fn check_dir(path: &Path) -> Result<(), StoreError> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_dir() || consent::is_link(&meta) {
         return Err(StoreError::Corrupt);
@@ -158,5 +200,7 @@ fn cleanup_journals(dir: &Path, db: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
+#[cfg(test)]
+mod control_tests;
 #[cfg(test)]
 mod tests;

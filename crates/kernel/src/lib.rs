@@ -31,6 +31,7 @@ fn model_error(err: ModelError) -> RunError {
                 "cost_limit"
                     | "project_consent_required"
                     | "credential_unavailable"
+                    | "session_failed"
                     | "invalid_api_key"
                     | "unknown_price"
                     | "invalid_usage"

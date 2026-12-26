@@ -28,30 +28,35 @@ impl Cipher {
     }
 
     pub(crate) fn load(db: &Connection, vault: &dyn Credentials) -> Result<Self, StoreError> {
-        let mut key = SecretBox::new(Box::new([0u8; 32]));
         let id = db
             .query_row("SELECT id FROM store_key WHERE singleton=1", [], |r| {
                 r.get::<_, String>(0)
             })
             .optional()?;
         if let Some(id) = id {
-            if !valid_id(&id) {
-                return Err(StoreError::Corrupt);
-            }
-            let secret = vault
-                .get(&format!("storage-{id}"))
-                .map_err(|_| StoreError::Credential)?;
-            hex::decode_to_slice(secret.expose_secret(), key.expose_secret_mut())
-                .map_err(|_| StoreError::Credential)?;
-        } else {
-            let id = random_id()?;
-            getrandom::fill(key.expose_secret_mut()).map_err(|_| StoreError::Credential)?;
-            let secret = SecretString::from(hex::encode(key.expose_secret()));
-            vault
-                .save(&format!("storage-{id}"), &secret)
-                .map_err(|_| StoreError::Credential)?;
-            db.execute("INSERT INTO store_key(singleton,id) VALUES(1,?1)", [&id])?;
+            return Self::existing(&id, vault);
         }
+        let mut key = SecretBox::new(Box::new([0u8; 32]));
+        let id = random_id()?;
+        getrandom::fill(key.expose_secret_mut()).map_err(|_| StoreError::Credential)?;
+        let secret = SecretString::from(hex::encode(key.expose_secret()));
+        vault
+            .save(&format!("storage-{id}"), &secret)
+            .map_err(|_| StoreError::Credential)?;
+        db.execute("INSERT INTO store_key(singleton,id) VALUES(1,?1)", [&id])?;
+        Ok(Self::new(key.expose_secret()))
+    }
+
+    pub(crate) fn existing(id: &str, vault: &dyn Credentials) -> Result<Self, StoreError> {
+        if !valid_id(id) {
+            return Err(StoreError::Corrupt);
+        }
+        let mut key = SecretBox::new(Box::new([0u8; 32]));
+        let secret = vault
+            .get(&format!("storage-{id}"))
+            .map_err(|_| StoreError::Credential)?;
+        hex::decode_to_slice(secret.expose_secret(), key.expose_secret_mut())
+            .map_err(|_| StoreError::Credential)?;
         Ok(Self::new(key.expose_secret()))
     }
 

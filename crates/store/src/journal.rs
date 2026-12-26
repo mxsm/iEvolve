@@ -16,11 +16,27 @@ const HEADER: usize = size_of::<u32>() + OVERHEAD;
 
 pub struct Journal<'a> {
     file: File,
-    cipher: &'a Cipher,
+    pub(super) cipher: Key<'a>,
     id: String,
     records: Vec<Vec<u8>>,
     previous: [u8; TAG],
     failed: bool,
+    _lock: Option<File>,
+}
+
+pub(crate) enum Key<'a> {
+    Borrowed(&'a Cipher),
+    Owned(Cipher),
+}
+
+impl std::ops::Deref for Key<'_> {
+    type Target = Cipher;
+    fn deref(&self) -> &Cipher {
+        match self {
+            Key::Borrowed(cipher) => cipher,
+            Key::Owned(cipher) => cipher,
+        }
+    }
 }
 
 impl<'a> Journal<'a> {
@@ -38,7 +54,31 @@ impl<'a> Journal<'a> {
         [b"ievolve/journal/v1/body\0".as_slice(), header].concat()
     }
 
+    pub(crate) fn writer(
+        file: File,
+        lock: File,
+        cipher: Key<'a>,
+        id: &str,
+    ) -> Result<Self, StoreError> {
+        let mut journal = Self::read(file, cipher, id, true)?;
+        journal._lock = Some(lock);
+        Ok(journal)
+    }
+
+    pub(crate) fn observe(
+        file: File,
+        cipher: &'a Cipher,
+        id: &str,
+    ) -> Result<Vec<Vec<u8>>, StoreError> {
+        Ok(Self::read(file, Key::Borrowed(cipher), id, false)?.records)
+    }
+
+    #[cfg(test)]
     pub(crate) fn load(file: File, cipher: &'a Cipher, id: &str) -> Result<Self, StoreError> {
+        Self::read(file, Key::Borrowed(cipher), id, true)
+    }
+
+    fn read(file: File, cipher: Key<'a>, id: &str, repair: bool) -> Result<Self, StoreError> {
         let mut journal = Self {
             file,
             cipher,
@@ -46,6 +86,7 @@ impl<'a> Journal<'a> {
             records: Vec::new(),
             previous: [0; TAG],
             failed: false,
+            _lock: None,
         };
         journal.file.rewind()?;
         let size = journal.file.metadata()?.len();
@@ -53,7 +94,7 @@ impl<'a> Journal<'a> {
         while size - complete >= HEADER as u64 {
             let mut header = [0; HEADER];
             journal.file.read_exact(&mut header)?;
-            let raw = cipher.open(&journal.header_context(), &header)?;
+            let raw = journal.cipher.open(&journal.header_context(), &header)?;
             let len = u32::from_le_bytes(raw.try_into().map_err(|_| StoreError::Corrupt)?) as usize;
             if len > MAX_RECORD {
                 return Err(StoreError::Corrupt);
@@ -64,12 +105,12 @@ impl<'a> Journal<'a> {
             }
             let mut body = vec![0; len + OVERHEAD];
             journal.file.read_exact(&mut body)?;
-            let bytes = cipher.open(&Self::body_context(&header), &body)?;
+            let bytes = journal.cipher.open(&Self::body_context(&header), &body)?;
             journal.previous.copy_from_slice(&body[body.len() - TAG..]);
             journal.records.push(bytes);
             complete += frame_size;
         }
-        if complete < size {
+        if repair && complete < size {
             journal.file.set_len(complete)?;
             journal.file.sync_all()?;
             journal.file.seek(SeekFrom::Start(complete))?;

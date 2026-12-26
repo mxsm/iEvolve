@@ -4,7 +4,7 @@ use secrecy::{ExposeSecret, SecretString};
 use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
-pub(crate) struct Vault(Mutex<HashMap<String, SecretString>>);
+pub(crate) struct Vault(pub(crate) Mutex<HashMap<String, SecretString>>);
 
 impl Credentials for Vault {
     fn get(&self, name: &str) -> Result<SecretString, CredentialError> {

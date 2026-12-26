@@ -24,6 +24,7 @@ ievolve-model = { path = "crates/model" }
 ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-store = { path = "crates/store" }
+ievolve-supervisor = { path = "crates/supervisor" }
 ievolve-testkit = { path = "crates/testkit" }
 ievolve-tools = { path = "crates/tools" }
 ievolve-workspace = { path = "crates/workspace" }

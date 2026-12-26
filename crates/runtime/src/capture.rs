@@ -1,9 +1,11 @@
-//! Optional example capture. Never serialize transport metadata or raw reasoning.
+//! Private session logging and opt-in, sanitized example capture.
 use ievolve_core::{
     BoxFut, Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, ModelStream,
     NewInput, RunError,
 };
-use ievolve_model::{Recording, Turn};
+use ievolve_model::{Recording, Turn, openai::response_body};
+use ievolve_store::credentials::Credentials;
+use ievolve_supervisor::Session;
 use serde_json::{Value, value::to_raw_value};
 use std::{
     collections::BTreeMap,
@@ -101,10 +103,91 @@ fn scrub(item: &mut Item, ids: &mut BTreeMap<String, String>) -> Result<(), Mode
     Ok(())
 }
 
-pub(crate) struct RecordingProvider<'a>(pub &'a dyn ModelProvider, pub Capture);
+#[derive(Clone)]
+pub(crate) struct RunLog {
+    pub session: Arc<Mutex<Session>>,
+    pub vault: Arc<dyn Credentials>,
+    pub example: Option<Capture>,
+}
+
+fn failed() -> ModelError {
+    ModelError::NeedsUser {
+        code: "session_failed".into(),
+    }
+}
+
+impl RunLog {
+    /// Called in the blocking authorization worker, after credential masking.
+    pub fn sent(&self, request: &ModelRequest) -> Result<(), ModelError> {
+        let bytes = response_body(request)?;
+        self.session
+            .lock()
+            .map_err(|_| failed())?
+            .sent(request, &bytes)
+            .map_err(|_| failed())?;
+        if let Some(example) = &self.example {
+            example.sent(request)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&self, mut events: Vec<ModelEvent>) -> Result<(), ModelError> {
+        if matches!(
+            events.last(),
+            Some(ModelEvent::Finished {
+                stop: ievolve_core::Stop::Complete,
+                ..
+            })
+        ) {
+            let items: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ModelEvent::Item(item) => Some(item.clone()),
+                    _ => None,
+                })
+                .collect();
+            let key = self.vault.get(crate::access::NAME).map_err(|_| failed())?;
+            let items = ievolve_store::redact::sanitize_items(&items, &key)?;
+            self.session
+                .lock()
+                .map_err(|_| failed())?
+                .completed(&items)
+                .map_err(|_| failed())?;
+            if self.example.is_some() {
+                let mut safe = items.into_iter();
+                for event in &mut events {
+                    if let ModelEvent::Item(item) = event {
+                        *item = safe.next().ok_or_else(failed)?;
+                    }
+                }
+                // Deltas can split a credential. Refuse the entire example if
+                // displaying either assembled stream would need redaction.
+                for thinking in [true, false] {
+                    let combined = events
+                        .iter()
+                        .filter_map(|e| match e {
+                            ModelEvent::Text(text) if !thinking => Some(text.as_str()),
+                            ModelEvent::Thinking(text) if thinking => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect::<String>();
+                    if ievolve_store::redact::redact(&combined, &key) != combined {
+                        return Err(failed());
+                    }
+                }
+            }
+        }
+        if let Some(example) = &self.example {
+            example.finish(events)?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct RecordingProvider<'a>(pub &'a dyn ModelProvider, pub RunLog);
 struct Stream {
     inner: Box<dyn ModelStream>,
-    capture: Capture,
+    capture: RunLog,
     events: Vec<ModelEvent>,
 }
 
@@ -137,10 +220,13 @@ impl ModelStream for Stream {
                 } else {
                     self.events.push(e.clone());
                 }
-                if matches!(e, ModelEvent::Finished { .. })
-                    && let Err(err) = self.capture.finish(std::mem::take(&mut self.events))
-                {
-                    return Some(Err(err));
+                if matches!(e, ModelEvent::Finished { .. }) {
+                    let log = self.capture.clone();
+                    let events = std::mem::take(&mut self.events);
+                    let saved = tokio::task::spawn_blocking(move || log.finish(events)).await;
+                    if !matches!(saved, Ok(Ok(()))) {
+                        return Some(Err(failed()));
+                    }
                 }
             }
             Some(event)

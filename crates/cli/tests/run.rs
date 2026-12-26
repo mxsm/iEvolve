@@ -1,22 +1,105 @@
 use std::process::Command;
 
+const SESSION: &str = "0123456789abcdef0123456789abcdef";
+
 #[test]
 fn missing_consent_stops_run_without_output_or_project_changes() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;
-    let result = Command::new(env!("CARGO_BIN_EXE_ievolve"))
-        .current_dir(project.path())
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .args(["run", "--json", "What does the parser do?"])
-        .output()?;
-    assert!(!result.status.success());
-    assert!(result.stdout.is_empty());
-    let err = String::from_utf8_lossy(&result.stderr);
-    assert!(
-        err.contains("project_consent_required") && err.contains("egress allow openai"),
-        "{err}"
-    );
+    for args in [
+        &["run", "--json", "What does the parser do?"][..],
+        &[
+            "resume",
+            "--json",
+            SESSION,
+            "--max-usd",
+            "0.50",
+            "--max-turns",
+            "3",
+            "What about errors?",
+        ],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(project.path())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .args(args)
+            .output()?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            err.contains("project_consent_required") && err.contains("egress allow openai"),
+            "{err}"
+        );
+        assert_eq!(project.path().read_dir()?.count(), 0);
+        assert_eq!(home.path().read_dir()?.count(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let rejected = |args: &[&str], message: &str| -> std::io::Result<()> {
+        let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(project.path())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .args(args)
+            .output()?;
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{args:?}"
+        );
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(message), "{args:?} {error}");
+        Ok(())
+    };
+    for invalid in [
+        "../session",
+        r"..\session",
+        "",
+        "abcd",
+        "0123456789abcdef0123456789abcdeZ",
+        "0123456789abcdef0123456789abcdeF",
+    ] {
+        rejected(&["watch", "--json", invalid], "Invalid session ID")?;
+        rejected(
+            &["resume", "--json", invalid, "follow up"],
+            "Invalid session ID",
+        )?;
+    }
+    for args in [
+        &["resume", "--json", SESSION][..],
+        &["resume", "--json", SESSION, "one", "two"],
+        &["watch", "--json"],
+        &["watch", "--json", SESSION, "follow up"],
+        &["watch", SESSION],
+    ] {
+        rejected(args, "Usage:")?;
+    }
+    rejected(
+        &["resume", "--json", SESSION, "--max-usd", "0", "question"],
+        "Invalid limit",
+    )?;
+    // A valid local lookup neither prompts for egress nor creates a session.
+    rejected(&["watch", "--json", SESSION], "session_missing")?;
+    #[cfg(not(feature = "live"))]
+    rejected(
+        &["resume", "--json", SESSION, "--record", "out", "question"],
+        "Usage:",
+    )?;
+    #[cfg(feature = "live")]
+    {
+        let output = home.path().join("record.json");
+        let path = output.to_str().ok_or(std::io::ErrorKind::InvalidInput)?;
+        rejected(
+            &["resume", "--json", SESSION, "--record", path, "question"],
+            "project_consent_required",
+        )?;
+    }
     assert_eq!(project.path().read_dir()?.count(), 0);
     assert_eq!(home.path().read_dir()?.count(), 0);
     Ok(())

@@ -37,6 +37,36 @@ impl From<io::Error> for ConsentError {
 }
 
 impl ConsentStore {
+    /// Reuse the same canonical project identity and trusted ancestors as consent.
+    /// Reading a session never creates a state directory or grants network access.
+    pub fn state_root(&self, project: &Path, create: bool) -> Result<PathBuf, ConsentError> {
+        let (_, id) = self.location(project, false)?;
+        let projects = self.home.join("projects");
+        let root = projects.join(id);
+        for path in [&self.home, &projects, &root] {
+            if create {
+                let builder = std::fs::DirBuilder::new();
+                #[cfg(unix)]
+                let builder = {
+                    use std::os::unix::fs::DirBuilderExt;
+                    let mut builder = builder;
+                    builder.mode(0o700);
+                    builder
+                };
+                match builder.create(path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            let meta = fs::symlink_metadata(path)?;
+            if !meta.is_dir() || is_link(&meta) {
+                return Err(ConsentError::UnsafePath);
+            }
+        }
+        Ok(root)
+    }
+
     /// Use a dedicated absolute state directory provided by the runtime.
     pub fn new(home: PathBuf) -> Self {
         Self { home }
@@ -183,6 +213,28 @@ mod tests {
         let first = entries.next().ok_or("no record")??;
         assert!(entries.next().is_none());
         Ok(first.path())
+    }
+
+    #[test]
+    fn session_paths_are_private_and_observing_never_creates_them() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let first = temp.path().join("a");
+        let second = temp.path().join("b");
+        fs::create_dir(&first)?;
+        fs::create_dir(&second)?;
+        let store = ConsentStore::new(temp.path().join("state"));
+        assert!(store.state_root(&first, false).is_err());
+        assert!(!store.home.exists());
+        store.set(&first, true)?;
+        store.set(&second, true)?;
+        let a = store.state_root(&first, true)?;
+        assert_eq!(a, store.state_root(&first, false)?);
+        assert!(a.starts_with(&store.home));
+        assert!(!a.starts_with(&first));
+        assert_ne!(store.state_root(&second, true)?, a);
+        assert!(store.state_root(temp.path(), true).is_err());
+        assert!(store.state_root(&a, false).is_err());
+        Ok(())
     }
 
     #[test]
