@@ -3,9 +3,12 @@ import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { MonitorTask, Overview as Summary, TrailPoint } from '../../domain/monitor';
+import { useT } from '../../i18n';
 import './overview.css';
 
-const labels = { now: '正在做', ask: '等你决定', bad: '已中断', term: '来自终端', done: '已完成' };
+const labels = {
+  now: 'common.statusNow', ask: 'common.statusAsk', bad: 'nav.bad', term: 'monitor.fromTerminal', done: 'nav.completed',
+} as const;
 
 function regression(points: TrailPoint[], i: number) {
   return Math.max(0, (points[i - 1]?.passed ?? 0) - (points[i]?.passed ?? 0));
@@ -34,11 +37,12 @@ function Sparkline({ task }: { task: MonitorTask }) {
 }
 
 function Timeline({ task }: { task: MonitorTask }) {
+  const t = useT();
   const { points, total } = task;
   const [chosen, choose] = useState<number>();
   const first = points[0];
   const last = points.at(-1);
-  if (!first || !last) return <p className="mute">还没有验收记录</p>;
+  if (!first || !last) return <p className="mute">{t('monitor.noRecords')}</p>;
   const selected = chosen ?? points.findIndex((_, i) => regression(points, i) > 0);
   const index = points[selected] ? selected : points.length - 1;
   const point = points[index]!;
@@ -50,20 +54,22 @@ function Timeline({ task }: { task: MonitorTask }) {
     return { x: (time + ordinal) * 50, y: height(p.passed, total) };
   });
   const comparison = task.route === '/monitor/compare';
-  return <section className="overview-detail card" aria-label="验收进度">
+  return <section className="overview-detail card" aria-label={t('monitor.progress')}>
     <div>
       <h2 className="h2">{task.name}</h2>
       <div role="status" aria-atomic="true" className="point-detail">
         <p><time className="mono mute">{point.time}</time> {point.title}</p>
-        <p className="small mute">通过 {point.passed} / {total} 项
-          {lost > 0 && <span className="c-bad">，回退 {lost} 项</span>}
+        <p className="small mute">{t('monitor.passed', { passed: point.passed, total })}
+          {lost > 0 && <span className="c-bad">{t('monitor.lost', { count: lost })}</span>}
         </p>
       </div>
-      <a className="btn s" href={href(task.route)}><Icon name={comparison ? 'fork' : 'back'} size={15}/>{comparison ? '查看对比' : '回到会话'}</a>
+      <a className="btn s" href={href(task.route)}><Icon name={comparison ? 'fork' : 'back'} size={15}/>
+        {t(comparison ? 'monitor.viewCompare' : 'monitor.back')}
+      </a>
     </div>
     <div className="overview-plot">
-      <div className="small mute"><span>越高，通过的标准越多</span><span className="c-ok">全部通过 · {total} 项</span></div>
-      <div className="overview-graph" role="group" aria-label={task.name + '的验收时间线'}
+      <div className="small mute"><span>{t('monitor.plotHint')}</span><span className="c-ok">{t('monitor.goal', { total })}</span></div>
+      <div className="overview-graph" role="group" aria-label={t('monitor.timeline', { task: task.name })}
         onKeyDown={event => {
           const next = {
             ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: points.length - 1,
@@ -80,8 +86,9 @@ function Timeline({ task }: { task: MonitorTask }) {
         </svg>
         {points.map((p, i) => {
           const decrease = regression(points, i);
-          const label = task.name + '，' + p.time + '，' + p.title + '，通过 ' + p.passed + ' / ' + total + ' 项'
-            + (decrease ? '，回退 ' + decrease + ' 项' : '');
+          const progress = t('monitor.passed', { passed: p.passed, total })
+            + (decrease ? t('monitor.lost', { count: decrease }) : '');
+          const label = t('monitor.point', { task: task.name, time: p.time, title: p.title, progress });
           return <button key={i} className="timeline-point" aria-label={label} title={label}
             aria-pressed={index === i} onClick={() => choose(i)} onFocus={() => choose(i)}
             style={{ left: coords[i]!.x + '%', top: coords[i]!.y + '%' }}>
@@ -95,9 +102,11 @@ function Timeline({ task }: { task: MonitorTask }) {
 }
 
 function TaskList({ overview }: { overview: Summary }) {
+  const t = useT();
   const backend = useBackend();
   const [chosen, choose] = useState<string>();
-  const [notice, report] = useState('');
+  const [notice, report] = useState<{ kind: 'stopped'; task: string } | { kind: 'refused'; reason: string }
+    | { kind: 'stale' | 'failed' }>();
   const [busy, setBusy] = useState(false);
   const graph = useRef<HTMLDivElement>(null);
   const { tasks } = overview;
@@ -108,21 +117,21 @@ function TaskList({ overview }: { overview: Summary }) {
     setBusy(true);
     try {
       const result = await backend.act({ type: 'interrupt', id: task.id });
-      report(result.kind === 'done' ? '已停下「' + task.name + '」' : result.kind === 'refused' ? result.reason : '任务状态已变化，请重试');
+      report(result.kind === 'done' ? { kind: 'stopped', task: task.name } : result);
     } catch {
-      report('未能停下任务，请重试');
+      report({ kind: 'failed' });
     } finally {
       setBusy(false);
     }
   }
-  if (!current) return <p className="mute">还没有进行中的任务</p>;
+  if (!current) return <p className="mute">{t('monitor.noTasks')}</p>;
   return <>
     <div className="overview-list">
       <div className="overview-head small mute" aria-hidden="true">
-        <span>任务</span>
+        <span>{t('monitor.task')}</span>
         <span className="overview-axis">{overview.ticks.map(tick =>
-          <span key={tick.x} style={{ left: tick.x * 2 + '%' }}>{tick.label}</span>)}</span>
-        <span>现在在做什么</span><span>用了</span>
+          <span key={tick.x} style={{ left: tick.x * 2 + '%' }}>{tick.x === 50 ? t('monitor.now') : tick.label}</span>)}</span>
+        <span>{t('monitor.activity')}</span><span>{t('monitor.usage')}</span>
       </div>
       {tasks.map(task => {
         const { status } = task;
@@ -135,46 +144,50 @@ function TaskList({ overview }: { overview: Summary }) {
             <span className="overview-name">
               {status === 'term' ? <span className="c-term"><Icon name="term" size={16}/></span>
                 : <Mark kind={status === 'done' ? 'ok' : status}/>}
-              <span className="sr">{labels[status]}</span>
+              <span className="sr">{t(labels[status])}</span>
               <span className="grow"><b>{task.name}</b><span className="small mute">{task.who}</span></span>
             </span>
             <Sparkline task={task}/>
             <span className="overview-progress">{task.doing}
-              <span className="sr">已通过 {end?.passed ?? 0} / {task.total} 项</span>
+              <span className="sr">{t('monitor.passedSoFar', { passed: end?.passed ?? 0, total: task.total })}</span>
             </span>
             <span className="mute">{task.used}</span>
           </button>
-          {status === 'now' ? <Button size="s" disabled={busy} onClick={() => stop(task)}>停下</Button>
+          {status === 'now' ? <Button size="s" disabled={busy} onClick={() => stop(task)}>{t('monitor.stop')}</Button>
             : <a className={status === 'ask' ? 'btn primary s' : 'btn s'} href={href(task.route)}>
-              {task.route === '/monitor/compare' ? '去挑' : status === 'term' ? '去接手' : '去看看'}
+              {t(task.route === '/monitor/compare' ? 'monitor.choose' : status === 'term' ? 'monitor.takeOver' : 'monitor.view')}
             </a>}
         </div>;
       })}
-      {notice && <p role="status" className="small mute">{notice}</p>}
+      {notice && <p role="status" className="small mute">
+        {notice.kind === 'stopped' ? t('monitor.stopped', { task: notice.task }) : notice.kind === 'refused' ? notice.reason :
+          t(notice.kind === 'stale' ? 'monitor.changed' : 'monitor.stopFailed')}
+      </p>}
     </div>
     <div ref={graph}><Timeline key={current.id} task={current}/></div>
   </>;
 }
 
 export function Overview() {
+  const t = useT();
   const { snapshot, error } = useView('overview', {});
-  if (!snapshot) return <main className="state-page" role="status">{error ?? '正在加载…'}</main>;
+  if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const data = snapshot.data;
   return <main className="page scroll overview">
     <header className="page-head">
-      <h1>{data.waiting} 件等你决定，{data.running} 件在做</h1>
-      <p>今天做完 {data.doneToday} 件，沙箱拦下 {data.blockedToday} 次</p>
+      <h1>{t('monitor.overview', { waiting: data.waiting, running: data.running })}</h1>
+      <p>{t('monitor.today', { done: data.doneToday, blocked: data.blockedToday })}</p>
     </header>
     <TaskList overview={data}/>
     <div className="overview-today">
-      <section><h2 className="h2">今天的动静</h2>
+      <section><h2 className="h2">{t('monitor.events')}</h2>
         {data.events.map(({ mark, time, text }, i) =>
           <p key={i}><time className="mute mono">{time}</time>
             {mark === 'shield' ? <span className="c-ok"><Icon name="shieldok" size={16}/></span> : <Mark kind={mark} label/>}
             {text}
           </p>)}
       </section>
-      <section><h2 className="h2">今天用了多少 token</h2>
+      <section><h2 className="h2">{t('monitor.tokens')}</h2>
         {data.tokens.map(({ who, text, share }) =>
           <p key={who}><span className="token-source">{who}</span>
             {share != null && <span className="token-bar grow"><span style={{ width: share + '%' }}/></span>}

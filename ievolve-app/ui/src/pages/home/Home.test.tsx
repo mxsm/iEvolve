@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act as renderChange, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Home } from './Home';
 
 afterEach(() => {
   cleanup();
+  setLanguage('system');
   history.replaceState(null, '', '/');
 });
 
@@ -53,4 +55,33 @@ test('a rejected task keeps the draft and shows the refusal', async () => {
   await screen.findByText('不能在此项目开始任务');
   expect((input as HTMLTextAreaElement).value).toContain('审查');
   expect(location.hash).toBe('');
+});
+
+test('the language changes around a draft without rewriting it or resetting permissions', async () => {
+  const { input, user, act } = setup();
+  await user.click(screen.getByRole('button', { name: /授权方式/ }));
+  await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
+  const original = '只读：review src/file.rs <form>';
+  await user.type(input, original);
+  renderChange(() => setLanguage('en'));
+  expect(screen.getByRole('textbox', { name: 'Task description' })).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect((input as HTMLTextAreaElement).value).toBe(original);
+  expect(screen.getByRole('button', { name: 'Permissions, Ask every time' })).toBeTruthy();
+  await screen.findByRole('heading', { name: 'Acceptance criteria' });
+  act.mockResolvedValue({ kind: 'stale' });
+  await user.keyboard('{Enter}');
+  await screen.findByText('The task has changed. Review it again.');
+  expect(act).toHaveBeenCalledWith(expect.objectContaining({ text: original, mode: 'each' }));
+  renderChange(() => setLanguage('zh-CN'));
+  expect(screen.getByRole('alert').textContent).toContain('任务已变化，请重新确认。');
+  expect((input as HTMLTextAreaElement).value).toBe(original);
+});
+
+test('English shortcuts insert editable English prompts', async () => {
+  const { input, user } = setup();
+  renderChange(() => setLanguage('en'));
+  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  expect((input as HTMLTextAreaElement).value).toContain('compatibility issues');
+  expect(document.activeElement).toBe(input);
 });

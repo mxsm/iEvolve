@@ -1,34 +1,38 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useBackend } from '../backend/context';
 import type { ApprovalRequest } from '../domain/types';
+import { useT } from '../i18n';
 import { inShell, showApproval } from '../platform/shell';
 import { Button, Mark } from './ui';
 import './approval.css';
 
+type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.failed' | { reason: string };
+
 export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest; onAnswered?: () => void }) {
+  const t = useT();
   const backend = useBackend();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<Notice>();
   const busy = useRef(false);
   const title = useId();
 
   async function answer(allow: boolean) {
     if (busy.current) return;
     busy.current = true;
-    setNotice('正在处理…');
+    setNotice('session.working');
     try {
       const result = await backend.act({
         type: 'approve', id: request.session, request: request.id, digest: request.digest, allow,
       });
       if (result.kind === 'done') {
-        setNotice(allow ? '已允许一次' : '已拒绝');
+        setNotice(allow ? 'approval.allowed' : 'approval.denied');
         onAnswered?.();
       } else {
         busy.current = false;
-        setNotice(result.kind === 'stale' ? '请求已更新，请重新查看' : result.reason);
+        setNotice(result.kind === 'stale' ? 'approval.stale' : result);
       }
     } catch {
       busy.current = false;
-      setNotice('处理失败，请重试');
+      setNotice('approval.failed');
     }
   }
 
@@ -47,21 +51,21 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
   return <section aria-labelledby={title} className="approval-card card gold">
     <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {request.title}</h2>
     <p className="mute">{request.short}</p>
-    <h3>程序核对的事实</h3>
+    <h3>{t('approval.facts')}</h3>
     <dl className="kv">
       {request.facts.map(fact => <div key={fact.label}>
         <dt>{fact.label}</dt>
         <dd>{fact.code ? <code>{fact.value}</code> : fact.value}</dd>
       </div>)}
     </dl>
-    <div className="claim"><h3>模型的解释</h3><p>{request.claim}</p></div>
+    <div className="claim"><h3>{t('approval.claim')}</h3><p>{request.claim}</p></div>
     <div className="actions">
       <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
         onKeyDown={e => { if (e.key === 'Enter' && !e.ctrlKey) e.preventDefault(); }}
-        onClick={() => void answer(true)}>允许一次 <span className="small">Ctrl + Enter</span></Button>
-      <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>拒绝 <span className="small">Esc</span></Button>
-      {!onAnswered && inShell() && <Button onClick={showApproval}>单独审批</Button>}
-      <span role="status">{notice}</span>
+        onClick={() => void answer(true)}>{t('approval.allow')} <span className="small">Ctrl + Enter</span></Button>
+      <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('approval.deny')} <span className="small">Esc</span></Button>
+      {!onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
+      <span role="status">{typeof notice === 'string' ? t(notice) : notice?.reason}</span>
     </div>
   </section>;
 }

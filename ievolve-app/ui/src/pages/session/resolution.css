@@ -22,5 +22,8 @@
   .resolution .kv { grid-template-columns: 4em minmax(0, 1fr); gap: 6px 10px; }
   .resolution .option { gap: 8px; padding: 8px; }
   .recovery-steps { padding-inline: 10px; }
+  .recovered-file button { flex-wrap: wrap; row-gap: 2px; }
+  .recovered-file button :is(.c-ok, .c-bad) { white-space: nowrap; }
+  .recovered-file button .mute { margin-left: 22px; text-align: left; }
   .resolution .btn.m { padding-inline: 10px; }
 }

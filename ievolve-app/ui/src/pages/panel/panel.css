@@ -77,9 +77,14 @@
 .preview-sheet th button:hover { color: var(--ink); background: var(--hover); }
 .preview-sheet [aria-pressed="true"] { outline: 2px solid var(--sun); outline-offset: 1px; }
 .preview-sheet td[data-selected="true"] { color: var(--suntext); background: var(--sunwash); }
+@container session-panel (485px <= width < 530px) {
+  .panel-head:lang(en) [role="tablist"] { gap: 8px; }
+}
 @container session-panel (width < 485px) {
   .panel-head { padding-inline: 8px; height: 46px; gap: 0; }
   .panel-head [role="tablist"] { gap: 6px; }
+  .panel-head:lang(en) [role="tablist"] { gap: 4px; }
+  .panel-head:lang(en) [role="tab"] { padding-inline: 2px; font-size: var(--small-size, 13px); }
   .panel-content { padding: 14px; }
   .preview-sheet { padding: 12px; }
   .preview-sheet :is(td, th) { padding: 8px 4px; }

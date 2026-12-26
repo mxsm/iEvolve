@@ -2,6 +2,7 @@ import { Fragment, useId, useState } from 'react';
 import { useBackend } from '../../backend/context';
 import { Button, Icon, Mark, Options } from '../../components/ui';
 import type { FileDiff, Recovery, SessionItem } from '../../domain/types';
+import { formatNumber, useT } from '../../i18n';
 import './resolution.css';
 
 function RecoveredFile({ file, expanded }: { file: FileDiff; expanded: boolean }) {
@@ -10,8 +11,8 @@ function RecoveredFile({ file, expanded }: { file: FileDiff; expanded: boolean }
     <button aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name={open ? 'down' : 'right'} size={14}/>
       <code>{file.dir}{file.name}</code>
-      {!!file.add && <span className="c-ok">+{file.add}</span>}
-      {!!file.del && <span className="c-bad">−{file.del}</span>}
+      {!!file.add && <span className="c-ok">+{formatNumber(file.add)}</span>}
+      {!!file.del && <span className="c-bad">−{formatNumber(file.del)}</span>}
       <span className="small mute">{file.why}</span>
     </button>
     {open && <div className="diff">{file.lines.map(({ sign, n, text }, index) =>
@@ -22,6 +23,7 @@ function RecoveredFile({ file, expanded }: { file: FileDiff; expanded: boolean }
 }
 
 function RecoveryDetails({ recovery }: { recovery: Recovery }) {
+  const t = useT();
   return <>
     <p className="mute">{recovery.note}</p>
     <ol className="recovery-steps">
@@ -32,7 +34,7 @@ function RecoveryDetails({ recovery }: { recovery: Recovery }) {
         <span className={step.state === 'ask' ? 'small c-sun' : 'small mute'}>{step.result}</span>
       </li>)}
     </ol>
-    <h3>和跑它之前比，多了这些改动</h3>
+    <h3>{t('session.changes')}</h3>
     <div className="recovered-files">
       {recovery.files.map((file, i) => <RecoveredFile key={file.dir + file.name} file={file} expanded={i === 0}/>)}
     </div>
@@ -42,24 +44,25 @@ function RecoveryDetails({ recovery }: { recovery: Recovery }) {
 type Props = { id: string; item: SessionItem; onLog?: () => void };
 
 export function Resolution({ id, item, onLog }: Props) {
+  const t = useT();
   const backend = useBackend();
   const [selected, select] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'session.changed' | 'session.failed' | { reason: string }>();
   const heading = useId();
   const note = useId();
   if (item.kind !== 'broken' && item.kind !== 'recovery') return null;
 
   async function resolve(choice: number) {
     if (busy) return;
-    setError('');
+    setError(undefined);
     setBusy(true);
     try {
       const result = await backend.act({ type: 'resolve', id, choice });
-      if (result.kind === 'refused') setError(result.reason);
-      if (result.kind === 'stale') setError('会话状态已变化，请核对最新进度。');
+      if (result.kind === 'refused') setError(result);
+      if (result.kind === 'stale') setError('session.changed');
     } catch {
-      setError('操作失败，请重试。');
+      setError('session.failed');
     } finally {
       setBusy(false);
     }
@@ -71,25 +74,25 @@ export function Resolution({ id, item, onLog }: Props) {
       <dl className="kv">
         {item.run.facts.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       </dl>
-      <Options label="中断后怎么做" value={selected} onChange={select}
+      <Options label={t('session.recovery')} value={selected} onChange={select}
         options={item.run.ways.map(({ title, note }, key) => ({ key, title, note }))}/>
       <div className="actions">
         <Button variant="primary" size="m" disabled={busy} onClick={() => resolve(selected)}>
           {item.run.ways[selected]?.action}
         </Button>
-        {onLog && <Button size="m" onClick={onLog}>看原始记录</Button>}
+        {onLog && <Button size="m" onClick={onLog}>{t('session.viewLog')}</Button>}
       </div>
     </> : <>
       <h2 id={heading}><Mark kind="ask" size={19}/>{item.recovery.title}</h2>
       <RecoveryDetails recovery={item.recovery}/>
       <div className="actions">
-        <Button variant="primary" size="m" disabled={busy} onClick={() => resolve(0)}>算它跑完了，接着做</Button>
-        <Button size="m" aria-describedby={note} disabled={busy} onClick={() => resolve(1)}>退回去重跑</Button>
-        <Button size="m" disabled={busy} onClick={() => resolve(2)}>先停着</Button>
+        <Button variant="primary" size="m" disabled={busy} onClick={() => resolve(0)}>{t('session.continue')}</Button>
+        <Button size="m" aria-describedby={note} disabled={busy} onClick={() => resolve(1)}>{t('session.retry')}</Button>
+        <Button size="m" disabled={busy} onClick={() => resolve(2)}>{t('session.pause')}</Button>
         <span id={note} className="small mute">{item.recovery.footnote}</span>
       </div>
     </>}
-    {busy && <p role="status">正在处理…</p>}
-    {error && <p role="alert" className="c-bad">{error}</p>}
+    {busy && <p role="status">{t('session.working')}</p>}
+    {error && <p role="alert" className="c-bad">{typeof error === 'string' ? t(error) : error.reason}</p>}
   </section>;
 }

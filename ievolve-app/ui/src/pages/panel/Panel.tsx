@@ -4,13 +4,11 @@ import type { SessionView } from '../../backend/contract';
 import { Button, CheckBars, Icon, IconButton, Mark } from '../../components/ui';
 import type { PanelTab } from '../../domain/types';
 import { ErrorCard } from '../../components/ErrorCard';
+import { useT } from '../../i18n';
 import { Changes } from './Changes';
 import './panel.css';
 
-const labels: Record<PanelTab, string> = {
-  diff: '改动', term: '终端', check: '验收', preview: '预览', log: '原始记录',
-};
-const tabs = Object.keys(labels) as PanelTab[];
+const tabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
 const pageSize = 100;
 
 type Props = {
@@ -22,12 +20,13 @@ type Props = {
 };
 
 export function Panel({ session, scene, target, onOpen, onClose }: Props) {
+  const t = useT();
   const [wide, setWide] = useState(false);
   const id = useId();
   const active = tabs.find(key => key === target.split(':')[0]) ?? (session.preview ? 'preview' : 'diff');
-  return <aside className="session-panel" data-wide={wide} aria-label="会话详情">
+  return <aside className="session-panel" data-wide={wide} aria-label={t('panel.details')}>
     <div className="panel-head">
-      <div role="tablist" aria-label="详情类别" className="grow" onKeyDown={event => {
+      <div role="tablist" aria-label={t('panel.tabs')} className="grow" onKeyDown={event => {
         const at = tabs.indexOf(active);
         const next = {
           ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at + tabs.length - 1) % tabs.length,
@@ -40,10 +39,10 @@ export function Panel({ session, scene, target, onOpen, onClose }: Props) {
       }}>
         {tabs.map(tab => <button key={tab} role="tab" id={id + tab} aria-controls={id}
           aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
-          onClick={() => onOpen(tab)}>{labels[tab]}</button>)}
+          onClick={() => onOpen(tab)}>{t(`panel.${tab}`)}</button>)}
       </div>
-      <IconButton icon={wide ? 'restore' : 'expand'} label={wide ? '还原面板' : '放大面板'} onClick={() => setWide(!wide)}/>
-      <IconButton icon="close" label="关闭面板" onClick={onClose}/>
+      <IconButton icon={wide ? 'restore' : 'expand'} label={t(wide ? 'panel.restore' : 'panel.expand')} onClick={() => setWide(!wide)}/>
+      <IconButton icon="close" label={t('panel.close')} onClick={onClose}/>
     </div>
     <div className="panel-body" role="tabpanel" id={id} aria-labelledby={id + active}>
       {active === 'diff' && <Changes session={session} scene={scene} target={target}/>}
@@ -56,122 +55,129 @@ export function Panel({ session, scene, target, onOpen, onClose }: Props) {
 }
 
 function Pager({ offset, total, move }: { offset: number; total: number; move: (offset: number) => void }) {
+  const t = useT();
   if (total <= pageSize) return null;
   return <div className="panel-line small">
-    <Button size="s" disabled={!offset} onClick={() => move(offset - pageSize)}>上一页</Button>
-    <span className="grow mute" role="status">第 {offset + 1}–{Math.min(offset + pageSize, total)} 行，共 {total} 行</span>
-    <Button size="s" disabled={offset + pageSize >= total} onClick={() => move(offset + pageSize)}>下一页</Button>
+    <Button size="s" disabled={!offset} onClick={() => move(offset - pageSize)}>{t('panel.previous')}</Button>
+    <span className="grow mute" role="status">{t('panel.range', { start: offset + 1, end: Math.min(offset + pageSize, total), total })}</span>
+    <Button size="s" disabled={offset + pageSize >= total} onClick={() => move(offset + pageSize)}>{t('panel.next')}</Button>
   </div>;
 }
 
 type ContentProps = Pick<Props, 'session' | 'scene'>;
 
 function Terminal({ session, scene }: ContentProps) {
+  const t = useT();
   const [offset, move] = useState(0);
   const { snapshot, error } = useView('output', { id: session.id, offset, limit: pageSize, scene });
   const output = snapshot?.data;
   return <div className="panel-content scroll" tabIndex={0}>
-    <h2 className="panel-line h2"><Icon name="term"/>运行记录</h2>
+    <h2 className="panel-line h2"><Icon name="term"/>{t('panel.history')}</h2>
     {session.commands.map(({ cmd, state, result }, i) =>
       <div key={i} className="panel-line panel-record">
         <Mark kind={state} label/><code className="grow">{cmd}</code><span className="small mute">{result}</span>
       </div>)}
-    <h3 className="panel-line"><Icon name="lock" size={16}/>终端输出<span className="chip small mute">只读</span></h3>
+    <h3 className="panel-line"><Icon name="lock" size={16}/>{t('panel.output')}<span className="chip small mute">{t('panel.readOnly')}</span></h3>
     {output?.rows.length
-      ? <pre role="region" aria-label="终端输出" className="terminal-output mono">{output.rows.join('\n')}</pre>
-      : <p className="mute" role="status">{error ?? (output ? '还没有命令输出' : '正在加载…')}</p>}
+      ? <pre role="region" aria-label={t('panel.output')} className="terminal-output mono">{output.rows.join('\n')}</pre>
+      : <p className="mute" role="status">{error ?? t(output ? 'panel.emptyOutput' : 'common.loading')}</p>}
     {output && <Pager offset={offset} total={output.total} move={move}/>}
   </div>;
 }
 
 function Log({ session, scene }: ContentProps) {
+  const t = useT();
   const [offset, move] = useState(0);
   const { snapshot, error } = useView('log', { id: session.id, offset, limit: pageSize, scene });
   const log = snapshot?.data;
   return <div className="panel-content scroll" tabIndex={0}>
-    <h2 className="panel-line h2"><Icon name="clock"/>原始记录</h2>
+    <h2 className="panel-line h2"><Icon name="clock"/>{t('panel.log')}</h2>
     {log?.rows.length
-      ? <ol aria-label="原始记录">{log.rows.map(({ at, text, bad }, index) =>
+      ? <ol aria-label={t('panel.log')}>{log.rows.map(({ at, text, bad }, index) =>
           <li className="panel-line panel-record" key={index}>
             <time className="mono mute">{at}</time>
             {bad && <Mark kind="bad" label/>}
             <span className={bad ? 'mono c-bad' : 'mono'}>{text}</span>
           </li>)}</ol>
-      : <p className="mute" role="status">{error ?? (log ? '还没有记录' : '正在加载…')}</p>}
+      : <p className="mute" role="status">{error ?? t(log ? 'panel.emptyLog' : 'common.loading')}</p>}
     {log && <Pager offset={offset} total={log.total} move={move}/>}
   </div>;
 }
 
 function Checks({ session }: ContentProps) {
+  const t = useT();
   const { criteria, checks, carried, scope } = session;
   return <div className="panel-content scroll" tabIndex={0}>
     <h2 className="panel-line h2">
-      <span className="grow">完成标准</span><CheckBars {...checks}/>{checks.passed} / {checks.total} 通过
+      <span className="grow">{t('panel.criteria')}</span><CheckBars {...checks}/>{t('panel.passed', { passed: checks.passed, total: checks.total })}
     </h2>
-    {!criteria.length && <p className="mute">还没有完成标准</p>}
+    {!criteria.length && <p className="mute">{t('panel.emptyCriteria')}</p>}
     {criteria.map(({ state, name, from, how }) =>
       <div key={name} className="panel-line panel-record">
         <Mark kind={state} label/>
         <div><p>{name}</p><p className="small mute">{from}{how && ' · ' + how}</p></div>
       </div>)}
-    {carried.length > 0 && <h3 className="panel-line">带入的记忆和能力包</h3>}
+    {carried.length > 0 && <h3 className="panel-line">{t('panel.carried')}</h3>}
     {carried.map(({ kind, text, note }) =>
       <div key={text} className="panel-line panel-record">
         {kind === 'mem' ? <Mark kind="mem" label/> : <Icon name="pack"/>}
         <div><p>{text}</p><p className="small mute">{note}</p></div>
       </div>)}
-    {scope.length > 0 && <h3 className="panel-line">授权范围</h3>}
+    {scope.length > 0 && <h3 className="panel-line">{t('panel.scope')}</h3>}
     {scope.map(({ icon, text }) => <p className="panel-line small mute" key={text}><Icon name={icon} size={16}/>{text}</p>)}
   </div>;
 }
 
 /** A local table with selectable elements. No URL, frame, HTML string or download. */
 function Preview({ session }: ContentProps) {
+  const t = useT();
   const backend = useBackend();
-  const [selection, select] = useState('');
-  const [notice, report] = useState('');
+  const [selected, select] = useState<number | 'action'>();
+  const [notice, report] = useState<'panel.quoted' | 'panel.previewChanged' | 'panel.quoteFailed' | { reason: string }>();
   const [busy, setBusy] = useState(false);
   const preview = session.preview;
-  if (!preview) return <div className="state-page"><Icon name="eye" size={26}/>这个会话没有网页预览</div>;
+  if (!preview) return <div className="state-page"><Icon name="eye" size={26}/>{t('panel.emptyPreview')}</div>;
   const { title, columns, rows, action } = preview;
+  const selection = selected === 'action' ? action : selected === undefined ? undefined : columns[selected];
   async function quote() {
+    if (!selection) return;
     setBusy(true);
     try {
       const result = await backend.act({
-        type: 'message', id: session.id, text: '请检查网页预览中「' + title + '」的「' + selection + '」。', queue: false,
+        type: 'message', id: session.id, text: t('panel.quoteMessage', { title, selection }), queue: false,
       });
-      report(result.kind === 'done' ? '已引用到对话' : result.kind === 'refused' ? result.reason : '预览已变更，请重新选取');
+      report(result.kind === 'done' ? 'panel.quoted' : result.kind === 'refused' ? result : 'panel.previewChanged');
     } catch {
-      report('引用失败，请重试');
+      report('panel.quoteFailed');
     } finally {
       setBusy(false);
     }
   }
-  function pick(value: string) {
-    select(value === selection ? '' : value);
-    report('');
+  function pick(value: number | 'action') {
+    select(value === selected ? undefined : value);
+    report(undefined);
   }
   return <div className="panel-content scroll" tabIndex={0}>
-    <div className="panel-line small mute"><Icon name="eye" size={16}/>静态预览 · 仅示例数据</div>
-    <section className="preview-sheet" aria-label="示例网页">
+    <div className="panel-line small mute"><Icon name="eye" size={16}/>{t('panel.staticPreview')}</div>
+    <section className="preview-sheet" aria-label={t('panel.samplePage')}>
       <div className="panel-line">
         <h2 className="h2 grow">{title}</h2>
-        <Button size="s" variant="primary" aria-pressed={selection === action} onClick={() => pick(action)}>{action}</Button>
+        <Button size="s" variant="primary" aria-pressed={selected === 'action'} onClick={() => pick('action')}>{action}</Button>
       </div>
-      <div className="scroll" tabIndex={0} role="region" aria-label="对账明细">
+      <div className="scroll" tabIndex={0} role="region" aria-label={t('panel.reconciliation')}>
         <table className="table num" aria-label={title}>
-          <thead><tr>{columns.map(column =>
-            <th key={column} scope="col"><button aria-pressed={selection === column} onClick={() => pick(column)}>{column}</button></th>)}</tr></thead>
+          <thead><tr>{columns.map((column, index) =>
+            <th key={index} scope="col"><button aria-pressed={selected === index} onClick={() => pick(index)}>{column}</button></th>)}</tr></thead>
           <tbody>{rows.map((row, index) => <tr key={index}>{row.map((value, i) =>
-            <td key={i} data-selected={columns[i] === selection}>{value}</td>)}</tr>)}</tbody>
+            <td key={i} data-selected={i === selected}>{value}</td>)}</tr>)}</tbody>
         </table>
       </div>
     </section>
     <div className="panel-line">
       <Icon name="pick" size={17}/>
-      <span className="grow small">{selection ? '已选「' + selection + '」' : '点选列名或按钮，将它引用到对话。'}</span>
-      <Button size="s" disabled={!selection || busy} onClick={quote}>引用到对话</Button>
+      <span className="grow small">{selection ? t('panel.selected', { selection }) : t('panel.selectHint')}</span>
+      <Button size="s" disabled={!selection || busy} onClick={quote}>{t('panel.quote')}</Button>
     </div>
-    <p role="status" className="small mute">{notice}</p>
+    <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : notice?.reason}</p>
   </div>;
 }

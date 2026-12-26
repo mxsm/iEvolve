@@ -7,19 +7,19 @@ import type { Action, SessionView } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
 import { Icon, IconButton, Mark } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
+import { formatNumber, useT } from '../../i18n';
 import './conversation.css';
 
-const executors = { native: '原生内核', codex: 'Codex', dsh: 'DSH', all: '几家对比' };
-const modes = { read: '只读', auto: '在授权内自动', each: '每次都问' };
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td'];
 
 // Keep raw HTML as visible text. Links are inert even when the target looks local.
 export const Reply = memo(function Reply({ text }: { text: string }) {
+  const t = useT();
   if (!/[\n*_`~<>[\]\\|#:]/.test(text)) return <div className="reply"><p>{text}</p></div>;
   return <div className="reply">
     <Markdown remarkPlugins={[remarkGfm]} allowedElements={elements} unwrapDisallowed
-      components={{ a: ({ children, href }) => <span>{children}{href && <>（{href}）</>}</span> }}>
+      components={{ a: ({ children, href }) => <span>{children}{href && t('session.linkTarget', { url: href })}</span> }}>
       {text}
     </Markdown>
   </div>;
@@ -40,7 +40,7 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
     {icon === 'eye' || icon === 'edit' ? <Icon name={icon} size={15}/> : <Mark kind={icon} label/>}
     <span>{item.text.split(/(`[^`]+`)/).map((part, i) =>
       i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part)}</span>
-    {item.add != null && <span className="stat"><span className="c-ok">+{item.add}</span><span className="c-bad">−{item.del ?? 0}</span></span>}
+    {item.add != null && <span className="stat"><span className="c-ok">+{formatNumber(item.add)}</span><span className="c-bad">−{formatNumber(item.del ?? 0)}</span></span>}
     {item.tail && <span className="small mute">{item.tail}</span>}
     {detail && <Icon name={expanded ? 'down' : 'right'} size={14}/>}
   </>;
@@ -54,9 +54,11 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
 }
 
 export function Conversation({ session, onOpen, extra, notice, readOnly }: Props) {
+  const t = useT();
+  const executors = { native: t('home.native'), codex: 'Codex', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
   const [draft, setDraft] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<'session.stale' | 'session.failed' | { reason: string }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -73,27 +75,30 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
     gap: 14, overscan: 8,
   });
   const active = running && !awaiting && !readOnly;
+  const hint = awaiting ? 'session.pendingHint' : active ? 'session.runningHint'
+    : items.some(item => item.kind === 'broken' || item.kind === 'recovery') ? 'session.recoveryHint'
+    : session.preview ? 'session.previewHint' : 'session.hint';
 
   useLayoutEffect(() => {
     const el = list.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items, queued]);
+  }, [items, queued, t]);
 
   const act = useCallback(async (action: Action) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const result = await backend.act(action);
       if (result.kind !== 'done') {
-        setError(result.kind === 'refused' ? result.reason : '会话已变更，请重试');
+        setError(result.kind === 'refused' ? result : 'session.stale');
       } else if (action.type === 'message') {
         setDraft(current => current.trim() === action.text ? '' : current);
         input.current?.focus();
       }
     } catch {
-      setError('操作失败，请重试');
+      setError('session.failed');
     } finally {
       pending.current = false;
       setBusy(false);
@@ -137,19 +142,19 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
           <p>{item.text}</p>
           <p className="small mute">{item.used}</p>
           <div className="actions">
-            <button className="link gold" disabled={busy} onClick={() => act({ type: 'skipMemory', id, index })}>这次不适用</button>
+            <button className="link gold" disabled={busy} onClick={() => act({ type: 'skipMemory', id, index })}>{t('session.skipMemory')}</button>
             <button className="link gold" onClick={() => {
-              setDraft(previous => (previous ? previous + '\n' : '') + '请更正这条记忆：“' + item.text + '”\n现在的说法是');
+              setDraft(previous => (previous ? previous + '\n' : '') + t('session.correction', { text: item.text }));
               input.current?.focus();
-            }}>说法变了，改一下</button>
+            }}>{t('session.correctMemory')}</button>
           </div>
         </div>
       </div>;
     }
   }
 
-  return <section className="conversation" aria-label="会话">
-    <div ref={list} className="chat-log scroll" role="log" aria-label="对话记录" tabIndex={0}
+  return <section className="conversation" aria-label={t('nav.session')}>
+    <div ref={list} className="chat-log scroll" role="log" aria-label={t('session.history')} tabIndex={0}
       onScroll={e => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
@@ -164,15 +169,15 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
       ))}{notice}</div>}
     </div>
     {!readOnly && <div className="chat-bottom">
-      {error && <p role="alert" className="c-bad small">{error}</p>}
+      {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : error.reason}</p>}
       {queued && <div className="chat-queue small">
-        <span className="mute">做完后</span><span className="grow scroll">{queued}</span>
-        <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'queue', id, send: true })}>现在就说</button>
-        <IconButton icon="close" label="取消排队" small disabled={busy} onClick={() => act({ type: 'queue', id, send: false })}/>
+        <span className="mute">{t('session.queued')}</span><span className="grow scroll">{queued}</span>
+        <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'queue', id, send: true })}>{t('session.sendNow')}</button>
+        <IconButton icon="close" label={t('session.cancelQueue')} small disabled={busy} onClick={() => act({ type: 'queue', id, send: false })}/>
       </div>}
       <div className="chat-box">
-        <textarea aria-label="追加消息" value={draft} rows={2} disabled={awaiting}
-          aria-describedby="chat-help" placeholder={awaiting ? '请先处理上面的请求' : session.hint}
+        <textarea aria-label={t('session.message')} value={draft} rows={2} disabled={awaiting}
+          aria-describedby="chat-help" placeholder={t(hint)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           onChange={e => setDraft(e.target.value)}
@@ -185,16 +190,16 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
             }
           }}/>
         <div className="chat-tools small">
-          <Icon name="shield" size={16}/><span>{modes[session.mode]}</span>
+          <Icon name="shield" size={16}/><span>{t(`home.${session.mode}`)}</span>
           <span className="grow"/><span>{executors[session.who]}</span>
-          {active && <IconButton label="中断" icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
-          <button className="send" aria-label="发送" disabled={busy || awaiting || !draft.trim()} onClick={() => send(false)}>
+          {active && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
+          <button className="send" aria-label={t('session.send')} disabled={busy || awaiting || !draft.trim()} onClick={() => send(false)}>
             <Icon name="up" size={19} width={2}/>
           </button>
         </div>
       </div>
       <div className="chat-help small mute">
-        <span id="chat-help">{awaiting ? '等待你决定' : active ? '回车插话，Tab 排到做完后，Esc 停下' : '回车发送，Shift + 回车换行'}</span>
+        <span id="chat-help">{t(awaiting ? 'session.pendingHelp' : active ? 'session.runningHelp' : 'session.help')}</span>
         <span>{session.usage}</span>
       </div>
     </div>}

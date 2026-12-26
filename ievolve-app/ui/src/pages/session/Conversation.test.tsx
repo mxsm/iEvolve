@@ -1,11 +1,15 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act as update, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Backend, SessionView } from '../../backend/contract';
 import { BackendContext } from '../../backend/context';
+import { setLanguage } from '../../i18n';
 import { Conversation, Reply } from './Conversation';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLanguage('system');
+});
 
 function setup(props: Partial<SessionView> = {}) {
   const act = vi.fn<Backend['act']>().mockResolvedValue({ kind: 'done' });
@@ -77,4 +81,47 @@ test('renders allowlisted Markdown without active HTML, external media or naviga
   expect(container.textContent).toContain(attack);
   expect(container.querySelector('strong')?.textContent).toBe('完成');
   expect(container.querySelector('form, button, script, input, a, img')).toBeNull();
+});
+
+test('live translation keeps the draft, queue, expanded step and active session intact', async () => {
+  const { input, user, act } = setup({
+    queued: '保留 queued', items: [
+      { kind: 'step', icon: 'eye', text: 'Output', detail: ['src/订单.rs', 'cargo test -q'] },
+      { kind: 'user', text: '此前的消息 {{message}}' },
+      { kind: 'text', text: 'Actual output: `cargo test`' },
+    ],
+  });
+  await user.click(screen.getByRole('button', { name: 'Output' }));
+  await user.type(input, 'draft 保留');
+  update(() => setLanguage('en'));
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole('textbox', { name: 'Follow-up message' })).toBe(input);
+  expect(screen.getByDisplayValue('draft 保留')).toBe(input);
+  expect(screen.getByText('保留 queued')).toBeTruthy();
+  expect(screen.getByText('此前的消息 {{message}}')).toBeTruthy();
+  expect(screen.getByText('src/订单.rs cargo test -q')).toBeTruthy();
+  expect(screen.getByText('cargo test').tagName).toBe('CODE');
+  expect(screen.getByRole('log', { name: 'Conversation history' })).toBeTruthy();
+  expect(screen.getByText(/Tab to queue/)).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard('{Tab}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'message', id: 'a', queue: true, text: 'draft 保留' });
+  await user.click(screen.getByRole('button', { name: 'Send now' }));
+  expect(act).toHaveBeenLastCalledWith({ type: 'queue', id: 'a', send: true });
+});
+
+test('an existing error updates with the language while a drafted correction remains literal', async () => {
+  const { input, user, act } = setup({ items: [
+    { kind: 'memory', text: 'literal {{text}} <b>', used: 'hint', skipped: 'ignored' },
+  ] });
+  update(() => setLanguage('en'));
+  await user.click(screen.getByRole('button', { name: 'Correct this memory' }));
+  const correction = (input as HTMLTextAreaElement).value;
+  expect(correction).toContain('literal {{text}} <b>');
+  act.mockResolvedValueOnce({ kind: 'stale' });
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('alert').textContent).toBe('The session changed. Try again.');
+  update(() => setLanguage('zh-CN'));
+  expect(screen.getByRole('alert').textContent).toBe('会话已变更，请重试');
+  expect((input as HTMLTextAreaElement).value).toBe(correction);
 });

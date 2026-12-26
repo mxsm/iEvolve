@@ -3,6 +3,7 @@ import { useBackend, useView } from '../../backend/context';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Delivery as Report, DeliveryItem } from '../../domain/monitor';
 import type { FileDiff } from '../../domain/types';
+import { formatNumber, useT } from '../../i18n';
 import './delivery.css';
 
 function FileChange({ file, expanded = false }: { file: FileDiff; expanded?: boolean }) {
@@ -12,8 +13,8 @@ function FileChange({ file, expanded = false }: { file: FileDiff; expanded?: boo
       <Icon name={open ? 'down' : 'right'} size={15}/>
       <code className="grow"><span className="mute">{file.dir}</span>{file.name}</code>
       <span className="stat mono">
-        {!!file.add && <span className="c-ok">+{file.add}</span>}
-        {!!file.del && <span className="c-bad">−{file.del}</span>}
+        {!!file.add && <span className="c-ok">+{formatNumber(file.add)}</span>}
+        {!!file.del && <span className="c-bad">−{formatNumber(file.del)}</span>}
       </span>
     </button>
     {open && <div className="diff">
@@ -27,6 +28,7 @@ function FileChange({ file, expanded = false }: { file: FileDiff; expanded?: boo
 }
 
 function Criterion({ item }: { item: DeliveryItem }) {
+  const t = useT();
   const heading = useId();
   return <section className="delivery-item" aria-labelledby={heading}>
     <header>
@@ -35,7 +37,7 @@ function Criterion({ item }: { item: DeliveryItem }) {
     </header>
     <div className="delivery-columns">
       <div>
-        <h3 className="label">验收证据</h3>
+        <h3 className="label">{t('monitor.evidence')}</h3>
         <ul>
           {item.proof.map(({ state, title, text }) => <li key={title}>
             <Mark kind={state} label/>
@@ -46,60 +48,64 @@ function Criterion({ item }: { item: DeliveryItem }) {
       <div>
         <h3 className="label">{item.note}</h3>
         {item.files.map(file => <FileChange key={file.dir + file.name} file={file}/>)}
-        {!item.files.length && <p className="mute small">只检查结果，没有单独改动文件。</p>}
+        {!item.files.length && <p className="mute small">{t('monitor.noFiles')}</p>}
       </div>
     </div>
   </section>;
 }
 
 function ExtraChange({ extra, decision }: Pick<Report, 'extra' | 'decision'>) {
+  const t = useT();
   const backend = useBackend();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ kind: 'refused'; reason: string } | { kind: 'stale' | 'failed' }>();
   async function decide(value: 'keep' | 'remove') {
     if (busy || value === decision) return;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const result = await backend.act({ type: 'extra', decision: value });
-      if (result.kind === 'refused') setError(result.reason);
-      if (result.kind === 'stale') setError('改动已变化，请核对后再试。');
+      if (result.kind !== 'done') setError(result);
     } catch {
-      setError('操作失败，请重试。');
+      setError({ kind: 'failed' });
     } finally {
       setBusy(false);
     }
   }
   return <aside className="delivery-extra card" aria-labelledby="delivery-extra-title">
-    <h2 className="h2" id="delivery-extra-title"><Mark kind={decision ? 'ok' : 'ask'} size={18}/>未对应完成标准的改动</h2>
+    <h2 className="h2" id="delivery-extra-title"><Mark kind={decision ? 'ok' : 'ask'} size={18}/>{t('monitor.extra')}</h2>
     <p>{extra.why}</p>
     <FileChange file={extra} expanded/>
-    <p className="mute small">保留会把这项改动一起交付。移除只从本次交付中排除它，不影响其他文件。</p>
+    <p className="mute small">{t('monitor.impact')}</p>
     <div className="actions">
       <Button aria-pressed={decision === 'keep'} aria-disabled={busy} onClick={() => decide('keep')}>
-        {decision === 'keep' && <Icon name="check" size={15}/>}保留改动
+        {decision === 'keep' && <Icon name="check" size={15}/>}{t('monitor.keep')}
       </Button>
       <Button aria-pressed={decision === 'remove'} aria-disabled={busy} onClick={() => decide('remove')}>
-        {decision === 'remove' && <Icon name="check" size={15}/>}移除改动
+        {decision === 'remove' && <Icon name="check" size={15}/>}{t('monitor.remove')}
       </Button>
     </div>
-    {error ? <p className="small c-bad" role="alert">{error}</p> :
+    {error ? <p className="small c-bad" role="alert">
+      {error.kind === 'refused' ? error.reason : t(error.kind === 'stale' ? 'monitor.extraChanged' : 'monitor.extraFailed')}
+    </p> :
       <p role="status" className={'small ' + (decision ? 'c-ok' : 'c-sun')}>
-        {busy ? '正在处理…' : decision === 'keep' ? '已保留这项改动。' : decision === 'remove' ? '已移除这项改动。' : '等你决定是否保留。'}
+        {t(busy ? 'monitor.working' : decision === 'keep' ? 'monitor.kept' :
+          decision === 'remove' ? 'monitor.removed' : 'monitor.pending')}
       </p>}
   </aside>;
 }
 
 export function Delivery({ notice }: { notice?: import('react').ReactNode }) {
+  const t = useT();
   const { snapshot, error } = useView('delivery', {});
-  if (!snapshot) return <main className="state-page" role="status">{error || '正在加载交付记录…'}</main>;
+  if (!snapshot) return <main className="state-page" role="status">{error || t('monitor.loadingDelivery')}</main>;
   const { name, summary, minutes, items, extra, decision } = snapshot.data;
   return <main className="delivery page scroll">
     {notice}
     <header className="page-head">
       <h1>{name}</h1>
       <p>{summary}</p>
-      <span className="end small"><Icon name="clock" size={16}/>用时 {minutes} 分钟</span>
+      <span className="end small"><Icon name="clock" size={16}/>{t('monitor.minutes', { count: minutes })}</span>
     </header>
     <div className="delivery-layout">
       <div>{items.map(item => <Criterion key={item.name} item={item}/>)}</div>
