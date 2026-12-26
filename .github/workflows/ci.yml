@@ -59,6 +59,19 @@ jobs:
       - run: cargo clippy --workspace ${{ matrix.workspace_args }} --all-targets --locked -- -D warnings
       - name: Run workspace tests including 10 randomized recovery kills
         run: cargo test --workspace ${{ matrix.workspace_args }} --locked
+      - name: Install Bubblewrap and allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      # The skipped tests need Ollama, the npm registry or a Docker image.
+      - name: Run the live sandbox tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p ievolve-process
+          export IEVOLVE_TEST_RUST_TOOLCHAIN="$(rustc --print sysroot)"
+          cargo test --locked -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --test-threads=4 --skip offline_cart_question --skip selected_registry --skip docker
       - run: cargo run --locked -p ievolve-cli -- --version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Windows'
