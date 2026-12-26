@@ -1,5 +1,7 @@
 //! MCP client transport and response limits. The host owns permissions and process lifetime.
 use serde_json::Value;
+mod http;
+pub use http::remote;
 use std::io;
 pub trait Lines: Send + 'static {
     fn send(&self, line: &[u8]) -> io::Result<()>;

@@ -238,9 +238,10 @@ impl History {
                     code: "plan_changed".into(),
                 })
             }
-            Record::CommandStarted { call } => {
-                self.validate_call(call, &["shell", "process", "edit", "write", "run_check"])
-            }
+            Record::CommandStarted { call } => self.validate_call(
+                call,
+                &["shell", "process", "edit", "write", "run_check", "mcp_call"],
+            ),
             Record::FileStarted { call, .. } => self.validate_call(call, &["edit", "write"]),
             Record::ReadStarted { call } => self.validate_call(call, &["read", "search"]),
             Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),

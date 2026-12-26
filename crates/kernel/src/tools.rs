@@ -124,6 +124,12 @@ pub(super) fn prepare(
                 }
                 Dispatch::Serial
             }
+            "mcp_call" => {
+                if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
+                    return Err(error("invalid_mcp_call"));
+                }
+                Dispatch::Serial
+            }
             "memory_note" => {
                 if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
                     return Err(error("invalid_memory_note"));

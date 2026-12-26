@@ -137,7 +137,7 @@ fn dispatch(
     }
 }
 
-fn public(ip: IpAddr) -> bool {
+pub fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             !v4.is_private()

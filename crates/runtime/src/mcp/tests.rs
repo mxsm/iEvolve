@@ -3,7 +3,7 @@ use ievolve_mcp::{Operation, local};
 use serde_json::json;
 use std::time::Duration;
 
-const SERVER: &str = r#"
+pub(crate) const SERVER: &str = r#"
 import json, sys, os
 for line in sys.stdin:
     msg=json.loads(line)
@@ -23,7 +23,7 @@ for line in sys.stdin:
 #[tokio::test]
 #[ignore = "calls a real Python MCP server under Bubblewrap"]
 async fn real_stdio_initializes_lists_calls_and_shuts_down()
--> Result<(), Box<dyn std::error::Error>> {
+-> std::result::Result<(), Box<dyn std::error::Error>> {
     let run = |op| async move {
         let pipe = Stdio::open(
             vec![("cart.py".into(), SERVER.into())],

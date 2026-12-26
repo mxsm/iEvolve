@@ -13,5 +13,18 @@ impl ievolve_mcp::Lines for Local {
     }
 }
 
+mod config;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+mod tools;
+mod transport;
+use crate::CloudAccess;
+pub use config::Plan;
+use ievolve_core::RunError;
+type Result<T> = std::result::Result<T, RunError>;
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+fn failed<T>(_: T) -> RunError {
+    error("mcp_unavailable")
+}

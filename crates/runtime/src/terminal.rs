@@ -164,7 +164,7 @@ pub(crate) fn failure(reason: &str) -> ToolOutput {
 
 // The opt-in command capability permits only sandboxed actions and project
 // reads. Neither a repository setting nor a command can add host permissions.
-fn policy(root: &Path) -> Result<Policy, RunError> {
+pub(crate) fn policy(root: &Path) -> Result<Policy, RunError> {
     let read_only = Layer::new(Decision::Deny)
         .with(Effect::Read(".".into()), Decision::Allow)
         .with(Effect::Unknown, Decision::Allow);

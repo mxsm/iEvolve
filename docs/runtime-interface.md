@@ -20,7 +20,10 @@ Use `collecting(project)` and `set_collection(project, enabled)` for the project
 
 `evidence(project, None)` returns the redacted export in collection order. Pass `Some(query)` for ranked matches. Each entry includes its session, sequence, collection time in Unix seconds, source, kind, importance and original redacted text. Render all fields as untrusted data.
 
-## Local MCP transport
+## MCP controls
+
+Use `mcp_status` for local inspection. Show the full `mcp_plan` notice, project and selected variable names. Confirm that exact plan with `mcp_approve`. Use `mcp_tools` only after approval because it starts discovery. Keep server annotations separate from the user's `mcp_rule` settings. Revoke through `mcp_revoke`. Treat tool results and metadata as outside content.
+
 
 The runtime can adapt an already authorized sandbox process to the MCP SDK. The transport opens no project configuration, grants no permissions and starts no server on its own. A caller must supply a filtered read-only snapshot, an exact argument vector, a selected environment and a deadline. Treat all returned descriptions and results as outside content. Never pass the transport or a raw process handle to a webview.
 
@@ -62,7 +65,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 | `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
 | `packs` | Unavailable | No pack catalog, trials or enablement state. |
 | `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
-| `tools` | Unavailable | No executor inventory, MCP services, repository service grants or upgrade information. |
+| `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
 | `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
 | `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
@@ -126,9 +129,9 @@ These actions come from [memory.ts](../ievolve-app/ui/src/domain/memory.ts), [to
 | `memory.pin` | Available | Pin or unpin an entry by ID. |
 | `memory.delete` | Available | Preview and confirm deletion with the same plan. |
 | `memory.dismiss` | Unavailable | No individual or bulk draft dismissal. |
-| `tools.approve` | Unavailable | No repository service launch or environment variable grant. A session approval cannot authorize a service. |
-| `tools.disable` | Unavailable | No service disable action. |
-| `tools.review` | Unavailable | No service grant review. |
+| `tools.approve` | Available | A controller can approve the exact MCP configuration and select environment names. |
+| `tools.disable` | Partial | Revoke a service grant for the project. |
+| `tools.review` | Partial | Inspect grants and compare user rules with server annotations. |
 | `tools.addService` | Unavailable | No MCP service registration. |
 | `tools.addExecutor` | Unavailable | No external executor registration. |
 | `tools.trial` | Unavailable | No executor trial task. |
