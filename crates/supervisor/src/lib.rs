@@ -5,7 +5,7 @@ mod checks;
 mod recovery;
 mod segments;
 
-pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, verdict};
+pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
 pub use recovery::FileState;
 
 use std::{collections::HashSet, path::Path};

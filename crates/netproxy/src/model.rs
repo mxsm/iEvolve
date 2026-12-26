@@ -181,3 +181,33 @@ impl Model<'_> {
         (200, bytes.to_vec())
     }
 }
+
+fn installed(body: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    value["models"].as_array().is_some_and(|models| {
+        models.iter().any(|m| {
+            m["name"] == "qwen3:1.7b"
+                && m["remote_host"].is_null()
+                && m["digest"] == "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7"
+        })
+    })
+}
+
+/// Probe the exact loopback-only model before providing any project text.
+pub fn local_ready(authorize: impl FnOnce(&str) -> bool) -> bool {
+    if !authorize("127.0.0.1") {
+        return false;
+    }
+    let (status, body) = bounded(
+        async {
+            let stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, 11434))
+                .await
+                .ok()?;
+            Some(get(stream, &Uri::from_static("http://127.0.0.1:11434/api/tags")).await)
+        },
+        Duration::from_secs(3),
+    );
+    status == 200 && installed(&body)
+}

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "session-log-deepseek",
+    "disabled": true,
+    "config": {
+      "enabled": false
+    }
+  },
+  {
+    "id": "session-telemetry-otel",
+    "disabled": true,
+    "config": {
+      "mode": "DISABLED"
+    }
+  },
+  {
+    "id": "command-feedback",
+    "disabled": true
+  },
+  {
+    "id": "tool-registry-native",
+    "config": {
+      "allow": [
+        "read",
+        "edit"
+      ]
+    }
+  },
+  {
+    "id": "llm-pi-ai",
+    "config": {
+      "providers": {
+        "ievolve": {
+          "apiKeyEnv": "IEVOLVE_LOCAL_TOKEN",
+          "api": "openai-completions",
+          "baseURL": "http://127.0.0.1:8080/v1",
+          "models": [
+            {
+              "id": "qwen3:1.7b",
+              "contextWindow": 8192,
+              "maxTokens": 2048
+            }
+          ],
+          "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "acp",
+    "config": {
+      "provider": "ievolve",
+      "model": "qwen3:1.7b"
+    }
+  },
+  {
+    "id": "agent-default-model",
+    "config": {
+      "provider": "ievolve",
+      "model": "qwen3:1.7b"
+    }
+  }
+]

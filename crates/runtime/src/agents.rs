@@ -1,5 +1,6 @@
 //! Controller-side ACP exchange for one already confined process.
 use ievolve_executors::Client;
+pub mod dsh;
 use ievolve_sandbox::{Agent, Frame, Update};
 use serde_json::Value;
 use std::{
