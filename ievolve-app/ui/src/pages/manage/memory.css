@@ -24,8 +24,10 @@
   min-height: 0;
   height: 0;
   position: relative;
-  background: linear-gradient(var(--panel) 36.5%, var(--w2) 36.5% calc(36.5% + 2px), var(--dock) calc(36.5% + 2px));
 }
+/* The English key sits above the plot. Draw the two flat bands in the plot itself. */
+.memory-waterline { display: none; }
+.memory-plot:lang(en) .memory-waterline { display: inline; }
 .memory-plot:lang(en) .memory-below {
   position: static;
   display: flex;

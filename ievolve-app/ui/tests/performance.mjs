@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const transitions = [
   ['/session/order', '.diff-line'],
@@ -23,11 +24,16 @@ const transitions = [
 // Measure inside the webview so a slow automation round trip cannot inflate a switch.
 async function switchPage(page, [hash, marker]) {
   return page.evaluate(async ({ hash, marker }) => {
+    const gaps = [];
     const start = performance.now();
+    let previous = start;
     location.hash = hash;
     do {
       await new Promise(resolve => requestAnimationFrame(resolve));
-      if (document.querySelector(marker)?.getClientRects().length) return performance.now() - start;
+      const now = performance.now();
+      gaps.push(Math.round(now - previous));
+      previous = now;
+      if (document.querySelector(marker)?.getClientRects().length) return { elapsed: performance.now() - start, gaps };
     } while (performance.now() - start < 3000);
     throw new Error('No visible content for ' + hash);
   }, { hash, marker });
@@ -72,9 +78,18 @@ function report(name, duration, budget) {
 }
 
 export async function measure(page, readyMs) {
+  console.log('Performance observations in', await page.locator('html').getAttribute('lang'));
   report('Process start to home with fonts (including debugger attachment)', readyMs, 1500);
-  for (const route of transitions) {
-    report(route[0], await switchPage(page, route), 100);
+  // Retain every first observation. A second pass with a short pause between
+  // switches helps distinguish isolated frame stalls from consistently slow views.
+  for (const pause of [0, 80]) {
+    console.log(pause ? 'Repeat with 80 ms between switches' : 'First pass, consecutive switches');
+    for (const route of transitions) {
+      if (pause) await delay(pause);
+      const { elapsed, gaps } = await switchPage(page, route);
+      report(route[0], elapsed, 100);
+      if (elapsed > 100) console.log('Frame intervals before visible content (ms)', gaps);
+    }
   }
   await scroll(page, 'large', '.big-diff', 5000);
   await switchPage(page, ['/', '.home-shortcuts']);

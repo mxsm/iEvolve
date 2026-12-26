@@ -4,7 +4,16 @@ import { errors as errorScenes } from './scenes.mjs';
 // Follow the actual tab order, including native radio groups and roving tab stops.
 // Never move focus with a locator, even when the target starts outside the viewport.
 export async function keyboard(browser, origin) {
-  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1024, height: 680 } });
+  for (const locale of ['en-US', 'zh-CN']) {
+    await walkthrough(browser, origin, locale);
+    console.log('Keyboard walkthrough passed in ' + locale);
+  }
+}
+
+async function walkthrough(browser, origin, locale) {
+  // Keep expectations independent of the app's own translation resources.
+  const label = (zh, en) => locale === 'zh-CN' ? zh : en;
+  const context = await browser.newContext({ locale, viewport: { width: 1024, height: 680 } });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -30,76 +39,90 @@ export async function keyboard(browser, origin) {
     await press(key);
   }
   const link = name => activate(page.getByRole('link', { name, exact: true }));
+  const language = label('zh-CN', 'en');
+  const system = label('跟随系统', 'System');
+
+  async function cycleLanguages() {
+    const checked = name => page.getByRole('radio', { name, checked: true, exact: true });
+    await reach(checked(system));
+    for (const [name, lang] of [['简体中文', 'zh-CN'], ['English', 'en'], [system, language]]) {
+      await press('ArrowRight');
+      await page.locator(`html[lang="${lang}"]`).waitFor();
+      await page.getByRole('radiogroup', { name: lang === 'en' ? 'Display language' : '界面语言' }).waitFor();
+      assert(await focused(checked(name)), 'The active language must keep keyboard focus');
+    }
+  }
 
   try {
     await go('/');
-    await activate(button('插入示例任务'));
-    await reach(field('任务描述'));
-    await visible('发送前确认');
+    await page.locator(`html[lang="${language}"]`).waitFor();
+    await activate(button(label('插入示例任务', 'Insert sample task')));
+    await reach(field(label('任务描述', 'Task description')));
+    await visible(label('发送前确认', 'Review before sending'));
     await press('Enter');
     await page.waitForURL('**/#/session/task-*');
     await page.locator('.reply').first().waitFor();
 
     await press('Control+k');
-    await field('关键词').waitFor();
-    assert(await focused(field('关键词')));
+    await field(label('关键词', 'Keywords')).waitFor();
+    assert(await focused(field(label('关键词', 'Keywords'))));
     await type('tokio');
-    await link(/升级 tokio/);
-    await visible('程序核对的事实');
-    await visible('模型的解释');
+    await link(label(/升级 tokio/, /Upgrade tokio/));
+    await visible(label('程序核对的事实', 'Verified facts'));
+    await visible(label('模型的解释', 'Model’s explanation'));
     // Esc inside search must only close search, never reject the pending request.
     await press('Control+k');
-    await field('关键词').waitFor();
+    await field(label('关键词', 'Keywords')).waitFor();
     await press('Escape');
-    await field('关键词').waitFor({ state: 'hidden' });
-    await activate(button(/允许一次/));
-    assert(await button(/允许一次/).isVisible(), 'Plain Enter must not grant approval');
+    await field(label('关键词', 'Keywords')).waitFor({ state: 'hidden' });
+    await activate(button(label(/允许一次/, /Allow once/)));
+    assert(await button(label(/允许一次/, /Allow once/)).isVisible(), 'Plain Enter must not grant approval');
     await press('Control+Enter');
-    await visible('你允许了这一次下载，正在获取依赖。');
+    await visible(label('你允许了这一次下载，正在获取依赖。', 'You allowed this download once. Fetching dependencies.'));
     await page.reload();
-    await button(/允许一次/).waitFor();
+    await button(label(/允许一次/, /Allow once/)).waitFor();
     await press('Escape');
-    await visible('你拒绝了下载，已停止，没有联网。');
+    await visible(label('你拒绝了下载，已停止，没有联网。', 'You denied the download. Stopped without connecting.'));
 
     await go('/session/order');
     await activate(page.locator('button.diff-line').first());
-    await reach(field('行内意见'));
-    await type('补充边界条件');
-    await activate(button('现在发给它'));
-    await page.locator('.chat-user').filter({ hasText: '补充边界条件' }).waitFor();
-    await reach(page.getByRole('tab', { name: '改动' }));
+    await reach(field(label('行内意见', 'Inline comment')));
+    await type(label('补充边界条件', 'Add an edge case'));
+    await activate(page.locator('.line-comment').getByRole('button', { name: label('现在发给它', 'Send now'), exact: true }));
+    await page.locator('.chat-user').filter({ hasText: label('补充边界条件', 'Add an edge case') }).waitFor();
+    await reach(page.getByRole('tab', { name: label('改动', 'Changes') }));
     await press('ArrowRight');
-    await page.locator('pre[aria-label="终端输出"]').waitFor();
+    await page.locator('pre').and(page.getByLabel(label('终端输出', 'Terminal output'), { exact: true })).waitFor();
     await press('ArrowRight');
-    await visible('完成标准');
+    await visible(label('完成标准', 'Acceptance criteria'));
     await press('End');
-    assert(await focused(page.getByRole('tab', { name: '原始记录' })));
-    await reach(field('追加消息'));
-    await type('再检查一下');
+    assert(await focused(page.getByRole('tab', { name: label('原始记录', 'Raw log') })));
+    await reach(field(label('追加消息', 'Follow-up message')));
+    await type(label('再检查一下', 'Check again'));
     await press('Enter');
-    await visible('再检查一下');
-    await type('最后整理');
+    await visible(label('再检查一下', 'Check again'));
+    await type(label('最后整理', 'Finish up'));
     await press('Tab');
-    await page.locator('.chat-queue').filter({ hasText: '最后整理' }).waitFor();
+    await page.locator('.chat-queue').filter({ hasText: label('最后整理', 'Finish up') }).waitFor();
     await press('Escape');
-    await visible('已中断，保留已有对话。');
+    await visible(label('已中断，保留已有对话。', 'Interrupted. Conversation history kept.'));
 
     await go('/session/export');
-    await activate(button('优惠'));
-    await activate(button('引用到对话'));
-    await visible('已引用到对话');
+    await activate(button(label('优惠', 'Discount')));
+    await activate(button(label('引用到对话', 'Add to chat')));
+    await visible(label('已引用到对话', 'Added to the chat'));
     await go('/session/pay');
-    await activate(button('看原始记录'));
-    await activate(button('接着做'));
-    await visible(/你换成了原生内核/);
+    await activate(button(label('看原始记录', 'View raw log')));
+    await activate(button(label('接着做', 'Continue')));
+    await visible(label(/你换成了原生内核/, /You switched to the native kernel/));
     await go('/session/flag');
-    await activate(button('先停着'));
-    await button('先停着').waitFor({ state: 'hidden' });
+    await activate(button(label('先停着', 'Pause here')));
+    await button(label('先停着', 'Pause here')).waitFor({ state: 'hidden' });
 
     // Reset the sample tasks so the order timeline still has a running task.
     await page.reload();
-    await link(/^监控/);
-    await activate(button(/^正在做 订单消息加上优惠明细/));
+    await link(label(/^监控/, /^Monitor/));
+    await activate(button(label(/^正在做 订单消息加上优惠明细/, /^Running Add discount details to order messages/)));
     const points = page.locator('.timeline-point');
     await page.locator('.timeline-point:focus').waitFor();
     assert(await focused(points.first()));
@@ -111,16 +134,16 @@ export async function keyboard(browser, origin) {
       await press('ArrowRight');
       assert(await focused(points.nth(i)));
     }
-    await link('交付');
-    await activate(button('保留改动'));
-    await visible('已保留这项改动。');
-    await activate(button('移除改动'));
-    await visible('已移除这项改动。');
-    await link('几家对比');
-    await activate(button('选用 Codex'));
-    await visible(/已移出待决定列表/);
+    await link(label('交付', 'Delivery'));
+    await activate(button(label('保留改动', 'Keep change')));
+    await visible(label('已保留这项改动。', 'Change kept.'));
+    await activate(button(label('移除改动', 'Remove change')));
+    await visible(label('已移除这项改动。', 'Change removed.'));
+    await link(label('几家对比', 'Compare results'));
+    await activate(button(label('选用 Codex', 'Choose Codex')));
+    await visible(label(/已移出待决定列表/, /no longer awaiting a decision/));
 
-    await link('管理');
+    await link(label('管理', 'Manage'));
     const memories = page.locator('.memory-plot').getByRole('radio');
     const selected = page.getByRole('radio', { checked: true });
     await reach(selected);
@@ -129,48 +152,51 @@ export async function keyboard(browser, origin) {
     assert.notEqual(await selected.getAttribute('aria-label'), previous);
     await press('ArrowLeft');
     assert.equal(await selected.getAttribute('aria-label'), previous);
-    await activate(button('编辑记忆'));
-    await reach(field('记忆内容'));
+    await activate(button(label('编辑记忆', 'Edit memory')));
+    await reach(field(label('记忆内容', 'Memory text')));
     await press('Control+a');
-    await type('仅在这个项目检查边界条件');
-    await activate(button('保存修改'));
-    await visible('已保存修改');
-    await activate(button('置顶'));
-    await activate(button('确认置顶'));
-    await button('取消置顶').waitFor();
+    await type(label('仅在这个项目检查边界条件', 'Check edge cases only in this project'));
+    await activate(button(label('保存修改', 'Save changes')));
+    await visible(label('已保存修改', 'Changes saved'));
+    await activate(button(label('置顶', 'Pin')));
+    await activate(button(label('确认置顶', 'Confirm pin')));
+    await button(label('取消置顶', 'Unpin')).waitFor();
     const before = await memories.count();
-    await activate(button('删干净'));
-    await activate(button('永久删除'));
-    await visible('已永久删除这条记忆和来历');
+    await activate(button(label('删干净', 'Delete')));
+    await activate(button(label('永久删除', 'Delete permanently')));
+    await visible(label('已永久删除这条记忆和来历', 'Memory and history permanently deleted'));
     assert.equal(await memories.count(), before - 1);
 
-    await link('能力包');
-    await activate(button(/退款金额复核/));
-    await activate(button('启用能力包'));
-    await button('停用能力包').waitFor();
-    await link('执行器');
-    await activate(button('先跑一次小任务'));
-    await button('切换到新版本').waitFor();
-    await link('MCP 服务');
+    await link(label('能力包', 'Capability packs'));
+    await activate(button(label(/退款金额复核/, /Refund amount review/)));
+    await activate(button(label('启用能力包', 'Enable pack')));
+    await button(label('停用能力包', 'Disable pack')).waitFor();
+    await link(label('执行器', 'Executors'));
+    await activate(button(label('先跑一次小任务', 'Run trial task')));
+    await button(label('切换到新版本', 'Switch versions')).waitFor();
+    await link(label('MCP 服务', 'MCP services'));
     await activate(page.getByRole('checkbox', { name: /DATABASE_URL/ }), 'Space');
-    await activate(button('允许启动'));
-    await visible('已启动');
-    await link('技能');
+    await activate(button(label('允许启动', 'Allow startup')));
+    await visible(label('已启动', 'Running'));
+    await link(label('技能', 'Skills'));
     await activate(button('review'));
-    await activate(button('查看示例内容'));
-    await button('收起示例').waitFor();
-    await link('授权和外发');
-    await activate(button('看是哪些'));
+    await activate(button(label('查看示例内容', 'View example')));
+    await button(label('收起示例', 'Hide example')).waitFor();
+    await link(label('授权和外发', 'Permissions & sharing'));
+    await activate(button(label('看是哪些', 'Show hosts')));
     await visible(/metrics\.example\.org/);
-    await activate(button('收回 api.openai.com'));
-    await activate(button('确认收回'));
-    await visible('代码会发给 1 家厂商');
+    await activate(button(label('收回 api.openai.com', 'Revoke api.openai.com')));
+    await activate(button(label('确认收回', 'Confirm revocation')));
+    await visible(label('代码会发给 1 家厂商', '1 provider can receive code'));
 
-    await link('设置');
+    await link(label('设置', 'Settings'));
+    await cycleLanguages();
     for (const [tab, name] of [
-      ['常用', '显示快捷键提示'], ['这个项目', '核对原有测试'],
-      ['学习和记忆', '新记忆先让我看'], ['数据和更新', '有新版本时提醒'],
-      ['外观和通知', '减少动画'],
+      [label('常用', 'General'), label('显示快捷键提示', 'Show keyboard shortcuts')],
+      [label('这个项目', 'Project'), label('核对原有测试', 'Verify existing tests')],
+      [label('学习和记忆', 'Learning & memory'), label('新记忆先让我看', 'Review new memories first')],
+      [label('数据和更新', 'Data & updates'), label('有新版本时提醒', 'Notify me about new versions')],
+      [label('外观和通知', 'Appearance & alerts'), label('减少动画', 'Reduce motion')],
     ]) {
       await link(tab);
       const toggle = page.getByRole('switch', { name, exact: true });
@@ -179,29 +205,31 @@ export async function keyboard(browser, origin) {
       await press('Space');
       assert.equal(await toggle.isChecked(), !previous);
     }
-    await activate(button('浅色'));
-    await activate(button('大'));
+    await activate(button(label('浅色', 'Light')));
+    await activate(button(label('大', 'Large')));
     await page.locator('html[data-theme="light"][data-size="large"][data-calm="true"]').waitFor();
-    await link('模型');
+    await link(label('模型', 'Models'));
     await reach(page.getByRole('radio', { checked: true }));
     await press('ArrowDown');
-    await visible('10 个小任务，做成了 5 个');
-    await activate(button(/重测/));
-    await visible('刚刚重测（示例）');
-    await link('常用');
-    await link('查看首次启动检查');
-    await visible('该拦的都拦住了');
-    await activate(button('开始'));
-    await field('任务描述').waitFor();
+    await visible(label('10 个小任务，做成了 5 个', 'Passed 5 of 10 tasks'));
+    await activate(button(label(/重测/, /Retest/)));
+    await visible(label('刚刚重测（示例）', 'Retested just now (demo)'));
+    await link(label('常用', 'General'));
+    await link(label('查看首次启动检查', 'View startup checks'));
+    await visible(label('该拦的都拦住了', 'All sandbox checks passed'));
+    await cycleLanguages();
+    await activate(button(label('开始', 'Start')));
+    await field(label('任务描述', 'Task description')).waitFor();
     await go('/setup?scene=sandbox');
-    await activate(button('再检查一次'));
-    await visible(/复查仍未通过/);
-    await activate(button('先这样用'));
-    await visible('只读模式');
+    await cycleLanguages();
+    await activate(button(label('再检查一次', 'Check again')));
+    await visible(label(/复查仍未通过/, /Check \d+ failed/));
+    await activate(button(label('先这样用', 'Use read-only mode')));
+    await visible(label('只读模式', 'Read-only mode'));
     await go('/setup?scene=sandbox');
-    await activate(button('用 WSL2'));
-    await activate(button('退出只读并开始'));
-    await field('任务描述').waitFor();
+    await activate(button(label('用 WSL2', 'Use WSL2')));
+    await activate(button(label('退出只读并开始', 'Leave read-only mode and start')));
+    await field(label('任务描述', 'Task description')).waitFor();
 
     // Use the in-context error cards, including the ones inside a scrolling log.
     for (const [id, path] of Object.entries(errorScenes)) {
@@ -213,19 +241,30 @@ export async function keyboard(browser, origin) {
         const previous = await result.textContent();
         await activate(choice);
         const changed = previous ? result.filter({ hasNotText: previous }) : result;
-        await changed.filter({ hasText: '示例结果' }).waitFor();
+        await changed.filter({ hasText: label('示例结果', 'Sample result') }).waitFor();
       }
     }
 
     // Exercise the standalone web entries using the same viewport as the two windows.
     await page.setViewportSize({ width: 400, height: 620 });
     await page.goto(origin + '/tray.html');
-    await activate(button(/升级 tokio/));
+    await reach(button(label('收起托盘', 'Hide tray panel')));
+    await activate(button(label(/升级 tokio/, /Upgrade tokio/)));
     await page.waitForURL('**/approval.html');
     await page.setViewportSize({ width: 640, height: 620 });
-    await reach(button(/允许一次/));
+    await visible(label('程序核对的事实', 'Verified facts'));
+    await visible(label('模型的解释', 'Model’s explanation'));
+    const allow = button(label(/允许一次/, /Allow once/));
+    await activate(allow);
+    assert(await focused(allow), 'Plain Enter must not answer the standalone approval');
     await press('Control+Enter');
     await page.waitForURL('**/index.html');
+    await page.goto(origin + '/approval.html');
+    await reach(button(label(/拒绝 Esc/, /Deny Esc/)));
+    await press('Escape');
+    await page.waitForURL('**/index.html');
+  } catch (error) {
+    throw new Error(`Keyboard walkthrough failed in ${locale} on ${page.url()}`, { cause: error });
   } finally {
     await context.close();
   }

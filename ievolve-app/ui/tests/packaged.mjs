@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { checkLanguage } from './language.mjs';
+import { checkLanguage, checkView } from './language.mjs';
 import { measure } from './performance.mjs';
 import { errors } from './scenes.mjs';
 
@@ -31,43 +31,43 @@ const hostile = '<script>alert(1)</script><form><button>测试按钮</button></f
 // Each route must display its own content. Hash changes alone do not prove the
 // page or its dynamically loaded modules and data reached the screen.
 const screens = [
-  ['/', '今天想做什么？'],
-  ['/?scene=confirm', '发送前确认'],
-  ['/session/order', /正在跑/],
-  ['/session/order?scene=long', /条消息，核对订单字段和兼容性测试/],
-  ['/session/order?scene=large', /validate_discount/],
-  ['/session/tokio', '程序核对的事实'],
-  ['/session/export', /静态预览/],
-  ['/session/pay', 'DSH 断了，手上的改动还在'],
-  ['/session/flag', '断在一条命令上，要你看一眼'],
-  ['/session/cent', /已经做完/],
-  ['/session/login', /已经做完/],
-  ['/monitor', /件等你决定/],
-  ['/monitor/delivery', '未对应完成标准的改动'],
-  ['/monitor/compare', '对账提速到 1 分钟内'],
-  ['/manage/memory', /昨晚整理出/],
-  ['/manage/packs', '能力包'],
-  ['/manage/executors', /家能用/],
-  ['/manage/mcp', /仓库带了/],
-  ['/manage/skills', /个技能，开工时只带目录/],
-  ['/manage/access', /代码会发给/],
-  ['/manage/memory?scene=empty', '这个项目还没有记忆'],
-  ['/manage/packs?scene=empty', '还没有能力包'],
-  ['/manage/executors?scene=empty', '还没有执行器'],
-  ['/manage/mcp?scene=empty', '还没有 MCP 服务'],
-  ['/manage/skills?scene=empty', '还没有技能'],
-  ['/manage/access?scene=empty', '还没有外发记录'],
-  ['/settings/general', '常用'],
-  ['/settings/model', /现在用/],
-  ['/settings/project', '这个项目'],
-  ['/settings/learning', '学习和记忆'],
-  ['/settings/appearance', '外观和通知'],
-  ['/settings/data', '数据和更新'],
-  ['/setup', '该拦的都拦住了'],
-  ['/setup?scene=sandbox', '沙箱还用不了，先别让它跑命令'],
-  ['/?scene=failed', /加载失败/],
-  ['/?scene=empty', '还没有项目'],
-  ['/?scene=slow', '今天想做什么？'],
+  ['/', '今天想做什么？', 'What would you like to do today?'],
+  ['/?scene=confirm', '发送前确认', 'Review before sending'],
+  ['/session/order', /正在跑/, /Running/],
+  ['/session/order?scene=long', /条消息，核对订单字段和兼容性测试/, /Check order fields and compatibility tests/],
+  ['/session/order?scene=large', /validate_discount/, /validate_discount/],
+  ['/session/tokio', '程序核对的事实', 'Verified facts'],
+  ['/session/export', /静态预览/, /Static preview/],
+  ['/session/pay', 'DSH 断了，手上的改动还在', 'DSH disconnected. Edits are safe.'],
+  ['/session/flag', '断在一条命令上，要你看一眼', 'Check one interrupted command'],
+  ['/session/cent', /已经做完/, /Completed · All 3 checks passed/],
+  ['/session/login', /已经做完/, /Completed · All 3 checks passed/],
+  ['/monitor', /件等你决定/, /awaiting a decision/],
+  ['/monitor/delivery', '未对应完成标准的改动', 'Change outside the acceptance criteria'],
+  ['/monitor/compare', '对账提速到 1 分钟内', 'Reconcile orders in under a minute'],
+  ['/manage/memory', /昨晚整理出/, /suggestions from last night/],
+  ['/manage/packs', '能力包', 'Capability packs'],
+  ['/manage/executors', /家能用/, /ready, .* to connect/],
+  ['/manage/mcp', /仓库带了/, 'One repository service needs approval'],
+  ['/manage/skills', /个技能，开工时只带目录/, /skills · Index only at startup/],
+  ['/manage/access', /代码会发给/, /providers can receive code/],
+  ['/manage/memory?scene=empty', '这个项目还没有记忆', 'No memories for this project yet'],
+  ['/manage/packs?scene=empty', '还没有能力包', 'No capability packs yet'],
+  ['/manage/executors?scene=empty', '还没有执行器', 'No executors yet'],
+  ['/manage/mcp?scene=empty', '还没有 MCP 服务', 'No MCP services yet'],
+  ['/manage/skills?scene=empty', '还没有技能', 'No skills yet'],
+  ['/manage/access?scene=empty', '还没有外发记录', 'No outbound requests yet'],
+  ['/settings/general', '常用', 'General'],
+  ['/settings/model', /现在用/, /Using /],
+  ['/settings/project', '这个项目', 'Project'],
+  ['/settings/learning', '学习和记忆', 'Learning & memory'],
+  ['/settings/appearance', '外观和通知', 'Appearance & alerts'],
+  ['/settings/data', '数据和更新', 'Data & updates'],
+  ['/setup', '该拦的都拦住了', 'All sandbox checks passed'],
+  ['/setup?scene=sandbox', '沙箱还用不了，先别让它跑命令', 'Sandbox unavailable. Do not run commands.'],
+  ['/?scene=failed', /加载失败/, /Couldn’t load projects/],
+  ['/?scene=empty', '还没有项目', 'No projects yet'],
+  ['/?scene=slow', '今天想做什么？', 'What would you like to do today?'],
 ];
 
 function powershell(script, extra = {}) {
@@ -130,7 +130,8 @@ async function checkLiteral(page, selector, expected) {
   assert.equal(await target.locator('form, button, script').count(), 0, selector + ' created active elements');
 }
 
-async function checkPages(page) {
+async function checkPages(page, locale) {
+  const english = locale === 'en';
   const go = async hash => {
     await page.evaluate(hash => { location.hash = hash; }, hash);
     if (hash.startsWith('/session/')) {
@@ -139,14 +140,15 @@ async function checkPages(page) {
       await page.locator('.session-tools .bars').waitFor();
     }
   };
-  for (const [route, expected] of screens) {
+  for (const [route, zh, en] of screens) {
+    const expected = english ? en : zh;
     await go(route);
     await page.locator('main').getByText(expected, { exact: true }).first().waitFor();
     if (route === '/') {
-      await page.locator('.home').getByRole('heading', { name: '今天想做什么？' }).waitFor();
-      await page.locator('.home textarea[aria-label="任务描述"]').waitFor();
+      await page.locator('.home').getByRole('heading', { name: expected }).waitFor();
+      await page.locator('.home textarea').and(page.getByRole('textbox', { name: english ? 'Task description' : '任务描述' })).waitFor();
     }
-    await page.locator('.titlebar').getByText('示例数据', { exact: true }).waitFor();
+    await page.locator('.titlebar').getByText(english ? 'Sample data' : '示例数据', { exact: true }).waitFor();
   }
   for (const [scene, path] of Object.entries(errors)) {
     await go(path + '?scene=' + scene);
@@ -158,12 +160,13 @@ async function checkPages(page) {
   await checkLiteral(page, '.reply', hostile);
   await checkLiteral(page, '.file-head code', hostile + '.rs');
   const tab = name => page.getByRole('tab', { name, exact: true }).click();
-  await tab('终端');
+  await tab(english ? 'Terminal' : '终端');
   await checkLiteral(page, '.terminal-output', hostile);
-  await tab('原始记录');
-  await checkLiteral(page, 'ol[aria-label="原始记录"] li', hostile);
-  await tab('验收');
-  await page.getByText('带入的记忆和能力包', { exact: true }).waitFor();
+  const log = english ? 'Raw log' : '原始记录';
+  await tab(log);
+  await checkLiteral(page, 'ol[aria-label="' + log + '"] li', hostile);
+  await tab(english ? 'Checks' : '验收');
+  await page.getByText(english ? 'Memories and capability packs in use' : '带入的记忆和能力包', { exact: true }).waitFor();
   assert.equal(await page.locator('main form, main script').count(), 0);
   assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
   console.log('Literal scripts, forms and buttons in message, file name, terminal and raw log');
@@ -216,13 +219,104 @@ async function checkShutdown(child, exit, profile) {
   console.log('Tray quit exited with code 0 and left no WebView2 process using the test profile');
 }
 
-async function run() {
-  assert.equal(process.platform, 'win32', 'Requires Windows and WebView2');
-  await access(exe);
+async function checkSplash(page, relaunch) {
+  await page.locator('video[aria-label]:not([aria-label="iEvolve"])').waitFor({ state: 'attached' });
+  const actual = await page.evaluate(() => ({
+    lang: document.documentElement.lang, title: document.title, system: navigator.language,
+    video: document.querySelector('video').ariaLabel, still: document.querySelector('#still').alt,
+  }));
+  const expected = relaunch || /^en(-|$)/i.test(actual.system) ? 'en' : 'zh-CN';
+  const label = expected === 'en' ? 'Startup animation' : '开机动画';
+  assert.equal(actual.lang, expected);
+  assert.equal(actual.video, label);
+  assert.equal(actual.title, 'iEvolve · ' + label);
+  assert.equal(actual.still, actual.title);
+  console.log('Startup language', actual.lang, actual.title);
+}
+
+// A webview may have a layout while the native window is hidden. Check the
+// actual desktop windows by title and process, without granting any new IPC.
+function nativePanelState(pid, approvalTitle, trayTitle, visible) {
+  const result = powershell(`
+    $ErrorActionPreference = 'Stop'
+    Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class PanelState {
+  public delegate bool Callback(IntPtr handle, IntPtr parameter);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Callback cb, IntPtr param);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder s, int len);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  public static bool Matches(uint target, string approval, string tray, bool visible) {
+    bool foundApproval = false, foundTray = false;
+    EnumWindows(delegate(IntPtr hwnd, IntPtr param) {
+      uint pid;
+      GetWindowThreadProcessId(hwnd, out pid);
+      if (pid != target) return true;
+      var title = new StringBuilder(256);
+      GetWindowText(hwnd, title, 256);
+      if (title.ToString() == approval) foundApproval = IsWindowVisible(hwnd) == visible;
+      if (title.ToString() == tray) foundTray = !IsWindowVisible(hwnd);
+      return true;
+    }, IntPtr.Zero);
+    return foundApproval && foundTray;
+  }
+}
+'@
+    for ($i = 0; $i -lt 20; $i++) {
+      if ([PanelState]::Matches(${pid}, $env:APPROVAL_TITLE, $env:TRAY_TITLE, $${visible})) { 'ok'; break }
+      Start-Sleep -Milliseconds 100
+    }
+  `, { APPROVAL_TITLE: approvalTitle, TRAY_TITLE: trayTitle });
+  assert.equal(result, 'ok', `Expected ${approvalTitle} visible=${visible} and hidden ${trayTitle}`);
+}
+
+async function checkPanels(pid, approval, tray, locale, visible) {
+  const english = locale === 'en';
+  const task = english ? 'Upgrade tokio' : '升级 tokio 到新版本';
+  const heading = english ? 'Verified facts' : '程序核对的事实';
+  const approvalTitle = 'iEvolve · ' + (english ? 'Approval request' : '请求审批');
+  const trayTitle = 'iEvolve · ' + (english ? 'Task progress' : '任务进度');
+  for (const page of [approval, tray]) {
+    await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
+  }
+  await approval.getByRole('heading', { name: task, exact: true }).waitFor();
+  await approval.getByText(heading, { exact: true }).waitFor();
+  await tray.locator('.tray-task').getByText(task, { exact: true }).waitFor();
+  await tray.getByRole('button', { name: english ? 'Quit' : '退出', exact: true }).waitFor();
+  assert.equal(await approval.title(), approvalTitle);
+  assert.equal(await tray.title(), trayTitle);
+  nativePanelState(pid, approvalTitle, trayTitle, visible);
+  console.log(locale, 'approval visible:', visible, 'tray hidden, panel labels and sample task synchronized');
+}
+
+async function maximize(page, locale) {
+  const english = locale === 'en';
+  const controls = page.locator('.win-controls');
+  const toggle = name => controls.getByRole('button', { name, exact: true }).click();
+  const maximized = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_maximized'));
+  const dimensions = () => page.evaluate(() => [innerWidth, innerHeight]);
+  assert.equal(await maximized(), false);
+  const before = await dimensions();
+  await toggle(english ? 'Maximize' : '最大化');
+  await controls.getByRole('button', { name: english ? 'Restore' : '还原' }).waitFor();
+  assert.equal(await maximized(), true);
+  console.log(locale, 'maximized', before, 'to', await dimensions());
+  await checkPages(page, locale);
+  await toggle(english ? 'Restore' : '还原');
+  await controls.getByRole('button', { name: english ? 'Maximize' : '最大化' }).waitFor();
+  assert.equal(await maximized(), false);
+  assert.deepEqual(await dimensions(), before);
+}
+
+async function run(profile, locale) {
+  const relaunch = locale === 'en';
   assert.equal(powershell(`(Get-Process -Name ${app} -ErrorAction SilentlyContinue).Id; exit 0`), '',
     `Close ${app} first. A second launch would activate the existing instance.`);
-  const profile = await mkdtemp(join(tmpdir(), 'ievolve-check-'));
-  const netlog = join(profile, 'network.json');
+  if (relaunch) await rm(join(profile, 'EBWebView', 'DevToolsActivePort'), { force: true });
+  const netlog = join(profile, 'network-' + locale + '.json');
   const started = performance.now();
   const child = spawn(exe, [], {
     windowsHide: true,
@@ -251,6 +345,7 @@ async function run() {
     // Check the transient splash first, before normal or reduced-motion playback completes.
     const splash = await findWindow(context, 'splash');
     await checkPermissions(splash, 'splash');
+    await checkSplash(splash, relaunch);
     const main = await findWindow(context, 'main');
     await main.locator('.home-shortcuts').waitFor();
     const status = await main.evaluate(async () => (await document.fonts.ready).status);
@@ -264,9 +359,28 @@ async function run() {
     await main.locator('.home textarea').waitFor();
     console.log('Startup rendered the home composer and finished loading bundled fonts');
     if (!splash.isClosed()) await splash.waitForEvent('close');
+    if (relaunch) {
+      assert.equal(await main.evaluate(() => localStorage.getItem('language')), 'en');
+      await main.getByRole('heading', { name: 'What would you like to do today?' }).waitFor();
+      console.log('English persisted across process relaunch');
+    } else {
+      await checkLanguage(main);
+      await main.evaluate(() => { location.hash = '/'; });
+      await main.locator('.home-shortcuts').waitFor();
+    }
+    await checkPanels(child.pid, approval, tray, locale, false);
     await measure(main, readyMs);
-    await checkLanguage(main);
-    await checkPages(main);
+    await maximize(main, locale);
+    await main.evaluate(() => { location.hash = '/settings/general'; });
+    await checkView(main, locale, locale);
+    await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_approval'));
+    await checkPanels(child.pid, approval, tray, locale, true);
+    const next = relaunch ? 'zh-CN' : 'en';
+    await main.getByRole('radio', { name: relaunch ? '简体中文' : 'English', exact: true }).check();
+    await checkView(main, next, next);
+    await checkPanels(child.pid, approval, tray, next, true);
+    await approval.getByRole('button', { name: relaunch ? '稍后处理' : 'Decide later' }).click();
+    await checkPanels(child.pid, approval, tray, next, false);
     await tray.evaluate(() => { void window.__TAURI_INTERNALS__.invoke('quit'); });
     await checkShutdown(child, exit, profile);
     assert.deepEqual(failures, []);
@@ -278,9 +392,16 @@ async function run() {
     }
     if (child.exitCode === null) child.kill();
     await browser?.close().catch(() => {});
-    assert.equal(dirname(profile), resolve(tmpdir()));
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   }
 }
 
-await run();
+assert.equal(process.platform, 'win32', 'Requires Windows and WebView2');
+await access(exe);
+const profile = await mkdtemp(join(tmpdir(), 'ievolve-check-'));
+try {
+  await run(profile, 'zh-CN');
+  await run(profile, 'en');
+} finally {
+  assert.equal(dirname(profile), resolve(tmpdir()));
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}

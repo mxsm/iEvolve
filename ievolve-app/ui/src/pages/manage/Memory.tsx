@@ -73,6 +73,10 @@ const Waterline = memo(function Waterline({ records, item, select }: MapProps) {
     <div className="memory-plot">
       <div className="memory-below small"><span>{t('memory.surface', { count: surface })}</span>{t('memory.below', { count: records.length - surface })}</div>
       <svg ref={plot} width="100%" height="100%" role="radiogroup" aria-label={t('memory.chart')}>
+        <g className="memory-waterline" aria-hidden="true" pointerEvents="none">
+          <rect y="36.5%" width="100%" height="63.5%" fill="var(--dock)"/>
+          <rect y="36.5%" width="100%" height="2" fill="var(--w2)"/>
+        </g>
         {records.map((r, i) => {
           const active = item.id === r.id;
           const depth = r.pinned ? 0 : r.depth;

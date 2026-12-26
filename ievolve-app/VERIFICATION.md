@@ -6,9 +6,11 @@ The sample build runs on Windows with WebView2. Run the commands in [the setup g
 
 - [ ] A maintainer has reviewed the first 88 screenshots and confirmed the intentional differences. This remains open in #14.
 
-Open `ui/test-results/screens/index.html` after `npm --prefix ievolve-app/ui run test:desktop`. Each row links to the full PNGs from the installed Microsoft Edge. The two columns show 1440×900 and 1024×680, with a dark pair followed by a light pair. The test waits for screen-specific content, fonts and images, checks the theme, image dimensions and horizontal overflow, and fails on uncaught page errors.
+Run `npm --prefix ievolve-app/ui run test:desktop` and open `ui/test-results/screens/index.html` in the app directory. Use the filters to compare one screen across languages, themes or sizes. Click a candidate to view its full PNG.
 
-Candidates are generated separately from reviewed images. Only after review, copy the approved PNGs to `ui/tests/reviewed/` and commit the complete set. Once that directory exists the test requires all 88 files and compares PNG bytes. Use matching Edge, Windows fonts and display settings when investigating a difference. The test never overwrites the reviewed images.
+The installed Microsoft Edge captures 22 screens in Simplified Chinese and English, each in dark and light themes at 1024×680, 1440×900 and 2560×1392. This produces 264 candidates, including the 88 original Chinese combinations. The test waits for the screen content, fonts and images. It checks the language, theme, dimensions, horizontal overflow and uncaught page errors. English views keep the native name 简体中文 and show source text, command output and logs verbatim.
+
+Keep the candidates separate from reviewed images. The first set still needs maintainer review. Add a complete approved set to `ui/tests/reviewed/` only after review. If that directory exists, the test requires every candidate to match its corresponding PNG byte for byte. Use matching Edge, Windows fonts and display settings when investigating a difference. The test never overwrites the reviewed images.
 
 ### What to compare
 
@@ -20,8 +22,8 @@ Candidates are generated separately from reviewed images. Only after review, cop
 | Overview, delivery, comparison | Counts and times follow the sample sessions. Disconnected and recovered work is separate from running work. Timeline points have keyboard focus and descriptions. Unrelated changes move below the evidence on compact layouts. |
 | Memory, packs, executors | The memory header includes a project picker. Compact layouts stack proposals and label the selected point. Evaluations and executor trials use examples. |
 | MCP services, skills, access | Commands, environment variable names, skill effects and connection counts come from the sample records. No environment values or real services are used. Long lists scroll inside the page. |
-| Settings | The screenshot uses the model tab. Keyboard and accessibility tests also cover the five other groups. Appearance and animation preferences persist. Model evaluations and system changes are simulated. |
-| First run, sandbox unavailable | Both results are scripted, including the alternatives. Read-only mode remains visible until recovery or the end of the sample session. |
+| Settings | The screenshot uses the model tab. Keyboard and accessibility tests also cover the five other groups. Language, appearance and animation preferences persist. Model evaluations and system changes are simulated. |
+| First run, sandbox unavailable | The language selector is available with either result. Both the checks and alternatives are scripted. Read-only mode remains visible until recovery or the end of the sample session. |
 | Error cards | The development-only sheet collects all eight notices. At minimum width it becomes a scrollable two-column grid. The packaged checks visit each notice in context. |
 | Approval, tray | The 640×620 and 400×620 panels are centered on each test canvas at their native logical sizes. The desktop positions the tray panel inside the monitor work area. |
 
@@ -29,13 +31,19 @@ Chinese text uses system fonts. Narrow layouts reduce margins and rail width. Wi
 
 ## Keyboard and accessibility
 
-The Edge run uses Tab, arrows, shortcuts and text entry at 1024×680 to create a task, search sessions, approve or deny, comment on a diff, queue and stop, recover, inspect monitoring and delivery, choose a result, manage sample data, change settings and exercise first run. It also runs every error action and checks the standalone tray and approval entries. Closing search with Escape must leave a pending approval intact.
+The Edge run uses both languages. It uses Tab, arrows, shortcuts and text entry at 1024×680 to create a task, search sessions, approve or deny, comment on a diff, queue and stop, recover, inspect monitoring and delivery, choose a result, manage sample data, change settings and exercise first run. It also runs every error action and checks the standalone tray and approval entries. Closing search with Escape must leave a pending approval intact.
 
-Axe runs its default rules without exclusions on 38 states for each theme and size. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for incomplete checks and lower-impact results. On the verification machine there were no reported violations across 152 scans. Some contrast checks needed human judgment. Representative color pairs were checked, including diff numbers on removed lines, the waiting badge and memory labels. Speech output with assistive technology is still unverified.
+Axe runs its default rules without exclusions on 38 states per language, theme and size. These include the 22 pictured states, five other settings groups, eight contextual error cards and three stress cases. The approval and tray panels also run at their native logical sizes. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for results from all 456 scans, including lower-impact findings and incomplete checks requiring human judgment. Automated checks do not establish how a screen reader speaks the content.
 
 ## Packaged release checklist
 
-Run `npm --prefix ievolve-app/ui run test:packaged` after building. The checks use a fresh profile and a temporary loopback connection to the test process. The released app has no test switch or additional permissions.
+After building, run `npm --prefix ievolve-app/ui run test:packaged`. The checks use a fresh WebView2 profile and temporary loopback debugging for the test processes. The released app has no test switch or additional permissions. For a running instance, use the separate verification build described in [the setup guide](README.md).
+
+Check both languages on the main window, the approval window and the tray. Confirm that a pending request keeps its identity and that choosing English survives an application restart. Maximize and restore the window. Open the native menu in each language and check both items. User-entered messages, edits, code, commands and raw logs must keep their original text. In read-only mode a language change must leave the sandbox restrictions in effect.
+
+### Original desktop verification record
+
+These observations refer to the initial Windows sample build in #14. The bilingual checks above print fresh results on each run.
 
 | Check | Observed on the Windows development machine |
 | --- | --- |
@@ -47,9 +55,9 @@ Run `npm --prefix ievolve-app/ui run test:packaged` after building. The checks u
 | Approval and tray | Opening search and pressing Escape preserved the request. Ctrl+Enter in the separate approval updated the main window. Close hid the window. A simulated native tray event opened the panel inside the work area and reopened monitoring. |
 | Shutdown | Tray quit returned code zero. No WebView2 process remained for the test profile. |
 
-### Timings
+### Original timing measurements
 
-The measurements below are from a local release build. The test prints results against budgets on each run. Rendering speed depends on hardware and load.
+The measurements below are from the initial release build. The packaged test prints local measurements against the same targets. Compare first and repeat passes separately. Record overruns, including intermittent ones. Rendering speed depends on hardware and load.
 
 | Scenario | Target | Observed |
 | --- | ---: | ---: |
