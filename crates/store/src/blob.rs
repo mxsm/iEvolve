@@ -12,11 +12,11 @@ use crate::{Store, StoreError, consent::is_link};
 const PENDING_PREFIX: &str = ".ievolve-blob-";
 const RANDOM_LEN: usize = 16;
 
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn valid_hash(name: &str) -> bool {
+pub(crate) fn valid_hash(name: &str) -> bool {
     name.len() == 64
         && name
             .bytes()
@@ -47,6 +47,13 @@ fn pending_file(dir: &Path) -> io::Result<tempfile::NamedTempFile> {
 /// Called at startup with the store lock held. Leave unrelated names,
 /// subdirectories and links alone.
 pub(crate) fn cleanup(dir: &Path, db: &Connection) -> Result<(), StoreError> {
+    cleanup_files(dir, |name| registered(db, name))
+}
+
+pub(crate) fn cleanup_files(
+    dir: &Path,
+    mut keep: impl FnMut(&str) -> Result<bool, StoreError>,
+) -> Result<(), StoreError> {
     check_dir(dir)?;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -55,7 +62,7 @@ pub(crate) fn cleanup(dir: &Path, db: &Connection) -> Result<(), StoreError> {
         let partial = name.strip_prefix(PENDING_PREFIX).is_some_and(|suffix| {
             suffix.len() == RANDOM_LEN && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
         });
-        if partial || (valid_hash(name) && !registered(db, name)?) {
+        if partial || (valid_hash(name) && !keep(name)?) {
             let meta = entry.metadata()?;
             if meta.is_file() && !is_link(&meta) {
                 fs::remove_file(entry.path())?;
@@ -70,27 +77,40 @@ impl Store {
     pub fn put_blob(&self, bytes: &[u8]) -> Result<String, StoreError> {
         let hash = digest(bytes);
         let dir = self.root.join("blobs");
-        check_dir(&dir)?;
-        let path = dir.join(&hash);
         let known = registered(&self.db, &hash)?;
-        match self.verified_bytes(&path, &hash) {
+        self.write_sealed(&dir, &hash, bytes, known)?;
+        if !known {
+            self.db
+                .execute("INSERT INTO blob(hash) VALUES(?1)", [&hash])?;
+        }
+        Ok(hash)
+    }
+
+    pub(crate) fn write_sealed(
+        &self,
+        dir: &Path,
+        hash: &str,
+        bytes: &[u8],
+        known: bool,
+    ) -> Result<(), StoreError> {
+        check_dir(dir)?;
+        let path = dir.join(hash);
+        match self.verified_bytes(&path, hash) {
             // A failed insert can leave a complete, unregistered blob until restart.
             Ok(_) => {}
             Err(StoreError::Io(e)) if !known && e.kind() == io::ErrorKind::NotFound => {
-                let mut tmp = pending_file(&dir)?;
+                let mut tmp = pending_file(dir)?;
                 tmp.write_all(&self.cipher.seal(hash.as_bytes(), bytes)?)?;
                 tmp.as_file().sync_all()?;
                 tmp.persist_noclobber(&path).map_err(|err| err.error)?;
             }
             Err(error) => return Err(error),
         }
+        #[cfg(unix)]
         if !known {
-            #[cfg(unix)]
-            fs::File::open(&dir)?.sync_all()?;
-            self.db
-                .execute("INSERT INTO blob(hash) VALUES(?1)", [&hash])?;
+            fs::File::open(dir)?.sync_all()?;
         }
-        Ok(hash)
+        Ok(())
     }
 
     pub fn read_blob(&self, hash: &str) -> Result<Vec<u8>, StoreError> {
@@ -102,7 +122,7 @@ impl Store {
         self.verified_bytes(&dir.join(hash), hash)
     }
 
-    fn verified_bytes(&self, path: &Path, hash: &str) -> Result<Vec<u8>, StoreError> {
+    pub(crate) fn verified_bytes(&self, path: &Path, hash: &str) -> Result<Vec<u8>, StoreError> {
         let meta = fs::symlink_metadata(path)?;
         if !meta.is_file() || is_link(&meta) {
             return Err(StoreError::Corrupt);

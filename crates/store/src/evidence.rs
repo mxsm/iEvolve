@@ -1,0 +1,202 @@
+//! Opt-in, project-local evidence. Never derive a user's words from a model response.
+use crate::{Store, StoreError};
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests;
+
+pub const RETENTION_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub const INLINE_CHARS: usize = 4_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Goal,
+    Requirement,
+    Correction,
+    Paste,
+    Refusal,
+    Check,
+    Repair,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Evidence {
+    pub id: i64,
+    pub session: String,
+    pub sequence: u64,
+    pub collected_at: i64,
+    pub kind: Kind,
+    pub source: String,
+    pub important: bool,
+    pub text: String,
+}
+
+use crate::{blob, search};
+use rusqlite::params;
+
+impl Kind {
+    fn source(self) -> &'static str {
+        match self {
+            Self::Goal | Self::Requirement | Self::Correction => "user",
+            Self::Paste => "outside",
+            Self::Refusal => "approval",
+            Self::Check | Self::Repair => "verifier",
+        }
+    }
+}
+
+impl Store {
+    /// Claim the first interactive prompt atomically. Even an interrupted
+    /// prompt leaves collection disabled.
+    pub fn claim_evidence_prompt(&self) -> Result<bool, StoreError> {
+        Ok(self
+            .db
+            .execute("INSERT OR IGNORE INTO evidence_consent VALUES(1,0)", [])?
+            == 1)
+    }
+
+    pub fn set_collection(&self, allow: bool) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO evidence_consent VALUES(1,?1)
+            ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled",
+            [allow],
+        )?;
+        Ok(())
+    }
+
+    pub fn collecting(&self) -> Result<bool, StoreError> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT 1 FROM evidence_consent WHERE enabled=1")?
+            .exists([])?)
+    }
+
+    pub fn collect(
+        &self,
+        session: &str,
+        sequence: u64,
+        kind: Kind,
+        text: &str,
+        key: &SecretString,
+    ) -> Result<Option<i64>, StoreError> {
+        if !self.collecting()? {
+            return Ok(None);
+        }
+        let sequence = i64::try_from(sequence).map_err(|_| StoreError::Corrupt)?;
+        let safe = crate::redact::redact(text, key);
+        let tx = self.db.unchecked_transaction()?;
+        let (body, file) = if safe.chars().count() > INLINE_CHARS || safe.contains('\0') {
+            let hash = blob::digest(safe.as_bytes());
+            let dir = self.root.join("evidence");
+            crate::private_dir(&dir)?;
+            let known = tx
+                .prepare_cached("SELECT 1 FROM evidence WHERE file=?1")?
+                .exists([&hash])?;
+            self.write_sealed(&dir, &hash, safe.as_bytes(), known)?;
+            (None, Some(hash))
+        } else {
+            (Some(&safe), None)
+        };
+        let name = serde_json::to_value(kind).map_err(|_| StoreError::Corrupt)?;
+        tx.execute(
+            "INSERT INTO evidence(session,sequence,kind,source,body,file)
+            VALUES(?1,?2,?3,?4,?5,?6)",
+            params![session, sequence, name.as_str(), kind.source(), body, file],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO evidence_search(rowid,terms) VALUES(?1,?2)",
+            params![id, search::terms(&safe).join(" ")],
+        )?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
+    /// Export in collection order, or rank by FTS relevance for a search.
+    pub fn evidence(&self, search: Option<&str>) -> Result<Vec<Evidence>, StoreError> {
+        let (tail, query) = match search {
+            Some(s) => {
+                let Some(q) = search::query(s, " AND ") else {
+                    return Ok(vec![]);
+                };
+                (
+                    "JOIN evidence_search ON evidence_search.rowid=e.id WHERE evidence_search MATCH ?1 ORDER BY rank,e.id",
+                    Some(q),
+                )
+            }
+            None => ("ORDER BY e.id", None),
+        };
+        let mut statement=self.db.prepare(&format!("SELECT e.id,session,sequence,collected_at,kind,source,important,body,file FROM evidence e {tail}"))?;
+        let mut rows = statement.query(rusqlite::params_from_iter(query))?;
+        let mut entries = vec![];
+        while let Some(r) = rows.next()? {
+            let text = match r.get::<_, Option<String>>(7)? {
+                Some(body) => body,
+                None => {
+                    let hash: String = r.get(8)?;
+                    if !blob::valid_hash(&hash) {
+                        return Err(StoreError::Corrupt);
+                    }
+                    let dir = self.root.join("evidence");
+                    crate::check_dir(&dir)?;
+                    String::from_utf8(self.verified_bytes(&dir.join(&hash), &hash)?)
+                        .map_err(|_| StoreError::Corrupt)?
+                }
+            };
+            entries.push(Evidence {
+                id: r.get(0)?,
+                session: r.get(1)?,
+                sequence: r
+                    .get::<_, i64>(2)?
+                    .try_into()
+                    .map_err(|_| StoreError::Corrupt)?,
+                collected_at: r.get(3)?,
+                kind: serde_json::from_value(serde_json::Value::String(r.get(4)?))
+                    .map_err(|_| StoreError::Corrupt)?,
+                source: r.get(5)?,
+                important: r.get(6)?,
+                text,
+            });
+        }
+        Ok(entries)
+    }
+
+    pub(crate) fn expire_evidence(&self) -> Result<usize, StoreError> {
+        let now: i64 = self.db.query_row("SELECT unixepoch()", [], |r| r.get(0))?;
+        self.expire_before(now - RETENTION_SECONDS)
+    }
+
+    fn expire_before(&self, cutoff: i64) -> Result<usize, StoreError> {
+        let tx = self.db.unchecked_transaction()?;
+        let count = tx.execute(
+            "DELETE FROM evidence WHERE collected_at <= ?1 AND NOT EXISTS
+            (SELECT 1 FROM evidence_link WHERE evidence_id=evidence.id)",
+            [cutoff],
+        )?;
+        if count > 0 {
+            tx.execute(
+                "DELETE FROM evidence_search WHERE rowid NOT IN (SELECT id FROM evidence)",
+                [],
+            )?;
+        }
+        tx.commit()?;
+        if count > 0 {
+            self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        }
+        self.cleanup_evidence_files()?;
+        Ok(count)
+    }
+
+    pub(crate) fn cleanup_evidence_files(&self) -> Result<(), StoreError> {
+        let dir = self.root.join("evidence");
+        if dir.try_exists()? {
+            let mut used = self
+                .db
+                .prepare_cached("SELECT 1 FROM evidence WHERE file=?1")?;
+            blob::cleanup_files(&dir, |hash| Ok(used.exists([hash])?))?;
+        }
+        Ok(())
+    }
+}

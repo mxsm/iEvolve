@@ -1,0 +1,172 @@
+use super::*;
+use crate::tests::Vault;
+type Test = Result<(), Box<dyn std::error::Error>>;
+use std::fs;
+use tempfile::tempdir;
+
+#[test]
+fn prompt_once_opt_in_and_revoke_across_restarts() -> Test {
+    let root = tempdir()?;
+    let other = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(root.path(), &vault)?;
+    let session = store.create_session()?;
+    let key = SecretString::from("");
+    assert_eq!(
+        store.collect(&session, 1, Kind::Goal, "before", &key)?,
+        None
+    );
+    assert!(store.claim_evidence_prompt()?);
+    drop(store);
+    let store = Store::open_in(root.path(), &vault)?;
+    assert!(!store.claim_evidence_prompt()?);
+    assert!(!store.collecting()?);
+    store.set_collection(true)?;
+    assert!(store.collecting()?);
+    store.collect(&session, 2, Kind::Correction, "  exactly\nas typed.", &key)?;
+    store.set_collection(false)?;
+    assert_eq!(store.collect(&session, 3, Kind::Goal, "after", &key)?, None);
+    drop(store);
+    let store = Store::open_in(root.path(), &vault)?;
+    let all = store.evidence(None)?;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].text, "  exactly\nas typed.");
+    assert_eq!((all[0].source.as_str(), all[0].important), ("user", true));
+    let b = Store::open_in(other.path(), &vault)?;
+    assert!(b.evidence(None)?.is_empty());
+    assert!(b.claim_evidence_prompt()?);
+    Ok(())
+}
+
+#[test]
+fn database_rejects_rewrites_and_false_attribution() -> Test {
+    let root = tempdir()?;
+    let store = Store::open_in(root.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    let key = SecretString::from("");
+    store.set_collection(true)?;
+    let id = store
+        .collect(&session, 1, Kind::Paste, "pasted", &key)?
+        .ok_or("missing paste")?;
+    assert_eq!(store.evidence(None)?[0].source, "outside");
+    let db = &store.db;
+    assert!(
+        db.execute("UPDATE evidence SET body='changed'", [])
+            .is_err()
+    );
+    assert!(db.execute("INSERT OR REPLACE INTO evidence(id,session,sequence,kind,source,body) VALUES(?1,?2,1,'goal','user','replacement')",rusqlite::params![id,session]).is_err());
+    let insert = "INSERT INTO evidence(session,sequence,kind,source,body) VALUES(?1,2,?2,?3,'x')";
+    for kind in ["paste", "check", "repair", "model", "refusal"] {
+        assert!(db.execute(insert, [&session, kind, "user"]).is_err());
+    }
+    assert!(db.execute(insert, [&session, "goal", "outside"]).is_err());
+    assert!(
+        db.execute(
+            "INSERT INTO evidence(session,sequence,kind,source,body) VALUES(?1,2,'goal','user',?2)",
+            [&session, &"文".repeat(4001)]
+        )
+        .is_err()
+    );
+    db.execute(insert, [&session, "goal", "user"])?;
+    store.set_collection(false)?;
+    assert!(db.execute(insert, [&session, "goal", "user"]).is_err());
+    assert_eq!(store.evidence(None)?[0].text, "pasted");
+    Ok(())
+}
+
+#[test]
+fn redacts_before_files_fts_and_export_and_searches_both_languages() -> Test {
+    let root = tempdir()?;
+    let store = Store::open_in(root.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    store.set_collection(true)?;
+    let key = SecretString::from("fixture-secret-value");
+    let tail = format!(
+        "修复消息格式 parseHTTPReply message_id fixture-secret-value sk-{}",
+        "0123456789abcdefABCDEF"
+    );
+    let short = "字".repeat(4000);
+    store.collect(&session, 1, Kind::Requirement, &short, &key)?;
+    store.collect(&session, 2, Kind::Repair, &format!("{short} {tail}"), &key)?;
+    store.collect(&session, 3, Kind::Refusal, "no fixture-secret-value", &key)?;
+    let all = store.evidence(None)?;
+    assert_eq!(all[0].text, short);
+    assert_eq!(
+        all[1].text,
+        format!("{short} 修复消息格式 parseHTTPReply message_id [REDACTED] [REDACTED]")
+    );
+    assert!(all[1].important);
+    assert_eq!(all[2].text, "no [REDACTED]");
+    let shape: (i64, i64) = store.db.query_row(
+        "SELECT length(body),file IS NULL FROM evidence WHERE sequence=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert_eq!(shape, (4000, 1));
+    let file: String =
+        store
+            .db
+            .query_row("SELECT file FROM evidence WHERE body IS NULL", [], |r| {
+                r.get(0)
+            })?;
+    assert!(root.path().join("evidence").join(file).is_file());
+    for query in [
+        "消息",
+        "消息格式",
+        "parseHTTPReply",
+        "http",
+        "reply",
+        "message_id",
+        "id",
+        "格式 parse",
+    ] {
+        assert_eq!(store.evidence(Some(query))?, [all[1].clone()], "{query}");
+    }
+    for query in ["\"*", "fixture", "0123456789abcdefABCDEF"] {
+        assert!(store.evidence(Some(query))?.is_empty());
+    }
+    let mut bytes = serde_json::to_vec(&all)?;
+    // Windows locks the shared-memory file while the catalog is open.
+    bytes.extend(fs::read(root.path().join("state.db-wal"))?);
+    drop(store);
+    for dir in [root.path().to_owned(), root.path().join("evidence")] {
+        for e in fs::read_dir(dir)? {
+            let path = e?.path();
+            if path.is_file() {
+                bytes.extend(fs::read(path)?);
+            }
+        }
+    }
+    for secret in ["fixture-secret-value", "0123456789abcdefABCDEF"] {
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
+    }
+    Ok(())
+}
+
+#[test]
+fn expiry_removes_search_text_and_files_only_after_last_dependency() -> Test {
+    let root = tempdir()?;
+    let store = Store::open_in(root.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    store.set_collection(true)?;
+    let key = SecretString::from("");
+    let body = "uniqueEvidenceMarker ".repeat(240);
+    let a = store
+        .collect(&session, 1, Kind::Check, &body, &key)?
+        .ok_or("missing check")?;
+    store.collect(&session, 2, Kind::Check, &body, &key)?;
+    let when = store.evidence(None)?[0].collected_at;
+    store.db.execute(
+        "INSERT INTO evidence_link(memory_id,evidence_id) VALUES(7,?1)",
+        [a],
+    )?;
+    assert_eq!(store.expire_before(when - 1)?, 0);
+    assert_eq!(store.expire_before(when + 60)?, 1);
+    assert_eq!(store.evidence(Some("marker"))?[0].id, a);
+    store.db.execute("DELETE FROM evidence_link", [])?;
+    assert_eq!(store.expire_before(when + 60)?, 1);
+    assert!(store.evidence(Some("marker"))?.is_empty());
+    assert!(store.evidence(None)?.is_empty());
+    assert_eq!(fs::read_dir(root.path().join("evidence"))?.count(), 0);
+    Ok(())
+}
