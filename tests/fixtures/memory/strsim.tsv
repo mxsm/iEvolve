@@ -1,0 +1,51 @@
+topic	scope	cue	text	question
+Hamming	public API	hamming	Reject unequal character counts even when the UTF-8 byte counts agree.	Should hamming allow unequal lengths when bytes match?
+Hamming	errors	DifferentLengthArgs	Keep DifferentLengthArgs as the length mismatch error for downstream matches.	Which mismatch error do existing callers match?
+Hamming	generic iterator	generic_hamming	Accept single-pass owned iterators without requiring a clone.	Can generic_hamming consume a single-pass iterator?
+Hamming	输入	空字符串	两个空字符串的汉明距离必须为零。	汉明距离怎样处理空字符串？
+Hamming	Unicode	scalar count	Count scalar mismatches rather than counting differing octets.	How should non-ASCII mismatches be counted?
+Jaro	boundary	window	Clamp the matching window to zero for one-character inputs.	How wide is the Jaro window for short inputs?
+Jaro	score	duplicates	Match each repeated letter to at most one position in the other word.	Can a repeated letter match more than one position?
+Jaro	comparison	transpositions	Use half the out-of-order match count for the transposition contribution.	How are out-of-order matches weighted in jaro?
+Jaro	tests	symmetry	Check symmetry when reversing inputs of unequal length.	Why test Jaro in both directions?
+Jaro	iterator	generic_jaro	Preserve support for borrowed sequences of numeric tokens.	Does generic_jaro accept numeric token sequences?
+Jaro Winkler	prefix	prefix boost	Limit the common prefix boost to four characters for compatibility.	Does jaro_winkler boost a prefix longer than four?
+Jaro Winkler	score	threshold	Only apply the Winkler boost when the base score exceeds the threshold.	What happens when the Jaro score equals the threshold?
+Jaro Winkler	回归测试	相同前缀	相同前缀不应掩盖末尾字符的差异。	前缀相同但末尾不同要测什么？
+Jaro Winkler	empty input	empty pair	Identical empty inputs must receive the maximum similarity.	What should jaro_winkler return for an empty pair?
+Jaro Winkler	public API	generic_jaro_winkler	Keep generic_jaro_winkler usable with borrowed byte slices.	May I call generic_jaro_winkler with byte slices?
+Levenshtein	edits	substitution	Charge one edit for substitution of a single character.	How much does a substitution cost in levenshtein?
+Levenshtein	性能	内存分配	长字符串计算编辑距离时避免分配完整矩阵。	编辑距离的内存分配有哪些限制？
+Levenshtein	inputs	empty right	An empty right operand costs one deletion per character on the left.	How many deletions are needed if the right operand is empty?
+Levenshtein	API	generic_levenshtein	Allow generic_levenshtein to compare vectors of integers.	Can I compare integer vectors with generic_levenshtein?
+Levenshtein	维度	多字节	多字节字符只占一个编辑位置。	编辑位置按多字节字符还是字节算？
+Normalized Levenshtein	denominator	normalization	Divide the edit count by the longer input's character count before subtracting from one.	Which denominator does normalized_levenshtein use?
+Normalized Levenshtein	bounds	score range	Keep every normalized score between zero and one inclusive.	What is the valid range for a normalized score?
+Normalized Levenshtein	empty pair	NaN	The empty pair yields one and must never produce NaN.	When can normalized_levenshtein return NaN?
+Normalized Levenshtein	one blank	one empty	A single empty argument must yield zero similarity.	Should one empty argument get partial similarity?
+Normalized Levenshtein	tests	epsilon	Compare fractional similarities with an absolute tolerance in regression tests.	What tolerance applies to fractional similarities?
+OSA	algorithm	restricted edit	Keep the restricted edit rule that prevents re-editing a transposed substring.	Does osa_distance allow re-editing a substring?
+OSA	边界	开头交换	开头两个字符交换需要一次操作。	如何计算字符串开头的交换次数？
+OSA	边界	末尾交换	末尾相邻字符交换也要计入距离。	末尾交换有没有测试？
+OSA	distance	osa_distance	Treat an adjacent swap as a single edit for osa_distance.	How expensive is an adjacent swap in OSA?
+OSA	regression	CA to ABC	Keep the CA to ABC case to distinguish restricted and unrestricted distance.	Which pair distinguishes OSA from unrestricted distance?
+Damerau	edits	unrestricted	An unrestricted transposition can be followed by an insertion inside the pair.	May a transposition be followed by an insertion?
+Damerau	indexing	flat_index	Exercise the sentinel row and column when checking flat_index offsets.	Where should flat_index offset tests begin?
+Damerau	generics	generic_damerau_levenshtein	Keep the generic implementation available for slices of non-string elements.	Can generic_damerau_levenshtein handle slices?
+Damerau	重复字符	最后位置	计算距离时重复字符要更新上次出现的位置。	重复字符的最后位置要怎样维护？
+Damerau	memory	overflow	Reject matrix dimension overflow before allocating storage.	What if matrix dimensions overflow?
+Normalized Damerau	empty inputs	normalized_damerau_levenshtein	Preserve a perfect normalized score when both arguments are empty.	Which normalized_damerau_levenshtein case avoids division by zero?
+Normalized Damerau	precision	rounding	Do not round the similarity before returning the floating point result.	When should rounding happen for the Damerau result?
+Normalized Damerau	behavior	different lengths	Check normalized symmetry using two different lengths in multibyte strings.	What lengths should the normalized Damerau symmetry case use?
+Normalized Damerau	测试	完全相同	完全相同的两个非空参数必须得到满分。	两个参数完全相同的分数是多少？
+Normalized Damerau	transpose	swap score	An adjacent swap in a two-letter word should retain half the similarity.	What similarity remains for a swapped two-letter word?
+Dice	bigrams	multiplicity	Count repeated bigrams with their multiplicity when computing the intersection.	Should repeated bigrams count more than once?
+Dice	spaces	whitespace	Remove whitespace before generating the character pairs for sorensen_dice.	How does sorensen_dice treat whitespace?
+Dice	边界	单字符	两个不同的单字符输入没有共同的二元组。	单字符输入能组成二元组吗？
+Dice	Unicode	bigrams	Form bigrams from consecutive Unicode scalar values without indexing byte offsets.	Can Unicode bigrams use byte offsets?
+Dice	regression	adjacent windows	Overlapping adjacent windows must include the final pair.	Should adjacent windows include the final pair?
+API	compatibility	StringWrapper	Keep StringWrapper private so downstream users depend only on public functions.	May I expose StringWrapper to callers?
+API	错误处理	HammingResult	HammingResult 的调用方需要能区分长度错误与零距离。	HammingResult 的长度错误可以返回零吗？
+Tests	offline	cargo test	Use cargo test without network access when checking the example regression.	How do I run the example regression offline?
+Tests	浮点比较	assert_close	浮点比较失败时输出实际值和期望值。	assert_close 失败要显示什么？
+Tests	compatibility	reverse order	Retain reverse order cases when refactoring the distance suite.	Can we drop the reverse order regression cases?
