@@ -1,4 +1,4 @@
-use ievolve_core::RunError;
+use ievolve_core::{Check, RunError};
 use ievolve_runtime::{CloudAccess, DEFAULT_LIMITS, PermissionMode, SessionOptions};
 use std::{
     env,
@@ -69,6 +69,18 @@ fn micros(text: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
+fn count(value: Option<&OsString>) -> Option<u64> {
+    let text = value?.to_str()?;
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|n| *n > 0)
+}
+
+fn check_field(value: &str, limit: usize) -> bool {
+    value.len() <= limit && !value.trim().is_empty() && !value.chars().any(char::is_control)
+}
+
 fn parse<'a>(
     id: Option<&'a str>,
     args: &'a [OsString],
@@ -83,6 +95,10 @@ fn parse<'a>(
     let mut record = None;
     let mut dollars = false;
     let mut turns = false;
+    let mut seconds = false;
+    let mut tokens = false;
+    let mut checks = Vec::new();
+    let mut remove_checks = Vec::new();
     let mut mode = None;
     let mut plan = false;
     let mut approve_plan = false;
@@ -119,6 +135,26 @@ fn parse<'a>(
             }
             Some("--plan") if !plan && !approve_plan => plan = true,
             Some("--approve-plan") if id.is_some() && !plan && !approve_plan => approve_plan = true,
+            Some("--check") if checks.len() < 64 => {
+                let (requirement, command) = flags
+                    .next()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.split_once('='))
+                    .filter(|(name, cmd)| check_field(name, 512) && check_field(cmd, 4096))
+                    .ok_or(super::USAGE)?;
+                checks.push(Check {
+                    requirement: requirement.into(),
+                    command: command.into(),
+                });
+            }
+            Some("--remove-check") if remove_checks.len() < 64 => {
+                let name = flags
+                    .next()
+                    .and_then(|s| s.to_str())
+                    .filter(|name| !name.starts_with("--") && check_field(name, 512))
+                    .ok_or(super::USAGE)?;
+                remove_checks.push(name.to_owned());
+            }
             Some("--max-usd") if !dollars => {
                 dollars = true;
                 limits.usd_micros = flags
@@ -129,12 +165,17 @@ fn parse<'a>(
             }
             Some("--max-turns") if !turns => {
                 turns = true;
-                limits.turns = flags
-                    .next()
-                    .and_then(|s| s.to_str())
-                    .and_then(|n| n.parse().ok())
-                    .filter(|n| *n > 0)
+                limits.turns = count(flags.next())
+                    .and_then(|n| u32::try_from(n).ok())
                     .ok_or("Invalid limit on turns")?;
+            }
+            Some("--max-seconds") if !seconds => {
+                seconds = true;
+                limits.seconds = count(flags.next()).ok_or("Invalid limit on seconds")?;
+            }
+            Some("--max-tokens") if !tokens => {
+                tokens = true;
+                limits.tokens = count(flags.next()).ok_or("Invalid limit on tokens")?;
             }
             Some("--record") if cfg!(feature = "live") && record.is_none() => {
                 record = Some(Path::new(flags.next().ok_or(super::USAGE)?))
@@ -164,6 +205,8 @@ fn parse<'a>(
         SessionOptions {
             id,
             writes,
+            checks,
+            remove_checks,
             limits,
             record,
             mode,
@@ -214,6 +257,83 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limits_and_check_changes_apply_to_run_and_resume() -> Result<(), Box<dyn Error>> {
+        for id in [None, Some("session")] {
+            let goal = [OsString::from("goal")];
+            let defaults = parse(id, &goal)?.1;
+            assert_eq!(
+                (defaults.limits.seconds, defaults.limits.tokens),
+                (1200, 500_000)
+            );
+            assert!(defaults.checks.is_empty() && defaults.remove_checks.is_empty());
+            let args = [
+                "--mode",
+                "ask",
+                "--check",
+                "Parser=LANG=C ./test --case=first",
+                "--max-seconds",
+                "90",
+                "--max-tokens",
+                "5000000000",
+                "--max-usd",
+                "1.25",
+                "--max-turns",
+                "3",
+                "--remove-check",
+                "Old",
+                "--check",
+                "Build=./build",
+                "--remove-check",
+                "Old lint",
+                "goal",
+            ]
+            .map(OsString::from);
+            let (goal, options) = parse(id, &args)?;
+            assert_eq!(goal, "goal");
+            assert_eq!(options.mode, PermissionMode::Ask);
+            let limits = options.limits;
+            assert_eq!(
+                (
+                    limits.turns,
+                    limits.tokens,
+                    limits.seconds,
+                    limits.usd_micros
+                ),
+                (3, 5_000_000_000, 90, 1_250_000)
+            );
+            assert_eq!(options.checks.len(), 2);
+            assert_eq!(options.checks[0].requirement, "Parser");
+            assert_eq!(options.checks[0].command, "LANG=C ./test --case=first");
+            assert_eq!(options.checks[1].command, "./build");
+            assert_eq!(options.remove_checks, ["Old", "Old lint"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_check_names_and_commands_are_rejected_without_echoing_them() {
+        for (flag, value) in [
+            ("--check", "bad\nname=true".to_owned()),
+            ("--check", "bad=true\r".to_owned()),
+            ("--check", " \t=test".to_owned()),
+            ("--check", format!("{}=true", "a".repeat(513))),
+            ("--check", format!("tests={}", "a".repeat(4097))),
+            ("--remove-check", " \n".to_owned()),
+            ("--remove-check", "文".repeat(171)),
+        ] {
+            let args = [flag, &value, "goal"].map(OsString::from);
+            assert!(parse(None, &args).is_err_and(|err| err.to_string() == super::super::USAGE));
+        }
+        let mut flags = Vec::new();
+        for i in 0..65 {
+            flags.push(OsString::from("--check"));
+            flags.push(OsString::from(format!("check{i}=true")));
+        }
+        flags.push(OsString::from("goal"));
+        assert!(parse(None, &flags).is_err());
+    }
+
     #[test]
     fn permission_defaults_and_overrides() -> Result<(), Box<dyn Error>> {
         use PermissionMode::*;

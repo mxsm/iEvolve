@@ -1,6 +1,42 @@
 use ievolve_core::*;
 
 #[test]
+fn verification_events_preserve_requirements_evidence_and_status() -> Result<(), serde_json::Error>
+{
+    let check = Check {
+        requirement: "Tests pass".into(),
+        command: "cargo test".into(),
+    };
+    for (verdict, label) in [
+        (Verdict::Passed, "passed"),
+        (Verdict::Failed, "failed"),
+        (Verdict::NotVerified, "not_verified"),
+    ] {
+        let result = CheckResult {
+            check: check.clone(),
+            started_ms: 1_760_000_000_000,
+            duration_ms: 89,
+            verdict,
+            output: "line one\nline two".into(),
+        };
+        assert_eq!(serde_json::to_value(&result)?["verdict"], label);
+        for event in [
+            AgentEvent::Acceptance(vec![check.clone()]),
+            AgentEvent::Checked(result.clone()),
+            AgentEvent::Summary {
+                changed: vec!["src/lib.rs".into()],
+                checks: vec![result],
+                verdict,
+            },
+        ] {
+            let encoded = serde_json::to_vec(&event)?;
+            assert_eq!(event, serde_json::from_slice(&encoded)?);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn keeps_provider_bytes_and_decodes_only_the_discriminator()
 -> Result<(), Box<dyn std::error::Error>> {
     let bytes = r#"{ "arguments":"{}", "type":"function_call", "name":"read", "call_id":"c", "extra":1.00, "escaped":"\u0041" }"#;

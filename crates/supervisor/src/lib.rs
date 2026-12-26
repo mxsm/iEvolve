@@ -1,10 +1,15 @@
 //! Durable, single-controller model sessions.
 
 mod checkpoints;
+mod checks;
+
+pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, verdict};
 
 use std::{collections::HashSet, path::Path};
 
-use ievolve_core::{Effect, Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput};
+use ievolve_core::{
+    Check, CheckResult, Effect, Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput,
+};
 use ievolve_store::{Controller, Store, StoreError, credentials::Credentials};
 use serde::{Deserialize, Serialize};
 
@@ -13,18 +18,47 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Record {
-    Sent { request: ModelRequest, body: String },
-    Completed { items: Vec<Item> },
-    CommandStarted { call: ToolCall },
-    CommandFinished { id: String, result: ToolOutput },
+    Sent {
+        request: ModelRequest,
+        body: String,
+    },
+    Completed {
+        items: Vec<Item>,
+    },
+    CommandStarted {
+        call: ToolCall,
+    },
+    CommandFinished {
+        id: String,
+        result: ToolOutput,
+    },
+    ChecksUpdated {
+        add: Vec<Check>,
+        remove: Vec<String>,
+    },
+    CheckRecorded {
+        result: CheckResult,
+    },
     PlanStarted,
-    PlanProposed { content: String },
-    PlanApproved { seen: String },
-    Refused { effects: Vec<Effect> },
-    Checkpoint { snapshot: String },
-    SnapshotTaken { snapshot: String },
+    PlanProposed {
+        content: String,
+    },
+    PlanApproved {
+        seen: String,
+    },
+    Refused {
+        effects: Vec<Effect>,
+    },
+    Checkpoint {
+        snapshot: String,
+    },
+    SnapshotTaken {
+        snapshot: String,
+    },
     Diverged,
-    Rewind { message: usize },
+    Rewind {
+        message: usize,
+    },
 }
 
 #[derive(Clone, Default)]
@@ -58,6 +92,7 @@ struct History {
     pending: Option<ToolCall>,
     plan: Plan,
     refusals: Vec<Effect>,
+    checks: checks::Checks,
     timeline: checkpoints::Timeline,
 }
 
@@ -104,6 +139,7 @@ impl History {
         if !matches!(
             record,
             Record::CommandFinished { .. }
+                | Record::CheckRecorded { .. }
                 | Record::SnapshotTaken { .. }
                 | Record::Diverged
                 | Record::Refused { .. }
@@ -111,6 +147,9 @@ impl History {
             self.require_checked()?;
         }
         match record {
+            Record::CheckRecorded { result } if !self.checks.required.contains(&result.check) => {
+                Err(failed())
+            }
             Record::SnapshotTaken { snapshot } | Record::Checkpoint { snapshot } => {
                 checkpoints::validate_id(snapshot)
             }
@@ -155,7 +194,16 @@ impl History {
         writer: Option<&mut Controller>,
     ) -> Result<Option<String>, RunError> {
         self.validate(&record)?;
+        let mut next_checks = None;
         let extend = match &mut record {
+            Record::ChecksUpdated { add, remove } => {
+                let next = self.checks.updated(add, remove)?;
+                if next == self.checks {
+                    return Ok(None);
+                }
+                next_checks = Some(next);
+                false
+            }
             Record::Completed { items } => self.can_extend(items)?,
             Record::Refused { effects } => {
                 let mut new = Vec::new();
@@ -177,6 +225,8 @@ impl History {
             writer.append(&bytes).map_err(storage_error)?;
         }
         match record {
+            Record::ChecksUpdated { .. } => self.checks = next_checks.ok_or_else(failed)?,
+            Record::CheckRecorded { .. } => {}
             Record::Refused { effects } => self.refusals.extend(effects),
             Record::Checkpoint { snapshot } => self.checkpoint(snapshot),
             Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),

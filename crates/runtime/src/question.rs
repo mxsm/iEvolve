@@ -14,6 +14,8 @@ use std::{
 pub use ievolve_kernel::Limits;
 pub const DEFAULT_LIMITS: Limits = Limits {
     turns: 16,
+    tokens: 500_000,
+    seconds: 1200,
     usd_micros: 3_000_000,
 };
 
@@ -23,6 +25,8 @@ pub struct SessionOptions<'a> {
     pub record: Option<&'a Path>,
     pub mode: crate::PermissionMode,
     pub writes: crate::Writes,
+    pub checks: Vec<ievolve_core::Check>,
+    pub remove_checks: Vec<String>,
     pub plan: bool,
     pub approve_plan: bool,
     pub user: Option<&'a dyn crate::User>,
@@ -60,6 +64,8 @@ impl CloudAccess {
                 record,
                 mode: crate::PermissionMode::ReadOnly,
                 writes: crate::Writes::Disabled,
+                checks: vec![],
+                remove_checks: vec![],
                 plan: false,
                 approve_plan: false,
                 user: None,
@@ -90,6 +96,8 @@ impl CloudAccess {
         if !self.check_consent(&project) {
             return Err(error("project_consent_required"));
         }
+        let initial = Meter::limited(limits);
+        let deadline = initial.deadline();
         let root = self
             .consent
             .state_root(&project, id.is_none())
@@ -111,7 +119,21 @@ impl CloudAccess {
         let plan = crate::interaction::begin(&mut session, &options, &mut emit)?;
         let message = files.start(&mut session, &options.writes)?;
         emit(AgentEvent::Checkpoint { message })?;
-        let meter = Arc::new(Mutex::new(Meter::new(limits.usd_micros)));
+        let required = if !options.checks.is_empty()
+            || !options.remove_checks.is_empty()
+            || matches!(options.writes, crate::Writes::Project { .. })
+        {
+            let key = self
+                .credentials
+                .get(crate::access::NAME)
+                .map_err(|_| error("credential_unavailable"))?;
+            let checks = crate::verification::prepare(&mut session, &project, &options, &key)?;
+            emit(AgentEvent::Acceptance(checks.clone()))?;
+            checks
+        } else {
+            vec![]
+        };
+        let meter = Arc::new(Mutex::new(initial));
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
         let prices = PriceTable::default();
@@ -155,8 +177,17 @@ impl CloudAccess {
             &options.writes
         };
         let allow = matches!(writes, crate::Writes::Project { .. });
-        let changes = Arc::new(crate::changes::Changes::new(gate, &project, files, writes)?);
+        let changes = Arc::new(crate::changes::Changes::new(
+            gate, &project, files, writes, deadline,
+        )?);
+        let verification = crate::verification::Verification {
+            changes: changes.clone(),
+            required,
+            log: log.clone(),
+            meter: meter.clone(),
+        };
         let services = Services {
+            deadline,
             terminal: Some(changes.clone()),
             observer: Some(changes.observer()),
             editor: Some(changes),
@@ -176,6 +207,9 @@ impl CloudAccess {
         let mut proposal = crate::interaction::Proposal::default();
         let result = {
             let output = Mutex::new(|event: AgentEvent| {
+                if matches!(event, AgentEvent::ToolStarted { .. }) {
+                    verification.remaining()?;
+                }
                 if plan {
                     proposal.observe(&event);
                 }
@@ -188,16 +222,84 @@ impl CloudAccess {
                     emit(event)
                 }
             });
-            let mut publish = |event| output.lock().map_err(|_| error("output_failed"))?(event);
-            let work = drive_with_tools(
-                &recording, &project, history, goal, limits, services, publish,
-            );
+            let publish = |event| output.lock().map_err(|_| error("output_failed"))?(event);
+            let mut forward = publish;
+            let work = async {
+                use ievolve_core::Verdict;
+                let mut history = history;
+                let mut question = goal.to_owned();
+                let mut previous = None;
+                let mut results = vec![];
+                let mut verdict = Verdict::NotVerified;
+                let mut limits = limits;
+                let result = loop {
+                    let result = drive_with_tools(
+                        &recording,
+                        &project,
+                        history,
+                        &question,
+                        limits,
+                        services.clone(),
+                        publish,
+                    )
+                    .await;
+                    let (revision, _) = verification.changes.changed()?;
+                    if revision == 0 {
+                        return result;
+                    }
+                    if let Err(e) = result {
+                        if previous != Some(revision) {
+                            results.clear();
+                            verdict = Verdict::NotVerified;
+                        }
+                        break Err(e);
+                    }
+                    results.clear();
+                    verdict = match verification.verify(publish, &mut results).await {
+                        Ok(v) => v,
+                        Err(e) => {
+                            verdict = Verdict::NotVerified;
+                            break Err(e);
+                        }
+                    };
+                    match verdict {
+                        Verdict::Passed => break Ok(()),
+                        Verdict::NotVerified => break Err(error("not_verified")),
+                        Verdict::Failed if previous == Some(revision) => {
+                            break Err(error("verification_failed"));
+                        }
+                        Verdict::Failed => {}
+                    }
+                    limits = match verification.remaining() {
+                        Ok(value) => value,
+                        Err(e) => break Err(e),
+                    };
+                    previous = Some(revision);
+                    question = crate::verification::feedback(&results);
+                    let restored = log
+                        .session
+                        .lock()
+                        .map_err(|_| error("session_failed"))
+                        .and_then(|session| session.history());
+                    history = match restored {
+                        Ok(Some(r)) => Some(r),
+                        _ => break Err(error("session_failed")),
+                    };
+                };
+                let (_, changed) = verification.changes.changed()?;
+                publish(AgentEvent::Summary {
+                    changed,
+                    checks: results,
+                    verdict,
+                })?;
+                result
+            };
             tokio::pin!(work);
             loop {
                 tokio::select! {
                     result=&mut work=>break result,
                     Some(prompt)=inbox.recv()=>{
-                        let answer=crate::interaction::present(prompt.event,options.user,&mut publish);
+                        let answer=crate::interaction::present(prompt.event,options.user,&mut forward);
                         match answer{
                             Ok(value)=>{let _=prompt.reply.send(value);}
                             Err(e)=>break Err(e)
@@ -254,7 +356,9 @@ pub(crate) async fn drive(
     .await
 }
 
+#[derive(Clone)]
 struct Services {
+    deadline: std::time::Instant,
     editor: Option<Arc<dyn ievolve_tools::Editor>>,
     observer: Option<ievolve_tools::Observer>,
     allow: bool,
@@ -269,6 +373,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             terminal,
             editor: None,
             observer: None,
@@ -312,6 +417,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
         terminal: Some(Arc::new(NoCommands)),
         editor: if plan || approved {
             None
@@ -446,13 +552,14 @@ async fn drive_with_tools(
     }
     let model = request.model.clone();
     request.items.push(encode(NewInput::User(goal.into()))?);
-    ievolve_kernel::run(
+    ievolve_kernel::run_until(
         provider,
         &tools,
         request,
         limits,
         |tokens| prices.estimate(&model, tokens),
         emit,
+        services.deadline,
     )
     .await
 }
@@ -508,6 +615,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             terminal: Some(service.clone()),
             editor: Some(service),
             observer: None,

@@ -14,10 +14,14 @@ const USAGE: &str = "Usage: ievolve --version
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve sandbox check
-       ievolve run --json [--mode read-only|ask|auto | --sandbox] [--plan] [--max-usd <amount>] [--max-turns <count>] <question>
-       ievolve resume --json <session-id> [--mode read-only|ask|auto | --sandbox] [--plan | --approve-plan] [--max-usd <amount>] [--max-turns <count>] <follow-up>
+       ievolve run --json [options] [--plan] <goal>
+       ievolve resume --json <session-id> [options] [--plan | --approve-plan] <follow-up>
        ievolve watch --json <session-id>
        ievolve undo <session-id> <message-number>
+Options for run and resume
+       [--mode read-only|ask|auto | --sandbox] [--deny-write <relative-path>]
+       [--check <requirement=command>] [--remove-check <requirement>]
+       [--max-seconds <count>] [--max-turns <count>] [--max-tokens <count>] [--max-usd <amount>]
        Use --deny-write <relative-path> with --mode ask or auto to keep a path read-only.";
 
 fn confirm(project: &str) -> Result<(), Box<dyn Error>> {

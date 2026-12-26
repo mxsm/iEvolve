@@ -96,6 +96,9 @@ enum Event {
     Plan(IgnoredAny),
     Question(IgnoredAny),
     ApprovalRequested(IgnoredAny),
+    Acceptance(IgnoredAny),
+    Checked(IgnoredAny),
+    Summary(IgnoredAny),
     ToolStarted { id: String, name: String },
     ToolFinished { id: String, ok: bool },
     Usage { tokens: Tokens, usd_micros: u64 },
@@ -122,7 +125,11 @@ fn verify(events: &[u8], limit: u64) -> Result<()> {
             }
             Event::Text(text) => answer.push_str(&text),
             Event::Discarded => answer.clear(),
+            Event::Checked(_) | Event::Summary(_) => {
+                return Err("read-only probe unexpectedly ran checks or reported changes".into());
+            }
             Event::Thinking(_)
+            | Event::Acceptance(_)
             | Event::Checkpoint(_)
             | Event::Plan(_)
             | Event::Question(_)
@@ -340,6 +347,19 @@ mod tests {
         assert_eq!(options("0.000001")?.micros, 1);
         assert_eq!(options("1.25")?.micros, 1_250_000);
         assert_eq!(options("3")?.micros, 3_000_000);
+        Ok(())
+    }
+
+    #[test]
+    fn read_only_probe_never_runs_acceptance_commands_or_claims_a_change() -> Result<()> {
+        verify(format!("{SUCCESS}{{\"Acceptance\":[]}}\n").as_bytes(), 100)?;
+        for event in [
+            r#"{"Checked":{"check":{"requirement":"Build","command":"./build"},"started_ms":1000,"duration_ms":30,"output":"OK","verdict":"passed"}}"#,
+            r#"{"Summary":{"changed":["src/lib.rs"],"checks":[],"verdict":"not_verified"}}"#,
+        ] {
+            let result = verify(format!("{SUCCESS}{event}\n").as_bytes(), 100);
+            assert!(result.is_err_and(|error| error.to_string().contains("read-only")));
+        }
         Ok(())
     }
 

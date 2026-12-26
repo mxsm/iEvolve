@@ -9,12 +9,25 @@ pub fn run_writable(
     command: &str,
     collect_changes: bool,
 ) -> io::Result<(Update, Files)> {
+    run_bounded(files, command, collect_changes, Duration::from_secs(60))
+}
+
+pub fn run_bounded(
+    files: Files,
+    command: &str,
+    collect_changes: bool,
+    remaining: Duration,
+) -> io::Result<(Update, Files)> {
+    if remaining.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     validate(&files)?;
     let mut spec = launcher(if collect_changes {
         "collect"
     } else {
         "discard"
     })?;
+    spec.timeout = spec.timeout.min(remaining);
     // Magic, status, output length + bytes, count and two NULs per file.
     spec.output_limit =
         12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
@@ -124,6 +137,17 @@ mod tests {
             ("src/a".into(), "hello\r\nthere".into()),
             ("unchanged".into(), "untouched\r\n".into()),
         ]
+    }
+
+    #[test]
+    #[ignore = "needs a live sandbox and helper"]
+    fn a_check_uses_only_the_remaining_time() -> io::Result<()> {
+        let start = Instant::now();
+        let (update, files) = run_bounded(sample(), "sleep 30", true, Duration::from_secs(2))?;
+        assert_eq!(update.status, Some(124));
+        assert!(files.is_empty());
+        assert!(start.elapsed() < Duration::from_secs(15));
+        Ok(())
     }
 
     #[test]

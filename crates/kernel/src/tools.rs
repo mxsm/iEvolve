@@ -6,9 +6,9 @@ use ievolve_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
-use tokio::task::JoinSet;
+use tokio::{task::JoinSet, time::Instant};
 
-use crate::{error, model_error};
+use crate::{check_time, error, model_error};
 
 const MAX_PARALLEL_READS: usize = 4;
 
@@ -149,6 +149,7 @@ pub(super) async fn execute(
     provider: &dyn ModelProvider,
     batch: &[PreparedCall],
     items: &mut Vec<Item>,
+    deadline: Instant,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
     // Only consecutive reads can share a group. Each edit, command or user
@@ -159,6 +160,7 @@ pub(super) async fn execute(
     for chunk in groups.flat_map(|group| group.chunks(MAX_PARALLEL_READS)) {
         let mut tasks = JoinSet::new();
         for (index, action) in chunk.iter().enumerate() {
+            check_time(deadline)?;
             let tool = action.tool.clone();
             let call = action.call.clone();
             emit(AgentEvent::ToolStarted {
@@ -166,7 +168,13 @@ pub(super) async fn execute(
                 name: call.name.clone(),
                 effects: action.effects.clone(),
             })?;
-            tasks.spawn(async move { (index, tool.run(&call).await) });
+            tasks.spawn(async move {
+                let result = match check_time(deadline) {
+                    Ok(()) => tool.run(&call).await,
+                    Err(error) => Err(error),
+                };
+                (index, result)
+            });
         }
         // Preserve the provider's call order regardless of completion order.
         let mut results = Vec::with_capacity(chunk.len());

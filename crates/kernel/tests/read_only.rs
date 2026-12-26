@@ -11,6 +11,8 @@ use serde_json::{Value, json, value::to_raw_value};
 type Test = Result<(), Box<dyn std::error::Error>>;
 const LIMITS: Limits = Limits {
     turns: 3,
+    tokens: 4096,
+    seconds: 30,
     usd_micros: 100,
 };
 
@@ -71,6 +73,9 @@ impl Tool for Probe {
     fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput, RunError>> {
         Box::pin(async move {
             self.runs.fetch_add(1, SeqCst);
+            if call.call_id == "slow" {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
             self.peak
                 .fetch_max(self.active.fetch_add(1, SeqCst) + 1, SeqCst);
             tokio::task::yield_now().await;
@@ -581,7 +586,11 @@ async fn limits_prevent_further_requests_and_tool_calls() -> Test {
                 Ok(finished(Stop::Complete, 10)),
             ],
         ]);
-        let limits = Limits { turns, usd_micros };
+        let limits = Limits {
+            turns,
+            usd_micros,
+            ..LIMITS
+        };
         let result = run(
             &model,
             &tools,
@@ -631,6 +640,9 @@ async fn reports_all_completed_reads_before_stopping_on_a_tool_error() -> Test {
 async fn provider_errors_cannot_expose_arbitrary_text() -> Test {
     for (code, expected) in [
         ("cost_limit", "cost_limit"),
+        ("token_limit", "token_limit"),
+        ("time_limit", "time_limit"),
+        ("turn_limit", "turn_limit"),
         ("private", "request_rejected"),
     ] {
         let model = FakeModel::new([vec![Err(ModelError::Rejected {
@@ -653,5 +665,235 @@ async fn provider_errors_cannot_expose_arbitrary_text() -> Test {
             })
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn checks_tokens_and_time_before_requests_and_before_dispatch() -> Test {
+    for (tokens, seconds, sent, expected) in [
+        (0, 1, 0, "token_limit"),
+        (10, 0, 0, "time_limit"),
+        (9, 1, 1, "token_limit"),
+        (10, 1, 1, "token_limit"),
+        (20, 1, 2, "token_limit"),
+    ] {
+        let probe = Probe::new()?;
+        let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+        let turn = |id| -> serde_json::Result<_> {
+            Ok(vec![
+                Ok(ModelEvent::Item(call(id, "a")?)),
+                Ok(ModelEvent::Finished {
+                    stop: Stop::Complete,
+                    usage: Usage {
+                        input: 7,
+                        cached: 3,
+                        cache_write: 2,
+                        output: 3,
+                        reasoning: 2,
+                    },
+                }),
+            ])
+        };
+        let model = FakeModel::new([turn("one")?, turn("two")?]);
+        let mut receipts = 0;
+        let result = run(
+            &model,
+            &tools,
+            request(&model, &tools)?,
+            Limits {
+                tokens,
+                seconds,
+                ..LIMITS
+            },
+            |_| Ok(1),
+            |event| {
+                if matches!(event, AgentEvent::Usage { .. }) {
+                    receipts += 1;
+                }
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(RunError {
+                code: expected.into()
+            })
+        );
+        assert_eq!(model.requests()?.len(), sent);
+        assert_eq!(receipts, sent);
+        assert_eq!(probe.runs.load(SeqCst), sent.saturating_sub(1));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_addition_cannot_wrap() -> Test {
+    let model = FakeModel::new([vec![
+        Ok(ModelEvent::Text("answer".into())),
+        Ok(ModelEvent::Finished {
+            stop: Stop::Complete,
+            usage: Usage {
+                input: u64::MAX,
+                output: 1,
+                ..Usage::default()
+            },
+        }),
+    ]]);
+    let result = run(
+        &model,
+        &[],
+        request(&model, &[])?,
+        Limits {
+            tokens: u64::MAX,
+            ..LIMITS
+        },
+        |_| Ok(0),
+        |_| Ok(()),
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(RunError {
+            code: "token_limit".into()
+        })
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn deadline_allows_an_active_write_to_finish_but_blocks_the_next_action() -> Test {
+    for second in [true, false] {
+        let probe = Probe::named("write", RetrySafety::CheckFirst)?;
+        let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+        let mut turn = vec![Ok(ModelEvent::Item(named_call(
+            "slow",
+            "write",
+            "file_change",
+        )?))];
+        if second {
+            turn.push(Ok(ModelEvent::Item(named_call(
+                "later",
+                "write",
+                "file_change",
+            )?)));
+        }
+        turn.push(Ok(finished(Stop::Complete, 1)));
+        let model = FakeModel::new([turn]);
+        let mut done = Vec::new();
+        let result = run(
+            &model,
+            &tools,
+            request(&model, &tools)?,
+            Limits {
+                seconds: 1,
+                ..LIMITS
+            },
+            |_| Ok(1),
+            |event| {
+                if let AgentEvent::ToolFinished { id, ok } = event {
+                    done.push((id, ok));
+                }
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(done, [("slow".into(), true)]);
+        assert_eq!(probe.runs.load(SeqCst), 1);
+        assert_eq!(model.requests()?.len(), 1);
+        assert_eq!(
+            result,
+            Err(RunError {
+                code: "time_limit".into()
+            })
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn repair_reuses_the_original_subsecond_deadline() -> Test {
+    use std::time::Duration;
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(400);
+    tokio::time::advance(Duration::from_millis(400)).await;
+    let model = FakeModel::new([vec![
+        Ok(ModelEvent::Text("unexpected".into())),
+        Ok(finished(Stop::Complete, 1)),
+    ]]);
+    let result = ievolve_kernel::run_until(
+        &model,
+        &[],
+        request(&model, &[])?,
+        Limits {
+            seconds: 1,
+            ..LIMITS
+        },
+        |_| Ok(1),
+        |_| Ok(()),
+        deadline.into_std(),
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(RunError {
+            code: "time_limit".into()
+        })
+    );
+    assert!(model.requests()?.is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn streaming_deadline_includes_setup_and_cancels_the_stream() -> Test {
+    use std::time::Duration;
+    struct Slow(Arc<AtomicUsize>);
+    struct Stream(Arc<AtomicUsize>);
+    impl ModelProvider for Slow {
+        fn encode(&self, _: NewInput) -> Result<Item, ModelError> {
+            Err(ModelError::InvalidItem)
+        }
+        fn stream<'a>(
+            &'a self,
+            _: &'a ModelRequest,
+        ) -> BoxFut<'a, Result<Box<dyn ModelStream>, ModelError>> {
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(750)).await;
+                Ok(Box::new(Stream(self.0.clone())) as Box<dyn ModelStream>)
+            })
+        }
+    }
+    impl ModelStream for Stream {
+        fn next(&mut self) -> BoxFut<'_, Option<Result<ModelEvent, ModelError>>> {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_millis(750)).await;
+                Some(Ok(finished(Stop::Complete, 1)))
+            })
+        }
+    }
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, SeqCst);
+        }
+    }
+    let model = Slow(Arc::default());
+    let result = run(
+        &model,
+        &[],
+        request(&FakeModel::new([]), &[])?,
+        Limits {
+            seconds: 1,
+            ..LIMITS
+        },
+        |_| Ok(1),
+        |_| Ok(()),
+    )
+    .await;
+    assert_eq!(
+        result,
+        Err(RunError {
+            code: "time_limit".into()
+        })
+    );
+    assert_eq!(model.0.load(SeqCst), 1);
     Ok(())
 }
