@@ -116,7 +116,9 @@ async fn new_reply_can_trigger_a_boundary_before_the_next_receipt() -> Result {
 #[tokio::test]
 async fn crossing_threshold_starts_a_visible_segment_and_retains_the_journal() -> Result {
     let temp = tempfile::tempdir()?;
-    let project = temp.path().join("repo");
+    // A Windows temporary folder can use a short name such as RUNNER~1, while
+    // the project root is always resolved. Compare paths in the same spelling.
+    let project = temp.path().canonicalize()?.join("repo");
     let child = project.join("child");
     fs::create_dir_all(&child)?;
     fs::write(project.join("AGENTS.md"), format!("Root direction {FAKE}"))?;

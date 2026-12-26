@@ -161,16 +161,20 @@ mod tests {
     fn scopes_refer_to_the_project_and_may_include_new_paths() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().canonicalize()?;
+        // The temporary directory itself can be a Windows short name such as
+        // RUNNER~1, which is refused on purpose. Drop only the \\?\ prefix.
+        let text = root.to_str().ok_or(io::ErrorKind::InvalidData)?;
+        let plain = Path::new(text.strip_prefix(r"\\?\").unwrap_or(text));
         fs::create_dir(root.join("部署"))?;
         fs::write(root.join("部署/数据"), "fixture")?;
-        for path in [Path::new("."), &root, tmp.path()] {
+        for path in [Path::new("."), &root, plain] {
             assert_eq!(normalize(&root, path), Some(PathBuf::new()));
         }
         for name in ["部署/数据", "部署/新目录/文件"] {
             for path in [
                 PathBuf::from(".").join(name),
                 root.join(name),
-                tmp.path().join(name),
+                plain.join(name),
             ] {
                 assert_eq!(normalize(&root, &path), Some(PathBuf::from(name)));
             }

@@ -3,7 +3,11 @@ use super::*;
 #[test]
 fn loads_only_ancestors_in_order_and_keeps_exact_utf8() -> Result {
     let temp = tempfile::tempdir()?;
-    let project = temp.path().join("project");
+    // A Windows temporary folder can use a short name such as RUNNER~1, while
+    // the project root is always resolved. Compare paths in the same spelling.
+    let root = temp.path().canonicalize()?;
+    let text = root.to_str().ok_or("temporary path")?;
+    let project = Path::new(text.strip_prefix(r"\\?\").unwrap_or(text)).join("project");
     let current = project.join("src/组件/deep");
     fs::create_dir_all(current.join("child"))?;
     fs::write(temp.path().join("AGENTS.md"), "outside")?;
