@@ -53,6 +53,7 @@ pub fn definitions(tools: &[Arc<dyn Tool>]) -> Result<Arc<[Box<RawValue>]>, RunE
 enum Dispatch {
     Read,
     Command,
+    Interaction,
 }
 
 pub(super) struct PreparedCall {
@@ -110,6 +111,12 @@ pub(super) fn prepare(
                 }
                 Dispatch::Command
             }
+            "ask_user" | "update_plan" => {
+                if !effects.is_empty() || tool.spec().retry != RetrySafety::Repeatable {
+                    return Err(error("invalid_interaction"));
+                }
+                Dispatch::Interaction
+            }
             _ if !effects.is_empty() && effects.iter().all(|e| matches!(e, Effect::Read(_))) => {
                 Dispatch::Read
             }
@@ -131,8 +138,8 @@ pub(super) async fn execute(
     items: &mut Vec<Item>,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
-    // Consecutive reads can share a group. Each command is its own group,
-    // so neither another command nor a subsequent read can race ahead of it.
+    // Only consecutive reads can share a group. Keep commands and user
+    // interactions in call order, each completing before the next group.
     let groups = batch.chunk_by(|left, right| {
         matches!(left.dispatch, Dispatch::Read) && matches!(right.dispatch, Dispatch::Read)
     });

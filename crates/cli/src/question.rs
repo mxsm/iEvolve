@@ -1,5 +1,5 @@
 use ievolve_core::RunError;
-use ievolve_runtime::{CloudAccess, DEFAULT_LIMITS};
+use ievolve_runtime::{CloudAccess, DEFAULT_LIMITS, PermissionMode, SessionOptions};
 use std::{
     env,
     error::Error,
@@ -58,51 +58,90 @@ fn micros(text: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
-pub(super) async fn run(
-    id: Option<SessionId<'_>>,
-    mut args: &[OsString],
-) -> Result<(), Box<dyn Error>> {
+fn parse<'a>(
+    id: Option<&'a str>,
+    args: &'a [OsString],
+) -> Result<(&'a str, SessionOptions<'a>), Box<dyn Error>> {
+    let (goal, flags) = args.split_last().ok_or(super::USAGE)?;
+    let goal = goal
+        .to_str()
+        .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
+        .ok_or(super::USAGE)?;
+    let mut flags = flags.iter();
     let mut limits = DEFAULT_LIMITS;
     let mut record = None;
     let mut dollars = false;
     let mut turns = false;
-    let mut sandbox = false;
-    while let [flag, value, rest @ ..] = args {
+    let mut mode = None;
+    let mut plan = false;
+    let mut approve_plan = false;
+    while let Some(flag) = flags.next() {
         match flag.to_str() {
-            Some("--sandbox") if !sandbox => {
-                sandbox = true;
-                args = &args[1..];
-                continue;
+            Some("--mode") if mode.is_none() => {
+                mode = Some(match flags.next().and_then(|s| s.to_str()) {
+                    Some("read-only") => PermissionMode::ReadOnly,
+                    Some("ask") => PermissionMode::Ask,
+                    Some("auto") => PermissionMode::Auto,
+                    _ => return Err(super::USAGE.into()),
+                });
             }
+            Some("--sandbox") if mode.is_none() => mode = Some(PermissionMode::Auto),
+            Some("--plan") if !plan && !approve_plan => plan = true,
+            Some("--approve-plan") if id.is_some() && !plan && !approve_plan => approve_plan = true,
             Some("--max-usd") if !dollars => {
                 dollars = true;
-                limits.usd_micros = value
-                    .to_str()
+                limits.usd_micros = flags
+                    .next()
+                    .and_then(|s| s.to_str())
                     .and_then(micros)
                     .ok_or("Invalid limit in USD")?;
             }
             Some("--max-turns") if !turns => {
                 turns = true;
-                limits.turns = value
-                    .to_str()
+                limits.turns = flags
+                    .next()
+                    .and_then(|s| s.to_str())
                     .and_then(|n| n.parse().ok())
                     .filter(|n| *n > 0)
                     .ok_or("Invalid limit on turns")?;
             }
             Some("--record") if cfg!(feature = "live") && record.is_none() => {
-                record = Some(Path::new(value))
+                record = Some(Path::new(flags.next().ok_or(super::USAGE)?))
             }
             _ => return Err(super::USAGE.into()),
         }
-        args = rest;
     }
-    let goal = args
-        .first()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
-        .ok_or(super::USAGE)?;
+    let mode = mode.unwrap_or(if plan {
+        PermissionMode::Auto
+    } else if approve_plan {
+        PermissionMode::Ask
+    } else {
+        PermissionMode::ReadOnly
+    });
+    if approve_plan && mode == PermissionMode::ReadOnly {
+        return Err(super::USAGE.into());
+    }
+    Ok((
+        goal,
+        SessionOptions {
+            id,
+            limits,
+            record,
+            mode,
+            plan,
+            approve_plan,
+            user: super::interactive::user(),
+        },
+    ))
+}
+
+pub(super) async fn run(
+    id: Option<SessionId<'_>>,
+    args: &[OsString],
+) -> Result<(), Box<dyn Error>> {
+    let (goal, options) = parse(id.map(|id| id.0), args)?;
     let project = env::current_dir()?.canonicalize()?;
-    if let Some(output) = record
+    if let Some(output) = options.record
         && (!output.is_absolute()
             || output.try_exists()?
             || output
@@ -114,26 +153,16 @@ pub(super) async fn run(
         return Err("Use a new recording path outside the example project.".into());
     }
     let result = CloudAccess::system()?
-        .run(
-            &project,
-            goal,
-            ievolve_runtime::SessionOptions {
-                id: id.map(|id| id.0),
-                limits,
-                record,
-                sandbox,
-            },
-            |event| {
-                let mut out = io::stdout().lock();
-                let write = || RunError {
-                    code: "output_failed".into(),
-                };
-                serde_json::to_writer(&mut out, &event).map_err(|_| write())?;
-                out.write_all(b"\n")
-                    .and_then(|()| out.flush())
-                    .map_err(|_| write())
-            },
-        )
+        .run(&project, goal, options, |event| {
+            let mut out = io::stdout().lock();
+            let write = || RunError {
+                code: "output_failed".into(),
+            };
+            serde_json::to_writer(&mut out, &event).map_err(|_| write())?;
+            out.write_all(b"\n")
+                .and_then(|()| out.flush())
+                .map_err(|_| write())
+        })
         .await;
     if let Err(err) = &result
         && err.code == "project_consent_required"
@@ -146,6 +175,71 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn permission_defaults_and_overrides() -> Result<(), Box<dyn Error>> {
+        use PermissionMode::*;
+        for (id, flags, mode, plan, approval) in [
+            (None, &[][..], ReadOnly, false, false),
+            (None, &["--mode", "read-only"], ReadOnly, false, false),
+            (None, &["--sandbox"], Auto, false, false),
+            (None, &["--plan"], Auto, true, false),
+            (None, &["--mode", "ask", "--plan"], Ask, true, false),
+            (
+                None,
+                &["--plan", "--mode", "read-only"],
+                ReadOnly,
+                true,
+                false,
+            ),
+            (Some("session"), &["--approve-plan"], Ask, false, true),
+            (
+                Some("session"),
+                &["--mode", "auto", "--approve-plan"],
+                Auto,
+                false,
+                true,
+            ),
+        ] {
+            let args: Vec<_> = flags
+                .iter()
+                .copied()
+                .chain(["goal"])
+                .map(OsString::from)
+                .collect();
+            let (goal, opts) = parse(id, &args)?;
+            assert_eq!(goal, "goal");
+            assert_eq!(
+                (opts.mode, opts.plan, opts.approve_plan),
+                (mode, plan, approval)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_permissions_are_rejected() {
+        for flags in [
+            &["--mode", "unsafe"][..],
+            &["--mode", "ask", "--mode", "auto"],
+            &["--sandbox", "--mode", "read-only"],
+            &["--mode", "ask", "--sandbox"],
+            &["--sandbox", "--sandbox"],
+            &["--plan", "--plan"],
+            &["--plan", "--approve-plan"],
+            &["--approve-plan", "--approve-plan"],
+            &["--approve-plan", "--mode", "read-only"],
+        ] {
+            let args: Vec<_> = flags
+                .iter()
+                .copied()
+                .chain(["goal"])
+                .map(OsString::from)
+                .collect();
+            assert!(parse(Some("session"), &args).is_err(), "{flags:?}");
+        }
+        assert!(parse(None, &["--approve-plan".into(), "goal".into()]).is_err());
+        assert!(parse(Some("session"), &["--approve-plan".into()]).is_err());
+    }
     #[test]
     fn watch_preserves_body_bytes_and_adds_only_a_line_separator() -> io::Result<()> {
         let first = br#"{"n": 1.2300, "input":"a\nb"}"#.to_vec();

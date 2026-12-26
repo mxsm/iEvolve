@@ -300,6 +300,95 @@ async fn commands_separate_parallel_reads_and_run_one_at_a_time_in_call_order() 
 }
 
 #[tokio::test]
+async fn interactions_run_in_order_even_when_nobody_answers() -> Test {
+    let tools: Vec<Arc<dyn Tool>> = vec![
+        Probe::new()?,
+        Probe::named("ask_user", RetrySafety::Repeatable)?,
+        Probe::named("update_plan", RetrySafety::Repeatable)?,
+    ];
+    let model = FakeModel::new([
+        vec![
+            Ok(ModelEvent::Item(call("1", "file")?)),
+            Ok(ModelEvent::Item(named_call("2", "ask_user", "none")?)),
+            Ok(ModelEvent::Item(named_call("3", "update_plan", "none")?)),
+            Ok(ModelEvent::Item(call("4", "file")?)),
+            Ok(finished(Stop::Complete, 1)),
+        ],
+        vec![
+            Ok(ModelEvent::Text("done".into())),
+            Ok(finished(Stop::Complete, 1)),
+        ],
+    ]);
+    let mut events = Vec::new();
+    run(
+        &model,
+        &tools,
+        request(&model, &tools)?,
+        LIMITS,
+        |_| Ok(1),
+        |event| {
+            match event {
+                AgentEvent::ToolStarted { id, .. } => events.push(format!("+{id}")),
+                AgentEvent::ToolFinished { id, ok } => {
+                    assert_eq!(ok, id != "2");
+                    events.push(format!("-{id}"));
+                }
+                _ => {}
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    assert_eq!(events, ["+1", "-1", "+2", "-2", "+3", "-3", "+4", "-4"]);
+    let requests = model.requests()?;
+    assert_eq!(requests.len(), 2);
+    assert!(Arc::ptr_eq(&requests[0].tools, &requests[1].tools));
+    assert!(
+        requests[1]
+            .items
+            .contains(&model.encode(NewInput::ToolResult {
+                call_id: "2".into(),
+                output: "result 2".into()
+            })?)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_repeatable_interactions_can_have_no_effects_and_they_must_have_none() -> Test {
+    for (name, retry, path) in [
+        ("ask_user", RetrySafety::Repeatable, "a"),
+        ("update_plan", RetrySafety::Repeatable, "a"),
+        ("ask_user", RetrySafety::Repeatable, "write"),
+        ("update_plan", RetrySafety::Repeatable, "unknown"),
+        ("ask_user", RetrySafety::CheckFirst, "none"),
+        ("update_plan", RetrySafety::CheckFirst, "none"),
+        ("other", RetrySafety::Repeatable, "none"),
+    ] {
+        let probe = Probe::named(name, retry)?;
+        let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+        let model = FakeModel::new([vec![
+            Ok(ModelEvent::Item(named_call("a", name, path)?)),
+            Ok(finished(Stop::Complete, 1)),
+        ]]);
+        assert!(
+            run(
+                &model,
+                &tools,
+                request(&model, &tools)?,
+                LIMITS,
+                |_| Ok(1),
+                |_| Ok(())
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(probe.runs.load(SeqCst), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn commands_cannot_claim_read_access_or_opt_into_automatic_retries() -> Test {
     for (name, retry, path) in [
         ("shell", RetrySafety::Repeatable, "unknown"),

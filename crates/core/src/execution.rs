@@ -73,6 +73,10 @@ pub enum AgentEvent {
     Text(String),
     Thinking(String),
     Plan(Vec<String>),
+    Question {
+        question: String,
+        options: Vec<String>,
+    },
     ToolStarted {
         id: String,
         name: String,

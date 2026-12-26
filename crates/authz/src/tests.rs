@@ -21,6 +21,101 @@ fn open() -> Layer {
     Layer::new(Allow)
 }
 
+#[test]
+fn modes_can_only_tighten_policy_and_plan_cannot_grant_write_access() -> io::Result<()> {
+    use PermissionMode::{Auto, ReadOnly};
+    let root = tempfile::tempdir()?;
+    let read = Effect::Read("src".into());
+    for limit in [Allow, Ask, Deny] {
+        let policy = Policy::new(root.path(), Layer::new(limit), open(), open())?;
+        for (mode, action) in [(ReadOnly, Deny), (PermissionMode::Ask, Ask), (Auto, Allow)] {
+            for plan in [false, true] {
+                for sandbox in [false, true] {
+                    let check =
+                        |effects: &[Effect]| decide(mode, plan, sandbox, &policy.evaluate(effects));
+                    assert_eq!(check(&[]), Deny);
+                    assert_eq!(check(std::slice::from_ref(&read)), limit);
+                    assert_eq!(check(&[Effect::Read("../outside".into())]), Deny);
+                    let command_limit = if sandbox { action.max(limit) } else { Deny };
+                    for effect in [command(), Effect::Unknown] {
+                        assert_eq!(check(&[read.clone(), effect]), command_limit);
+                    }
+                    for effect in [write("src/main"), net("example.test")] {
+                        assert_eq!(
+                            check(&[read.clone(), command(), effect.clone()]),
+                            if plan { Deny } else { command_limit }
+                        );
+                        assert_eq!(check(&[effect]), if plan { Deny } else { command_limit });
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_missing_sandbox_contract_blocks_unknown_and_execute_effects() {
+    for effects in [
+        vec![],
+        vec![Effect::Unknown],
+        vec![command()],
+        vec![command(), Effect::Unknown],
+    ] {
+        let incomplete = Evaluation {
+            decision: Allow,
+            effects,
+            sandbox: None,
+        };
+        assert_eq!(decide(PermissionMode::Auto, false, true, &incomplete), Deny);
+    }
+}
+
+#[test]
+fn neither_auto_nor_confirmation_can_override_a_prior_refusal() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut policy = Policy::new(root.path(), open(), open(), open())?;
+    policy.refuse(write("locked"))?;
+    policy.refuse(command())?;
+    for mode in [
+        PermissionMode::ReadOnly,
+        PermissionMode::Ask,
+        PermissionMode::Auto,
+    ] {
+        for effect in [write("locked/child"), command()] {
+            assert_eq!(decide(mode, false, true, &policy.evaluate(&[effect])), Deny);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn approval_binds_every_displayed_byte_and_effect_in_order() {
+    let description = "Apply the change";
+    let effects = [command(), write("src/main"), Effect::Unknown];
+    let diff = b"+first\n+last\0\xff";
+    let approve = || Approval::new(description, &effects, diff);
+    assert!(approve().matches(description, &effects, diff));
+    assert!(!approve().matches("Apply the change ", &effects, diff));
+    assert!(!approve().matches(description, &effects, b"+first\n+last\0\xfe"));
+    assert!(!approve().matches(description, &effects, b"+first\n+last"));
+    assert!(!approve().matches(description, &effects[1..], diff));
+    let mut reversed = effects.clone();
+    reversed.reverse();
+    assert!(!approve().matches(description, &reversed, diff));
+    let mut modified = effects.clone();
+    modified[1] = write("src//main");
+    assert!(!approve().matches(description, &modified, diff));
+    modified[1] = write("src/other");
+    assert!(!approve().matches(description, &modified, diff));
+    modified = effects.clone();
+    modified[0] = Effect::Execute {
+        program: "sh".into(),
+        args: vec!["-c".into(), "run --force".into()],
+    };
+    assert!(!approve().matches(description, &modified, diff));
+}
+
 struct TestTool(Option<Effect>);
 impl Tool for TestTool {
     fn spec(&self) -> &ToolSpec {

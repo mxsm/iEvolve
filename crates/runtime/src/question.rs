@@ -21,7 +21,10 @@ pub struct SessionOptions<'a> {
     pub id: Option<&'a str>,
     pub limits: Limits,
     pub record: Option<&'a Path>,
-    pub sandbox: bool,
+    pub mode: crate::PermissionMode,
+    pub plan: bool,
+    pub approve_plan: bool,
+    pub user: Option<&'a dyn crate::User>,
 }
 
 fn error(code: &str) -> RunError {
@@ -54,7 +57,10 @@ impl CloudAccess {
                 id,
                 limits,
                 record,
-                sandbox: false,
+                mode: crate::PermissionMode::ReadOnly,
+                plan: false,
+                approve_plan: false,
+                user: None,
             },
             emit,
         )
@@ -72,8 +78,10 @@ impl CloudAccess {
             id,
             limits,
             record,
-            sandbox,
+            mode,
+            ..
         } = options;
+
         let project = project
             .canonicalize()
             .map_err(|_| error("invalid_project"))?;
@@ -86,7 +94,7 @@ impl CloudAccess {
             .map_err(|_| error("session_missing"))?;
         let vault = self.credentials.clone();
         let id = id.map(str::to_owned);
-        let session =
+        let mut session =
             tokio::task::spawn_blocking(move || Session::open(&root, &*vault, id.as_deref()))
                 .await
                 .map_err(|_| error("session_failed"))??;
@@ -94,6 +102,7 @@ impl CloudAccess {
         emit(AgentEvent::Session {
             id: session.id().into(),
         })?;
+        let plan = crate::interaction::begin(&mut session, &options, &mut emit)?;
         let meter = Arc::new(Mutex::new(Meter::new(limits.usd_micros)));
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
@@ -123,33 +132,36 @@ impl CloudAccess {
                 },
             )
             .map_err(|_| error("provider_unavailable"))?;
-        let commands = if sandbox {
-            Some(Arc::new(crate::terminal::Commands::new(
-                &project,
-                log.clone(),
-            )?))
-        } else {
-            None
+        let (channel, mut inbox) = crate::interaction::Channel::new();
+        let commands = Arc::new(crate::terminal::Commands::new(&project, log.clone())?);
+        let gate = crate::terminal::Gate {
+            commands: commands.clone(),
+            mode,
+            plan,
+            channel: channel.clone(),
+            available: Default::default(),
         };
-        let recording = RecordingProvider(&cloud, log);
+        let services = Services {
+            terminal: Some(Arc::new(gate)),
+            discussion: Some(Arc::new(channel)),
+            mode,
+            plan,
+            approved: options.approve_plan,
+        };
+        let recording = RecordingProvider(&cloud, log.clone());
         let receipts = || {
             meter
                 .lock()
                 .map(|mut m| m.receipts())
                 .map_err(|_| error("meter_unavailable"))
         };
-        let result = drive_with_tools(
-            &recording,
-            &project,
-            history,
-            goal,
-            limits,
-            commands
-                .as_ref()
-                .map(|c| c.clone() as Arc<dyn ievolve_tools::Terminal>),
-            |event| {
+        let mut proposal = crate::interaction::Proposal::default();
+        let result = {
+            let output = Mutex::new(|event: AgentEvent| {
+                if plan {
+                    proposal.observe(&event);
+                }
                 if matches!(event, AgentEvent::Usage { .. }) {
-                    // Include charged output-limit retries in the public usage stream.
                     for receipt in receipts()? {
                         emit(receipt)?;
                     }
@@ -157,18 +169,45 @@ impl CloudAccess {
                 } else {
                     emit(event)
                 }
-            },
-        )
-        .await;
-        if let Some(commands) = commands {
-            tokio::task::spawn_blocking(move || commands.shutdown())
-                .await
-                .map_err(|_| error("shutdown_failed"))??;
-        }
+            });
+            let mut publish = |event| output.lock().map_err(|_| error("output_failed"))?(event);
+            let work = drive_with_tools(
+                &recording, &project, history, goal, limits, services, publish,
+            );
+            tokio::pin!(work);
+            loop {
+                tokio::select! {
+                    result=&mut work=>break result,
+                    Some(prompt)=inbox.recv()=>{
+                        let answer=crate::interaction::present(prompt.event,options.user,&mut publish);
+                        match answer{
+                            Ok(value)=>{let _=prompt.reply.send(value);}
+                            Err(e)=>break Err(e)
+                        }
+                    }
+                }
+            }
+        };
+        tokio::task::spawn_blocking(move || commands.shutdown())
+            .await
+            .map_err(|_| error("shutdown_failed"))??;
         for receipt in receipts()? {
             emit(receipt)?;
         }
         result?;
+        if plan {
+            let content = proposal.content();
+            let key = log
+                .vault
+                .get(crate::access::NAME)
+                .map_err(|_| error("credential_unavailable"))?;
+            let safe = ievolve_store::redact::redact(&content, &key);
+            log.session
+                .lock()
+                .map_err(|_| error("session_failed"))?
+                .propose_plan(&safe)?;
+        }
+
         if let (Some(c), Some(path)) = (capture, record) {
             c.save(path)?;
         }
@@ -185,7 +224,94 @@ pub(crate) async fn drive(
     limits: Limits,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
 ) -> Result<(), RunError> {
-    drive_with_tools(provider, project, history, goal, limits, None, emit).await
+    drive_with_tools(
+        provider,
+        project,
+        history,
+        goal,
+        limits,
+        Services::legacy(None),
+        emit,
+    )
+    .await
+}
+
+struct Services {
+    terminal: Option<Arc<dyn ievolve_tools::Terminal>>,
+    discussion: Option<Arc<dyn ievolve_tools::Discussion>>,
+    mode: crate::PermissionMode,
+    plan: bool,
+    approved: bool,
+}
+
+#[cfg(test)]
+impl Services {
+    fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
+        Self {
+            terminal,
+            discussion: None,
+            mode: crate::PermissionMode::ReadOnly,
+            plan: false,
+            approved: false,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn replay_interactive(
+    provider: &dyn ModelProvider,
+    project: &Path,
+    goal: &str,
+    plan: bool,
+    history: Option<ModelRequest>,
+    emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+) -> Result<(), RunError> {
+    struct NoCommands;
+    impl ievolve_tools::Terminal for NoCommands {
+        fn perform(
+            &self,
+            _: &ievolve_core::ToolCall,
+            _: ievolve_tools::TerminalAction,
+        ) -> Result<ievolve_core::ToolOutput, RunError> {
+            Err(error("unexpected_command"))
+        }
+    }
+    let (channel, mut inbox) = crate::interaction::Channel::new();
+    let approved = history.is_some();
+    let services = Services {
+        terminal: Some(Arc::new(NoCommands)),
+        discussion: Some(Arc::new(channel)),
+        mode: if plan {
+            crate::PermissionMode::Auto
+        } else if approved {
+            crate::PermissionMode::Ask
+        } else {
+            crate::PermissionMode::ReadOnly
+        },
+        plan,
+        approved,
+    };
+    let output = Mutex::new(emit);
+    let mut publish = |event| output.lock().map_err(|_| error("output_failed"))?(event);
+    let work = drive_with_tools(
+        provider,
+        project,
+        history,
+        goal,
+        DEFAULT_LIMITS,
+        services,
+        publish,
+    );
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            result=&mut work=>return result,
+            Some(prompt)=inbox.recv()=>{
+                let answer=crate::interaction::present(prompt.event,None,&mut publish)?;
+                let _=prompt.reply.send(answer);
+            }
+        }
+    }
 }
 
 async fn drive_with_tools(
@@ -194,17 +320,30 @@ async fn drive_with_tools(
     history: Option<ModelRequest>,
     goal: &str,
     limits: Limits,
-    terminal: Option<Arc<dyn ievolve_tools::Terminal>>,
+    services: Services,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
 ) -> Result<(), RunError> {
     let mut tools = ievolve_tools::read_only(project)?;
-    let introduction = if let Some(service) = terminal {
+    let introduction = if let Some(service) = services.terminal {
         tools.extend(ievolve_tools::terminal(service)?);
         include_str!("sandbox.md")
     } else {
         include_str!("read-only.md")
     };
-    let guidance = [introduction, include_str!("evidence.md")]
+    let permissions = if let Some(service) = services.discussion {
+        tools.extend(ievolve_tools::discussion(service)?);
+        include_str!("permissions.md")
+    } else {
+        ""
+    };
+    // Restored requests retain their original definitions. The kernel still
+    // checks each schema byte before dispatching anything.
+    if let Some(previous) = &history
+        && matches!(previous.tools.len(), 2 | 4)
+    {
+        tools.truncate(previous.tools.len());
+    }
+    let guidance = [introduction, permissions, include_str!("evidence.md")]
         .concat()
         .replace("\r\n", "\n");
     let prices = PriceTable::default();
@@ -219,6 +358,29 @@ async fn drive_with_tools(
             max_output_tokens: 2048,
         },
     };
+    let mode = match services.mode {
+        crate::PermissionMode::ReadOnly => "Read-only mode. Do not request commands.",
+        crate::PermissionMode::Ask => "Ask mode. Each command requires a separate approval.",
+        crate::PermissionMode::Auto => {
+            "Automatic mode. Stay within the sandbox and the user's limits."
+        }
+    };
+    if !permissions.is_empty()
+        && (services.plan
+            || services.mode != crate::PermissionMode::ReadOnly
+            || request.items.len() > 1)
+    {
+        let phase = if services.plan {
+            "Plan mode. Inspect only. Commands have a read-only workspace. Use update_plan and present a plan for approval. Do not begin implementation."
+        } else if services.approved {
+            "The user approved the proposed plan. Begin the work."
+        } else {
+            ""
+        };
+        request.items.push(encode(NewInput::Guidance(format!(
+            "Current permissions for this turn. {mode} {phase}"
+        )))?);
+    }
     let model = request.model.clone();
     request.items.push(encode(NewInput::User(goal.into()))?);
     ievolve_kernel::run(
@@ -236,6 +398,49 @@ async fn drive_with_tools(
 mod tests {
     use super::*;
     use ievolve_model::{Recording, Replay};
+
+    #[tokio::test]
+    async fn recorded_plan_and_approved_follow_up() -> Result<(), Box<dyn std::error::Error>> {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let project = tempfile::tempdir()?;
+        for file in ["cart.js", "cart.test.js", "package.json"] {
+            let contents = std::fs::read_to_string(base.join("fixtures/js-cart").join(file))?;
+            std::fs::write(project.path().join(file), contents.replace("\r\n", "\n"))?;
+        }
+        let plan = Recording::load(&base.join("replays/plan.json"))?;
+        let last = plan.turns.last().ok_or("missing plan")?;
+        let mut history = last.request.clone();
+        history
+            .items
+            .extend(last.events.iter().filter_map(|e| match e {
+                ievolve_core::ModelEvent::Item(i) => Some(i.clone()),
+                _ => None,
+            }));
+        let replay = Replay::new(plan)?;
+        let mut events = vec![];
+        replay_interactive(&replay, project.path(),"Use update_plan once with the single step Inspect cart tests. Do not execute commands. Reply only with the plan text Inspect cart tests.",true,None,|e|{events.push(e);Ok(())}).await?;
+        assert_eq!(replay.remaining()?, 0);
+        assert!(events.contains(&AgentEvent::Plan(vec!["Inspect cart tests.".into()])));
+        let next = Replay::new(Recording::load(&base.join("replays/plan-approved.json"))?)?;
+        let mut output = String::new();
+        replay_interactive(
+            &next,
+            project.path(),
+            "Read cart.test.js and tell me only the expected total for two products. No commands.",
+            false,
+            Some(history),
+            |e| {
+                if let AgentEvent::Text(t) = e {
+                    output.push_str(&t);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(next.remaining()?, 0);
+        assert_eq!(output, "520 cents.");
+        Ok(())
+    }
 
     #[tokio::test]
     async fn recorded_question_reads_the_example_and_accounts_for_cached_input()
@@ -316,7 +521,7 @@ mod tests {
             None,
             goal,
             DEFAULT_LIMITS,
-            Some(Arc::new(Example)),
+            Services::legacy(Some(Arc::new(Example))),
             |event| {
                 events.push(event);
                 Ok(())

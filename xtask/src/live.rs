@@ -92,6 +92,9 @@ enum Event {
     Discarded,
     Text(String),
     Thinking(IgnoredAny),
+    Plan(IgnoredAny),
+    Question(IgnoredAny),
+    ApprovalRequested(IgnoredAny),
     ToolStarted { id: String, name: String },
     ToolFinished { id: String, ok: bool },
     Usage { tokens: Tokens, usd_micros: u64 },
@@ -118,7 +121,10 @@ fn verify(events: &[u8], limit: u64) -> Result<()> {
             }
             Event::Text(text) => answer.push_str(&text),
             Event::Discarded => answer.clear(),
-            Event::Thinking(_) => {}
+            Event::Thinking(_)
+            | Event::Plan(_)
+            | Event::Question(_)
+            | Event::ApprovalRequested(_) => {}
             Event::ToolStarted { id, name } => {
                 answer.clear();
                 if pending.insert(id, name).is_some() {
@@ -267,7 +273,10 @@ pub(super) fn run(args: &[OsString]) -> Result<()> {
         let mut command = Command::new(&cli);
         command.current_dir(dir).args(args);
         if args[0] == "run" {
-            let output = command.stderr(Stdio::inherit()).output()?;
+            let output = command
+                .stdin(Stdio::null())
+                .stderr(Stdio::inherit())
+                .output()?;
             if !output.status.success() {
                 return Err("live run failed".into());
             }
@@ -286,6 +295,9 @@ mod tests {
     use super::*;
 
     const SUCCESS: &str = r#"{"Session":{"id":"0123456789abcdef0123456789abcdef"}}
+{"Plan":["Inspect"]}
+{"Question":{"question":"Which?","options":[]}}
+{"ApprovalRequested":{"request":"Approve?","effects":[]}}
 {"Thinking":"look up the definition"}
 {"Usage":{"tokens":{"input":1000,"cached":0,"output":10},"usd_micros":70}}
 {"ToolStarted":{"id":"s","name":"search","effects":[]}}
