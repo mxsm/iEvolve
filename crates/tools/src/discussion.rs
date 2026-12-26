@@ -88,6 +88,7 @@ impl Tool for DiscussionTool {
                         }
                     };
                     Ok(ToolOutput {
+                        image: None,
                         ok: output.is_some(),
                         output: output.unwrap_or_else(|| "No user is available to answer.".into()),
                     })

@@ -79,6 +79,7 @@ async fn discussion_is_stable_and_absence_never_selects_an_answer() -> Result {
         assert_eq!(
             tool.run(&request).await?,
             ToolOutput {
+                image: None,
                 ok,
                 output: answer.into()
             }

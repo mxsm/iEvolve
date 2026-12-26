@@ -293,3 +293,12 @@ fn binary_files_are_excluded_and_long_lines_are_bounded_at_utf8_boundaries() -> 
     }
     Ok(())
 }
+pub(super) fn image_read(
+    root: &std::path::Path,
+    path: &str,
+    images: bool,
+) -> std::result::Result<ToolOutput, RunError> {
+    let tools = readers(root, None, images)?;
+    let call = call("read", json!({"path":path})).map_err(|_| invalid())?;
+    block_on(tools[0].run(&call))
+}

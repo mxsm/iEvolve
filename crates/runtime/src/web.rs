@@ -243,7 +243,11 @@ fn outside(value: Value) -> ToolOutput {
     if output.len() > 65536 {
         return failure("Web result exceeds the size limit.");
     }
-    ToolOutput { ok: true, output }
+    ToolOutput {
+        image: None,
+        ok: true,
+        output,
+    }
 }
 
 #[derive(serde::Deserialize)]

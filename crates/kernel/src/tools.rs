@@ -215,14 +215,20 @@ pub(super) async fn execute(
         }
         control.check()?;
         for (index, result) in results {
-            items.push(
-                provider
-                    .encode(NewInput::ToolResult {
-                        call_id: chunk[index].call.call_id.clone(),
-                        output: result?.output,
-                    })
-                    .map_err(model_error)?,
-            );
+            let result = result?;
+            let call = &chunk[index].call;
+            let call_id = call.call_id.clone();
+            let output = result.output;
+            let input = match result.image {
+                Some(image) if result.ok && call.name == "read" => NewInput::ToolImage {
+                    call_id,
+                    output,
+                    image,
+                },
+                Some(_) => return Err(error("invalid_image_result")),
+                None => NewInput::ToolResult { call_id, output },
+            };
+            items.push(provider.encode(input).map_err(model_error)?);
         }
     }
     Ok(())

@@ -32,7 +32,19 @@ pub enum ItemKind {
 pub enum NewInput {
     Guidance(String),
     User(String),
-    ToolResult { call_id: String, output: String },
+    Pictures {
+        text: String,
+        images: Vec<String>,
+    },
+    ToolImage {
+        call_id: String,
+        output: String,
+        image: String,
+    },
+    ToolResult {
+        call_id: String,
+        output: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

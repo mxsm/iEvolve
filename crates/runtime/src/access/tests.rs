@@ -2,6 +2,7 @@ use super::*;
 mod evidence;
 mod mcp;
 mod memory;
+mod pictures;
 mod skills;
 mod web;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};

@@ -23,12 +23,16 @@ pub struct Worker {
 }
 
 struct Dialog {
+    picture: Option<ievolve_runtime::Picture>,
     pasted: bool,
     tx: Sender<Notice>,
     control: Control,
 }
 
 impl User for Dialog {
+    fn picture(&self) -> Option<&ievolve_runtime::Picture> {
+        self.picture.as_ref()
+    }
     fn interactive(&self) -> bool {
         true
     }
@@ -67,6 +71,7 @@ fn disconnected() -> RunError {
 }
 
 pub struct Run {
+    pub picture: Option<ievolve_runtime::Picture>,
     pub pasted: bool,
     pub client: CloudAccess,
     pub project: PathBuf,
@@ -82,6 +87,7 @@ impl Worker {
         let (tx, rx) = mpsc::channel();
         let control = Control::default();
         let dialog = Dialog {
+            picture: None,
             pasted: false,
             tx: tx.clone(),
             control: control.clone(),
@@ -99,6 +105,7 @@ impl Worker {
     pub fn start(run: Run) -> Self {
         Self::spawn(move |mut dialog| {
             dialog.pasted = run.pasted;
+            dialog.picture = run.picture;
             use ievolve_runtime::{Action, SessionOptions, Writes};
             let writes = if run.mode == PermissionMode::ReadOnly {
                 Writes::Disabled
@@ -189,6 +196,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let control = Control::default();
             let dialog = Dialog {
+                picture: None,
                 pasted: false,
                 tx,
                 control: control.clone(),

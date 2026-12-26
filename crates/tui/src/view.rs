@@ -222,6 +222,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let mut keys = match (view.status, view.prompt) {
         ("watch", _) => vec![],
         (_, Some(_)) => vec![("Enter", "answer"), ("Esc", "stop")],
+        ("image attached", _) => vec![("Enter", "send with text"), ("Esc", "remove image")],
         ("ready", _) => vec![
             ("Enter", "send"),
             ("/model", ""),
@@ -230,6 +231,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             ("/fork N", ""),
             ("/compact", ""),
             ("/skills", ""),
+            ("F6", "paste image"),
         ],
         _ => vec![("Enter", "send"), ("Tab", "queue"), ("Esc", "stop")],
     };

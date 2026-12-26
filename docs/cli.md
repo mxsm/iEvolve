@@ -93,6 +93,14 @@ The command has no external route. Programs ignoring the proxy cannot connect. T
 
 Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command`, `mcp`, `web_search`, `web_source` or `web_fetch`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. Only web fetches and reported search sources can include an address with a path. Treat these paths as private. Search terms, URL queries, fragments, headers and bodies are omitted. A reported source identifies an address returned by OpenAI. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
 
+## Attach a picture
+
+Type a project-relative image reference as a separate word, for example `ievolve run "What color is @screens/button.png ?"`. Use forward slashes and paths without spaces for this shorthand. In the terminal UI, press **F6** or **Ctrl+V** while idle to attach a clipboard image. Some terminals intercept Ctrl+V. Check for **image attached**, type a question and press Enter to send. Esc clears the draft. Pasting another picture replaces the first. Text received as bracketed paste cannot attach files or answer a prompt.
+
+The model can request a PNG or JPEG with `read`. Each such request needs approval, including in auto mode. The same project file checks apply to direct references and tool reads. Ignored files, links and paths outside the project are blocked. Files are capped at 4 MiB. Pixel dimensions are limited to 4096 per side and 8 million pixels total. A message can attach up to two images. The runtime composites transparency on white and creates a new JPEG of at most 1280 pixels per side and 64 KiB. Small details may be lost.
+
+Models without image input report an error. Use a text-only session when switching to such a model. Images are part of the private conversation and can appear in explicit replay recordings. Visible secrets cannot be detected reliably. Inspect pixels before sharing them. File metadata and clipboard source details are omitted. Only use public examples when recording.
+
 ## Choose a model
 
 For local work, install [Ollama](https://docs.ollama.com/api/openai-compatibility), download [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) in advance and use an Ollama server you trust. Set `OLLAMA_NO_CLOUD=1` and `OLLAMA_CONTEXT_LENGTH=8192` for the server. The model must already be installed when you disconnect.
@@ -134,6 +142,7 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
+| F6 or Ctrl+V | Attach an image to the idle draft. Esc removes it. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.

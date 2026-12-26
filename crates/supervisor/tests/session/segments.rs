@@ -94,6 +94,7 @@ fn a_segment_cannot_bypass_pending_work_or_remove_refusals_checks_or_undelivered
     let next = segment()?;
     let check = result("Build", Verdict::Failed);
     let output = ToolOutput {
+        image: None,
         ok: false,
         output: "not delivered".into(),
     };

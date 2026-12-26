@@ -51,6 +51,22 @@ impl ModelProvider for FakeModel {
                 json!({"type":"message", "role":"developer", "content":text})
             }
             NewInput::User(text) => json!({"type":"message", "role":"user", "content":text}),
+            NewInput::Pictures { text, images } => {
+                let mut parts = vec![serde_json::json!({"type":"input_text","text":text})];
+                parts.extend(
+                    images
+                        .into_iter()
+                        .map(|url| serde_json::json!({"type":"input_image","image_url":url})),
+                );
+                serde_json::json!({"type":"message","role":"user","content":parts})
+            }
+            NewInput::ToolImage {
+                call_id,
+                output,
+                image,
+            } => {
+                serde_json::json!({"type":"function_call_output","call_id":call_id,"output":[{"type":"input_text","text":output},{"type":"input_image","image_url":image}]})
+            }
             NewInput::ToolResult { call_id, output } => {
                 json!({"type":"function_call_output","call_id":call_id,"output":output})
             }

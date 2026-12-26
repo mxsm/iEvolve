@@ -182,6 +182,7 @@ impl Calls {
                 args.server, args.tool, data
             );
             ToolOutput {
+                image: None,
                 ok,
                 output: redact(&raw, &key),
             }

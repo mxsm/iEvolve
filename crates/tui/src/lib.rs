@@ -50,6 +50,7 @@ impl From<&str> for Submission {
 }
 
 struct App {
+    picture: Option<ievolve_runtime::Picture>,
     options: Options,
     client: CloudAccess,
     watch: bool,
@@ -65,6 +66,7 @@ struct App {
 impl App {
     fn open(client: CloudAccess, options: Options) -> Result<Self, String> {
         let mut app = Self {
+            picture: None,
             client,
             options,
             watch: false,
@@ -149,6 +151,7 @@ impl App {
         self.chat.pending_goal = Some(goal.clone());
         self.worker = Some(Worker::start(Run {
             pasted,
+            picture: self.picture.take(),
             client: self.client.clone(),
             project,
             id,
@@ -201,6 +204,24 @@ impl App {
         Ok(())
     }
 
+    fn attach(
+        &mut self,
+        read: impl FnOnce() -> Result<ievolve_runtime::Picture, String>,
+    ) -> Result<(), String> {
+        if self.watch || self.prompt.is_some() || self.worker.is_some() {
+            return Err("invalid_submission".into());
+        }
+        let selection = self.options.selection.clone().unwrap_or_default();
+        if !ievolve_runtime::profile(&selection.model)
+            .map_err(|e| e.code)?
+            .images
+        {
+            return Err("images_unsupported".into());
+        }
+        self.picture = Some(read()?);
+        Ok(())
+    }
+
     fn handle(&mut self, intent: Intent) -> Result<(), String> {
         if !matches!(intent, Intent::Memory(_) | Intent::None | Intent::Scroll(_)) {
             self.deletion = None;
@@ -209,7 +230,25 @@ impl App {
             Intent::Outside(inner) => (*inner, true),
             other => (other, false),
         };
+        if self.picture.is_some()
+            && !matches!(
+                intent,
+                Intent::ClearDraft
+                    | Intent::Send(_)
+                    | Intent::None
+                    | Intent::Scroll(_)
+                    | Intent::Quit
+                    | Intent::PasteImage
+            )
+        {
+            return Err("Press Esc to remove the attached image first.".into());
+        }
         match intent {
+            Intent::ClearDraft=>self.picture=None,
+            Intent::PasteImage=>self.attach(||{
+                let data=arboard::Clipboard::new().and_then(|mut c|c.get_image()).map_err(|_|"clipboard_image_unavailable")?;
+                ievolve_runtime::Picture::rgba(data.width,data.height,data.bytes.into_owned()).map_err(|e|e.code)
+            })?,
             Intent::Skills=>{
                 for line in self.client.skills(&self.options.project){
                     self.chat.push(line);
@@ -408,6 +447,8 @@ impl App {
             } else {
                 "running"
             }
+        } else if self.picture.is_some() {
+            "image attached"
         } else {
             "ready"
         }
@@ -529,6 +570,21 @@ mod tests {
         )?)
     }
 
+    #[test]
+    fn clipboard_is_explicit_and_never_read_for_text_only_profiles()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        app.attach(|| ievolve_runtime::Picture::rgba(1, 1, vec![255; 4]).map_err(|e| e.code))?;
+        assert_eq!(app.status(), "image attached");
+        app.handle(Intent::ClearDraft)?;
+        assert_eq!(app.status(), "ready");
+        app.options.selection = Some(select("qwen3:1.7b", None)?);
+        assert_eq!(
+            app.attach(|| panic!("must not access clipboard")),
+            Err("images_unsupported".into())
+        );
+        Ok(())
+    }
     #[test]
     fn an_unavailable_model_stops_queued_and_in_flight_messages()
     -> Result<(), Box<dyn std::error::Error>> {

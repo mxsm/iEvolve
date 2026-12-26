@@ -27,6 +27,7 @@ impl Terminal for Mock {
             .map_err(|_| invalid())?
             .push((call.call_id.clone(), action));
         Ok(ToolOutput {
+            image: None,
             ok: true,
             output: "done".into(),
         })

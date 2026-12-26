@@ -83,15 +83,24 @@ fn scrub(item: &mut Item, ids: &mut BTreeMap<String, String>) -> Result<(), Mode
             .or_insert_with(|| format!("fixture{next}"))
             .clone();
         if matches!(item.kind()?, ItemKind::ToolResult { .. }) {
-            let output = fields
-                .get("output")
-                .and_then(Value::as_str)
-                .ok_or(ModelError::InvalidItem)?
-                .into();
-            *item = ievolve_model::encode(NewInput::ToolResult {
-                call_id: id,
-                output,
-            })?;
+            let output = fields.get("output").ok_or(ModelError::InvalidItem)?;
+            let input = if let Some(text) = output.as_str() {
+                NewInput::ToolResult {
+                    call_id: id,
+                    output: text.into(),
+                }
+            } else {
+                let output_text = output[0]["text"].as_str().ok_or(ModelError::InvalidItem)?;
+                let image = output[1]["image_url"]
+                    .as_str()
+                    .ok_or(ModelError::InvalidItem)?;
+                NewInput::ToolImage {
+                    call_id: id,
+                    output: output_text.into(),
+                    image: image.into(),
+                }
+            };
+            *item = ievolve_model::encode(input)?;
             return Ok(());
         }
         *call = Value::String(id);

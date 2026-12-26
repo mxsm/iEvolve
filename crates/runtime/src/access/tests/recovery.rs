@@ -239,6 +239,7 @@ async fn a_completed_launch_followed_by_an_exit_is_reported_without_its_dead_han
     session.command_finished(
         "start",
         &ToolOutput {
+            image: None,
             ok: true,
             output: r#"{"id":"dead-handle"}"#.into(),
         },

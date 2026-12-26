@@ -217,6 +217,7 @@ fn audit_records_keep_exact_results_without_affecting_model_history_or_pending_i
     session.command_finished(
         "run",
         &ievolve_core::ToolOutput {
+            image: None,
             ok: false,
             output: "failed".into(),
         },

@@ -64,6 +64,22 @@ fn message(item: &Item) -> Result<Value, RunError> {
     serde_json::from_str(item.raw.get()).map_err(|_| invalid())
 }
 
+fn user_text(msg: &Value) -> Result<String, RunError> {
+    let content = &msg["content"];
+    if let Some(text) = content.as_str() {
+        return Ok(text.to_owned());
+    }
+    let parts = content.as_array().ok_or_else(invalid)?;
+    let (first, rest) = parts.split_first().ok_or_else(invalid)?;
+    if first["type"] != "input_text" || rest.iter().any(|part| part["type"] != "input_image") {
+        return Err(invalid());
+    }
+    first["text"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(invalid)
+}
+
 fn next_user<'a>(
     items: &mut impl Iterator<Item = (usize, &'a Item)>,
 ) -> Result<(&'a Item, String), RunError> {
@@ -72,10 +88,7 @@ fn next_user<'a>(
     if msg["type"] != "message" || msg["role"] != "user" {
         return Err(invalid());
     }
-    Ok((
-        item,
-        msg["content"].as_str().ok_or_else(invalid)?.to_owned(),
-    ))
+    Ok((item, user_text(&msg)?))
 }
 
 /// Build a new request without altering the source segment. The caller supplies
@@ -144,7 +157,7 @@ pub fn compact(
                 }
             }
             Some("user") => {
-                let text = msg["content"].as_str().ok_or_else(invalid)?.to_owned();
+                let text = user_text(&msg)?;
                 if goal.is_none() {
                     goal = Some((index, item, text));
                 } else {

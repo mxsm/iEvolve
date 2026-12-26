@@ -233,7 +233,9 @@ fn cues(request: &ModelRequest, offset: usize) -> Result<Vec<String>> {
             ItemKind::Message => {
                 let msg: Value = serde_json::from_str(item.raw.get()).map_err(|_| unavailable())?;
                 if msg["role"] == "user"
-                    && let Some(text) = msg["content"].as_str()
+                    && let Some(text) = msg["content"]
+                        .as_str()
+                        .or_else(|| msg["content"][0]["text"].as_str())
                 {
                     cues.push(text.to_owned());
                 }

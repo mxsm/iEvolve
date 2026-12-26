@@ -104,6 +104,19 @@ pub fn select(name: &str, effort: Option<&str>) -> Result<Selection, RunError> {
 
 pub fn model_hint(code: &str) -> Option<&'static str> {
     match code {
+        "images_unsupported" => Some(
+            "This model cannot read images. Choose an image-capable model or start a text-only session.",
+        ),
+        "image_unavailable" => Some(
+            "Use a readable project PNG or JPEG up to 4 MiB, 4096 pixels per side and 8 megapixels. Ignored files and links are blocked.",
+        ),
+        "image_limit" => Some("Attach up to two images per message."),
+        "image_context_limit" => Some(
+            "The new images exceed the remaining context. Try a smaller image or start a fresh session.",
+        ),
+        "clipboard_image_unavailable" => {
+            Some("No readable clipboard image. Use @path for a project PNG or JPEG.")
+        }
         "unsupported_model" => {
             Some("Unsupported model. Use /model in the terminal UI to list available names.")
         }

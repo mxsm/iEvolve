@@ -572,6 +572,7 @@ impl Editor for Changes {
         self.finish(
             call,
             ToolOutput {
+                image: None,
                 ok: true,
                 output: "File updated.".into(),
             },

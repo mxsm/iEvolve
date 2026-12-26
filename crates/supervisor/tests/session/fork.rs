@@ -39,6 +39,7 @@ fn forks_restore_the_selected_request_without_grants_or_unrelated_audit_entries(
     parent.accept_unknown(
         "opaque",
         &ToolOutput {
+            image: None,
             ok: false,
             output: "later result".into(),
         },

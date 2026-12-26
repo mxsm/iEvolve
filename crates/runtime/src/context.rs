@@ -94,17 +94,29 @@ pub(crate) fn automatic(
         memory.prepare(provider, request)?;
         // Receipts include cache reads. A large new tool result can cross
         // the threshold before the next receipt, so bound unsent bytes too.
-        let size = {
+        let (size, previous) = {
             let session = log.session.lock().map_err(|_| error("session_failed"))?;
-            estimate(
-                request,
-                session.last_input_tokens(),
+            (
+                estimate(
+                    request,
+                    session.last_input_tokens(),
+                    session.last_input_items(),
+                ),
                 session.last_input_items(),
             )
         };
         let threshold = threshold(request)?;
         if size < threshold {
             return Ok(None);
+        }
+        // An automatic summary omits previous tool replies. Never discard unseen pixels.
+        if request
+            .items
+            .iter()
+            .skip(previous)
+            .any(crate::pictures::has_image)
+        {
+            return Err(error("image_context_limit"));
         }
         let (_, current) = changes.changed()?;
         let mut session = log.session.lock().map_err(|_| error("session_failed"))?;

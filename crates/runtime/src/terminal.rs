@@ -157,6 +157,7 @@ fn unavailable<T>(_: T) -> RunError {
 }
 pub(crate) fn failure(reason: &str) -> ToolOutput {
     ToolOutput {
+        image: None,
         ok: false,
         output: reason.into(),
     }
@@ -221,6 +222,7 @@ pub(crate) fn update(mut value: Update, stopped: bool) -> ToolOutput {
         }
     }
     ToolOutput {
+        image: None,
         ok: stopped || value.status.is_none_or(|s| s == 0),
         output: json!({"output":value.output,"exit":value.status}).to_string(),
     }
@@ -312,7 +314,11 @@ impl Commands {
                             job,
                         },
                     );
-                    ToolOutput { ok: true, output }
+                    ToolOutput {
+                        image: None,
+                        ok: true,
+                        output,
+                    }
                 } else {
                     drop(jobs);
                     update(job.wait_cancellable(cancelled).map_err(failed)?, false)
@@ -334,6 +340,7 @@ impl Commands {
                 };
                 entry.job.send(&input).map_err(unavailable)?;
                 ToolOutput {
+                    image: None,
                     ok: true,
                     output: "Input sent.".into(),
                 }

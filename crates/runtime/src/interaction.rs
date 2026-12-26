@@ -6,6 +6,9 @@ use tokio::sync::{mpsc, oneshot};
 
 /// Return None if a person is not present. Only "yes" approves an action.
 pub trait User: Send + Sync {
+    fn picture(&self) -> Option<&crate::Picture> {
+        None
+    }
     /// Only real controllers with a trusted prompt should opt into setup.
     fn interactive(&self) -> bool {
         false
