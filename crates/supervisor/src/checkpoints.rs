@@ -13,7 +13,7 @@ struct Checkpoint {
 pub(super) struct Timeline {
     messages: Vec<Checkpoint>,
     barrier: usize,
-    latest: Option<String>,
+    pub(super) latest: Option<String>,
 }
 
 pub(super) fn validate_id(value: &str) -> Result<(), RunError> {

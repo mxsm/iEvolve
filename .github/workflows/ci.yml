@@ -57,7 +57,8 @@ jobs:
       - run: cargo xtask check-deps
       - run: cargo deny check
       - run: cargo clippy --workspace ${{ matrix.workspace_args }} --all-targets --locked -- -D warnings
-      - run: cargo test --workspace ${{ matrix.workspace_args }} --locked
+      - name: Run workspace tests including 10 randomized recovery kills
+        run: cargo test --workspace ${{ matrix.workspace_args }} --locked
       - run: cargo run --locked -p ievolve-cli -- --version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Windows'

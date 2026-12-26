@@ -255,8 +255,15 @@ impl Changes {
             return Ok(Decision::Deny);
         }
         let policy = self.policy()?;
+        let mode = if self.gate.mode == crate::PermissionMode::Auto
+            && !self.session()?.uncertain_commands().is_empty()
+        {
+            crate::PermissionMode::Ask
+        } else {
+            self.gate.mode
+        };
         Ok(decide(
-            self.gate.mode,
+            mode,
             self.gate.plan,
             self.gate.sandbox(),
             &policy.evaluate(&change.effects()),
@@ -483,7 +490,8 @@ impl Editor for Changes {
             after,
         }];
         self.snapshot(&[])?;
-        self.session()?.command_started(call)?;
+        self.session()?
+            .file_started(call, changes[0].before.as_deref(), &changes[0].after)?;
         if !self.publish(&changes, &key)? {
             return self.finish(
                 call,

@@ -10,6 +10,8 @@ use secrecy::SecretString;
 
 #[path = "session/checks.rs"]
 mod checks;
+#[path = "session/recovery.rs"]
+mod recovery;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

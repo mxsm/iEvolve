@@ -45,7 +45,10 @@ impl Gate {
             )));
         }
         let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
-        let mode = if require_confirmation && self.mode == PermissionMode::Auto {
+        // Arbitrary shell commands can express the same action in different
+        // ways. After an uncertain result, require an explicit new approval.
+        let uncertain = !session()?.uncertain_commands().is_empty();
+        let mode = if (require_confirmation || uncertain) && self.mode == PermissionMode::Auto {
             PermissionMode::Ask
         } else {
             self.mode

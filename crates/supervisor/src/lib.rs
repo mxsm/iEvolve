@@ -2,8 +2,10 @@
 
 mod checkpoints;
 mod checks;
+mod recovery;
 
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, verdict};
+pub use recovery::FileState;
 
 use std::{collections::HashSet, path::Path};
 
@@ -28,7 +30,23 @@ enum Record {
     CommandStarted {
         call: ToolCall,
     },
+    FileStarted {
+        call: ToolCall,
+        before: Option<[u8; 32]>,
+        after: [u8; 32],
+    },
     CommandFinished {
+        id: String,
+        result: ToolOutput,
+    },
+    CommandUncertain {
+        id: String,
+        result: ToolOutput,
+    },
+    ReadStarted {
+        call: ToolCall,
+    },
+    ReadFinished {
         id: String,
         result: ToolOutput,
     },
@@ -88,8 +106,12 @@ pub struct Session {
 struct History {
     request: Option<ModelRequest>,
     awaiting_reply: bool,
-    commands: HashSet<String>,
-    pending: Option<ToolCall>,
+    call_ids: HashSet<String>,
+    pending: Option<recovery::Pending>,
+    reads: Vec<ToolCall>,
+    unreported: Vec<(ToolCall, ToolOutput)>,
+    uncertain: Vec<ToolCall>,
+    had_background: bool,
     plan: Plan,
     refusals: Vec<Effect>,
     checks: checks::Checks,
@@ -116,7 +138,7 @@ fn storage_error(error: StoreError) -> RunError {
 
 impl History {
     fn require_checked(&self) -> Result<(), RunError> {
-        if self.pending.is_some() {
+        if self.pending.is_some() || !self.reads.is_empty() {
             return Err(RunError {
                 code: "command_check_required".into(),
             });
@@ -139,6 +161,9 @@ impl History {
         if !matches!(
             record,
             Record::CommandFinished { .. }
+                | Record::CommandUncertain { .. }
+                | Record::ReadStarted { .. }
+                | Record::ReadFinished { .. }
                 | Record::CheckRecorded { .. }
                 | Record::SnapshotTaken { .. }
                 | Record::Diverged
@@ -167,18 +192,14 @@ impl History {
                     code: "plan_changed".into(),
                 })
             }
-            Record::CommandStarted { call }
-                if !matches!(
-                    call.name.as_str(),
-                    "shell" | "process" | "edit" | "write" | "run_check"
-                ) || call.call_id.trim().is_empty()
-                    || !call.arguments.get().trim_start().starts_with('{')
-                    || self.commands.contains(&call.call_id) =>
-            {
-                Err(failed())
+            Record::CommandStarted { call } => {
+                self.validate_call(call, &["shell", "process", "edit", "write", "run_check"])
             }
-            Record::CommandFinished { id, .. }
-                if self.pending.as_ref().map(|c| &c.call_id) != Some(id) =>
+            Record::FileStarted { call, .. } => self.validate_call(call, &["edit", "write"]),
+            Record::ReadStarted { call } => self.validate_call(call, &["read", "search"]),
+            Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),
+            Record::CommandFinished { id, .. } | Record::CommandUncertain { id, .. }
+                if self.pending.as_ref().map(|p| &p.call.call_id) != Some(id) =>
             {
                 Err(failed())
             }
@@ -196,6 +217,10 @@ impl History {
         self.validate(&record)?;
         let mut next_checks = None;
         let extend = match &mut record {
+            Record::FileStarted { call, .. } => {
+                recovery::retain_path(call)?;
+                false
+            }
             Record::ChecksUpdated { add, remove } => {
                 let next = self.checks.updated(add, remove)?;
                 if next == self.checks {
@@ -231,11 +256,15 @@ impl History {
             Record::Checkpoint { snapshot } => self.checkpoint(snapshot),
             Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),
             Record::Diverged => self.diverged(),
-            Record::Rewind { message } => self.rewind(message)?,
+            Record::Rewind { message } => {
+                self.rewind(message)?;
+                self.unreported.clear();
+            }
             Record::PlanStarted => self.plan = Plan::Drafting,
             Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
             Record::PlanApproved { .. } => self.plan = Plan::Inactive,
             Record::Sent { request, body } => {
+                self.unreported.clear();
                 self.request = Some(request);
                 self.awaiting_reply = true;
                 return Ok(Some(body));
@@ -250,11 +279,24 @@ impl History {
                 }
                 self.awaiting_reply = false;
             }
-            Record::CommandStarted { call } => {
-                self.commands.insert(call.call_id.clone());
-                self.pending = Some(call);
+            Record::CommandStarted { call } => self.start_command(call, None),
+            Record::FileStarted {
+                call,
+                before,
+                after,
+            } => {
+                self.start_command(call, Some(recovery::Digests { before, after }));
             }
-            Record::CommandFinished { .. } => self.pending = None,
+            Record::CommandFinished { result, .. } => self.finish_command(result, false)?,
+            Record::CommandUncertain { result, .. } => self.finish_command(result, true)?,
+            Record::ReadStarted { call } => {
+                self.call_ids.insert(call.call_id.clone());
+                self.reads.push(call);
+            }
+            Record::ReadFinished { id, result } => {
+                let call = self.reads.remove(self.read_index(&id)?);
+                self.unreported.push((call, result));
+            }
         }
         Ok(None)
     }
@@ -389,7 +431,7 @@ impl Session {
 
     /// A pending intent after a restart needs verification before continuing.
     pub fn pending_command(&self) -> Option<&ToolCall> {
-        self.history.pending.as_ref()
+        self.history.pending.as_ref().map(|p| &p.call)
     }
 
     /// Read the authenticated prefix without taking ownership of the session.
