@@ -46,7 +46,43 @@ fn unavailable() -> io::Error {
     io::Error::other("command sandbox unavailable")
 }
 
-fn launcher(mode: &str) -> io::Result<ProcessSpec> {
+const MAX_TOOLS: usize = 16;
+
+// These become arguments of the fixed bridge. Allow only plain characters.
+fn tool_path(path: &str) -> bool {
+    path.len() <= 512
+        && path.strip_prefix('/').is_some_and(|rest| {
+            rest.split('/').all(|part| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._+@-".contains(&b))
+            })
+        })
+}
+
+/// Return the folders that must not be mounted. Links and permissions can only
+/// be checked on the Linux side, where the commands run.
+pub fn unusable_tools(tools: &[String]) -> io::Result<Vec<String>> {
+    if tools.len() > MAX_TOOLS {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let (plain, mut refused): (Vec<_>, Vec<_>) =
+        tools.iter().cloned().partition(|path| tool_path(path));
+    let report = Process::spawn(launcher("tools", &plain)?)?.wait()?;
+    let output = String::from_utf8(report.output).map_err(|_| unavailable())?;
+    let rest = output
+        .strip_prefix("IEVOLVE-TOOLS\n")
+        .filter(|_| report.outcome == Outcome::Exited(0))
+        .ok_or_else(unavailable)?;
+    refused.extend(rest.lines().filter(|s| !s.is_empty()).map(str::to_owned));
+    Ok(refused)
+}
+
+fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
+    if tools.len() > MAX_TOOLS || !tools.iter().all(|path| tool_path(path)) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     #[cfg(windows)]
     let mut spec = {
         let system =
@@ -74,6 +110,7 @@ fn launcher(mode: &str) -> io::Result<ProcessSpec> {
         ]
         .map(std::ffi::OsString::from),
     );
+    spec.args.extend(tools.iter().map(Into::into));
     spec.stdout_only = true;
     spec.output_limit = MAX_OUTPUT - TRUNCATED.len() + START.len();
     Ok(spec)
@@ -95,7 +132,7 @@ pub fn spawn_files(
     command: &str,
     background: bool,
 ) -> io::Result<Job> {
-    spawn_cancellable(files, command, background, || false)
+    spawn_cancellable(files, command, background, &[], || false)
 }
 
 /// Check for interruption while transferring the snapshot and waiting for
@@ -104,10 +141,17 @@ pub fn spawn_cancellable(
     files: Vec<(String, String)>,
     command: &str,
     background: bool,
+    tools: &[String],
     cancelled: impl Fn() -> bool,
 ) -> io::Result<Job> {
     check(&cancelled)?;
-    launch(launcher("run")?, files, command, background, &cancelled)
+    launch(
+        launcher("run", tools)?,
+        files,
+        command,
+        background,
+        &cancelled,
+    )
 }
 
 fn check(cancelled: &impl Fn() -> bool) -> io::Result<()> {
@@ -288,7 +332,7 @@ impl Job {
 }
 
 pub fn self_check() -> io::Result<()> {
-    let result = Process::spawn(launcher("check")?)?.wait()?;
+    let result = Process::spawn(launcher("check", &[])?)?.wait()?;
     if result.outcome != Outcome::Exited(0) || result.output != b"IEVOLVE-CHECKED\n" {
         return Err(unavailable());
     }

@@ -144,6 +144,8 @@ pub(crate) struct Commands {
     pub(crate) root: ievolve_tools::Project,
     pub(crate) policy: Policy,
     pub(crate) log: RunLog,
+    /// Linux folders with toolchains, chosen by the user outside the project.
+    pub(crate) tools: Vec<String>,
     jobs: Mutex<BTreeMap<String, Background>>,
 }
 
@@ -225,9 +227,15 @@ pub(crate) fn update(mut value: Update, stopped: bool) -> ToolOutput {
 }
 
 impl Commands {
-    pub fn controlled(root: &Path, log: RunLog, control: crate::Control) -> Result<Self, RunError> {
+    pub fn controlled(
+        root: &Path,
+        log: RunLog,
+        control: crate::Control,
+        tools: Vec<String>,
+    ) -> Result<Self, RunError> {
         Ok(Self {
             control,
+            tools,
             ..Self::new(root, log)?
         })
     }
@@ -259,6 +267,7 @@ impl Commands {
             root: ievolve_tools::Project::open(root)?,
             policy: policy(root)?,
             log,
+            tools: vec![],
             jobs: Mutex::default(),
         })
     }
@@ -283,9 +292,14 @@ impl Commands {
                         unavailable(e)
                     }
                 };
-                let job =
-                    ievolve_sandbox::spawn_cancellable(snapshot, &command, background, cancelled)
-                        .map_err(failed)?;
+                let job = ievolve_sandbox::spawn_cancellable(
+                    snapshot,
+                    &command,
+                    background,
+                    &self.tools,
+                    cancelled,
+                )
+                .map_err(failed)?;
                 if background {
                     let mut bytes = [0; 16];
                     getrandom::fill(&mut bytes).map_err(unavailable)?;

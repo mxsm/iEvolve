@@ -7,11 +7,11 @@ use std::{
 #[test]
 fn cancellation_precedes_dispatch_even_without_a_backend() {
     assert!(matches!(
-        spawn_cancellable(vec![], "", false, || true),
+        spawn_cancellable(vec![], "", false, &[], || true),
         Err(e) if e.kind() == io::ErrorKind::Interrupted
     ));
     assert!(matches!(
-        run_cancellable(vec![], "", true, Duration::ZERO, || true),
+        run_cancellable(vec![], "", true, Duration::ZERO, &[], || true),
         Err(e) if e.kind() == io::ErrorKind::Interrupted
     ));
 }
@@ -26,6 +26,7 @@ fn interrupt_discards_private_changes_and_stops_a_check() {
             "echo pending > scratch; sleep 6",
             collect,
             Duration::from_secs(8),
+            &[],
             || start.elapsed() > Duration::from_millis(500),
         );
         assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Interrupted));
@@ -51,7 +52,7 @@ fn probing_liveness_does_not_consume_background_output() -> io::Result<()> {
 #[test]
 fn a_missing_backend_never_runs_the_command() -> io::Result<()> {
     let tmp = tempfile::tempdir()?;
-    let mut spec = launcher("run")?;
+    let mut spec = launcher("run", &[])?;
     spec.program = tmp.path().join("missing");
     spec.cwd = tmp.path().into();
     assert!(launch(spec, vec![], "echo unsafe > marker", false, &|| false).is_err());
@@ -109,6 +110,136 @@ fn supports_the_full_snapshot_entry_budget() -> io::Result<()> {
     let result = spawn_files(files, "cat src/d2047/file", false)?.wait()?;
     assert_eq!(result.status, Some(0));
     assert_eq!(result.output, "2047");
+    Ok(())
+}
+
+#[test]
+fn tool_folders_are_plain_absolute_linux_paths() {
+    for path in [
+        "opt/rust",
+        "/",
+        "/opt/",
+        "/opt/../etc",
+        "/opt/./rust",
+        "/opt//rust",
+        "/opt/a b",
+        "/opt/a:b",
+        "/opt/$(id)",
+        "/opt/\"x",
+        "/opt/a\nb",
+        "C:\\rust",
+        "",
+    ] {
+        assert!(!tool_path(path), "{path}");
+        assert!(launcher("run", &[path.into()]).is_err(), "{path}");
+    }
+    assert!(tool_path(
+        "/home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu"
+    ));
+    assert!(launcher("run", &vec!["/opt/rust".into(); MAX_TOOLS + 1]).is_err());
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn chosen_tool_folders_are_read_only_and_unsafe_ones_are_refused() -> io::Result<()> {
+    let unsafe_paths: Vec<_> = [
+        "/etc/ssl",
+        "/home/someone",
+        "/mnt/c/Windows",
+        "/usr/bin",
+        "/usr/lib/wsl/lib",
+        "/usr/share/missing-folder",
+        "/opt/tool/.ssh",
+        // A link to /var/lib/dbus or a file, never a real folder.
+        "/usr/share/dpkg/cputable",
+        "/opt/bad name",
+    ]
+    .map(String::from)
+    .into();
+    let mut refused = unusable_tools(&unsafe_paths)?;
+    refused.sort();
+    let mut expected = unsafe_paths.clone();
+    expected.sort();
+    assert_eq!(refused, expected);
+
+    // Every Debian or Ubuntu system has this folder, and it is not mounted
+    // by default.
+    let tools = vec!["/usr/share/dpkg".to_owned()];
+    assert!(unusable_tools(&tools)?.is_empty());
+    let command = r#"test -s /usr/share/dpkg/cputable || exit 1
+if touch /usr/share/dpkg/new 2>/dev/null; then exit 2; fi
+test ! -e /usr/share/doc || exit 3
+echo visible"#;
+    for collect in [true, false] {
+        let (update, _) = run_cancellable(
+            vec![],
+            command,
+            collect,
+            Duration::from_secs(20),
+            &tools,
+            || false,
+        )?;
+        assert_eq!(
+            (update.output.as_str(), update.status),
+            ("visible\n", Some(0))
+        );
+    }
+    let read_only = spawn_cancellable(vec![], command, false, &tools, || false)?.wait()?;
+    assert_eq!(read_only.status, Some(0));
+    // A folder that is no longer safe is left out at launch.
+    let stale = vec!["/usr/share/missing-folder".to_owned()];
+    let result = spawn_cancellable(vec![], "echo runs", false, &stale, || false)?.wait()?;
+    assert_eq!(result.output, "runs\n");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap and GCC in the Linux environment"]
+fn an_installed_c_compiler_works() -> io::Result<()> {
+    let source = "#include <stdio.h>\nint main(void) { puts(\"built\"); return 0; }\n";
+    let (update, _) = run_writable(
+        vec![("main.c".into(), source.into())],
+        "cc -o /tmp/app main.c && /tmp/app",
+        false,
+    )?;
+    assert_eq!(
+        (update.output.as_str(), update.status),
+        ("built\n", Some(0))
+    );
+    Ok(())
+}
+
+// Set the variable to an installed Linux toolchain, for example
+// /home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu.
+#[test]
+#[ignore = "requires Bubblewrap, GCC and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+fn a_rust_toolchain_runs_the_real_project_tests() -> Result<(), Box<dyn std::error::Error>> {
+    let toolchain = std::env::var("IEVOLVE_TEST_RUST_TOOLCHAIN")?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/strsim");
+    let mut files = Vec::new();
+    for name in [
+        "Cargo.toml",
+        "src/lib.rs",
+        "tests/lib.rs",
+        "tests/regression.rs",
+    ] {
+        files.push((name.into(), fs::read_to_string(root.join(name))?));
+    }
+    let (update, _) = run_cancellable(
+        files,
+        "cargo test --offline --no-fail-fast 2>&1",
+        false,
+        Duration::from_secs(60),
+        &[toolchain],
+        || false,
+    )?;
+    // The fixture keeps the real defect, so both regression tests must fail.
+    assert_eq!(update.status, Some(101), "{}", update.output);
+    assert!(
+        update.output.contains("FAILED. 0 passed; 2 failed"),
+        "{}",
+        update.output
+    );
     Ok(())
 }
 
@@ -204,7 +335,7 @@ fn background_input_stop_and_incremental_output() -> io::Result<()> {
 #[test]
 #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
 fn invalid_utf8_cannot_expand_beyond_the_output_budget() -> io::Result<()> {
-    let mut spec = launcher("run")?;
+    let mut spec = launcher("run", &[])?;
     spec.env
         .insert("IEVOLVE_TEST_FAKE_KEY".into(), "synthetic".into());
     let command = r#"test -z "$IEVOLVE_TEST_FAKE_KEY" || exit 3
@@ -254,7 +385,7 @@ if handles:
 "#;
 
 fn monitor(pid: &str, token: &str) -> io::Result<Process> {
-    let mut spec = launcher("probe")?;
+    let mut spec = launcher("probe", &[])?;
     spec.args.truncate(spec.args.len() - 2);
     spec.args
         .extend([MONITOR, pid, token].map(std::ffi::OsString::from));
@@ -270,7 +401,7 @@ fn monitor(pid: &str, token: &str) -> io::Result<Process> {
 }
 
 fn tree_bridge(token: &str, mode: &str) -> io::Result<(Process, String)> {
-    let mut spec = launcher(mode)?;
+    let mut spec = launcher(mode, &[])?;
     let source = spec.args.len() - 2;
     // The diagnostic PID goes only to the test parent, never to the command.
     spec.args[source] = format!("import os\nprint(os.getpid())\n{HOST}").into();

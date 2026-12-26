@@ -21,18 +21,28 @@ pub fn run_bounded(
     collect_changes: bool,
     remaining: Duration,
 ) -> io::Result<(Update, Files)> {
-    run_cancellable(files, command, collect_changes, remaining, || false)
+    run_cancellable(files, command, collect_changes, remaining, &[], || false)
 }
 
 /// An interrupted command never returns a partial proposal for publication.
+/// Mount the user's tool folders read-only and add their programs to PATH.
 pub fn run_cancellable(
     files: Files,
     command: &str,
     collect_changes: bool,
     remaining: Duration,
+    tools: &[String],
     cancelled: impl Fn() -> bool,
 ) -> io::Result<(Update, Files)> {
-    run(files, command, collect_changes, remaining, cancelled, None)
+    run(
+        files,
+        command,
+        collect_changes,
+        remaining,
+        tools,
+        cancelled,
+        None,
+    )
 }
 
 /// A single foreground command can request up to eight HTTP GETs. The host
@@ -43,6 +53,7 @@ pub fn run_proxied(
     command: &str,
     collect_changes: bool,
     remaining: Duration,
+    tools: &[String],
     cancelled: impl Fn() -> bool,
     broker: &dyn Fn(&str) -> (u16, Vec<u8>),
 ) -> io::Result<(Update, Files)> {
@@ -51,6 +62,7 @@ pub fn run_proxied(
         command,
         collect_changes,
         remaining,
+        tools,
         cancelled,
         Some(broker),
     )
@@ -61,6 +73,7 @@ fn run(
     command: &str,
     collect_changes: bool,
     remaining: Duration,
+    tools: &[String],
     cancelled: impl Fn() -> bool,
     broker: Option<&proxy::Broker<'_>>,
 ) -> io::Result<(Update, Files)> {
@@ -69,12 +82,13 @@ fn run(
         return Err(io::ErrorKind::TimedOut.into());
     }
     validate(&files)?;
-    let mut spec = launcher(match (broker.is_some(), collect_changes) {
+    let mode = match (broker.is_some(), collect_changes) {
         (true, true) => "proxy-collect",
         (true, false) => "proxy-discard",
         (false, true) => "collect",
         (false, false) => "discard",
-    })?;
+    };
+    let mut spec = launcher(mode, tools)?;
     spec.timeout = spec.timeout.min(remaining);
     // Magic, status, output length + bytes, count and two NULs per file.
     spec.output_limit =

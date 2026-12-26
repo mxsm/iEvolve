@@ -262,6 +262,50 @@ async fn output_survives_when_file_changes_cannot_be_saved() -> Result {
 
 #[tokio::test]
 #[ignore = "needs the installed sandbox and helper"]
+async fn folders_chosen_by_the_user_reach_commands_and_checks() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    for unsafe_folder in ["/etc/ssl", "/mnt/c/Users", "/opt/a b"] {
+        assert!(matches!(
+            access.set_sandbox_tools(&root, &[unsafe_folder.into()]),
+            Err(crate::ToolsError::Refused(_))
+        ));
+    }
+    assert!(access.sandbox_tools(&root)?.is_empty());
+    access.set_sandbox_tools(&root, &["/usr/share/dpkg".into()])?;
+    mock(
+        &server,
+        json!([call(
+            "tool",
+            "shell",
+            json!({"command":"test -s /usr/share/dpkg/cputable && echo yes > found","background":false})
+        )]),
+    )
+    .await;
+    complete(&server).await;
+    let mut options = options();
+    options.checks[0].command = "test -s /usr/share/dpkg/cputable && test -f found".into();
+    let mut events = vec![];
+    access
+        .run(&root, "look for the tool", options, |e| {
+            events.push(e);
+            Ok(())
+        })
+        .await?;
+    assert_eq!(fs::read(root.join("found"))?, b"yes\n");
+    assert!(events.iter().any(|e| matches!(e,
+        AgentEvent::Checked(c) if c.verdict == ievolve_core::Verdict::Passed)));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "needs the installed sandbox and helper"]
 async fn plan_test_can_write_only_in_the_disposable_copy() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

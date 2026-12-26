@@ -147,7 +147,7 @@ mod tests {
             (true, io::ErrorKind::Interrupted),
             (false, io::ErrorKind::TimedOut),
         ] {
-            let result = run_proxied(vec![], "", true, Duration::ZERO, || stop, &|_| {
+            let result = run_proxied(vec![], "", true, Duration::ZERO, &[], || stop, &|_| {
                 panic!("unexpected dispatch")
             });
             assert!(result.is_err_and(|e| e.kind() == expected));
@@ -189,6 +189,7 @@ cat result"#;
             command,
             true,
             Duration::from_secs(15),
+            &[],
             || false,
             &|url| {
                 seen.borrow_mut().push(url.to_owned());
@@ -244,6 +245,7 @@ for message in (
             command,
             false,
             Duration::from_secs(15),
+            &[],
             || false,
             &|url| {
                 seen.borrow_mut().push(url.to_owned());
@@ -264,7 +266,13 @@ for message in (
     #[test]
     #[ignore = "requires Bubblewrap, unprivileged user namespaces and curl"]
     fn broker_eof_prevents_a_partial_proposal() -> io::Result<()> {
-        let process = start_process(launcher("proxy-collect")?, vec![], FETCH, false, &|| false)?;
+        let process = start_process(
+            launcher("proxy-collect", &[])?,
+            vec![],
+            FETCH,
+            false,
+            &|| false,
+        )?;
         let start = Instant::now();
         while !process.is_finished() && request(&process.output_since(0)?)?.is_none() {
             assert!(start.elapsed() < Duration::from_secs(15));
@@ -286,6 +294,7 @@ for message in (
             FETCH,
             true,
             Duration::from_secs(15),
+            &[],
             || cancelled.get(),
             &|_| {
                 cancelled.set(true);
@@ -298,6 +307,7 @@ for message in (
             FETCH,
             true,
             Duration::from_secs(2),
+            &[],
             || false,
             &|_| {
                 thread::sleep(Duration::from_secs(3));
@@ -338,6 +348,7 @@ open("discard", "w").write("done")
             command,
             false,
             Duration::from_secs(20),
+            &[],
             || false,
             &|url| {
                 count.set(count.get() + 1);

@@ -235,6 +235,8 @@ impl CloudAccess {
             &project,
             log.clone(),
             control.clone(),
+            self.sandbox_tools(&project)
+                .map_err(|_| error("sandbox_tools_unavailable"))?,
         )?);
         let gate = crate::terminal::Gate {
             commands: commands.clone(),

@@ -8,12 +8,13 @@ use std::{
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-fn confirm(label: &str, notice: &str) -> Result {
-    eprintln!("Project {label}\n{notice}");
+/// Show what the user is about to allow and require a typed yes.
+pub(super) fn confirm(notice: &str, scope: &str) -> Result {
+    eprintln!("{notice}");
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("An interactive terminal is required to grant permission.".into());
     }
-    eprint!("Allow this for the current project? Type yes to confirm [no] ");
+    eprint!("Allow this for {scope}? Type yes to confirm [no] ");
     io::stderr().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
@@ -85,7 +86,10 @@ pub(super) fn run(args: &[OsString]) -> Result {
         ["allow", "openai"] | ["revoke", "openai"] => {
             let allow = args[0] == "allow";
             if allow {
-                confirm(&label, OPENAI_NOTICE)?;
+                confirm(
+                    &format!("Project {label}\n{OPENAI_NOTICE}"),
+                    "the current project",
+                )?;
             }
             access.set(&project, allow)?;
             println!(
@@ -106,7 +110,10 @@ pub(super) fn run(args: &[OsString]) -> Result {
                     ..Default::default()
                 }
             };
-            confirm(&label, &disclosure(&settings))?;
+            confirm(
+                &format!("Project {label}\n{}", disclosure(&settings)),
+                "the current project",
+            )?;
             access.configure_egress(&project, &settings)?;
             println!("Egress permissions saved for {label}.");
         }
