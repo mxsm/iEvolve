@@ -6,9 +6,9 @@ This file provides guidance to coding agents when working with code in this repo
 
 iEvolve is a local-first agent harness, the same kind of tool as Claude Code or Codex. It is meant to run tasks with its own execution kernel or hand them to Codex, Claude Code, Pi, or DSH, and to verify the result itself either way.
 
-The project is in the design and MVP planning stage. The READMEs describe intended behavior. There is no kernel, CLI, or memory store in this repository.
+The READMEs describe intended behavior. #42 tracks the execution kernel and terminal interface under `crates/`. #37 tracks the experiments in `spikes/`, outside the Cargo workspace.
 
-The only code is the desktop app in `ievolve-app`. Its first phase builds every page with sample data, tracked in #5 with one issue per step (#6–#14). So far it has the window, its permissions, and a placeholder page (#6). `ievolve-app/README.md` is the setup guide.
+The desktop app in `ievolve-app` uses sample data (#5). `ievolve-app/README.md` is the setup guide.
 
 ## Commands
 
@@ -19,6 +19,9 @@ cargo test --workspace
 cargo test -p ievolve-app only_granted_commands_run   # single test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
+cargo xtask check-deps
+cargo deny check
+cargo run -p ievolve-cli -- --version
 
 npm ci --prefix ievolve-app/ui
 npm --prefix ievolve-app/ui run typecheck
@@ -31,7 +34,8 @@ npm --prefix ievolve-app/ui exec -- tauri build
 
 - The Rust commands do not need the UI to be built first.
 - Start the Tauri CLI with `exec` as shown. `npm run tauri` runs inside `ui/` and cannot find `tauri.conf.json` in the parent folder.
-- CI (`.github/workflows/ci.yml`) runs these checks on Windows and builds the app without the installer.
+- Install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`. Rustup reads the toolchain pin from `rust-toolchain.toml`.
+- CI (`.github/workflows/ci.yml`) runs these checks on Windows and builds the app without the installer. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.
 
 ## Desktop app architecture
 
@@ -63,7 +67,7 @@ A new capability file also has to be listed under `app.security.capabilities` in
 
 ## Conventions
 
-- The desktop app is at the repository root as `ievolve-app`. Other crates will go in `crates/<name>` as package `ievolve-<name>`. The one that assembles them is planned as `runtime`, because `app` would clash with the desktop app's name.
+- The desktop app is at the repository root as `ievolve-app`. Kernel crates go in `crates/<name>` as package `ievolve-<name>`. Only `runtime` reads configuration and assembles implementations. Keep `core` limited to types and interfaces without file or network I/O. Check workspace dependency rules in `xtask/src/main.rs`.
 - Workspace lints deny `unsafe` code, `unwrap()`, and `expect()`, in tests too.
 - Desktop UI text uses bundled Simplified Chinese and English translations in `ievolve-app/ui/src/i18n`. Keep user text, code, paths and raw output unchanged. Code comments, issues, pull requests, and commit messages are in English.
 - `README.md` and `README.zh-CN.md` have the same structure. Change both together.

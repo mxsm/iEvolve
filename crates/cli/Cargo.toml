@@ -1,0 +1,19 @@
+[package]
+name = "ievolve-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "ievolve"
+path = "src/main.rs"
+
+[dependencies]
+ievolve-core.workspace = true
+ievolve-runtime.workspace = true
+
+[lints]
+workspace = true

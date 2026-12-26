@@ -8,7 +8,7 @@ Development is only tested on Windows 11.
 
 Install these first:
 
-- [Rust](https://rustup.rs) 1.95 or later. CI uses 1.99.1.
+- [Rust](https://rustup.rs) 1.96 or later. The workspace pins 1.99.1 for development and CI.
 - Visual Studio Build Tools with the "Desktop development with C++" workload.
 - [Node.js](https://nodejs.org) 24.
 
