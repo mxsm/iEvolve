@@ -115,7 +115,7 @@ async fn interrupted_file_compares_both_versions_and_never_overwrites_a_third() 
         drop(session);
         let mut session = Session::open(&state, &vault, Some(&id))?;
         let mut events = vec![];
-        let result = recover(&root, &files, &mut session, &vault, None, &mut |e| {
+        let result = recover(&root, &files, &mut session, &vault, None, &mut |_, e| {
             events.push(e);
             Ok(())
         })
@@ -132,7 +132,7 @@ async fn interrupted_file_compares_both_versions_and_never_overwrites_a_third() 
                 &mut session,
                 &vault,
                 Some(&Confirm),
-                &mut |_| Ok(()),
+                &mut |_, _| Ok(()),
             )
             .await?;
             assert!(session.undo_target(1).is_err());

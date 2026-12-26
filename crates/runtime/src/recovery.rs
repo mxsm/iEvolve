@@ -30,7 +30,7 @@ fn resolve(
     session: &mut Session,
     vault: &dyn Credentials,
     user: Option<&dyn User>,
-    emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
+    emit: &mut impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError>,
 ) -> Result<(), RunError> {
     let Some(call) = session.pending_command().cloned() else {
         return Ok(());
@@ -80,7 +80,7 @@ fn resolve(
             request: redact(&request, &key),
             effects: vec![],
         };
-        if present(event, user, emit)?.as_deref() != Some("yes") {
+        if present(event, user, &mut |e| emit(session, e))?.as_deref() != Some("yes") {
             return Err(required());
         }
     }
@@ -103,10 +103,13 @@ fn resolve(
         Some(output)=>session.command_finished(&call.call_id,&output)?,
         None=>session.accept_unknown(&call.call_id,&ToolOutput{ok:false,output:"Outcome unknown. The user accepted the current state. The action was not repeated. Do not repeat it.".into()})?
     }
-    emit(AgentEvent::ToolFinished {
-        id: call.call_id,
-        ok,
-    })
+    emit(
+        session,
+        AgentEvent::ToolFinished {
+            id: call.call_id,
+            ok,
+        },
+    )
 }
 
 pub(crate) async fn recover(
@@ -115,7 +118,7 @@ pub(crate) async fn recover(
     session: &mut Session,
     vault: &dyn Credentials,
     user: Option<&dyn User>,
-    emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
+    emit: &mut (impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
     resolve(project, files, session, vault, user, emit)?;
     crate::reads::repeat(project, session, vault, emit).await

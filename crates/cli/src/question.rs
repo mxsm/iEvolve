@@ -1,5 +1,7 @@
 use ievolve_core::{Check, RunError};
-use ievolve_runtime::{CloudAccess, DEFAULT_LIMITS, PermissionMode, SessionOptions};
+use ievolve_runtime::{
+    Action, CloudAccess, DEFAULT_LIMITS, PermissionMode, SessionOptions, Update,
+};
 use std::{
     env,
     error::Error,
@@ -35,13 +37,59 @@ pub(super) fn watch(id: SessionId<'_>) -> Result<(), Box<dyn Error>> {
     Ok(write_requests(io::stdout().lock(), &requests)?)
 }
 
-pub(super) fn undo(id: SessionId<'_>, value: &OsStr) -> Result<(), Box<dyn Error>> {
+fn parse_events(args: &[OsString]) -> Result<(SessionId<'_>, u64), Box<dyn Error>> {
+    let [json, id, after, value] = args else {
+        return Err(super::USAGE.into());
+    };
+    if json != "--json" || after != "--after" {
+        return Err(super::USAGE.into());
+    }
+    Ok((
+        SessionId::parse(id)?,
+        unsigned(value).ok_or("Invalid event sequence")?,
+    ))
+}
+
+enum Output {
+    Event,
+    Numbered,
+}
+
+fn write_update(mut out: impl Write, update: &Update, format: Output) -> Result<(), RunError> {
+    let failed = || RunError {
+        code: "output_failed".into(),
+    };
+    match format {
+        Output::Event => serde_json::to_writer(&mut out, &update.event),
+        Output::Numbered => serde_json::to_writer(&mut out, update),
+    }
+    .map_err(|_| failed())?;
+    out.write_all(b"\n")
+        .and_then(|()| out.flush())
+        .map_err(|_| failed())
+}
+
+pub(super) fn events(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    let (id, after) = parse_events(args)?;
+    let project = env::current_dir()?.canonicalize()?;
+    let updates = CloudAccess::system()?.events(&project, id.0, after)?;
+    let mut out = io::stdout().lock();
+    for update in updates {
+        write_update(&mut out, &update, Output::Numbered)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn undo(id: SessionId<'_>, value: &OsStr) -> Result<(), Box<dyn Error>> {
     let message = value
         .to_str()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|v| *v > 0)
         .ok_or("Invalid message number")?;
-    CloudAccess::system()?.undo(&env::current_dir()?.canonicalize()?, id.0, message)?;
+    let project = env::current_dir()?.canonicalize()?;
+    CloudAccess::system()?
+        .act(&project, Action::Undo { id: id.0, message }, |_| Ok(()))
+        .await?;
     println!("Restored the project and conversation to before message {message}.");
     Ok(())
 }
@@ -69,12 +117,16 @@ fn micros(text: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
-fn count(value: Option<&OsString>) -> Option<u64> {
-    let text = value?.to_str()?;
+fn unsigned(value: &OsStr) -> Option<u64> {
+    let text = value.to_str()?;
     if !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    text.parse().ok().filter(|n| *n > 0)
+    text.parse().ok()
+}
+
+fn count(value: Option<&OsString>) -> Option<u64> {
+    unsigned(value?).filter(|n| *n > 0)
 }
 
 fn check_field(value: &str, limit: usize) -> bool {
@@ -235,15 +287,8 @@ pub(super) async fn run(
         return Err("Use a new recording path outside the example project.".into());
     }
     let result = CloudAccess::system()?
-        .run(&project, goal, options, |event| {
-            let mut out = io::stdout().lock();
-            let write = || RunError {
-                code: "output_failed".into(),
-            };
-            serde_json::to_writer(&mut out, &event).map_err(|_| write())?;
-            out.write_all(b"\n")
-                .and_then(|()| out.flush())
-                .map_err(|_| write())
+        .act(&project, Action::Run { goal, options }, |update| {
+            write_update(io::stdout().lock(), &update, Output::Event)
         })
         .await;
     if let Err(err) = &result
@@ -257,6 +302,58 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_require_a_session_and_an_unsigned_exclusive_cursor() -> Result<(), Box<dyn Error>> {
+        let id = "0123456789abcdef0123456789abcdef";
+        for (arg, expected) in [("0", 0), ("42", 42), ("18446744073709551615", u64::MAX)] {
+            let args = ["--json", id, "--after", arg].map(OsString::from);
+            let (session, after) = parse_events(&args)?;
+            assert_eq!((session.0, after), (id, expected));
+        }
+        for bad in ["", "-1", "+1", "1.5", "4e2", " 2", "18446744073709551616"] {
+            let args = ["--json", id, "--after", bad].map(OsString::from);
+            assert!(parse_events(&args).is_err(), "{bad}");
+        }
+        for malformed in [
+            &["--json", id][..],
+            &["--json", id, "--after"],
+            &["--json", id, "--after", "0", "1"],
+            &["--json", id, "--after", "0", "--after", "1"],
+            &[id, "--after", "0"],
+            &["--json", "../session", "--after", "0"],
+            &["--json", id, "--before", "1"],
+            &["--json", "--after", "2", id],
+        ] {
+            let args = malformed.iter().map(OsString::from).collect::<Vec<_>>();
+            assert!(parse_events(&args).is_err(), "{malformed:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_event_snapshots_wrap_each_json_line_with_its_sequence() -> Result<(), RunError> {
+        use ievolve_core::AgentEvent;
+        let mut plain = Vec::new();
+        let mut numbered = Vec::new();
+        for update in [
+            Update {
+                sequence: 3,
+                event: AgentEvent::Text("a\nb".into()),
+            },
+            Update {
+                sequence: 4,
+                event: AgentEvent::Discarded,
+            },
+        ] {
+            write_update(&mut plain, &update, Output::Event)?;
+            write_update(&mut numbered, &update, Output::Numbered)?;
+        }
+        assert_eq!(plain, b"{\"Text\":\"a\\nb\"}\n\"Discarded\"\n");
+        assert_eq!(numbered, b"{\"sequence\":3,\"event\":{\"Text\":\"a\\nb\"}}\n{\"sequence\":4,\"event\":\"Discarded\"}\n");
+        Ok(())
+    }
+
     #[test]
     fn limits_and_check_changes_apply_to_run_and_resume() -> Result<(), Box<dyn Error>> {
         for id in [None, Some("session")] {

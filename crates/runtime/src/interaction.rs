@@ -69,7 +69,7 @@ pub(crate) fn present(
 pub(crate) fn begin(
     session: &mut Session,
     options: &SessionOptions<'_>,
-    emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
+    emit: &mut impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError>,
 ) -> Result<bool, RunError> {
     if options.approve_plan {
         if options.plan || options.mode == PermissionMode::ReadOnly {
@@ -83,7 +83,9 @@ pub(crate) fn begin(
             request: format!("Start work on this plan?\n{plan}"),
             effects: vec![],
         };
-        if present(prompt, options.user, emit)?.as_deref() != Some("yes") {
+        if present(prompt, options.user, &mut |event| emit(session, event))?.as_deref()
+            != Some("yes")
+        {
             return Err(error("plan_not_approved"));
         }
         session.approve_plan(&plan)?;

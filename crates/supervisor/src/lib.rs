@@ -10,7 +10,8 @@ pub use recovery::FileState;
 use std::{collections::HashSet, path::Path};
 
 use ievolve_core::{
-    Check, CheckResult, Effect, Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput,
+    AgentEvent, Check, CheckResult, Effect, Item, ItemKind, ModelRequest, RunError, ToolCall,
+    ToolOutput,
 };
 use ievolve_store::{Controller, Store, StoreError, credentials::Credentials};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Record {
+    Event {
+        sequence: u64,
+        event: AgentEvent,
+    },
     Sent {
         request: ModelRequest,
         body: String,
@@ -79,6 +84,11 @@ enum Record {
     },
 }
 
+enum Observation {
+    Body(String),
+    Event(u64, AgentEvent),
+}
+
 #[derive(Clone, Default)]
 enum Plan {
     #[default]
@@ -104,6 +114,7 @@ pub struct Session {
 
 #[derive(Default)]
 struct History {
+    last_event: u64,
     request: Option<ModelRequest>,
     awaiting_reply: bool,
     call_ids: HashSet<String>,
@@ -137,6 +148,10 @@ fn storage_error(error: StoreError) -> RunError {
 }
 
 impl History {
+    fn next_sequence(&self) -> Result<u64, RunError> {
+        self.last_event.checked_add(1).ok_or_else(failed)
+    }
+
     fn require_checked(&self) -> Result<(), RunError> {
         if self.pending.is_some() || !self.reads.is_empty() {
             return Err(RunError {
@@ -146,12 +161,12 @@ impl History {
         Ok(())
     }
 
-    fn load(records: &[Vec<u8>], mut observe: impl FnMut(String)) -> Result<Self, RunError> {
+    fn load(records: &[Vec<u8>], mut observe: impl FnMut(Observation)) -> Result<Self, RunError> {
         let mut state = Self::default();
         for bytes in records {
             let record = serde_json::from_slice(bytes).map_err(|_| failed())?;
-            if let Some(body) = state.apply(record, None)? {
-                observe(body);
+            if let Some(item) = state.apply(record, None)? {
+                observe(item);
             }
         }
         Ok(state)
@@ -160,7 +175,8 @@ impl History {
     fn validate(&self, record: &Record) -> Result<(), RunError> {
         if !matches!(
             record,
-            Record::CommandFinished { .. }
+            Record::Event { .. }
+                | Record::CommandFinished { .. }
                 | Record::CommandUncertain { .. }
                 | Record::ReadStarted { .. }
                 | Record::ReadFinished { .. }
@@ -172,6 +188,7 @@ impl History {
             self.require_checked()?;
         }
         match record {
+            Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
             Record::CheckRecorded { result } if !self.checks.required.contains(&result.check) => {
                 Err(failed())
             }
@@ -213,7 +230,7 @@ impl History {
         &mut self,
         mut record: Record,
         writer: Option<&mut Controller>,
-    ) -> Result<Option<String>, RunError> {
+    ) -> Result<Option<Observation>, RunError> {
         self.validate(&record)?;
         let mut next_checks = None;
         let extend = match &mut record {
@@ -250,6 +267,10 @@ impl History {
             writer.append(&bytes).map_err(storage_error)?;
         }
         match record {
+            Record::Event { sequence, event } => {
+                self.last_event = sequence;
+                return Ok(Some(Observation::Event(sequence, event)));
+            }
             Record::ChecksUpdated { .. } => self.checks = next_checks.ok_or_else(failed)?,
             Record::CheckRecorded { .. } => {}
             Record::Refused { effects } => self.refusals.extend(effects),
@@ -267,7 +288,7 @@ impl History {
                 self.unreported.clear();
                 self.request = Some(request);
                 self.awaiting_reply = true;
-                return Ok(Some(body));
+                return Ok(Some(Observation::Body(body)));
             }
             Record::Completed { items } => {
                 if extend {
@@ -347,6 +368,42 @@ impl Session {
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Persist a sanitized event before publishing it. Sequence numbers start
+    /// at one and remain part of the session's audit history after undo.
+    pub fn record_event(&mut self, event: &AgentEvent) -> Result<u64, RunError> {
+        let sequence = self.history.next_sequence()?;
+        self.append(Record::Event {
+            sequence,
+            event: event.clone(),
+        })?;
+        Ok(sequence)
+    }
+
+    /// Read authenticated events strictly after the last delivered sequence.
+    /// Zero starts at the beginning. A watcher never takes the controller lock.
+    pub fn events(
+        root: &Path,
+        vault: &dyn Credentials,
+        id: &str,
+        after: u64,
+    ) -> Result<Vec<(u64, AgentEvent)>, RunError> {
+        let records = Store::observe(root, vault, id).map_err(storage_error)?;
+        let mut events = Vec::new();
+        let history = History::load(&records, |item| {
+            if let Observation::Event(sequence, event) = item
+                && sequence > after
+            {
+                events.push((sequence, event));
+            }
+        })?;
+        if after > history.last_event {
+            return Err(RunError {
+                code: "invalid_cursor".into(),
+            });
+        }
+        Ok(events)
     }
 
     fn append(&mut self, record: Record) -> Result<(), RunError> {
@@ -442,7 +499,11 @@ impl Session {
     ) -> Result<Vec<Vec<u8>>, RunError> {
         let records = Store::observe(root, vault, id).map_err(storage_error)?;
         let mut bodies = Vec::new();
-        History::load(&records, |body| bodies.push(body.into_bytes()))?;
+        History::load(&records, |item| {
+            if let Observation::Body(body) = item {
+                bodies.push(body.into_bytes());
+            }
+        })?;
         Ok(bodies)
     }
 }

@@ -17,6 +17,7 @@ const USAGE: &str = "Usage: ievolve --version
        ievolve run --json [options] [--plan] <goal>
        ievolve resume --json <session-id> [options] [--plan | --approve-plan] <follow-up>
        ievolve watch --json <session-id>
+       ievolve events --json <session-id> --after <sequence>
        ievolve undo <session-id> <message-number>
 Options for run and resume
        [--mode read-only|ask|auto | --sandbox] [--deny-write <relative-path>]
@@ -66,8 +67,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, json, id] if cmd == "watch" && json == "--json" => {
             question::watch(question::SessionId::parse(id)?)?
         }
+        [cmd, rest @ ..] if cmd == "events" => question::events(rest)?,
         [cmd, id, message] if cmd == "undo" => {
-            question::undo(question::SessionId::parse(id)?, message)?
+            question::undo(question::SessionId::parse(id)?, message).await?
         }
         [version] if version == "--version" => println!("ievolve {}", env!("CARGO_PKG_VERSION")),
         [auth, name, flag, path] if auth == "auth" && name == "openai" && flag == "--from-file" => {

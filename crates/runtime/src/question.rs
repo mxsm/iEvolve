@@ -82,6 +82,17 @@ impl CloudAccess {
         options: SessionOptions<'_>,
         mut emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
     ) -> Result<(), RunError> {
+        self.run_numbered(project, goal, options, |u| emit(u.event))
+            .await
+    }
+
+    pub(crate) async fn run_numbered(
+        &self,
+        project: &Path,
+        goal: &str,
+        options: SessionOptions<'_>,
+        mut send: impl FnMut(crate::Update) -> Result<(), RunError> + Send,
+    ) -> Result<(), RunError> {
         let SessionOptions {
             id,
             limits,
@@ -112,33 +123,34 @@ impl CloudAccess {
         })
         .await
         .map_err(|_| error("session_failed"))??;
-        emit(AgentEvent::Session {
-            id: session.id().into(),
-        })?;
+        let key = self
+            .credentials
+            .get(crate::access::NAME)
+            .map_err(|_| error("credential_unavailable"))?;
+        let mut feed = crate::interface::Feed::new(key.clone());
+        let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
+        let id = session.id().into();
+        early(&mut session, AgentEvent::Session { id })?;
         crate::recovery::recover(
             &project,
             &files,
             &mut session,
             &*self.credentials,
             options.user,
-            &mut emit,
+            &mut early,
         )
         .await?;
         let history = session.history()?;
         let recovery = crate::recovery::guidance(&session);
-        let plan = crate::interaction::begin(&mut session, &options, &mut emit)?;
+        let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
         let message = files.start(&mut session, &options.writes)?;
-        emit(AgentEvent::Checkpoint { message })?;
+        early(&mut session, AgentEvent::Checkpoint { message })?;
         let required = if !options.checks.is_empty()
             || !options.remove_checks.is_empty()
             || matches!(options.writes, crate::Writes::Project { .. })
         {
-            let key = self
-                .credentials
-                .get(crate::access::NAME)
-                .map_err(|_| error("credential_unavailable"))?;
             let checks = crate::verification::prepare(&mut session, &project, &options, &key)?;
-            emit(AgentEvent::Acceptance(checks.clone()))?;
+            early(&mut session, AgentEvent::Acceptance(checks.clone()))?;
             checks
         } else {
             vec![]
@@ -217,8 +229,19 @@ impl CloudAccess {
                 .map_err(|_| error("meter_unavailable"))
         };
         let mut proposal = crate::interaction::Proposal::default();
+        let mut emit = |event| {
+            let update = {
+                let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
+                feed.record(&mut session, event)?
+            };
+            send(update)
+        };
         let result = {
-            let output = Mutex::new(|event: AgentEvent| {
+            let mut batch = crate::stream::Batch::new();
+            let output = Mutex::new(|event: Option<AgentEvent>| {
+                let Some(event) = event else {
+                    return batch.flush(&mut emit);
+                };
                 if matches!(event, AgentEvent::ToolStarted { .. }) {
                     verification.remaining()?;
                 }
@@ -226,15 +249,17 @@ impl CloudAccess {
                     proposal.observe(&event);
                 }
                 if matches!(event, AgentEvent::Usage { .. }) {
+                    batch.flush(&mut emit)?;
                     for receipt in receipts()? {
                         emit(receipt)?;
                     }
                     Ok(())
                 } else {
-                    emit(event)
+                    batch.push(event, &mut emit)
                 }
             });
-            let publish = |event| output.lock().map_err(|_| error("output_failed"))?(event);
+            let output_event = |event| output.lock().map_err(|_| error("output_failed"))?(event);
+            let publish = |event| output_event(Some(event));
             let mut forward = publish;
             let work = async {
                 use ievolve_core::Verdict;
@@ -308,9 +333,13 @@ impl CloudAccess {
                 result
             };
             tokio::pin!(work);
+            let mut timer = tokio::time::interval(crate::stream::INTERVAL);
+            timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            timer.reset();
             loop {
                 tokio::select! {
-                    result=&mut work=>break result,
+                    result=&mut work=>break output_event(None).and(result),
+                    _=timer.tick()=>if let Err(e)=output_event(None) {break Err(e)},
                     Some(prompt)=inbox.recv()=>{
                         let answer=crate::interaction::present(prompt.event,options.user,&mut forward);
                         match answer{

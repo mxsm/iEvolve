@@ -12,6 +12,7 @@ use std::{
 
 pub(crate) const NAME: &str = "openai";
 
+#[derive(Clone)]
 pub struct CloudAccess {
     pub(crate) consent: Arc<ConsentStore>,
     pub(crate) credentials: Arc<dyn Credentials>,

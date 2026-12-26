@@ -108,7 +108,7 @@ pub(crate) async fn repeat(
     project: &Path,
     session: &mut Session,
     vault: &dyn Credentials,
-    emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
+    emit: &mut (impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
     let pending = session.pending_reads();
     if pending.is_empty() {
@@ -124,17 +124,23 @@ pub(crate) async fn repeat(
             .ok_or_else(|| failed(()))?;
         let effects = effects(tool.as_ref(), &call)?;
         let secret = key(vault, &call)?;
-        emit(AgentEvent::ToolStarted {
-            id: call.call_id.clone(),
-            name: call.name.clone(),
-            effects,
-        })?;
+        emit(
+            session,
+            AgentEvent::ToolStarted {
+                id: call.call_id.clone(),
+                name: call.name.clone(),
+                effects,
+            },
+        )?;
         let result = read(tool.as_ref(), &call, &secret).await?;
         session.read_finished(&call.call_id, &result)?;
-        emit(AgentEvent::ToolFinished {
-            id: call.call_id,
-            ok: result.ok,
-        })?;
+        emit(
+            session,
+            AgentEvent::ToolFinished {
+                id: call.call_id,
+                ok: result.ok,
+            },
+        )?;
     }
     Ok(())
 }
@@ -275,7 +281,7 @@ mod tests {
         drop(session);
         for fail_on_start in [true, false] {
             let mut session = Session::open(state.path(), &vault, Some(&id))?;
-            let attempt = repeat(work.path(), &mut session, &vault, &mut |event| {
+            let attempt = repeat(work.path(), &mut session, &vault, &mut |_, event| {
                 if matches!(event, AgentEvent::ToolStarted { .. }) == fail_on_start {
                     return Err(RunError {
                         code: "output_failed".into(),
@@ -309,7 +315,7 @@ mod tests {
         let mut events = vec![];
         for _ in 0..2 {
             let mut session = Session::open(state.path(), &vault, Some(&id))?;
-            repeat(work.path(), &mut session, &vault, &mut |event| {
+            repeat(work.path(), &mut session, &vault, &mut |_, event| {
                 events.push(event);
                 Ok(())
             })
