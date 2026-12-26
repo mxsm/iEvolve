@@ -24,6 +24,7 @@ ievolve-authz = { path = "crates/authz" }
 ievolve-core = { path = "crates/core" }
 ievolve-kernel = { path = "crates/kernel" }
 ievolve-model = { path = "crates/model" }
+ievolve-netproxy = { path = "crates/netproxy" }
 ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-sandbox = { path = "crates/sandbox" }
@@ -35,6 +36,12 @@ ievolve-tui = { path = "crates/tui" }
 ievolve-workspace = { path = "crates/workspace" }
 futures-executor = "0.3.34"
 httpdate = "1.0.4"
+http-body-util = "0.1.5"
+hyper = "1.13.1"
+hyper-util = "0.1.22"
+hyper-tls = "0.6.0"
+tokio-native-tls = "0.3.1"
+tower-service = "0.3.3"
 keyring = "4.2.0"
 nix = { version = "0.31.3", features = ["term", "process", "signal", "fs"] }
 portable-pty = "0.9.0"

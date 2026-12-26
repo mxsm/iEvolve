@@ -2080,6 +2080,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ievolve-netproxy"
+version = "0.1.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-tls",
+ "hyper-util",
+ "tokio",
+ "tokio-native-tls",
+ "tower-service",
+]
+
+[[package]]
 name = "ievolve-process"
 version = "0.1.0"
 dependencies = [

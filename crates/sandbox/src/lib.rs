@@ -1,8 +1,9 @@
 //! Each command gets a fresh Bubblewrap namespace and private project snapshot.
+mod proxy;
 mod snapshot;
 mod writable;
 
-pub use writable::{run_bounded, run_cancellable, run_writable};
+pub use writable::{run_bounded, run_cancellable, run_proxied, run_writable};
 
 use ievolve_process::{Outcome, Process, ProcessSpec};
 use std::{
@@ -13,7 +14,13 @@ use std::{
 };
 
 const START: &[u8] = b"IEVOLVE-START\n";
-const HOST: &str = concat!(include_str!("writable.py"), "\n", include_str!("host.py"));
+const HOST: &str = concat!(
+    include_str!("proxy.py"),
+    "\n",
+    include_str!("writable.py"),
+    "\n",
+    include_str!("host.py")
+);
 const MAX_OUTPUT: usize = 64 * 1024;
 const TRUNCATED: &str = "\n[truncated]\n";
 const POLL: Duration = Duration::from_millis(10);

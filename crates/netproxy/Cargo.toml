@@ -1,0 +1,20 @@
+[package]
+name = "ievolve-netproxy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["client-legacy", "client-proxy", "client-proxy-system", "tokio"] }
+hyper-tls.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+tokio-native-tls.workspace = true
+tower-service.workspace = true
+
+[lints]
+workspace = true
