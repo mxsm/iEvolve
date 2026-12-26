@@ -31,7 +31,15 @@ impl CloudAccess {
             .consent
             .state_root(project, true)
             .map_err(|_| unavailable())?;
-        Store::wait_in(&root, &*self.credentials).map_err(|_| unavailable())
+        let store = Store::wait_in(&root, &*self.credentials).map_err(|_| unavailable())?;
+        let share = self
+            .consent
+            .memory_allowed(project)
+            .map_err(|_| unavailable())?;
+        if store.sharing_enabled().map_err(|_| unavailable())? != share {
+            store.allow_new_memory(share).map_err(|_| unavailable())?;
+        }
+        Ok(store)
     }
 
     pub fn set_collection(&self, project: &Path, enabled: bool) -> Result<(), RunError> {

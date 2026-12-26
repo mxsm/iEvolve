@@ -81,6 +81,8 @@ pub enum ConsentError {
 #[serde(deny_unknown_fields)]
 struct Record {
     project: String,
+    #[serde(default)]
+    memory: bool,
     openai: bool,
     level: Level,
     domains: BTreeSet<String>,
@@ -102,14 +104,19 @@ impl From<io::Error> for ConsentError {
 }
 
 impl ConsentStore {
+    /// Historical OpenAI grants never mentioned memory.
+    pub fn memory_allowed(&self, project: &Path) -> Result<bool, ConsentError> {
+        let (file, id) = self.location(project, false)?;
+        Ok(read(&file, &id)?.1)
+    }
     pub fn settings(&self, project: &Path) -> Result<Settings, ConsentError> {
         let (file, id) = self.location(project, false)?;
-        read(&file, &id)
+        Ok(read(&file, &id)?.0)
     }
 
     pub fn configure(&self, project: &Path, settings: &Settings) -> Result<(), ConsentError> {
         settings.validate()?;
-        self.update(project, |current| {
+        self.update(project, true, |current| {
             current.clone_from(settings);
             Ok(())
         })
@@ -117,7 +124,7 @@ impl ConsentStore {
 
     /// A first-use approval cannot promote a project after a concurrent downgrade.
     pub fn approve_domain(&self, project: &Path, domain: &str) -> Result<(), ConsentError> {
-        self.update(project, |current| {
+        self.update(project, false, |current| {
             if current.level != Level::Unrestricted {
                 return Err(ConsentError::Invalid);
             }
@@ -127,7 +134,7 @@ impl ConsentStore {
     }
 
     pub fn approve_openai(&self, project: &Path) -> Result<(), ConsentError> {
-        self.update(project, |current| {
+        self.update(project, true, |current| {
             if current.level != Level::Unrestricted {
                 return Err(ConsentError::Invalid);
             }
@@ -191,7 +198,7 @@ impl ConsentStore {
     }
 
     pub fn set(&self, project: &Path, allow: bool) -> Result<(), ConsentError> {
-        self.update(project, |current| {
+        self.update(project, true, |current| {
             current.openai = allow;
             if allow && current.level == Level::Local {
                 current.level = Level::Selected;
@@ -205,6 +212,7 @@ impl ConsentStore {
     fn update(
         &self,
         project: &Path,
+        provider_notice: bool,
         change: impl FnOnce(&mut Settings) -> Result<(), ConsentError>,
     ) -> Result<(), ConsentError> {
         let (file, id) = self.location(project, true)?;
@@ -213,11 +221,12 @@ impl ConsentStore {
         let lock = checked_file(&self.home.join(format!("{id}.policy.lock")), true)?
             .ok_or(ConsentError::Access)?;
         lock.lock()?;
-        let mut current = read(&file, &id)?;
+        let (mut current, previous) = read(&file, &id)?;
         change(&mut current)?;
         current.validate()?;
         let record = Record {
             project: id,
+            memory: current.openai && (previous || provider_notice),
             level: current.level,
             openai: current.openai,
             domains: current.domains,
@@ -309,9 +318,9 @@ fn create_directory(path: &Path) -> io::Result<()> {
     }
 }
 
-fn read(path: &Path, id: &str) -> Result<Settings, ConsentError> {
+fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
     let Some(input) = checked_file(path, false)? else {
-        return Ok(Settings::default());
+        return Ok((Settings::default(), false));
     };
     let mut bytes = Vec::new();
     input.take(MAX_SETTINGS + 1).read_to_end(&mut bytes)?;
@@ -326,6 +335,7 @@ fn read(path: &Path, id: &str) -> Result<Settings, ConsentError> {
             let old: Legacy = serde_json::from_slice(&bytes).map_err(|_| ConsentError::Invalid)?;
             Record {
                 project: old.project,
+                memory: false,
                 openai: old.openai,
                 level: if old.openai {
                     Level::Selected
@@ -345,7 +355,7 @@ fn read(path: &Path, id: &str) -> Result<Settings, ConsentError> {
         domains: record.domains,
     };
     settings.validate()?;
-    Ok(settings)
+    Ok((settings, record.openai && record.memory))
 }
 
 /// Validate the opened file before reading, locking or writing through it.
@@ -488,6 +498,28 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn old_openai_grants_and_domain_approvals_do_not_enable_memory() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let p = tmp.path().join("repo");
+        fs::create_dir(&p)?;
+        let store = ConsentStore::new(tmp.path().join("state"));
+        let (file, id) = store.location(&p, true)?;
+        fs::write(
+            file,
+            serde_json::json!({"project":id,"openai":true,"level":"Unrestricted","domains":[]})
+                .to_string(),
+        )?;
+        assert!(store.allowed(&p)?);
+        assert!(!store.memory_allowed(&p)?);
+        store.approve_domain(&p, "example.com")?;
+        assert!(!store.memory_allowed(&p)?);
+        store.set(&p, true)?;
+        assert!(store.memory_allowed(&p)?);
+        store.set(&p, false)?;
+        assert!(!store.memory_allowed(&p)?);
+        Ok(())
+    }
     #[test]
     fn grants_are_local_to_a_project_and_survive_reopening() -> Result<()> {
         let temp = tempfile::tempdir()?;

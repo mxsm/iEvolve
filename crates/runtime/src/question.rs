@@ -155,6 +155,21 @@ impl CloudAccess {
             session.select_model(&selection.model, &selection.effort)?;
         }
 
+        if !selection.local() && options.user.is_some_and(crate::User::interactive) {
+            let count = self.older_memories(&project)?;
+            if count > 0 {
+                let event = AgentEvent::ApprovalRequested {
+                    request: format!(
+                        "Also share {count} older memory entries with OpenAI? Declining keeps them local. Entries marked local-only stay local."
+                    ),
+                    effects: vec![],
+                };
+                let reply = crate::interaction::present(event, options.user, &mut |e| {
+                    send(first.record(&mut session, e)?)
+                })?;
+                self.decide_older(&project, reply.as_deref() == Some("yes"))?;
+            }
+        }
         let redaction = self.redaction(&selection);
         let key = redaction
             .get(crate::access::NAME)

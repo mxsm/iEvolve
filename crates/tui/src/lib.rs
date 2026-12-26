@@ -58,6 +58,7 @@ struct App {
     input: Editor,
     prompt: Option<Prompt>,
     queue: VecDeque<Submission>,
+    deletion: Option<ievolve_runtime::Deletion>,
     scroll: usize,
 }
 
@@ -72,6 +73,7 @@ impl App {
             input: Default::default(),
             prompt: None,
             queue: Default::default(),
+            deletion: None,
             scroll: 0,
         };
         if let Some(id) = app.options.id.as_deref() {
@@ -174,12 +176,41 @@ impl App {
         });
     }
 
+    fn memory(&mut self, command: &str) -> Result<(), String> {
+        let p = &self.options.project;
+        let preview = self.deletion.take();
+        let view = if let Some(id) = command.strip_prefix("/memory confirm-delete ") {
+            let plan = preview
+                .filter(|d| d.target.to_string() == id)
+                .ok_or("preview_required")?;
+            self.client.forget_memory(p, &plan)
+        } else {
+            self.client.memory_command(p, command)
+        }
+        .map_err(|e| e.code)?;
+        if view.lines.is_empty() {
+            self.chat.push("Memory  No entries.".into());
+        }
+        for line in view.lines {
+            self.chat.push(format!("Memory  {line}"));
+        }
+        if let Some(plan) = view.deletion {
+            self.chat.push(format!("Memory  Review all entries, evidence and sessions above. To erase them, type /memory confirm-delete {} now.",plan.target));
+            self.deletion = Some(plan);
+        }
+        Ok(())
+    }
+
     fn handle(&mut self, intent: Intent) -> Result<(), String> {
+        if !matches!(intent, Intent::Memory(_) | Intent::None | Intent::Scroll(_)) {
+            self.deletion = None;
+        }
         let (intent, pasted) = match intent {
             Intent::Outside(inner) => (*inner, true),
             other => (other, false),
         };
         match intent {
+            Intent::Memory(command)=>self.memory(&command)?,
             Intent::Outside(_) => return Err("invalid_submission".into()),
             Intent::Models => {
                 self.chat
@@ -270,7 +301,7 @@ impl App {
             }
             Intent::Invalid => self
                 .chat
-                .push("Use /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
+                .push("Use /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
         }
         self.scroll = 0;
         Ok(())

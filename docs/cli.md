@@ -28,6 +28,28 @@ Evidence includes original goals, requirements, corrections, denied requests and
 
 The store masks the configured provider key and recognized token patterns before indexing or saving. Detection can miss other secrets. Original excerpts up to 4,000 characters and search terms are readable in private project storage outside the repository. Longer originals use encrypted files. The next store opening removes evidence at least 30 days old unless a memory still depends on it.
 
+## Manage project memory
+
+Use the commands below while the interactive terminal is idle. Only a controller can change memory. A pasted slash command cannot change it. In a shell, use `ievolve remember "text"` or `ievolve memory ...` from the project root. Quote the whole entry when it contains spaces or pipes.
+
+```text
+/remember Protocol | clients | legacy,readV1,src/message | Keep old readers working
+/memory
+/memory show 1
+/memory source 1
+/memory correct 1 Keep old readers and writers working
+/memory pin 2
+/memory local 2
+```
+
+The fields are topic, scope, comma-separated cues and a single requirement of up to 500 characters. A plain sentence goes under General for the whole project, with its first word as a cue. Use a distinct first cue for each rule within the same topic and scope. Different wording for the same rule puts both entries on hold until you choose one with `/memory confirm ID`. A correction creates a replacement and preserves history. `/memory unpin ID` clears a pin.
+
+Use `/memory candidate EVIDENCE_ID TEXT` to link a proposal to evidence. Inspect its original source before confirming it. Unconfirmed entries stay out of automatic recall. `/memory off` and `/memory on` control recall independently of evidence collection. Use `/memory status` for the settings and `/memory used SESSION` for run and entry numbers.
+
+New entries follow explicit project permission to send memory to OpenAI. Grants from versions that did not mention memory do not cover it. Re-run `ievolve egress allow openai` to review the scope. Older entries require a separate yes. Declining keeps them local. An entry marked with `/memory local ID` stays local even after approval. Revoking the project grant stops future sends.
+
+Use `ievolve memory export` for JSON Lines including candidates and historical versions. Keep exports private. `/memory delete ID` previews linked versions, evidence and whole sessions that will be permanently erased. Review the scope, then type `/memory confirm-delete ID` to proceed. The shell asks for an interactive confirmation. Close controllers that still own any affected sessions first. If the scope changes, preview it again. The report lists what was removed and what remains outside the application's control, including exports, provider copies and committed files.
+
 ## Control project connections
 
 Run these commands at the project root. The runtime keeps the settings and connection history in user storage outside the project. Repository files, environment settings inside a command and model output cannot grant access. A new project starts at **local only**. An existing OpenAI grant is read as **selected** with just that provider.
@@ -92,6 +114,8 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
+| `/remember TEXT` | Confirm a project requirement. |
+| `/memory` | List project entries, their sources, status, sharing and history. |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
