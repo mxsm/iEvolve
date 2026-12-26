@@ -1,3 +1,5 @@
+mod live;
+
 use std::{collections::BTreeSet, env, error::Error, process::Command};
 
 use serde::Deserialize;
@@ -20,8 +22,15 @@ struct Dependency {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    if !env::args().skip(1).eq(["check-deps"]) {
-        return Err("usage: cargo xtask check-deps".into());
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [cmd] if cmd == "check-deps" => {}
+        [cmd, rest @ ..] if cmd == "live" => return live::run(rest),
+        _ => {
+            return Err(
+                "usage: cargo xtask check-deps | live --max-usd <amount> [--record <path>]".into(),
+            );
+        }
     }
 
     // --no-deps lists workspace members and their declared dependencies,

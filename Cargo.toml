@@ -19,11 +19,13 @@ hex = "0.4.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 ievolve-authz = { path = "crates/authz" }
 ievolve-core = { path = "crates/core" }
+ievolve-kernel = { path = "crates/kernel" }
 ievolve-model = { path = "crates/model" }
 ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-store = { path = "crates/store" }
 ievolve-testkit = { path = "crates/testkit" }
+ievolve-tools = { path = "crates/tools" }
 ievolve-workspace = { path = "crates/workspace" }
 futures-executor = "0.3.34"
 httpdate = "1.0.4"
@@ -41,6 +43,7 @@ serde_json = { version = "1.0.157", features = ["raw_value"] }
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 thiserror = "2.0.24"
+time = "0.3.55"
 tokio = { version = "1.55.0", features = ["time", "sync", "rt", "macros"] }
 wiremock = "0.6.5"
 winapi-util = "0.1.11"

@@ -1938,6 +1938,7 @@ version = "0.1.0"
 dependencies = [
  "ievolve-core",
  "ievolve-runtime",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
@@ -1949,6 +1950,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "ievolve-kernel"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+ "ievolve-testkit",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1983,12 +1995,15 @@ name = "ievolve-runtime"
 version = "0.1.0"
 dependencies = [
  "ievolve-core",
+ "ievolve-kernel",
  "ievolve-model",
  "ievolve-store",
+ "ievolve-tools",
  "secrecy",
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+ "time",
  "tokio",
  "wiremock",
 ]
@@ -2019,6 +2034,21 @@ dependencies = [
  "futures-executor",
  "ievolve-core",
  "serde_json",
+]
+
+[[package]]
+name = "ievolve-tools"
+version = "0.1.0"
+dependencies = [
+ "futures-executor",
+ "ievolve-core",
+ "ignore",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "winapi-util",
 ]
 
 [[package]]
