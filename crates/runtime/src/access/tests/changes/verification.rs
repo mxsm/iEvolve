@@ -195,6 +195,12 @@ async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files()
 async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Result {
     for (checks, turns, expected) in [
         (vec![check("Tests", "exit 7")], 2, Verdict::Failed),
+        // A missing program ends the run without paying for a repair.
+        (
+            vec![check("Tests", "missing-tool test")],
+            3,
+            Verdict::NotVerified,
+        ),
         (vec![], 3, Verdict::NotVerified),
         (vec![check("Tests", "true")], 2, Verdict::NotVerified),
     ] {
@@ -253,6 +259,13 @@ async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Re
             matches!(events.last(),Some(AgentEvent::Summary{verdict,..}) if verdict==&expected),
             "{events:?}"
         );
+        if let Some(result) = events.iter().find_map(|e| match e {
+            AgentEvent::Checked(c) if c.check.command.starts_with("missing") => Some(c),
+            _ => None,
+        }) {
+            assert_eq!(result.verdict, Verdict::NotVerified);
+            assert!(result.output.contains("could not start a program"));
+        }
         assert_eq!(fs::read(root.join("code"))?, b"kept");
         assert!(!root.join("extra").exists());
     }
