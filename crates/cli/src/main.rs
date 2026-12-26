@@ -9,7 +9,9 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "Usage: ievolve --version
+const USAGE: &str = "Usage: ievolve
+       ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>]
+       ievolve --version
        ievolve auth openai --from-file <path>
        ievolve egress allow openai
        ievolve egress revoke openai
@@ -52,6 +54,8 @@ Withdraw permission with 'ievolve egress revoke openai'."
 async fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [] => question::tui(&[])?,
+        [cmd, rest @ ..] if cmd == "tui" => question::tui(rest)?,
         [cmd, check] if cmd == "sandbox" && check == "check" => {
             ievolve_runtime::self_check()?;
             println!(

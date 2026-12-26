@@ -27,9 +27,24 @@ fn question<'a>(id: Option<&'a str>, goal: &'a str) -> Action<'a> {
 
 #[tokio::test]
 async fn replay_example_to_the_controller_and_a_separate_reader() -> Result {
+    replay_cart("interface","Read cart.js exactly once. Reply with only the literal JavaScript expression multiplied in the reducer, including the multiplication operator. Do not run commands.",PermissionMode::ReadOnly,"item.cents * item.quantity").await
+}
+
+#[tokio::test]
+async fn replay_a_real_terminal_question() -> Result {
+    replay_cart(
+        "terminal",
+        "Use read once on cart.js. Reply with only the exported function name.",
+        PermissionMode::Ask,
+        "totalCents",
+    )
+    .await
+}
+
+async fn replay_cart(name: &str, goal: &str, mode: PermissionMode, expected: &str) -> Result {
     use ievolve_model::{Recording, openai::response_body};
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
-    let recording = Recording::load(&base.join("replays/interface.json"))?;
+    let recording = Recording::load(&base.join(format!("replays/{name}.json")))?;
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("cart");
     fs::create_dir(&root)?;
@@ -62,9 +77,15 @@ async fn replay_example_to_the_controller_and_a_separate_reader() -> Result {
             .await;
     }
     let mut updates = Vec::new();
-    let goal = "Read cart.js exactly once. Reply with only the literal JavaScript expression multiplied in the reducer, including the multiplication operator. Do not run commands.";
+    let mut action = question(None, goal);
+    if let Action::Run { options, .. } = &mut action
+        && mode == PermissionMode::Ask
+    {
+        options.mode = mode;
+        options.writes = Writes::Project { denied: vec![] };
+    }
     writer
-        .act(&root, question(None, goal), |u| {
+        .act(&root, action, |u| {
             updates.push(u);
             Ok(())
         })
@@ -80,7 +101,7 @@ async fn replay_example_to_the_controller_and_a_separate_reader() -> Result {
             _ => None,
         })
         .collect::<String>();
-    assert_eq!(text, "item.cents * item.quantity");
+    assert_eq!(text, expected);
     let sent = server.received_requests().await.ok_or("requests")?;
     assert_eq!(sent.len(), recording.turns.len());
     for (request, turn) in sent.iter().zip(&recording.turns) {

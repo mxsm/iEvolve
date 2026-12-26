@@ -1,0 +1,194 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::path::PathBuf;
+
+#[derive(Default)]
+pub struct Editor {
+    pub text: String,
+    pub cursor: usize,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Intent {
+    None,
+    Quit,
+    Stop,
+    Scroll(isize),
+    Send(String),
+    Steer(String),
+    Queue(String),
+    Answer(String),
+    Undo(usize),
+    Fork(usize, Option<PathBuf>),
+    Invalid,
+}
+
+impl Editor {
+    pub fn key(&mut self, key: KeyEvent, running: bool, prompt: bool, watch: bool) -> Intent {
+        use KeyCode::*;
+        if key.kind == KeyEventKind::Release {
+            return Intent::None;
+        }
+        match key.code {
+            Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => return Intent::Quit,
+            PageUp => return Intent::Scroll(5),
+            PageDown => return Intent::Scroll(-5),
+            _ if watch => return Intent::None,
+            Esc if running => return Intent::Stop,
+            Esc => *self = Self::default(),
+            Tab if prompt => {}
+            Enter | Tab => {
+                if key.kind != KeyEventKind::Press {
+                    return Intent::None;
+                }
+                let text = std::mem::take(self).text;
+                if prompt {
+                    return Intent::Answer(text);
+                }
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    return Intent::None;
+                }
+                if trimmed.starts_with('/') {
+                    return if running || key.code == Tab {
+                        Intent::Invalid
+                    } else {
+                        command(trimmed)
+                    };
+                }
+                if !running {
+                    return Intent::Send(text);
+                }
+                return if key.code == Tab {
+                    Intent::Queue(text)
+                } else {
+                    Intent::Steer(text)
+                };
+            }
+            Char(c)
+                if !c.is_control()
+                    && !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                self.text.insert(self.cursor, c);
+                self.cursor += c.len_utf8();
+            }
+            Left | Backspace if self.cursor > 0 => {
+                let at = self.text.floor_char_boundary(self.cursor - 1);
+                if key.code == Backspace {
+                    self.text.remove(at);
+                }
+                self.cursor = at;
+            }
+            Right if self.cursor < self.text.len() => {
+                self.cursor = self.text.ceil_char_boundary(self.cursor + 1)
+            }
+            Delete if self.cursor < self.text.len() => {
+                self.text.remove(self.cursor);
+            }
+            Home => self.cursor = 0,
+            End => self.cursor = self.text.len(),
+            _ => {}
+        }
+        Intent::None
+    }
+}
+
+fn command(text: &str) -> Intent {
+    let mut fields = text.splitn(3, ' ');
+    let name = fields.next();
+    let Some(n) = fields
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+    else {
+        return Intent::Invalid;
+    };
+    let path = fields.next().map(str::trim);
+    match (name, path) {
+        (Some("/undo"), None) => Intent::Undo(n),
+        (Some("/fork"), path) => Intent::Fork(n, path.map(PathBuf::from)),
+        _ => Intent::Invalid,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KeyCode::*;
+
+    fn press(text: &str, key: KeyCode, running: bool, prompt: bool, watch: bool) -> Intent {
+        let mut input = Editor::default();
+        for c in text.chars() {
+            assert_eq!(
+                input.key(KeyEvent::from(Char(c)), running, prompt, watch),
+                Intent::None
+            );
+        }
+        input.key(KeyEvent::from(key), running, prompt, watch)
+    }
+
+    #[test]
+    fn enter_interrupts_at_a_boundary_tab_waits_for_completion_and_escape_stops() {
+        assert_eq!(
+            press("检查", Enter, false, false, false),
+            Intent::Send("检查".into())
+        );
+        assert_eq!(
+            press("adjust", Enter, true, false, false),
+            Intent::Steer("adjust".into())
+        );
+        assert_eq!(
+            press("next", Tab, true, false, false),
+            Intent::Queue("next".into())
+        );
+        assert_eq!(press("draft", Esc, true, false, false), Intent::Stop);
+        assert_eq!(press("yes", Esc, true, true, false), Intent::Stop);
+    }
+
+    #[test]
+    fn only_an_idle_controller_can_undo_or_fork() {
+        assert_eq!(
+            press("/undo 3", Enter, false, false, false),
+            Intent::Undo(3)
+        );
+        assert_eq!(
+            press("/fork 2", Enter, false, false, false),
+            Intent::Fork(2, None)
+        );
+        assert_eq!(
+            press("/fork 2 a copy", Enter, false, false, false),
+            Intent::Fork(2, Some("a copy".into()))
+        );
+        for text in ["/fork 0", "/undo -1", "/fork", "/undo 1 extra", "/invalid"] {
+            assert_eq!(press(text, Enter, false, false, false), Intent::Invalid);
+        }
+        assert_eq!(press("/undo 1", Enter, true, false, false), Intent::Invalid);
+        for key in [Esc, Enter, Tab] {
+            for text in ["/fork 1", "/undo 1", "yes", "instruction"] {
+                assert_eq!(press(text, key, true, false, true), Intent::None);
+            }
+        }
+    }
+    #[test]
+    fn answers_are_never_queued_or_implicitly_trimmed() {
+        assert_eq!(
+            press(" yes ", Enter, true, true, false),
+            Intent::Answer(" yes ".into())
+        );
+        assert_eq!(press("yes", Tab, true, true, false), Intent::None);
+        assert_eq!(
+            press("", Enter, true, true, false),
+            Intent::Answer(String::new())
+        );
+    }
+    #[test]
+    fn caret_edits_unicode_at_character_boundaries() {
+        let mut editor = Editor::default();
+        for key in [Char('文'), Char('🦀'), Left, Backspace, Char('好'), End] {
+            editor.key(KeyEvent::from(key), false, false, false);
+        }
+        assert_eq!(editor.text, "好🦀");
+        assert_eq!(editor.cursor, editor.text.len());
+    }
+}

@@ -9,6 +9,28 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
+## Interactive terminal
+
+After granting access, run `ievolve` to start in read-only mode. Use `ievolve tui --mode ask --max-usd 0.25` for interactive changes. The optional `--mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
+
+| Input | Result |
+| --- | --- |
+| Enter | Send a message. During a run the agent receives it after the current batch of tool calls. |
+| Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
+| Esc | Stop the request and current command, discard queued instructions and keep completed work. |
+| `/undo N` | While idle, restore files and conversation to just before numbered message N. |
+| `/fork N` | While idle, switch to an independent project and session from the same point. |
+| PgUp / PgDn | Scroll through earlier output or a long approval request. |
+| Ctrl+C | Close this terminal client. The controller stops its own run. |
+
+Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
+
+Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
+
+Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
+
+## Limits
+
 The current directory is the project boundary. Each `run` or `resume` has four limits. Specify each at most once, before the goal.
 
 | Option | Default | Unit |

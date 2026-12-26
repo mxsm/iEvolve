@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 ievolve-core.workspace = true
 ievolve-runtime.workspace = true
+ievolve-tui.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

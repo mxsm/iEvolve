@@ -3,6 +3,21 @@ use std::process::Command;
 const SESSION: &str = "0123456789abcdef0123456789abcdef";
 
 #[test]
+fn no_arguments_require_an_interactive_terminal_without_creating_a_session() -> std::io::Result<()>
+{
+    let home = tempfile::tempdir()?;
+    let result = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .output()?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("interactive terminal"));
+    assert_eq!(home.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
 fn missing_consent_stops_run_without_output_or_project_changes() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
     let project = tempfile::tempdir()?;
