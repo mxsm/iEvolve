@@ -1,6 +1,6 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The desktop pages use in-memory examples (#5). No execution kernel is connected. Appearance and startup preferences are stored locally.
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The desktop pages use in-memory examples (#5). No execution kernel is connected. Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 
@@ -22,6 +22,12 @@ npm --prefix ievolve-app/ui exec -- tauri dev
 ```
 
 The first start compiles all Rust dependencies and takes a few minutes. UI changes appear without a restart. Rust changes restart the app.
+
+## Display language
+
+Use Settings > General to choose the system language, Simplified Chinese or English. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The choice controls the interface independently of the language used for user messages and code.
+
+Add related translation keys to both catalogs in `ui/src/i18n/locales/`. Use `useT()` in React components and keep stable IDs for routes and actions. Supply complete phrases with named placeholders and use `count` for plurals. The app bundles both catalogs and never fetches translations.
 
 ## Check your changes
 
@@ -53,5 +59,7 @@ npm --prefix ievolve-app/ui run test:packaged
 ```
 
 The checker uses a temporary WebView2 profile and a loopback debugging port for that process only. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
+
+For a side-by-side test while another instance is open, first archive the regular executable. Build a separate copy with a distinct Tauri identifier, for example by passing `--no-bundle --config <json-file>` with `{"identifier":"io.github.mxsm.ievolve.verification"}` to `tauri build`. Copy that separate executable to `target/release/ievolve-verification.exe` and set `IEVOLVE_ISOLATED_BUILD=1` for the test process only. Renaming the regular executable alone does not isolate the instance.
 
 Test anything related to security in the packaged app. `tauri dev` loads the pages from the Vite server, which does not apply the content security policy, and it leaves browser shortcuts such as F5 and F12 enabled.

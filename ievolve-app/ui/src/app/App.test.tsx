@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../backend/context';
 import { SampleBackend } from '../backend/mock/sample';
+import { setLanguage } from '../i18n';
 import { App } from './App';
 import { parse } from './routes';
 
@@ -13,6 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setLanguage('system');
   localStorage.clear();
   history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
@@ -61,4 +63,42 @@ test('slow load resolves from a URL', async () => {
   expect(screen.getByText('正在加载…')).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(1800));
   expect(screen.getByText('订单消息加上优惠明细')).toBeTruthy();
+});
+
+test('translates navigation without losing the active search or resetting its query', async () => {
+  open();
+  const user = userEvent.setup();
+  await screen.findByText('升级 tokio 到新版本');
+  await user.keyboard('{Control>}k{/Control}tokio');
+  const search = screen.getByRole('textbox', { name: '关键词' });
+  expect(document.activeElement).toBe(search);
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('textbox', { name: 'Keywords' })).toBe(search);
+  expect(document.activeElement).toBe(search);
+  expect(screen.getByDisplayValue('tokio')).toBe(search);
+  expect(screen.getByRole('link', { name: /升级 tokio/ }).getAttribute('href')).toBe('#/session/tokio');
+  expect(screen.getByRole('link', { name: /Monitor.*2 tasks need your decision/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Minimize' })).toBeTruthy();
+  expect(screen.getByText('Sample data')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('link', { name: 'New session in shop-core' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Change theme' }));
+  const system = screen.getByRole('menuitemradio', { name: 'Use system theme', checked: true });
+  act(() => setLanguage('zh-CN'));
+  expect(screen.getByRole('menuitemradio', { name: '跟随系统', checked: true })).toBe(system);
+  expect(document.activeElement).toBe(system);
+});
+
+test('translates route titles while preserving the path, scene, project and active link', async () => {
+  const path = '#/monitor/compare?scene=example&project=shop-core';
+  open(path);
+  const link = await screen.findByRole('link', { name: '几家对比', current: 'page' });
+  expect(parse(path).title).toBe('几家对比');
+  act(() => setLanguage('en'));
+  expect(location.hash).toBe(path);
+  expect(parse(path)).toEqual({
+    section: 'monitor', path: '/monitor/compare', title: 'Compare results', scene: 'example', project: 'shop-core',
+  });
+  expect(screen.getByRole('link', { name: 'Compare results', current: 'page' })).toBe(link);
+  expect(document.querySelector('.crumbs [aria-current]')?.textContent).toBe('Compare results');
 });

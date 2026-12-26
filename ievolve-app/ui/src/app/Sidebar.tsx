@@ -1,38 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChoiceMenu, Icon, IconButton, Logo, Mark } from '../components/ui';
 import type { Project, SessionSummary } from '../domain/types';
+import { formatNumber, useT } from '../i18n';
 import { href, sections, titles, type Route } from './routes';
 import { setTheme, themes, type Theme } from './theme';
 
 function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
+  const t = useT();
   return <a className="side-row sm" aria-current={item.id === route.id ? 'page' : undefined}
     href={href(item.route ?? `/session/${item.id}`)}>
     <span className="slot">{item.status === 'term'
-      ? <span className="c-term"><Icon name="term" size={15}/><span className="sr">终端</span></span>
-      : item.status === 'done' ? <span className="sr">已完成</span> : <Mark label kind={item.status}/>}</span>
+      ? <span className="c-term"><Icon name="term" size={15}/><span className="sr">{t('nav.terminal')}</span></span>
+      : item.status === 'done' ? <span className="sr">{t('nav.completed')}</span> : <Mark label kind={item.status}/>}</span>
     <span className="clip grow">{item.name}</span>
     {item.when && <span className="count">{item.when}</span>}
   </a>;
 }
 
 function ProjectList({ project, route }: { project: Project; route: Route }) {
+  const t = useT();
   const [open, setOpen] = useState(project.sessions.length > 0);
   return <>
     <div className="side-project">
       <button aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="right" size={14}/><Icon name="folder" size={17}/>{project.name}
       </button>
-      <a className="icon-btn s" href={href('/', { project: project.name })} aria-label={project.name + ' 新会话'}><Icon name="plus"/></a>
+      <a className="icon-btn s" href={href('/', { project: project.name })} aria-label={t('nav.newSessionIn', { project: project.name })}><Icon name="plus"/></a>
     </div>
     {open && (project.sessions.length
       ? project.sessions.map(item => <SessionLink key={item.id} item={item} route={route}/>)
-      : <p className="mute small side-row">还没有会话</p>)}
+      : <p className="mute small side-row">{t('nav.noSessions')}</p>)}
   </>;
 }
 
 type Props = { readOnly?: boolean; projects: Project[]; route: Route; theme: Theme; collapse: () => void };
 
 export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
+  const t = useT();
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -52,7 +56,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
   useEffect(() => { setSearch(false); setQuery(''); }, [path]);
   const matches = sessions.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase()));
 
-  return <nav className="sidebar" aria-label="侧栏" onKeyDown={event => {
+  return <nav className="sidebar" aria-label={t('nav.sidebar')} onKeyDown={event => {
     if (search && event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) {
       // Dismissing search must not also reject an approval or interrupt a task.
       event.preventDefault();
@@ -61,48 +65,48 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
   }}>
     <div className="brand" data-tauri-drag-region>
       <Logo/><span className="grow" data-tauri-drag-region/>
-      <IconButton icon="side" label="收起侧栏" onClick={collapse}/>
+      <IconButton icon="side" label={t('nav.collapse')} onClick={collapse}/>
     </div>
     <div className="side-tabs">
       {([['develop', '/', 'develop'], ['monitor', '/monitor', 'pulse'], ['manage', '/manage/memory', 'boxes']] as const)
         .map(([key, to, icon]) => <a key={key} href={href(to)} aria-current={section === key || undefined}>
-          <Icon name={icon} size={15}/>{titles[key]}
-          {key === 'monitor' && waiting > 0 && <span className="badge" aria-label={waiting + ' 个任务等你决定'}>{waiting}</span>}
+          <Icon name={icon} size={15}/>{t(titles[key])}
+          {key === 'monitor' && waiting > 0 && <span className="badge" aria-label={t('nav.waiting', { count: waiting })}>{formatNumber(waiting)}</span>}
         </a>)}
     </div>
     <div className="side-list scroll">
       {search ? <>
         <div className="side-box">
-          <input className="grow" autoFocus ref={input} value={query} placeholder="搜索会话" aria-label="关键词"
+          <input className="grow" autoFocus ref={input} value={query} placeholder={t('nav.search')} aria-label={t('nav.keywords')}
             onChange={e => setQuery(e.target.value)}/>
-          <IconButton small label="退出搜索" icon="close" onClick={() => setSearch(false)}/>
+          <IconButton small label={t('nav.closeSearch')} icon="close" onClick={() => setSearch(false)}/>
         </div>
         {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}
-        {!matches.length && <p className="side-title">没有匹配的会话</p>}
+        {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
       </> : section === 'develop' ? <>
-        <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">新会话</span><span className="count">Ctrl N</span></a>
-        <button className="side-row" onClick={() => setSearch(true)}><Icon name="search"/><span className="grow">搜索会话</span><span className="count">Ctrl K</span></button>
-        <h2 className="side-title">项目</h2>
+        <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">{t('nav.newSession')}</span><span className="count">Ctrl N</span></a>
+        <button className="side-row" onClick={() => setSearch(true)}><Icon name="search"/><span className="grow">{t('nav.search')}</span><span className="count">Ctrl K</span></button>
+        <h2 className="side-title">{t('nav.projects')}</h2>
         {projects.map(project => <ProjectList key={project.name} project={project} route={route}/>)}
-        <button className="side-row small mute" onClick={() => setSearch(true)}><Icon name="clock" size={16}/>全部 {sessions.length} 个会话<Icon name="right" size={14}/></button>
+        <button className="side-row small mute" onClick={() => setSearch(true)}><Icon name="clock" size={16}/>{t('nav.sessions', { count: sessions.length })}<Icon name="right" size={14}/></button>
       </> : <>
-        <h2 className="side-title">{titles[section]}</h2>
-        {sections[section].map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{text}</a>)}
+        <h2 className="side-title">{t(titles[section])}</h2>
+        {sections[section].map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
         {section === 'monitor' && <div className="monitor-counts">
-          <h2 className="side-title">任务状态</h2>
-          {([['ask', '等你决定'], ['now', '正在做'], ['bad', '已中断'], ['done', '做完了']] as const).map(([key, title]) =>
+          <h2 className="side-title">{t('nav.status')}</h2>
+          {([['ask', 'common.statusAsk'], ['now', 'common.statusNow'], ['bad', 'nav.bad'], ['done', 'nav.done']] as const).map(([key, title]) =>
             <div className="side-row small" key={key}>
-              <Mark kind={key === 'done' ? 'ok' : key}/><span className="grow">{title}</span>
-              <span className={key === 'ask' && waiting ? 'badge' : 'count'}>{sessions.filter(item => item.status === key).length}</span>
+              <Mark kind={key === 'done' ? 'ok' : key}/><span className="grow">{t(title)}</span>
+              <span className={key === 'ask' && waiting ? 'badge' : 'count'}>{formatNumber(sessions.filter(item => item.status === key).length)}</span>
             </div>)}
         </div>}
       </>}
     </div>
     <div className="side-foot">
-      <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">本地沙箱</span>{readOnly ? <span className="c-sun">仅查看</span> : <span className="c-ok">已启用</span>}</a>
+      <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">{t('nav.sandbox')}</span>{readOnly ? <span className="c-sun">{t('nav.viewOnly')}</span> : <span className="c-ok">{t('nav.enabled')}</span>}</a>
       <div className="bottom">
-        <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>设置</a>
-        <ChoiceMenu className="icon-btn" label="切换主题" value={theme} options={themes}
+        <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>{t('nav.settings')}</a>
+        <ChoiceMenu className="icon-btn" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
           onChange={setTheme} showValue={<Icon name={theme === 'light' ? 'moon' : 'sun'}/>}/>
       </div>
     </div>

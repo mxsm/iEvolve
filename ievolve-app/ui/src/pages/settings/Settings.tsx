@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { href, sections } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import { LanguageSelector } from '../../components/LanguageSelector';
 import { Button, Icon, Mark, Options, Switch } from '../../components/ui';
 import type { ModelProfile, SettingsData } from '../../domain/settings';
+import { useT } from '../../i18n';
 import { Appearance } from './Appearance';
 import './settings.css';
 
@@ -97,14 +99,8 @@ function Model({ data }: { data: SettingsData }) {
 }
 
 type Preference = keyof SettingsData['preferences'];
-const groups: Record<string, { heading: string; rows: [Preference, string, string][] }> = {
-  general: {
-    heading: '会话',
-    rows: [
-      ['showHints', '显示快捷键提示', '在输入框下方提示插话、排队和停止的按键。'],
-      ['keepDrafts', '切换会话时保留草稿', '只在本次打开应用期间保留未发送的文字。'],
-    ],
-  },
+type PreferenceGroup = { heading: string; rows: [Preference, string, string][] };
+const groups: Record<string, PreferenceGroup> = {
   project: {
     heading: '交付前检查',
     rows: [
@@ -134,31 +130,43 @@ const groups: Record<string, { heading: string; rows: [Preference, string, strin
 
 function Preferences({ data, tab }: { data: SettingsData; tab: string }) {
   const backend = useBackend();
-  const [notice, report] = useState('');
-  const group = groups[tab];
+  const t = useT();
+  const [notice, report] = useState<{ key: Preference; value: boolean; ok: boolean }>();
+  const group: PreferenceGroup | undefined = tab === 'general' ? {
+    heading: t('common.sessions'),
+    rows: [
+      ['showHints', t('common.showHints'), t('common.showHintsDescription')],
+      ['keepDrafts', t('common.keepDrafts'), t('common.keepDraftsDescription')],
+    ],
+  } : groups[tab];
   if (!group) return null;
+  const label = group.rows.find(([key]) => key === notice?.key)?.[1];
   return <section className="settings-block">
     <h2 className="h2">{group.heading}</h2>
-    <p className="small mute">以下选项仅演示设置变化，退出后恢复原样。</p>
+    <p className="small mute">{t('common.demoPreferences')}</p>
     {group.rows.map(([key, label, note]) => <div className="settings-option" key={key}>
       <div className="grow"><h3>{label}</h3><p className="small mute">{note}</p></div>
       <Switch label={label} on={data.preferences[key]} onChange={async value => {
         const result = await backend.act({ type: 'settings', op: 'preference', key, value });
-        report(result.kind === 'done' ? label + (value ? '已开启（示例）' : '已关闭（示例）') : '设置未保存，请重试。');
+        report({ key, value, ok: result.kind === 'done' });
       }}/>
     </div>)}
-    {notice && <p role="status" className="small mute">{notice}</p>}
+    {notice && <p role="status" className="small mute">
+      {notice.ok ? t(notice.value ? 'common.preferenceOn' : 'common.preferenceOff', { label }) : t('common.preferenceError')}
+    </p>}
   </section>;
 }
 
 export function Settings({ tab, errorCard }: { tab: string; errorCard?: ReactNode }) {
+  const t = useT();
   const { snapshot, error } = useView('settings', {});
-  if (!snapshot) return <main className="state-page" role="status">{error ?? '正在加载…'}</main>;
+  if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const data = snapshot.data;
   const title = sections.settings.find(([path]) => path === '/settings/' + tab)?.[1];
   return <main className="page scroll settings-page" key={tab}>
     {tab === 'model' ? <Model data={data}/> : <>
-      <header className="page-head"><h1>{title}</h1>{tab === 'project' && <span>{data.project}</span>}</header>
+      <header className="page-head"><h1>{title && t(title)}</h1>{tab === 'project' && <span>{data.project}</span>}</header>
+      {tab === 'general' && <LanguageSelector/>}
       {tab === 'appearance' && <Appearance/>}
       {tab === 'data' && <>
         {errorCard}
@@ -170,7 +178,7 @@ export function Settings({ tab, errorCard }: { tab: string; errorCard?: ReactNod
       </>}
       <Preferences tab={tab} data={data}/>
       <div className="actions">
-        {tab === 'general' && <a className="btn" href={href('/setup')}><Icon name="shield"/>查看首次启动检查</a>}
+        {tab === 'general' && <a className="btn" href={href('/setup')}><Icon name="shield"/>{t('common.startupChecks')}</a>}
         {tab === 'project' && <a className="btn" href={href('/manage/access')}>查看授权和外发</a>}
         {tab === 'learning' && <>
           <a className="btn" href={href('/manage/memory')}>管理记忆</a>

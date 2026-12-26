@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useView } from '../backend/context';
+import { useT } from '../i18n';
 import { Atom, Button, Icon, IconButton } from '../components/ui';
 import { href, titles, useRoute } from './routes';
 import { SessionPage } from './SessionPage';
@@ -33,6 +34,7 @@ const management = {
 const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 
 export function App() {
+  const t = useT();
   const route = useRoute();
   const theme = useTheme();
   usePreferences();
@@ -56,7 +58,7 @@ export function App() {
   }, []);
 
   if (States && route.path === '/dev/states' && route.scene === 'errors') {
-    return <Suspense fallback="正在加载…"><States errorsOnly/></Suspense>;
+    return <Suspense fallback={t('common.loading')}><States errorsOnly/></Suspense>;
   }
   if (route.path === '/setup') return <div className="main setup-window">
     <TitleBar/>
@@ -66,21 +68,21 @@ export function App() {
     {!collapsed && <Sidebar readOnly={readOnly} projects={projects} route={route} theme={theme} collapse={() => collapse(true)}/>}
     <div className="main">
       <TitleBar>
-        {collapsed && <IconButton label="展开侧栏" icon="side" onClick={() => collapse(false)}/>}
+        {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
         <div className="crumbs" data-tauri-drag-region>
-          {route.section === 'develop' && project ? <><Icon name="folder" size={16}/>{project.name}</> : titles[route.section]}
+          {route.section === 'develop' && project ? <><Icon name="folder" size={16}/>{project.name}</> : t(titles[route.section])}
           <span data-tauri-drag-region>/</span><span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>
         </div>
         {route.id && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
-        {readOnly && <a className="chip small c-sun" href={href('/setup')}>只读模式</a>}
+        {readOnly && <a className="chip small c-sun" href={href('/setup')}>{t('nav.readOnly')}</a>}
       </TitleBar>
       {route.scene === 'terminal' && <ErrorCard id="terminal" compact/>}
       {route.scene === 'disk' && <ErrorCard id="disk" compact/>}
-      {States && route.path === '/dev/states' ? <Suspense fallback="正在加载…"><States/></Suspense> :
+      {States && route.path === '/dev/states' ? <Suspense fallback={t('common.loading')}><States/></Suspense> :
         error || !projects.length ? <main className="state-page" role="status">
           <Atom size={84}/>
-          <h1 className="h2">{error || (snapshot ? '还没有项目' : '正在加载…')}</h1>
-          {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{error ? '重试' : '返回示例'}</Button>}
+          <h1 className="h2">{t(error ? 'nav.loadFailed' : snapshot ? 'nav.noProjects' : 'common.loading')}</h1>
+          {(error || snapshot) && <Button onClick={() => { location.hash = href(route.path); }}>{t(error ? 'nav.retry' : 'nav.backToSample')}</Button>}
         </main> :
         route.path === '/' && project ? <Home readOnly={readOnly} key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
         Management ? <Management scene={route.scene}/> :

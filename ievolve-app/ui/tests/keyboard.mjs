@@ -4,7 +4,7 @@ import { errors as errorScenes } from './scenes.mjs';
 // Follow the actual tab order, including native radio groups and roving tab stops.
 // Never move focus with a locator, even when the target starts outside the viewport.
 export async function keyboard(browser, origin) {
-  const context = await browser.newContext({ viewport: { width: 1024, height: 680 } });
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1024, height: 680 } });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];

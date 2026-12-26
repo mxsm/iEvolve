@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import atomLarge from '../assets/atom.webp';
 import atomSmall from '../assets/atom-small.webp';
+import { formatNumber, useT } from '../i18n';
 import { ICONS, type IconName } from './icon-paths';
 
 export function Icon({ name, size = 18, width = 1.7 }: { name: IconName; size?: number; width?: number }) {
@@ -13,9 +14,13 @@ export function Icon({ name, size = 18, width = 1.7 }: { name: IconName; size?: 
 
 /** One set of shapes for steps, trails and checks, so status never depends on color alone. */
 export type MarkKind = 'you' | 'mem' | 'write' | 'ok' | 'bad' | 'now' | 'ask' | 'idle';
-const MARK_LABEL: Record<MarkKind, string> = { you: '你说的', mem: '记忆', write: '改动', ok: '通过', bad: '没通过', now: '正在做', ask: '等你决定', idle: '还不确定' };
+const MARK_LABEL = {
+  you: 'common.statusYou', mem: 'common.statusMemory', write: 'common.statusWrite', ok: 'common.statusPassed',
+  bad: 'common.statusBad', now: 'common.statusNow', ask: 'common.statusAsk', idle: 'common.statusIdle',
+} as const satisfies Record<MarkKind, string>;
 
 export function Mark({ kind, size = 16, label }: { kind: MarkKind; size?: number; label?: boolean }) {
+  const t = useT();
   const ring = (color: string) => <circle cx="8" cy="8" r="6.3" fill="var(--bg)" stroke={color} strokeWidth="1.6" />;
   const shape = {
     you: <circle cx="8" cy="8" r="4.6" fill="var(--ink)" />,
@@ -28,7 +33,7 @@ export function Mark({ kind, size = 16, label }: { kind: MarkKind; size?: number
     idle: <circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--line2)" strokeWidth="1.6" />,
   }[kind];
   return (
-    <svg className="mark" width={size} height={size} viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': MARK_LABEL[kind] } : { 'aria-hidden': true })}>
+    <svg className="mark" width={size} height={size} viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': t(MARK_LABEL[kind]) } : { 'aria-hidden': true })}>
       {shape}
     </svg>
   );
@@ -154,8 +159,12 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
 
 /** Small cells in the title bar: passed, being checked, not checked yet. */
 export function CheckBars({ passed, running, total }: { passed: number; running: number; total: number }) {
+  const t = useT();
+  const label = t('common.checks', {
+    count: total, passed: formatNumber(passed), running: formatNumber(running), total: formatNumber(total),
+  });
   return (
-    <span role="img" aria-label={`通过 ${passed} 项，检查中 ${running} 项，共 ${total} 项`} className="bars">
+    <span role="img" aria-label={label} className="bars">
       {Array.from({ length: total }, (_, i) => (
         <span key={i} className={i < passed ? 'passed' : i < passed + running ? 'checking' : undefined} />
       ))}
