@@ -1,0 +1,311 @@
+//! Only opaque identifiers, counters and states go here. Conversation data,
+//! including goals and tool arguments, belongs in the encrypted journal.
+
+use std::path::Path;
+
+use ievolve_core::RetrySafety;
+use rusqlite::{Connection, Result};
+
+pub struct Catalog<'a>(&'a Connection);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepState {
+    Intent,
+    Done,
+    Failed,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub seq: u32,
+    pub tool: String,
+    pub retry: RetrySafety,
+    pub state: StepState,
+}
+
+const MIGRATIONS: &[&str] = &[
+    include_str!("database/001.sql"),
+    include_str!("database/002.sql"),
+];
+
+pub(crate) fn open(path: &Path) -> Result<Connection> {
+    use rusqlite::{OpenFlags, TransactionBehavior};
+    let mut db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.execute_batch(
+        "
+        PRAGMA trusted_schema = OFF;
+        PRAGMA foreign_keys = ON;
+        PRAGMA secure_delete = ON;
+        PRAGMA synchronous = FULL;
+    ",
+    )?;
+    // Keep the version read, schema changes and version write under the same lock.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: u32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let pending = MIGRATIONS.get(version as usize..).ok_or_else(|| {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_SCHEMA),
+            Some("database schema is newer than this version of iEvolve".into()),
+        )
+    })?;
+    if !pending.is_empty() {
+        for sql in pending {
+            tx.execute_batch(sql)?;
+        }
+        tx.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
+    }
+    tx.commit()?;
+    db.execute_batch("PRAGMA journal_mode=WAL;")?;
+    Ok(db)
+}
+
+impl crate::Store {
+    pub fn catalog(&self) -> Catalog<'_> {
+        Catalog(&self.db)
+    }
+}
+
+impl Catalog<'_> {
+    fn ids(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<String>> {
+        self.0
+            .prepare(sql)?
+            .query_map(params, |row| row.get(0))?
+            .collect()
+    }
+
+    pub fn session_ids(&self) -> Result<Vec<String>> {
+        self.ids("SELECT id FROM session ORDER BY created_at,id", [])
+    }
+
+    pub fn create_task(&self, session: &str, id: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO task(session_id,id) VALUES (?1,?2)",
+            [session, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn task_ids(&self, session: &str) -> Result<Vec<String>> {
+        self.ids(
+            "SELECT id FROM task WHERE session_id=?1 ORDER BY created_at,id",
+            [session],
+        )
+    }
+
+    pub fn create_run(&self, task: &str, id: &str) -> Result<()> {
+        self.0
+            .execute("INSERT INTO run(task_id,id) VALUES (?1,?2)", [task, id])?;
+        Ok(())
+    }
+
+    pub fn run_ids(&self, task: &str) -> Result<Vec<String>> {
+        self.ids(
+            "SELECT id FROM run WHERE task_id=?1 ORDER BY started_at,id",
+            [task],
+        )
+    }
+
+    pub fn start_step(&self, run: &str, seq: u32, tool: &str, retry: RetrySafety) -> Result<()> {
+        let retry = match retry {
+            RetrySafety::Repeatable => "repeatable",
+            RetrySafety::CheckFirst => "check_first",
+        };
+        self.0.execute(
+            "INSERT INTO step(run_id,seq,tool,retry) VALUES (?1,?2,?3,?4)",
+            (run, seq, tool, retry),
+        )?;
+        Ok(())
+    }
+
+    pub fn finish_step(&self, run: &str, seq: u32, ok: bool) -> Result<()> {
+        let state = if ok { "done" } else { "failed" };
+        let changed = self.0.execute(
+            "UPDATE step SET state=?3 WHERE run_id=?1 AND seq=?2 AND state='intent'",
+            (run, seq, state),
+        )?;
+        if changed == 0 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        Ok(())
+    }
+
+    pub fn steps(&self, run: &str) -> Result<Vec<Step>> {
+        self.0
+            .prepare("SELECT seq,tool,retry,state FROM step WHERE run_id=?1 ORDER BY seq")?
+            .query_map([run], |row| {
+                Ok(Step {
+                    seq: row.get(0)?,
+                    tool: row.get(1)?,
+                    retry: match row.get::<_, String>(2)?.as_str() {
+                        "check_first" => RetrySafety::CheckFirst,
+                        "repeatable" => RetrySafety::Repeatable,
+                        _ => return Err(rusqlite::Error::InvalidQuery),
+                    },
+                    state: match row.get::<_, String>(3)?.as_str() {
+                        "intent" => StepState::Intent,
+                        "done" => StepState::Done,
+                        "failed" => StepState::Failed,
+                        "unknown" => StepState::Unknown,
+                        _ => return Err(rusqlite::Error::InvalidQuery),
+                    },
+                })
+            })?
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    fn old_db(path: &Path) -> Result<Connection> {
+        let db = Connection::open(path)?;
+        db.execute_batch(include_str!("database/001.sql"))?;
+        db.execute_batch("
+            INSERT INTO session(id) VALUES ('s1');
+            INSERT INTO session(id,forked_from) VALUES ('s2','s1');
+            INSERT INTO task(id,session_id) VALUES ('t1','s1');
+            INSERT INTO run(id,task_id) VALUES ('r1','t1');
+            INSERT INTO step(run_id,seq,tool,state) VALUES ('r1',7,'edit','intent'),('r1',2,'read','done');
+            PRAGMA user_version=1;
+        ")?;
+        Ok(db)
+    }
+
+    #[test]
+    fn upgrade_keeps_prior_rows_and_defaults_unknown_retry_safety_to_check_first() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        drop(old_db(&path)?);
+        for _ in 0..2 {
+            let db = open(&path)?;
+            let catalog = Catalog(&db);
+            assert_eq!(catalog.session_ids()?, ["s1", "s2"]);
+            assert_eq!(catalog.task_ids("s1")?, ["t1"]);
+            assert!(catalog.task_ids("s2")?.is_empty());
+            assert_eq!(catalog.run_ids("t1")?, ["r1"]);
+            assert_eq!(
+                catalog.steps("r1")?,
+                [
+                    Step {
+                        seq: 2,
+                        tool: "read".into(),
+                        retry: RetrySafety::CheckFirst,
+                        state: StepState::Done
+                    },
+                    Step {
+                        seq: 7,
+                        tool: "edit".into(),
+                        retry: RetrySafety::CheckFirst,
+                        state: StepState::Intent
+                    },
+                ]
+            );
+            let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            assert_eq!(version, 2);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migration_failure_rolls_back_and_future_versions_are_rejected() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let old = old_db(&path)?;
+        old.execute_batch("CREATE TABLE store_key(unexpected INTEGER);")?;
+        drop(old);
+        assert!(open(&path).is_err());
+        let db = Connection::open(&path)?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 1);
+        assert!(db.prepare("SELECT retry FROM step").is_err());
+        assert!(db.prepare("SELECT hash FROM blob").is_err());
+        db.execute_batch("PRAGMA user_version=999;")?;
+        drop(db);
+        assert!(open(&path).is_err());
+        let db = Connection::open(path)?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 999);
+        let count: i64 = db.query_row("SELECT count(*) FROM step", [], |row| row.get(0))?;
+        assert_eq!(count, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn writes_are_related_and_an_intent_can_only_finish_once() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let db = open(&path)?;
+        let catalog = Catalog(&db);
+        db.execute("INSERT INTO session(id) VALUES ('s1')", [])?;
+        assert!(catalog.create_task("absent", "t").is_err());
+        catalog.create_task("s1", "t")?;
+        assert!(catalog.create_run("absent", "r").is_err());
+        catalog.create_run("t", "r")?;
+        assert!(
+            catalog
+                .start_step("absent", 0, "edit", RetrySafety::CheckFirst)
+                .is_err()
+        );
+        catalog.start_step("r", 0, "read", RetrySafety::Repeatable)?;
+        assert!(
+            catalog
+                .start_step("r", 0, "read", RetrySafety::Repeatable)
+                .is_err()
+        );
+        assert_eq!(catalog.steps("r")?[0].state, StepState::Intent);
+        catalog.finish_step("r", 0, false)?;
+        assert!(catalog.finish_step("r", 0, true).is_err());
+        let reopened = open(&path)?;
+        assert_eq!(
+            Catalog(&reopened).steps("r")?,
+            [Step {
+                seq: 0,
+                tool: "read".into(),
+                retry: RetrySafety::Repeatable,
+                state: StepState::Failed
+            }]
+        );
+        assert!(Catalog(&reopened).create_task("absent", "t2").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn constraints_protect_metadata_and_preserve_forks_and_tasks() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        drop(old_db(&path)?);
+        let db = open(&path)?;
+        for sql in [
+            "INSERT INTO session(id) VALUES ('../s')",
+            "INSERT INTO task(id,session_id) VALUES ('a private goal','s1')",
+            "INSERT INTO step(run_id,seq,tool) VALUES ('r1',9,'read file')",
+            "INSERT INTO step(run_id,seq,tool) VALUES ('r1',-1,'read')",
+            "UPDATE step SET state='bogus'",
+            "UPDATE step SET retry='unsafe'",
+            "INSERT INTO blob(hash) VALUES ('not-a-hash')",
+            "INSERT INTO store_key(singleton,id) VALUES (2,'0123456789abcdef0123456789abcdef')",
+            "INSERT INTO store_key(singleton,id) VALUES (1,'key payload')",
+        ] {
+            assert!(db.execute(sql, []).is_err(), "{sql}");
+        }
+        db.execute("DELETE FROM session WHERE id='s1'", [])?;
+        assert_eq!(Catalog(&db).session_ids()?, ["s2"]);
+        for sql in [
+            "SELECT session_id FROM task WHERE id='t1'",
+            "SELECT forked_from FROM session WHERE id='s2'",
+        ] {
+            let parent: Option<String> = db.query_row(sql, [], |row| row.get(0))?;
+            assert_eq!(parent, None);
+        }
+        Ok(())
+    }
+}

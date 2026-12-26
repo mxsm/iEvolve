@@ -11,6 +11,10 @@ license = "Apache-2.0"
 repository = "https://github.com/mxsm/iEvolve"
 
 [workspace.dependencies]
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+getrandom = "0.4.4"
+hex = "0.4.3"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 ievolve-core = { path = "crates/core" }
 ievolve-model = { path = "crates/model" }
 ievolve-runtime = { path = "crates/runtime" }
