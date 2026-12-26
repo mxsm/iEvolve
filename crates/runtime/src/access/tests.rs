@@ -791,5 +791,6 @@ mod egress;
 mod gate;
 mod interface;
 mod kills;
+mod real_task;
 mod recovery;
 mod switching;
