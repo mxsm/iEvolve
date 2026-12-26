@@ -14,7 +14,9 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 **If you correct your agent today, what will it do differently tomorrow?**
 
-> **Project status** · iEvolve is in the design and MVP planning stage. The capabilities and examples below describe how we intend it to work.
+> **Project status** · You can build the execution kernel and terminal client from source. The desktop app uses sample data. The sections below describe the broader design.
+
+[Install the kernel and run your first task](./docs/getting-started.md)
 
 ### Four core capabilities
 
