@@ -2,6 +2,9 @@ use super::*;
 
 type Files = Vec<(String, String)>;
 
+/// Sent in place of the number of changes. Keep in step with writable.py.
+const UNSUPPORTED: u32 = u32::MAX;
+
 /// Run in a disposable memory filesystem. The caller must authorize and
 /// revalidate each proposed write against the current project before use.
 pub fn run_writable(
@@ -92,6 +95,7 @@ fn run(
             Update {
                 output: String::new(),
                 status: Some(124),
+                unsupported: false,
             },
             vec![],
         ));
@@ -115,7 +119,9 @@ fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
         .split_at_checked(u32::from_le_bytes(length) as usize)
         .ok_or_else(unavailable)?;
     let (&count, wire) = wire.split_first_chunk::<4>().ok_or_else(unavailable)?;
-    let count = u32::from_le_bytes(count) as usize;
+    let count = u32::from_le_bytes(count);
+    let mut unsupported = count == UNSUPPORTED;
+    let count = if unsupported { 0 } else { count as usize };
     if count > snapshot::MAX_FILES || raw.len() > MAX_OUTPUT {
         return Err(unavailable());
     }
@@ -137,11 +143,15 @@ fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
     if fields.next() != Some("") || fields.next().is_some() {
         return Err(unavailable());
     }
-    validate(&changes)?;
+    if validate(&changes).is_err() {
+        unsupported = true;
+        changes.clear();
+    }
     Ok((
         Update {
             output,
             status: Some(code.into()),
+            unsupported,
         },
         changes,
     ))
@@ -213,7 +223,15 @@ mod tests {
             assert!(decode(&wire[..size]).is_err());
         }
         assert!(decode(&[wire.as_slice(), b"x"].concat()).is_err());
-        assert!(decode(b"IW1\0\0\0\0\0\x01\0\0\0../bad\0data\0").is_err());
+        for wire in [
+            b"IW1\x07\x02\0\0\0ok\x01\0\0\0../bad\0data\0".as_slice(),
+            b"IW1\x07\x02\0\0\0ok\xff\xff\xff\xff",
+        ] {
+            let (update, changes) = decode(wire)?;
+            assert!(update.unsupported && changes.is_empty());
+            assert_eq!((update.output.as_str(), update.status), ("ok", Some(7)));
+        }
+        assert!(decode(b"IW1\0\0\0\0\0\xff\xff\xff\xffpath\0data\0").is_err());
         assert!(decode(b"IW1\0\0\0\0\0\x01\0\0\0path\0\xff\0").is_err());
         Ok(())
     }
@@ -313,7 +331,7 @@ echo done"#;
 
     #[test]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
-    fn unsafe_changes_reject_the_entire_batch() {
+    fn unsafe_changes_reject_the_entire_batch_but_keep_the_output() -> io::Result<()> {
         for command in [
             "rm src/a",
             "mv src/a moved",
@@ -329,9 +347,41 @@ echo done"#;
             "truncate -s 33554433 large",
             r#"python3 -I -S -B -c 'for i in range(2049): open(str(i), "w").close()'"#,
         ] {
-            let script = format!("echo staged > valid; {command}");
-            assert!(run_writable(sample(), &script, true).is_err(), "{script}");
+            let script = format!("echo staged > valid; {command}; echo finished; exit 5");
+            let (update, changes) = run_writable(sample(), &script, true)?;
+            assert!(update.unsupported && changes.is_empty(), "{script}");
+            assert!(update.output.ends_with("finished\n"), "{script}");
+            assert_eq!(update.status, Some(5), "{script}");
         }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+    fn generated_directories_are_scratch_output() -> io::Result<()> {
+        let files = vec![
+            ("calc.py".into(), "VALUE = 3\n".into()),
+            (
+                "test_calc.py".into(),
+                "import calc\nassert calc.VALUE == 3\n".into(),
+            ),
+        ];
+        let command = r#"set -eu
+python3 -c 'import test_calc'
+test -d __pycache__
+mkdir -p target/debug node_modules/a .pytest_cache
+printf '\000' > target/debug/app
+ln -s /etc node_modules/a/link
+echo '*' > .pytest_cache/.gitignore
+echo passed | tee report"#;
+        let (update, changes) = run_writable(files, command, true)?;
+        assert!(!update.unsupported, "{update:?}");
+        assert_eq!(
+            (update.output.as_str(), update.status),
+            ("passed\n", Some(0))
+        );
+        assert_eq!(changes, [("report".into(), "passed\n".into())]);
+        Ok(())
     }
 
     #[test]

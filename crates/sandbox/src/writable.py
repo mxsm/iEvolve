@@ -33,10 +33,20 @@ os.execv('/bin/sh', ['/bin/sh', '-c', sys.argv[1]])
 """
 
 
+# Tools write these while running or testing a project. The snapshot never
+# includes them, so a new one is scratch output and not a proposed change.
+# Leave out build and dist, which can also hold source files.
+GENERATED = frozenset((
+    "target", "node_modules", ".cache", "__pycache__", ".venv",
+    ".next", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+))
+
+
 def changes(root, files):
     # Bubblewrap and its PID namespace have exited. Resolve one component
     # at a time against pinned directories, never through shell output.
     before = dict(files)
+    provided = {name.rsplit("/", i + 1)[0] for name in before for i in range(name.count("/"))}
     changed = []
     seen = set()
     count = names = size = 0
@@ -59,6 +69,8 @@ def changes(root, files):
                 seen.add(key)
                 meta = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(meta.st_mode):
+                    if name in GENERATED and path not in provided:
+                        continue
                     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
                                  dir_fd=directory)
                     try:
@@ -85,6 +97,9 @@ def changes(root, files):
     if before:
         raise ValueError()
     return sorted(changed)
+
+
+UNSUPPORTED = 0xFFFFFFFF
 
 
 def writable(argv, handles, command, files, collect, proxied):
@@ -122,10 +137,18 @@ def writable(argv, handles, command, files, collect, proxied):
                 child.kill()
                 child.wait()
             child.stdout.close()
-        proposed = changes(fds[0], files) if collect else []
+        # The command already ran. Report its output even if its files cannot
+        # be published, and publish none of them.
+        proposed, count = [], 0
+        if collect:
+            try:
+                proposed = changes(fds[0], files)
+                count = len(proposed)
+            except (OSError, ValueError):
+                count = UNSUPPORTED
         wire = sys.stdout.buffer
         wire.write(b"IW1" + struct.pack("<BI", code, len(output)) + output)
-        wire.write(struct.pack("<I", len(proposed)))
+        wire.write(struct.pack("<I", count))
         for name, data in proposed:
             wire.write(name + b"\0")
             wire.write(data)
