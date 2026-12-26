@@ -1,0 +1,63 @@
+mod errors;
+mod pricing;
+mod sse;
+mod stream;
+mod transport;
+
+pub use errors::guidance;
+pub use pricing::{PriceTable, Rates};
+pub use transport::response_body;
+
+use ievolve_core::{
+    BoxFut, Item, ModelError, ModelProvider, ModelRequest, ModelStream, NewInput, Stop, Usage,
+};
+use reqwest::{Client, Url, header::HeaderValue};
+use std::{sync::Arc, time::Duration};
+
+pub const DEFAULT_MODEL: &str = "gpt-6.2-sol";
+pub const DEFAULT_EFFORT: &str = "medium";
+
+/// Attempt-level notices are separate from committed conversation events.
+#[derive(Clone, Debug)]
+pub enum Report {
+    Failure {
+        status: Option<u16>,
+        error: ModelError,
+        may_have_been_billed: bool,
+    },
+    Retry {
+        reason: &'static str,
+        delay: Duration,
+        discard: bool,
+    },
+    Usage {
+        usage: Usage,
+        usd_micros: u64,
+        stop: Stop,
+    },
+    Filtered(String),
+}
+
+#[derive(Clone)]
+pub struct OpenAi {
+    client: Client,
+    base: Url,
+    authorization: HeaderValue,
+    prices: Arc<PriceTable>,
+    report: Arc<dyn Fn(Report) + Send + Sync>,
+}
+
+impl ModelProvider for OpenAi {
+    fn encode(&self, input: NewInput) -> Result<Item, ModelError> {
+        crate::encode(input)
+    }
+    fn stream<'a>(
+        &'a self,
+        request: &'a ModelRequest,
+    ) -> BoxFut<'a, Result<Box<dyn ModelStream>, ModelError>> {
+        Box::pin(async move {
+            self.prices.estimate(&request.model, &Usage::default())?;
+            Ok(stream::start(self.clone(), request.clone()))
+        })
+    }
+}
