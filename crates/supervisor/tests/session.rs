@@ -16,6 +16,8 @@ mod events;
 mod fork;
 #[path = "session/recovery.rs"]
 mod recovery;
+#[path = "session/segments.rs"]
+mod segments;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

@@ -28,6 +28,7 @@ impl Transcript {
         use AgentEvent::*;
         match event {
             Session { .. } => {}
+            Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
                 self.checkpoints.push((message, self.lines.len()));
                 let goal = self.pending_goal.take().unwrap_or_default();

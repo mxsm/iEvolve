@@ -6,6 +6,7 @@ use std::fs;
 
 mod discussion;
 mod editing;
+mod instructions;
 mod staging;
 mod terminal;
 

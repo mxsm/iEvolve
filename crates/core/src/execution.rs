@@ -100,6 +100,9 @@ pub enum AgentEvent {
     Rewound {
         message: usize,
     },
+    Compacted {
+        summary: String,
+    },
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

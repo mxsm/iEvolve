@@ -4,13 +4,15 @@ use ievolve_core::{Effect, ModelRequest, RunError, ToolCall};
 use ievolve_store::credentials::Credentials;
 use serde::{Deserialize, Serialize};
 
-use crate::{History, Plan, Record, Session, checks::Checks, failed};
+use crate::{History, Plan, Record, Session, checks::Checks, failed, segments::Progress};
 
 // Inherit one conversation prefix, never another project's journal or snapshot IDs.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Seed {
     request: Option<ModelRequest>,
+    #[serde(default)]
+    progress: Progress,
     plan: Plan,
     checks: Checks,
     refusals: Vec<Effect>,
@@ -22,6 +24,7 @@ pub(super) struct Seed {
 struct Checkpoint {
     snapshot: String,
     request: Option<ModelRequest>,
+    progress: Progress,
     plan: Plan,
     awaiting_reply: bool,
 }
@@ -45,6 +48,17 @@ pub(super) fn validate_id(value: &str) -> Result<(), RunError> {
 }
 
 impl History {
+    // Explicit removals apply to the entire session, including branches
+    // restored from older checkpoints. Leave the audit records untouched.
+    pub(super) fn remove_check_tasks(&mut self, removed: &[String]) {
+        if !removed.is_empty() {
+            self.progress.remove_checks(removed);
+            for checkpoint in &mut self.timeline.messages {
+                checkpoint.progress.remove_checks(removed);
+            }
+        }
+    }
+
     fn fork_point(&self, message: usize) -> Result<&Checkpoint, RunError> {
         self.require_checked()?;
         message
@@ -57,6 +71,7 @@ impl History {
 
     pub(super) fn inherit(&mut self, seed: Seed) {
         self.request = seed.request;
+        self.progress = seed.progress;
         self.plan = seed.plan;
         self.checks = seed.checks;
         self.refusals = seed.refusals;
@@ -92,6 +107,7 @@ impl History {
         self.timeline.messages.push(Checkpoint {
             snapshot,
             request: self.request.clone(),
+            progress: self.progress.clone(),
             plan: self.plan.clone(),
             awaiting_reply: self.awaiting_reply,
         });
@@ -113,6 +129,7 @@ impl History {
         let checkpoint = self.timeline.messages.pop().ok_or_else(failed)?;
         self.timeline.latest = Some(checkpoint.snapshot);
         self.request = checkpoint.request;
+        self.progress = checkpoint.progress;
         self.plan = checkpoint.plan;
         self.awaiting_reply = checkpoint.awaiting_reply;
         Ok(())
@@ -140,6 +157,7 @@ impl Session {
         };
         let seed = Seed {
             request: point.request.clone(),
+            progress: point.progress.clone(),
             plan,
             checks: self.history.checks.clone(),
             refusals: self.history.refusals.clone(),

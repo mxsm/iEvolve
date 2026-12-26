@@ -3,6 +3,31 @@ use std::process::Command;
 const SESSION: &str = "0123456789abcdef0123456789abcdef";
 
 #[test]
+fn nested_invocations_require_the_approved_root_and_cannot_select_an_unrelated_tree()
+-> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let work = temp.path().join("project/child");
+    let other = temp.path().join("other");
+    std::fs::create_dir_all(&work)?;
+    std::fs::create_dir_all(&other)?;
+    for (root, reason) in [
+        ("..", "project_consent_required"),
+        ("../../other", "invalid_project_folder"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(&work)
+            .env("USERPROFILE", temp.path())
+            .env("HOME", temp.path())
+            .args(["--project", root, "run", "--json", "ask"])
+            .output()?;
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(reason));
+        assert!(result.stdout.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn no_arguments_require_an_interactive_terminal_without_creating_a_session() -> std::io::Result<()>
 {
     let home = tempfile::tempdir()?;

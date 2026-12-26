@@ -145,6 +145,11 @@ impl CloudAccess {
         )
         .await?;
         let history = session.history()?;
+        let instructions = if history.is_none() {
+            crate::context::instructions(&project, self.folder.as_deref())?
+        } else {
+            None
+        };
         let recovery = crate::recovery::guidance(&session);
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
         let message = files.start(&mut session, &options.writes)?;
@@ -217,7 +222,14 @@ impl CloudAccess {
             meter: meter.clone(),
         };
         let mut services = Services {
-            control: control.clone(),
+            control: crate::context::automatic(
+                control.clone(),
+                log.clone(),
+                changes.clone(),
+                mode,
+                key,
+            ),
+            instructions,
             log: Some(log.clone()),
             recovery,
             deadline,
@@ -412,6 +424,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    instructions: Option<Arc<str>>,
     control: crate::Control,
     log: Option<RunLog>,
     recovery: String,
@@ -430,6 +443,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            instructions: None,
             control: Default::default(),
             log: None,
             recovery: String::new(),
@@ -477,6 +491,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        instructions: None,
         control: Default::default(),
         log: None,
         recovery: String::new(),
@@ -574,6 +589,7 @@ async fn drive_with_tools(
         .replace("\r\n", "\n");
     let prices = PriceTable::default();
     let encode = |input| provider.encode(input).map_err(|_| error("invalid_input"));
+    let fresh = history.is_none();
     let mut request = match history {
         Some(previous) => previous,
         None => ModelRequest {
@@ -584,6 +600,11 @@ async fn drive_with_tools(
             max_output_tokens: 2048,
         },
     };
+    if fresh && let Some(instructions) = services.instructions {
+        request
+            .items
+            .push(encode(NewInput::Guidance(instructions.to_string()))?);
+    }
     let mode = match services.mode {
         crate::PermissionMode::ReadOnly => "Read-only mode. Do not request commands.",
         crate::PermissionMode::Ask => "Ask mode. Each command requires a separate approval.",
@@ -687,6 +708,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            instructions: None,
             control: Default::default(),
             log: None,
             recovery: String::new(),

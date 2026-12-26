@@ -61,6 +61,7 @@ impl Credentials for FakeStore {
 }
 fn temporary(root: &Path, server: &MockServer, credentials: Arc<FakeStore>) -> CloudAccess {
     CloudAccess {
+        folder: None,
         lease: None,
         consent: Arc::new(ConsentStore::new(root.join("state"))),
         credentials,
@@ -782,6 +783,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
 }
 
 mod changes;
+mod context;
 mod control;
 mod gate;
 mod interface;

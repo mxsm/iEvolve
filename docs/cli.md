@@ -18,6 +18,7 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | Enter | Send a message. During a run the agent receives it after the current batch of tool calls. |
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
+| `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
@@ -28,6 +29,16 @@ Type exactly `yes` to approve a displayed request. Other submitted answers decli
 Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
+
+## Project instructions and long sessions
+
+Start in the project directory or name an ancestor explicitly. For example, after granting access at the project root, run `ievolve --project .. tui` from a direct child. The same prefix works with `run` and `resume`. The root defines the project boundary and consent scope. The client never searches above it for instructions.
+
+On the first request iEvolve reads `AGENTS.md` at each level from the root through the current directory. Only a missing file enables the `CLAUDE.md` fallback at that level. Ignored files, links, unreadable or non-text content and more than 1 MiB of combined instructions block loading. Project instructions cannot grant permissions. They stay fixed during the session.
+
+Before each model turn the runtime compares the last reported input count, including cached tokens, plus a conservative estimate for new items against 200,000 tokens. It budgets one token per new encoded byte, so it can compact early. Without a receipt it estimates the whole request. If essential content alone exceeds the limit, it stops with `context_limit`.
+
+Automatic boundaries and `/compact` start a new segment with a readable summary. The goal, follow-up instructions, checks, current permissions, changed paths and outstanding work are carried forward. Recent activity is shortened locally. No model is called to summarize. The original text remains in the encrypted journal and earlier outbound requests are still available through `watch`. Compaction never resets budgets or grants permissions.
 
 ## Limits
 

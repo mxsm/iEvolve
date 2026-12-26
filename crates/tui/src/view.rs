@@ -210,7 +210,12 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let mut keys = match (view.status, view.prompt) {
         ("watch", _) => vec![],
         (_, Some(_)) => vec![("Enter", "answer"), ("Esc", "stop")],
-        ("ready", _) => vec![("Enter", "send"), ("/undo N", ""), ("/fork N", "")],
+        ("ready", _) => vec![
+            ("Enter", "send"),
+            ("/undo N", ""),
+            ("/fork N", ""),
+            ("/compact", ""),
+        ],
         _ => vec![("Enter", "send"), ("Tab", "queue"), ("Esc", "stop")],
     };
     keys.extend([("PgUp/PgDn", "scroll"), ("Ctrl+C", "quit")]);
