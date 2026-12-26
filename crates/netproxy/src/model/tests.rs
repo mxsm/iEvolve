@@ -1,4 +1,14 @@
 use super::*;
+#[test]
+fn the_local_tag_must_have_the_tested_weights() {
+    assert!(!installed(
+        br#"{"models":[{"name":"qwen3:1.7b","digest":"unknown"}]}"#
+    ));
+    assert!(!installed(
+        br#"{"models":[{"name":"qwen3:1.7b","remote_host":"remote"}]}"#
+    ));
+    assert!(installed(br#"{"models":[{"name":"qwen3:1.7b","digest":"8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7"}]}"#));
+}
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const CHAT: &[u8] =
     br#"{"model":"qwen3:1.7b","messages":[{"role":"user","content":"test"}],"stream":true}"#;

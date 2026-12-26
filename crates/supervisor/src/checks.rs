@@ -92,6 +92,13 @@ impl Checks {
     }
 }
 
+/// Validate a fresh, immutable set of checks without opening a conversation.
+pub fn fresh_checks(project: &[Check], extra: &[Check]) -> Result<Vec<Check>, RunError> {
+    let mut all = project.to_vec();
+    all.extend_from_slice(extra);
+    Ok(Checks::default().updated(&all, &[])?.required)
+}
+
 impl Session {
     pub fn checks(&self) -> &[Check] {
         &self.history.checks.required

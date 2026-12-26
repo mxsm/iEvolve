@@ -1,6 +1,6 @@
 # Running DSH and Codex over ACP
 
-**Decision on 2026-12-26 UTC.** Keep external agents out of the kernel for now. DSH completed a local edit and cancelled a second turn. Codex could start and cancel an active turn, but its filesystem helper could not edit inside the existing sandbox. Neither agent was tested against an authenticated cloud service.
+**Initial experiment on 2026-12-26 UTC.** The first experiment kept external agents outside the kernel. DSH completed a local edit and cancelled a second turn. Codex could start and cancel an active turn, but its filesystem helper could not edit inside the existing sandbox. Neither agent was tested against an authenticated cloud service.
 
 | Agent and recording | Edit in the first session | Cancel in a new session |
 | --- | --- | --- |
@@ -41,3 +41,11 @@ DSH has two independent upload paths. Both can be turned off. Before the first i
 The bridge rejected any body containing a session-log or feedback field. Neither occurred. The local endpoint normally falls outside the official upload policy, so the configuration check matters. Behavior with an eligible production account remains unverified.
 
 Each JSON file contains the measured outcome, the three proxy entries and the ordered ACP v1 JSON-RPC messages in both directions. Session, message and tool identifiers are stable placeholders. Thought text is redacted. Paths refer to the synthetic workspace. An offline check paired requests and replies, matched both session identifiers, reconstructed the DSH edit from the completed call and confirmed that the Codex trace contains no successful edit. The temporary trial programs were removed.
+
+## Local DSH adapter follow-up
+
+The [runtime recording](../../tests/fixtures/acp/dsh-local.json) captures one new CLI run on the same delivery settings example. The controller started the pinned agent in a fresh private home and checked the entire effective ACP configuration before starting the turn. The proxy saw one local model inventory check and two chat requests. The responses reported 4,171 tokens in total. No account or external host was used.
+
+DSH read the file and edited the retry count. A separate sandbox compared all bytes with the expected configuration in 173 ms. The project still had the original bytes while the acceptance prompt was visible. It matched the verified proposal after acceptance. The CLI then deleted that run's receipt. A separate live test forcibly stopped DSH immediately after its completed edit event, collected the same change from the private copy and left the original intact.
+
+The offline replay feeds the recorded ACP exchange through the worker bridge, performs the recorded edit in a copy and runs the same check again. This verifies the controller and the acceptance check without a model. Production domains and account behavior remain unverified.

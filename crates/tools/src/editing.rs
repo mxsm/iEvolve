@@ -50,6 +50,14 @@ fn content(text: &str) -> Result<(), RunError> {
 }
 
 impl Change {
+    /// Check a complete external edit against the same path and content rules.
+    pub fn validate_write(path: &str, text: &str) -> Result<(), RunError> {
+        if target(path.to_owned())? != path {
+            return Err(invalid());
+        }
+        content(text)
+    }
+
     /// Prepare the exact proposed bytes for authorization, without writing.
     pub fn replacement(&self, before: Option<&[u8]>) -> Result<Vec<u8>, RunError> {
         let after = match self {

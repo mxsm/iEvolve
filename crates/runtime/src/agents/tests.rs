@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
-struct Observer {
+#[derive(Default)]
+pub(super) struct Observer {
     seen: Vec<Value>,
     stop: bool,
     approvals: usize,

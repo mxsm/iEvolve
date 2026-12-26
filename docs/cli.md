@@ -347,6 +347,25 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 
 ## External agents
 
-The runtime can exchange a single ACP turn with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check. No external agent command is enabled by this change.
+The runtime can exchange a single ACP turn with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.
+
+### Run DSH with local Ollama
+
+Use a dedicated Linux program directory containing the Node 24.24.0 executable as `node` and `@deepseek-ai/dsh@0.3.0-rc.4` with its dependencies under `node_modules`. Keep profiles, credentials and unrelated files out of this directory. The agent can read the whole directory. Start Ollama on loopback with cloud access disabled and the local `qwen3:1.7b` model. No sign-in is needed.
+
+```sh
+ievolve sandbox check
+ievolve agent dsh <linux-program-folder> --max-seconds 300 --check 'unit=cargo test --offline' 'Fix the failing unit test'
+ievolve egress log
+ievolve agent delete <run-id>
+```
+
+The CLI requires a live terminal. Review the installation, the project's `ievolve-checks.json`, any extra `--check` commands and the check tool folders before granting this run. Each launch verifies sandbox availability, the local model digest, both program versions and the effective ACP profile. The pinned profile disables session uploads, feedback and telemetry, and offers only read and edit. A failed check at startup stops the launch.
+
+One turn can make several model requests. The worker and verification share a time budget of 1 to 3600 seconds, with a default of 300. The host enforces time and zero cloud spend. It observes model requests and reports total tokens when all responses supply usage. Missing usage is unknown. Progress and one-time ACP permission requests appear in the terminal.
+
+Each check starts from a fresh copy with the proposed changes. Missing checks, a failed check, an interrupted worker or unsupported changes prevent acceptance. Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
+
+The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).

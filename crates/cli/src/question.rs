@@ -395,7 +395,7 @@ fn parse_mode(value: &OsStr) -> Result<PermissionMode, Box<dyn Error>> {
     }
 }
 
-fn validate_record(output: &Path, project: &Path) -> Result<(), Box<dyn Error>> {
+pub(super) fn validate_record(output: &Path, project: &Path) -> Result<(), Box<dyn Error>> {
     if !output.is_absolute()
         || output.try_exists()?
         || output

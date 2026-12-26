@@ -1,4 +1,5 @@
 use ievolve_runtime::CloudAccess;
+mod agent;
 mod egress;
 mod evidence;
 mod interactive;
@@ -18,6 +19,8 @@ const USAGE: &str = "Usage: ievolve
        ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|correct|delete] ...
        ievolve mcp status|tools SERVER|approve SERVER [ENV ...]|revoke SERVER
        ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
+       ievolve agent dsh <linux-program-folder> [--max-seconds N] [--check requirement=command] <goal>
+       ievolve agent delete <run-id>
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve egress local|unrestricted|status|log
@@ -85,6 +88,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, rest @ ..] if cmd == "evidence" => evidence::run(rest)?,
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
         [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
+        [cmd, rest @ ..] if cmd == "agent" => agent::run(rest.to_vec()).await?,
         _ => return Err(USAGE.into()),
     }
     Ok(())

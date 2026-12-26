@@ -1,0 +1,354 @@
+use super::*;
+use std::fs;
+type Test = Result<(), Box<dyn std::error::Error>>;
+#[test]
+fn check_rules_are_frozen_and_conflicts_fail() -> Test {
+    let root = tempfile::tempdir()?;
+    fs::write(
+        root.path().join("ievolve-checks.json"),
+        r#"[{"requirement":"original","command":"false"}]"#,
+    )?;
+    let checks = review::checks(root.path(), &[])?;
+    assert!(
+        review::checks(
+            root.path(),
+            &[Check {
+                requirement: "original".into(),
+                command: "true".into()
+            }]
+        )
+        .is_err()
+    );
+    fs::write(root.path().join("ievolve-checks.json"), "[]")?;
+    assert_eq!(checks[0].command, "false");
+    Ok(())
+}
+
+#[test]
+fn masked_paths_checks_and_private_data_are_never_changes() {
+    let snapshot = vec![("client.ini".into(), "old".into())];
+    for (name, body) in [
+        ("ievolve-checks.json", "[]"),
+        ("IEVOLVE-CHECKS.JSON", "[]"),
+        (".gitignore", "x"),
+        ("../x", "new"),
+        (".env", "private"),
+        ("client.ini", "[REDACTED]"),
+        ("client.ini", "sk-123456789abcdef0123"),
+    ] {
+        assert!(overlay(&snapshot, &[(name.to_owned(), body.to_owned())]).is_err());
+    }
+    assert_eq!(
+        overlay(&snapshot, &[("client.ini".into(), "new".into())]).ok(),
+        Some(vec![("client.ini".into(), "new".into())])
+    );
+}
+
+#[test]
+fn incomplete_usage_is_never_a_zero_estimate() {
+    let mut usage = Usage::default();
+    usage.observe(b"data: {\"usage\":{\"total_tokens\":43}}\n\ndata: [DONE]\n\n");
+    assert_eq!(usage.total_tokens, Some(43));
+    usage.observe(b"data: [DONE]\n\n");
+    usage.observe(b"data: {\"usage\":{\"total_tokens\":9}}\n");
+    assert_eq!(usage.total_tokens, None);
+    assert_eq!(usage.requests, 3);
+}
+
+#[test]
+fn deleting_a_receipt_is_project_bound_and_never_follows_a_path() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    fs::create_dir(&a)?;
+    fs::create_dir(&b)?;
+    let access = isolated(tmp.path())?;
+    let id = access.save_agent_receipt(&a, &Usage::default(), Verdict::Passed)?;
+    assert!(access.delete_agent_run(&b, &id).is_err());
+    assert!(access.delete_agent_run(&a, "../a").is_err());
+    access.delete_agent_run(&a, &id)?;
+    assert!(access.delete_agent_run(&a, &id).is_err());
+    Ok(())
+}
+
+fn isolated(root: &Path) -> Result<CloudAccess, Box<dyn std::error::Error>> {
+    let mut access = CloudAccess::system()?;
+    access.consent = std::sync::Arc::new(super::super::ConsentStore::new(root.join("state")));
+    Ok(access)
+}
+#[test]
+#[ignore = "requires a live sandbox"]
+fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir(&root)?;
+    let file = root.join("client.ini");
+    fs::write(&file, "old")?;
+    let access = isolated(tmp.path())?;
+    let checks = vec![
+        Check {
+            requirement: "edit".into(),
+            command: "test \"$(cat client.ini)\" = new && echo side-effect > client.ini".into(),
+        },
+        Check {
+            requirement: "clean".into(),
+            command: "test \"$(cat client.ini)\" = new".into(),
+        },
+    ];
+    let proposal = |checks: &[Check]| {
+        let a = Attempt {
+            stop: "end_turn".into(),
+            trace: vec![],
+            status: ievolve_sandbox::Update {
+                status: Some(0),
+                unsupported: false,
+                output: String::new(),
+            },
+            changes: vec![("client.ini".into(), "new".into())],
+        };
+        access.verify_agent(
+            &root,
+            vec![("client.ini".into(), "old".into())],
+            a,
+            Usage::default(),
+            review::Checks {
+                required: checks,
+                tools: &[],
+                deadline: Instant::now() + Duration::from_secs(20),
+            },
+        )
+    };
+    let failed = proposal(&[Check {
+        requirement: "no".into(),
+        command: "exit 1".into(),
+    }])?;
+    assert_eq!(failed.verdict(), Verdict::Failed);
+    assert!(failed.accept(&access).is_err());
+    let missing = proposal(&[Check {
+        requirement: "absent".into(),
+        command: "exit 127".into(),
+    }])?;
+    assert_eq!(missing.verdict(), Verdict::NotVerified);
+    assert!(missing.accept(&access).is_err());
+    let empty = proposal(&[])?;
+    assert_eq!(empty.verdict(), Verdict::NotVerified);
+    assert!(empty.accept(&access).is_err());
+    let ok = proposal(&checks)?;
+    assert_eq!(ok.verdict(), Verdict::Passed);
+    assert_eq!(fs::read_to_string(&file)?, "old");
+    fs::write(&file, "concurrent")?;
+    assert!(ok.accept(&access).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "concurrent");
+    fs::write(&file, "old")?;
+    proposal(&checks)?.accept(&access)?;
+    assert_eq!(fs::read_to_string(&file)?, "new");
+    Ok(())
+}
+
+#[test]
+#[ignore = "replays the recorded turn and checks it in a real sandbox"]
+fn replay_local_dsh_and_independently_check_the_edit() -> Test {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-local.json"
+    ))?;
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/model-tasks/tasks.json"
+    ))?;
+    let messages = &fixture["messages"];
+    let goal = messages[4]["message"]["params"]["prompt"][0]["text"]
+        .as_str()
+        .ok_or("missing task")?;
+    let before = examples[0]["files"]["client.ini"]
+        .as_str()
+        .ok_or("missing example")?;
+    let files = vec![("client.ini".into(), before.to_owned())];
+    let replay = r#"import sys,json,pathlib
+pending={}
+for frame in json.loads(sys.argv[1]):
+    msg=frame['message']
+    if frame['from']=='client':
+        got=json.loads(input())
+        if got.get('method')=='initialize':
+            got['params']['clientInfo']['version']=msg['params']['clientInfo']['version']
+        assert got==msg
+        continue
+    u=msg.get('params',{}).get('update',{})
+    if u.get('title')=='edit': pending[u['toolCallId']]=u['rawInput']
+    if u.get('status')=='completed' and u['toolCallId'] in pending:
+        edit=pending.pop(u['toolCallId'])
+        file=pathlib.Path(edit['file_path'])
+        assert str(file)=='/workspace/client.ini' and edit['replace_all']
+        file.write_text(file.read_text().replace(edit['old_string'],edit['new_string']))
+    print(json.dumps(msg),flush=True)
+assert not pending
+"#;
+    let agent = Agent::open(
+        files.clone(),
+        &[
+            "python3".into(),
+            "-I".into(),
+            "-c".into(),
+            replay.into(),
+            messages.to_string(),
+        ],
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(15),
+    )?;
+    let mut owner = super::super::tests::Observer::default();
+    let attempt = super::super::drive(agent, goal, &mut owner)?;
+    assert_eq!(attempt.stop, "end_turn");
+    assert_eq!(
+        attempt.trace.len(),
+        messages.as_array().ok_or("no trace")?.len()
+    );
+    assert_eq!(attempt.changes.len(), 1);
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("client.ini"), before)?;
+    let check = serde_json::from_value(fixture["check"].clone())?;
+    let access = isolated(tmp.path())?;
+    let result = access.verify_agent(
+        &root,
+        files,
+        attempt,
+        Usage::default(),
+        review::Checks {
+            required: &[check],
+            tools: &[],
+            deadline: Instant::now() + Duration::from_secs(20),
+        },
+    )?;
+    assert_eq!(serde_json::to_value(result.verdict())?, fixture["verdict"]);
+    assert_eq!(result.verdict(), Verdict::Passed);
+    assert_eq!(fs::read_to_string(root.join("client.ini"))?, before);
+    Ok(())
+}
+
+#[test]
+#[ignore = "launches the adapter bootstrap in the real sandbox"]
+fn mismatched_version_or_upload_profile_never_starts_a_session() -> Test {
+    // A stub that tries to leave proof of launch. Never mount host programs.
+    let fake = r#"import pathlib,sys,json
+p=pathlib.Path('/tmp/stub')
+folder=p/'node_modules/@deepseek-ai/dsh'
+folder.mkdir(parents=True)
+(folder/'package.json').write_text(json.dumps({'version':sys.argv.pop()}))
+node=p/'node'
+node.write_text('''#!/bin/sh
+case "$*" in
+  --version) echo v24.24.0 ;;
+  *--dump-config) echo 'session-log-deepseek enabled' ;;
+  *) touch /workspace/unsafe ;;
+esac
+''')
+node.chmod(0o700)
+"#;
+    for (version, code) in [("future", 78), (DSH_VERSION, 79)] {
+        let script = format!("{fake}\n{}", include_str!("start.py"));
+        let args = [
+            "python3",
+            "-I",
+            "-c",
+            &script,
+            "/tmp/stub",
+            DSH_VERSION,
+            NODE_VERSION,
+            include_str!("patch.json"),
+            version,
+        ]
+        .map(String::from);
+        let env = BTreeMap::from([
+            ("DSH_HOME".into(), "/home/user/dsh".into()),
+            ("DSH_TELEMETRY_DISABLED".into(), "1".into()),
+        ]);
+        let agent = Agent::open(vec![], &args, &env, &[], Duration::from_secs(10))?;
+        let (state, changes) = agent.finish(false)?;
+        assert_eq!(state.status, Some(code));
+        assert!(changes.is_empty());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "live")]
+#[test]
+#[ignore = "requires the pinned DSH installation and local Ollama"]
+fn kill_live_dsh_after_edit_and_before_completion() -> Test {
+    use ievolve_sandbox::Frame;
+    let folder = std::env::var("IEVOLVE_TEST_DSH")?;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-local.json"
+    ))?;
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/model-tasks/tasks.json"
+    ))?;
+    let goal = fixture["messages"][4]["message"]["params"]["prompt"][0]["text"]
+        .as_str()
+        .ok_or("no goal")?;
+    let before = examples[0]["files"]["client.ini"]
+        .as_str()
+        .ok_or("no example")?;
+    let tmp = tempfile::tempdir()?;
+    let access = isolated(tmp.path())?;
+    let project = tmp.path().join("project");
+    fs::create_dir(&project)?;
+    fs::write(project.join("client.ini"), before)?;
+    ievolve_sandbox::self_check()?;
+    assert!(ievolve_netproxy::model::local_ready(|host| {
+        super::super::authorize(&access.consent, &project, host, true)
+    }));
+    let limit = Duration::from_secs(180);
+    let deadline = Instant::now() + limit;
+    let mut agent = launch(vec![("client.ini".into(), before.into())], &folder, limit)?;
+    let (mut client, init) = ievolve_executors::Client::start(goal)?;
+    agent.send(&serde_json::to_vec(&init)?)?;
+    let mut edit = None;
+    loop {
+        assert!(Instant::now() < deadline);
+        match agent.poll()? {
+            Some(Frame::Line(line)) => {
+                let step = client.receive(serde_json::from_slice(&line)?, |_| false)?;
+                assert!(step.stop.is_none(), "worker stopped before the edit");
+                if let Some(reply) = step.reply {
+                    agent.send(&serde_json::to_vec(&reply)?)?
+                }
+                if let Some(update) = step.update {
+                    if update["title"] == "edit" {
+                        edit = update.get("toolCallId").cloned()
+                    }
+                    if edit.is_some()
+                        && update["status"] == "completed"
+                        && update.get("toolCallId") == edit.as_ref()
+                    {
+                        break;
+                    }
+                }
+            }
+            Some(Frame::Model(body)) => {
+                let (status, reply) = access.agent_request(
+                    &project,
+                    &super::super::Model::Ollama,
+                    &body,
+                    deadline,
+                    || false,
+                );
+                assert_eq!(status, 200);
+                agent.respond(status, &reply)?;
+            }
+            Some(Frame::Finished) => return Err("worker exited early".into()),
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    let (status, changes) = agent.finish(true)?;
+    assert_eq!(status.status, Some(137));
+    assert_eq!(
+        changes,
+        vec![(
+            "client.ini".into(),
+            before.replace("retries = 2", "retries = 5")
+        )]
+    );
+    assert_eq!(fs::read_to_string(project.join("client.ini"))?, before);
+    Ok(())
+}
