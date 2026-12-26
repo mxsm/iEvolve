@@ -61,6 +61,7 @@ pub fn response_body(request: &ModelRequest) -> Result<Vec<u8>, ModelError> {
 
 pub(super) enum Operation<'a> {
     List,
+    Search(&'a str),
     Count(&'a ModelRequest),
     Create(&'a ModelRequest),
 }
@@ -205,7 +206,7 @@ impl OpenAi {
                 self.access.validate(r).map_err(|e| (None, e))?;
                 Some((*r).clone())
             }
-            Operation::List => None,
+            Operation::List | Operation::Search(_) => None,
         };
         // Credential services may perform blocking IPC. Cancelling this future
         // drops the result before any HTTP request can be started.
@@ -227,6 +228,10 @@ impl OpenAi {
                     serde_json::to_vec(&Input::from(r))
                         .map_err(|_| (None, ModelError::InvalidItem))?,
                 ),
+            ),
+            (Operation::Search(query), None) => (
+                "responses",
+                Some(super::search::payload(query).to_string().into_bytes()),
             ),
             (Operation::List, None) => ("models", None),
             _ => return Err((None, ModelError::InvalidItem)),
@@ -308,7 +313,7 @@ impl OpenAi {
     }
 }
 
-async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, ModelError> {
+pub(super) async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, ModelError> {
     let mut data = Vec::new();
     while let Some(chunk) = response
         .chunk()

@@ -52,7 +52,7 @@ struct Failure {
 }
 
 #[derive(Deserialize)]
-struct Tokens {
+pub(super) struct Tokens {
     input_tokens: u64,
     output_tokens: u64,
     input_tokens_details: Option<InputDetails>,
@@ -215,13 +215,9 @@ fn dispatch(
     Ok(Some(frame))
 }
 
-impl Response {
-    fn terminal(self, completed: bool, mut refusal: Option<String>) -> Result<Frame, ModelError> {
-        let expected = if completed { "completed" } else { "incomplete" };
-        if self.status.as_deref().is_some_and(|s| s != expected) || self.error.is_some() {
-            return Err(ModelError::InvalidItem);
-        }
-        let tokens = self.usage.ok_or(ModelError::InvalidItem)?;
+impl Tokens {
+    pub(super) fn usage(self) -> Result<Usage, ModelError> {
+        let tokens = self;
         let details = tokens.input_tokens_details.unwrap_or_default();
         // The client requests only default retention. Never price extended writes as 30m.
         if details.cache_write_tokens_details.is_some_and(|writes| {
@@ -241,6 +237,18 @@ impl Response {
         if super::pricing::ordinary_input(&usage).is_none() || usage.reasoning > usage.output {
             return Err(ModelError::InvalidItem);
         }
+        Ok(usage)
+    }
+}
+
+impl Response {
+    fn terminal(self, completed: bool, mut refusal: Option<String>) -> Result<Frame, ModelError> {
+        let expected = if completed { "completed" } else { "incomplete" };
+        if self.status.as_deref().is_some_and(|s| s != expected) || self.error.is_some() {
+            return Err(ModelError::InvalidItem);
+        }
+        let tokens = self.usage.ok_or(ModelError::InvalidItem)?;
+        let usage = tokens.usage()?;
         if completed && self.incomplete_details.is_some() {
             return Err(ModelError::InvalidItem);
         }

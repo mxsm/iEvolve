@@ -39,12 +39,18 @@ fn selected(names: &[&str]) -> Result<Settings> {
     for name in names {
         if *name == "openai" {
             settings.openai = true;
+        } else if *name == "search" {
+            settings.search = true;
         } else {
             settings.domains.insert(domain(name).ok_or(
                 "Use an exact public domain name without a scheme, port, wildcard or path.",
             )?);
         }
     }
+    if settings.search && !settings.openai {
+        return Err("Add openai to authorize hosted search.".into());
+    }
+    settings.fetch = !settings.domains.is_empty();
     Ok(settings)
 }
 
@@ -53,13 +59,16 @@ fn disclosure(settings: &Settings) -> String {
     if settings.openai {
         notice.push_str(OPENAI_NOTICE);
     }
+    if settings.search {
+        notice.push_str("\nOpenAI can search the public web for individually approved queries. This can disclose project data beyond selected domains. Source paths are logged locally.");
+    }
     if settings.level == Level::Unrestricted {
         notice.push_str("Unrestricted mode can request any public domain or supported provider. Each new destination requires approval before its first connection. OpenAI may receive conversations, file contents, project instructions and command output after approval.");
     }
     if settings.level == Level::Unrestricted || !settings.domains.is_empty() {
-        notice.push_str("\nAn approved command can send an HTTPS GET path and query containing project data through the download proxy. The recipient controls retention.");
+        notice.push_str("\nAn approved web fetch or command can send an HTTPS GET path and query containing project data through the download proxy. The recipient controls retention. Web fetch paths are logged locally without query strings.");
         if !settings.domains.is_empty() {
-            notice.push_str(&format!("\nCommand destinations {:?}", settings.domains));
+            notice.push_str(&format!("\nApproved destinations {:?}", settings.domains));
         }
     }
     notice

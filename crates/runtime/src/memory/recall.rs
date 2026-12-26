@@ -94,6 +94,20 @@ impl MemoryRun {
         }))
     }
 
+    pub(crate) fn check_egress(&self) -> Result<()> {
+        if !self
+            .access
+            .project_store(&self.project)?
+            .history_allowed(&self.session, Audience::Cloud)
+            .map_err(store_error)?
+        {
+            return Err(RunError {
+                code: "memory_scope_changed".into(),
+            });
+        }
+        Ok(())
+    }
+
     pub(crate) fn check(&self) -> Result<()> {
         if self.enabled
             && !self

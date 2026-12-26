@@ -30,6 +30,7 @@ mod stream;
 mod switching;
 mod terminal;
 mod verification;
+mod web;
 pub use ievolve_authz::PermissionMode;
 pub use ievolve_sandbox::self_check;
 pub use interaction::User;

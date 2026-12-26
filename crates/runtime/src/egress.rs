@@ -140,6 +140,7 @@ pub(crate) fn record(
             &Connection {
                 kind: kind.to_owned(),
                 domain: host.to_owned(),
+                address: None,
                 outcome: outcome.to_owned(),
                 timestamp: time::OffsetDateTime::now_utc().unix_timestamp(),
             },

@@ -12,6 +12,8 @@ use std::{
 
 pub(crate) const NAME: &str = "openai";
 
+type Download = fn(&str, &mut dyn FnMut(&str) -> bool) -> (u16, Vec<u8>);
+
 #[derive(Clone)]
 pub struct CloudAccess {
     pub(crate) bundled_skills: &'static [(&'static str, &'static str)],
@@ -20,7 +22,8 @@ pub struct CloudAccess {
     pub(crate) lease: Option<Arc<crate::control::Lease>>,
     pub(crate) consent: Arc<ConsentStore>,
     pub(crate) credentials: Arc<dyn Credentials>,
-    endpoint: String,
+    pub(crate) web_download: Download,
+    pub(crate) endpoint: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -45,6 +48,7 @@ impl CloudAccess {
             lease: None,
             consent: Arc::new(ConsentStore::new(home)),
             credentials: Arc::new(SystemCredentials),
+            web_download: |url, authorized| ievolve_netproxy::fetch(url, authorized),
             endpoint: "https://api.openai.com".into(),
         })
     }

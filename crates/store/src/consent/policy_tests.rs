@@ -15,6 +15,7 @@ fn connection(domain: &str) -> Connection {
         domain: domain.into(),
         outcome: "allowed".into(),
         timestamp: 123,
+        address: None,
     }
 }
 
@@ -76,6 +77,8 @@ fn approvals_for_model_and_commands_are_independent() -> Test {
     let selected = Settings {
         level: Level::Selected,
         openai: true,
+        search: false,
+        fetch: false,
         domains: BTreeSet::from(["example.org".into()]),
     };
     store.configure(&project, &selected)?;
@@ -272,5 +275,40 @@ fn processes_share_policy_and_audit_locks() -> Test {
     for domain in domains {
         assert_eq!(rows.iter().filter(|r| r.domain == domain).count(), 8);
     }
+    Ok(())
+}
+#[test]
+fn search_needs_its_own_provider_grant_and_does_not_return_after_revocation() -> Test {
+    let root = tempfile::tempdir()?;
+    let store = ConsentStore::new(root.path().join("state"));
+    let project = tempfile::tempdir()?;
+    let p = project.path();
+    let mut grant = Settings {
+        level: Level::Selected,
+        search: true,
+        fetch: false,
+        ..Default::default()
+    };
+    assert!(store.configure(p, &grant).is_err());
+    grant.openai = true;
+    store.configure(p, &grant)?;
+    assert!(store.settings(p)?.search);
+    store.set(p, false)?;
+    store.set(p, true)?;
+    assert!(!store.settings(p)?.search);
+    let mut row = connection("example.org");
+    row.kind = "web_fetch".into();
+    for bad in [
+        "https://elsewhere.org/a",
+        "https://example.org/a?secret",
+        "https://example.org/#a",
+        "https://example.org/\n",
+    ] {
+        row.address = Some(bad.into());
+        assert!(store.log(p, &row).is_err());
+    }
+    row.address = Some("https://example.org/docs".into());
+    store.log(p, &row)?;
+    assert_eq!(store.connections(p)?, vec![row]);
     Ok(())
 }
