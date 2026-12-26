@@ -787,6 +787,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
 mod changes;
 mod context;
 mod control;
+mod egress;
 mod gate;
 mod interface;
 mod kills;

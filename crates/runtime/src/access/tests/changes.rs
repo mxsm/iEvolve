@@ -2,6 +2,7 @@ use super::*;
 use crate::{PermissionMode, SessionOptions, Writes};
 use ievolve_core::AgentEvent;
 use serde_json::{Value, json};
+mod network;
 mod verification;
 
 #[test]

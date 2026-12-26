@@ -100,6 +100,7 @@ impl CloudAccess {
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<OpenAi, AccessError> {
         let project = project.canonicalize().map_err(|_| AccessError::Consent)?;
+        let audit = self.model_audit(project.clone(), false);
         let consent = self.consent.clone();
         let vault = self.credentials.clone();
         Ok(OpenAi::new(
@@ -124,7 +125,8 @@ impl CloudAccess {
             },
             prices,
             report,
-        )?)
+        )?
+        .with_audit(audit))
     }
 }
 

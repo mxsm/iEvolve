@@ -78,6 +78,7 @@ impl OpenAi {
         let body = local_body(&sanitized).map_err(|e| (None, e))?;
         let mut url = self.base.clone();
         url.set_path("/v1/responses");
+        self.audit()?;
         let response = self
             .client
             .post(url)

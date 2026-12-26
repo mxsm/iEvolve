@@ -120,6 +120,7 @@ impl CloudAccess {
 
 pub(crate) struct Changes {
     pub gate: Gate,
+    egress: Option<Arc<ievolve_store::consent::ConsentStore>>,
     project: PathBuf,
     publish: bool,
     reads: Mutex<Reads>,
@@ -189,6 +190,10 @@ impl Replacement {
 }
 
 impl Changes {
+    pub fn with_egress(mut self, store: Arc<ievolve_store::consent::ConsentStore>) -> Self {
+        self.egress = Some(store);
+        self
+    }
     pub fn new(
         gate: Gate,
         project: &Path,
@@ -199,6 +204,7 @@ impl Changes {
         let publish = matches!(writes, Writes::Project { .. }) && !gate.plan;
         let this = Self {
             gate,
+            egress: None,
             project: project.into(),
             publish,
             reads: Mutex::default(),
@@ -389,10 +395,17 @@ impl Changes {
         Ok(output)
     }
     pub fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
-        // The sandbox never receives real Git metadata or network access.
-        // A direct Git mutation must also pass a fresh command approval.
-        let explicit = crate::terminal::needs_git_confirmation(command);
-        if let Some(blocked) = self.gate.authorize(call, explicit)? {
+        // The sandbox has no direct network route. The separate broker
+        // requires approval for this command even in automatic mode.
+        let proxy = crate::egress::Proxy::new(
+            self.egress.as_deref().filter(|_| self.publish),
+            &self.project,
+            &self.gate,
+            self.deadline,
+        )?;
+        let scope = proxy.as_ref().map(|p| p.describe()).unwrap_or_default();
+        let explicit = proxy.is_some() || crate::terminal::needs_git_confirmation(command);
+        if let Some(blocked) = self.gate.authorize_command(call, explicit, &scope)? {
             return Ok(blocked);
         }
         let commands = &self.gate.commands;
@@ -402,9 +415,14 @@ impl Changes {
         self.snapshot(&[])?;
         self.session()?.command_started(call)?;
         let remaining = self.deadline.saturating_duration_since(Instant::now());
-        let result = ievolve_sandbox::run_cancellable(staged, command, collect, remaining, || {
-            commands.control.cancelled()
-        });
+        let cancelled = || commands.control.cancelled();
+        let result = if let Some(proxy) = proxy {
+            ievolve_sandbox::run_proxied(staged, command, collect, remaining, cancelled, &|url| {
+                proxy.fetch(url, &key)
+            })
+        } else {
+            ievolve_sandbox::run_cancellable(staged, command, collect, remaining, cancelled)
+        };
         if commands.control.cancelled() {
             self.finish(call, failure("Command interrupted."), &[])?;
             return Err(error("interrupted"));

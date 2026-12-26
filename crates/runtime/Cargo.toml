@@ -17,6 +17,7 @@ ievolve-authz.workspace = true
 ievolve-core.workspace = true
 ievolve-kernel.workspace = true
 ievolve-model.workspace = true
+ievolve-netproxy.workspace = true
 ievolve-sandbox.workspace = true
 ievolve-store.workspace = true
 ievolve-supervisor.workspace = true

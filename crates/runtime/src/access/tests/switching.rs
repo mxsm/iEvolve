@@ -68,6 +68,12 @@ async fn offline_cart_question() -> Result {
         .await?;
     assert!(read && text.contains("totalCents"), "{text}");
     assert!(!client.check_consent(&project));
+    let log = client.connections(&project)?;
+    let sent = client.watch(&project, id.as_deref().ok_or("id")?)?;
+    assert_eq!(log.len(), sent.len());
+    assert!(log.iter().all(|entry| entry.kind == "ollama"
+        && entry.domain == "127.0.0.1"
+        && entry.outcome == "attempt"));
     assert!(
         access
             .session_model(&project, id.as_deref().ok_or("id")?)?

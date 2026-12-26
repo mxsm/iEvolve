@@ -5,6 +5,8 @@ mod capture;
 mod changes;
 mod context;
 mod control;
+mod egress;
+pub use egress::{Connection, Level, OPENAI_NOTICE, Settings, domain};
 mod fork;
 pub use changes::Writes;
 pub use control::Control;

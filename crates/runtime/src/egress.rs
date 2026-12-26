@@ -1,0 +1,235 @@
+use crate::terminal::Gate;
+use crate::{AccessError, CloudAccess, User};
+use ievolve_core::{AgentEvent, Effect, ModelError, RunError};
+pub use ievolve_netproxy::domain;
+use ievolve_store::consent::ConsentStore;
+pub use ievolve_store::consent::{Connection, Level, Settings};
+use ievolve_store::redact::redact;
+use ievolve_supervisor::Session;
+use secrecy::SecretString;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+pub(crate) struct Proxy<'a> {
+    store: &'a ConsentStore,
+    project: &'a Path,
+    gate: &'a Gate,
+    scope: Settings,
+    deadline: Instant,
+}
+
+impl<'a> Proxy<'a> {
+    pub fn new(
+        store: Option<&'a ConsentStore>,
+        project: &'a Path,
+        gate: &'a Gate,
+        deadline: Instant,
+    ) -> Result<Option<Self>, RunError> {
+        let Some(store) = store else { return Ok(None) };
+        let scope = store.settings(project).map_err(|_| RunError {
+            code: "egress_unavailable".into(),
+        })?;
+        if scope.level == Level::Local
+            || (scope.level == Level::Selected && scope.domains.is_empty())
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            store,
+            project,
+            gate,
+            scope,
+            deadline,
+        }))
+    }
+
+    pub fn describe(&self) -> String {
+        let mut scope = format!(
+            "\nAllow the download proxy for this command? The host sends HTTPS GET requests including the path and query, which may contain project data. Approved domains: {:?}",
+            self.scope.domains
+        );
+        if self.scope.level == Level::Unrestricted {
+            scope.push_str(" New domains require separate approval.");
+        }
+        scope
+    }
+
+    fn live(&self) -> bool {
+        !self.gate.commands.control.cancelled() && Instant::now() < self.deadline
+    }
+
+    fn allowed(&self, host: &str) -> Result<bool, RunError> {
+        let effect = connection(host);
+        let session = || {
+            self.gate.commands.log.session.lock().map_err(|_| RunError {
+                code: "session_failed".into(),
+            })
+        };
+        if !self.live() || session()?.refusals().contains(&effect) {
+            return Ok(false);
+        }
+        let settings = || {
+            self.store.settings(self.project).map_err(|_| RunError {
+                code: "egress_unavailable".into(),
+            })
+        };
+        let now = settings()?;
+        if self.scope.level != now.level {
+            return Ok(false);
+        }
+        if self.scope.level == Level::Unrestricted && !now.domains.contains(host) {
+            let prompt = AgentEvent::ApprovalRequested {
+                request: format!(
+                    "Allow HTTPS downloads from {host} for this project? The GET path and query may contain project data. Future approved commands can reuse this domain."
+                ),
+                effects: vec![effect.clone()],
+            };
+            let answer = self.gate.channel.request(prompt)?;
+            if answer.as_deref() != Some("yes") {
+                if answer.is_some() {
+                    session()?.refuse(&[effect])?;
+                }
+                return Ok(false);
+            }
+            if !self.live() || self.store.approve_domain(self.project, host).is_err() {
+                return Ok(false);
+            }
+        } else if self.scope.level == Level::Selected && !self.scope.domains.contains(host) {
+            return Ok(false);
+        }
+        let current = settings()?;
+        Ok(self.live() && current.level == self.scope.level && current.domains.contains(host))
+    }
+
+    pub fn fetch(&self, url: &str, key: &SecretString) -> (u16, Vec<u8>) {
+        let safe = redact(url, key) == url;
+        ievolve_netproxy::fetch(if safe { url } else { "" }, |host| {
+            let valid = !host.is_empty() && redact(host, key) == host;
+            let allow = valid && self.allowed(host).unwrap_or(false);
+            let name = if valid { host } else { "invalid" };
+            let outcome = if allow { "attempt" } else { "blocked" };
+            let logged = record(self.store, self.project, "command", name, outcome);
+            allow && logged.is_ok() && self.live()
+        })
+    }
+}
+
+fn required() -> RunError {
+    RunError {
+        code: "project_consent_required".into(),
+    }
+}
+
+pub(crate) fn connection(host: &str) -> Effect {
+    Effect::Connect {
+        host: host.to_owned(),
+        port: 443,
+    }
+}
+
+pub(crate) fn record(
+    store: &ConsentStore,
+    project: &Path,
+    kind: &str,
+    host: &str,
+    outcome: &str,
+) -> Result<(), AccessError> {
+    store
+        .log(
+            project,
+            &Connection {
+                kind: kind.to_owned(),
+                domain: host.to_owned(),
+                outcome: outcome.to_owned(),
+                timestamp: time::OffsetDateTime::now_utc().unix_timestamp(),
+            },
+        )
+        .map_err(|_| AccessError::Consent)
+}
+
+impl CloudAccess {
+    pub fn egress(&self, project: &Path) -> Result<Settings, AccessError> {
+        self.consent
+            .settings(project)
+            .map_err(|_| AccessError::Consent)
+    }
+
+    pub fn connections(&self, project: &Path) -> Result<Vec<Connection>, AccessError> {
+        self.consent
+            .connections(project)
+            .map_err(|_| AccessError::Consent)
+    }
+
+    /// Only a trusted client may call this after displaying the new scope.
+    pub fn configure_egress(&self, project: &Path, settings: &Settings) -> Result<(), AccessError> {
+        if settings
+            .domains
+            .iter()
+            .any(|name| domain(name).as_ref() != Some(name))
+        {
+            return Err(AccessError::Consent);
+        }
+        self.consent
+            .configure(project, settings)
+            .map_err(|_| AccessError::Consent)
+    }
+
+    pub(crate) fn model_audit(
+        &self,
+        project: PathBuf,
+        local: bool,
+    ) -> impl Fn(&str) -> Result<(), ModelError> + Send + Sync + 'static {
+        let store = self.consent.clone();
+        move |host| {
+            if !local && !matches!(store.allowed(&project), Ok(true)) {
+                return Err(ModelError::NeedsUser {
+                    code: "project_consent_required".into(),
+                });
+            }
+            let kind = if local { "ollama" } else { "openai" };
+            record(&store, &project, kind, host, "attempt").map_err(|_| ModelError::NeedsUser {
+                code: "connection_log_failed".into(),
+            })
+        }
+    }
+
+    pub(crate) fn approve_provider(
+        &self,
+        project: &Path,
+        session: &mut Session,
+        user: Option<&dyn User>,
+        mut emit: impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError>,
+    ) -> Result<(), RunError> {
+        let effect = connection("api.openai.com");
+        if session.refusals().contains(&effect) {
+            return Err(required());
+        }
+        if self.check_consent(project) {
+            return Ok(());
+        }
+        if self.egress(project).map_err(|_| required())?.level != Level::Unrestricted {
+            return Err(required());
+        }
+        let event = AgentEvent::ApprovalRequested {
+            request: format!("{OPENAI_NOTICE}\nAllow this provider for this project?"),
+            effects: vec![effect.clone()],
+        };
+        match crate::interaction::present(event, user, &mut |e| emit(session, e))?.as_deref() {
+            Some("yes") => self.consent.approve_openai(project).map_err(|_| required()),
+            answer => {
+                if answer.is_some() {
+                    session.refuse(&[effect])?;
+                }
+                Err(required())
+            }
+        }
+    }
+}
+pub const OPENAI_NOTICE: &str =
+    "OpenAI (api.openai.com) will receive the conversation, files the model reads,
+command output and instructions from AGENTS.md or CLAUDE.md.
+Unread files and recognized keys are excluded. Files ignored by .gitignore
+require separate permission. Key detection cannot recognize every secret.
+By default, OpenAI does not use API data for training. Abuse monitoring logs
+may be kept for up to 30 days, with exceptions for legal and safety needs.
+Withdraw permission with 'ievolve egress revoke openai'.";

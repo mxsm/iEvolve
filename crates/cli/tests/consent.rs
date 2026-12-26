@@ -5,6 +5,37 @@ use std::{
 };
 
 #[test]
+fn only_interactive_users_can_raise_a_level() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let work = temp.path().join("repo");
+    fs::create_dir(&work)?;
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(&work)
+            .env("HOME", temp.path())
+            .env("USERPROFILE", temp.path())
+            .arg("egress")
+            .args(args)
+            .output()
+    };
+    for args in [&["selected", "registry.npmjs.org"][..], &["unrestricted"]] {
+        let result = invoke(args)?;
+        let reason = String::from_utf8(result.stderr)?;
+        assert!(
+            !result.status.success() && reason.contains("terminal") && reason.contains("path"),
+            "{reason}"
+        );
+    }
+    for bad in ["localhost", "127.0.0.1", "*", "api.openai.com:443", "a/b"] {
+        assert!(!invoke(&["selected", bad])?.status.success());
+    }
+    assert!(invoke(&["status"])?.status.success());
+    assert!(invoke(&["log"])?.stdout.is_empty());
+    assert!(!temp.path().join(".ievolve").exists());
+    Ok(())
+}
+
+#[test]
 fn piping_yes_cannot_silently_grant_access() -> std::io::Result<()> {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("project");

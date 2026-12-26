@@ -1,0 +1,116 @@
+use ievolve_runtime::{CloudAccess, Level, OPENAI_NOTICE, Settings, domain};
+use std::{
+    env,
+    error::Error,
+    ffi::OsString,
+    io::{self, IsTerminal, Write},
+};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+fn confirm(label: &str, notice: &str) -> Result {
+    eprintln!("Project {label}\n{notice}");
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err("An interactive terminal is required to grant permission.".into());
+    }
+    eprint!("Allow this for the current project? Type yes to confirm [no] ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if answer.trim_end_matches(['\r', '\n']) != "yes" {
+        return Err("Permission unchanged.".into());
+    }
+    Ok(())
+}
+
+fn selected(names: &[&str]) -> Result<Settings> {
+    if names.is_empty() {
+        return Err(super::USAGE.into());
+    }
+    let mut settings = Settings {
+        level: Level::Selected,
+        ..Default::default()
+    };
+    for name in names {
+        if *name == "openai" {
+            settings.openai = true;
+        } else {
+            settings.domains.insert(domain(name).ok_or(
+                "Use an exact public domain name without a scheme, port, wildcard or path.",
+            )?);
+        }
+    }
+    Ok(settings)
+}
+
+fn disclosure(settings: &Settings) -> String {
+    let mut notice = String::from("Replace this project's existing permissions. ");
+    if settings.openai {
+        notice.push_str(OPENAI_NOTICE);
+    }
+    if settings.level == Level::Unrestricted {
+        notice.push_str("Unrestricted mode can request any public domain or supported provider. Each new destination requires approval before its first connection. OpenAI may receive conversations, file contents, project instructions and command output after approval.");
+    }
+    if settings.level == Level::Unrestricted || !settings.domains.is_empty() {
+        notice.push_str("\nAn approved command can send an HTTPS GET path and query containing project data through the download proxy. The recipient controls retention.");
+        if !settings.domains.is_empty() {
+            notice.push_str(&format!("\nCommand destinations {:?}", settings.domains));
+        }
+    }
+    notice
+}
+
+pub(super) fn run(args: &[OsString]) -> Result {
+    let args = args
+        .iter()
+        .map(|a| a.to_str().ok_or(super::USAGE))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let project = env::current_dir()?.canonicalize()?;
+    let display = project.to_string_lossy();
+    let label = display
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&display)
+        .chars()
+        .flat_map(|c| c.escape_debug())
+        .collect::<String>()
+        .replace("\\\\", "\\");
+    let access = CloudAccess::system()?;
+    match args.as_slice() {
+        ["status"] => println!("{}", serde_json::to_string(&access.egress(&project)?)?),
+        ["log"] => {
+            for entry in access.connections(&project)? {
+                println!("{}", serde_json::to_string(&entry)?);
+            }
+        }
+        ["allow", "openai"] | ["revoke", "openai"] => {
+            let allow = args[0] == "allow";
+            if allow {
+                confirm(&label, OPENAI_NOTICE)?;
+            }
+            access.set(&project, allow)?;
+            println!(
+                "OpenAI access {} for {label}.",
+                if allow { "allowed" } else { "revoked" }
+            );
+        }
+        ["local"] => {
+            access.configure_egress(&project, &Settings::default())?;
+            println!("Local only for {label}.");
+        }
+        ["selected", ..] | ["unrestricted"] => {
+            let settings = if args[0] == "selected" {
+                selected(&args[1..])?
+            } else {
+                Settings {
+                    level: Level::Unrestricted,
+                    ..Default::default()
+                }
+            };
+            confirm(&label, &disclosure(&settings))?;
+            access.configure_egress(&project, &settings)?;
+            println!("Egress permissions saved for {label}.");
+        }
+        _ => return Err(super::USAGE.into()),
+    }
+    Ok(())
+}

@@ -32,6 +32,14 @@ impl Gate {
         call: &ToolCall,
         require_confirmation: bool,
     ) -> Result<Option<ToolOutput>, RunError> {
+        self.authorize_command(call, require_confirmation, "")
+    }
+    pub(crate) fn authorize_command(
+        &self,
+        call: &ToolCall,
+        require_confirmation: bool,
+        scope: &str,
+    ) -> Result<Option<ToolOutput>, RunError> {
         self.commands.ensure_running()?;
         let session = || {
             self.commands
@@ -64,7 +72,7 @@ impl Gate {
             }
             Decision::Ask => {
                 self.commands.checked_key(call)?;
-                let describe = || format!("{} {}", call.name, call.arguments.get());
+                let describe = || format!("{} {}{scope}", call.name, call.arguments.get());
                 let effects = &evaluation.effects;
                 let request = describe();
                 let approval = Approval::new(&request, effects, call.arguments.get().as_bytes());
@@ -188,7 +196,28 @@ pub(crate) fn stage(
         .collect()
 }
 
-pub(crate) fn update(value: Update, stopped: bool) -> ToolOutput {
+pub(crate) fn update(mut value: Update, stopped: bool) -> ToolOutput {
+    if value.status.is_some_and(|code| code != 0) && !stopped {
+        let lower = value.output.to_ascii_lowercase();
+        if [
+            "network is unreachable",
+            "failed to connect",
+            "name resolution",
+            "could not resolve",
+            "connection refused",
+            "proxy",
+            "network unreachable",
+            "no route to host",
+            "couldn't connect",
+            "curl: (",
+            "403 forbidden",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+        {
+            value.output.push_str("\nDirect network access is blocked. Programs that ignore the proxy cannot connect. Approved foreground downloads must use HTTP GET through the proxy. The host uses HTTPS.");
+        }
+    }
     ToolOutput {
         ok: stopped || value.status.is_none_or(|s| s == 0),
         output: json!({"output":value.output,"exit":value.status}).to_string(),

@@ -45,6 +45,7 @@ fn model_error(err: ModelError) -> RunError {
                     | "ollama_unavailable"
                     | "model_unavailable"
                     | "model_not_found"
+                    | "connection_log_failed"
                     | "unknown_price"
                     | "invalid_usage"
                     | "insufficient_quota"
