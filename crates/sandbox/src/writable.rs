@@ -18,6 +18,18 @@ pub fn run_bounded(
     collect_changes: bool,
     remaining: Duration,
 ) -> io::Result<(Update, Files)> {
+    run_cancellable(files, command, collect_changes, remaining, || false)
+}
+
+/// An interrupted command never returns a partial proposal for publication.
+pub fn run_cancellable(
+    files: Files,
+    command: &str,
+    collect_changes: bool,
+    remaining: Duration,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<(Update, Files)> {
+    check(&cancelled)?;
     if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
@@ -31,10 +43,8 @@ pub fn run_bounded(
     // Magic, status, output length + bytes, count and two NULs per file.
     spec.output_limit =
         12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
-    let process = start_process(spec, files, command, false)?;
-    while !process.is_finished() {
-        thread::sleep(POLL);
-    }
+    let process = start_process(spec, files, command, false, &cancelled)?;
+    wait_for(&process, &cancelled)?;
     let report = process.wait()?;
     if report.outcome == Outcome::TimedOut {
         return Ok((
@@ -49,6 +59,7 @@ pub fn run_bounded(
         return Err(unavailable());
     }
     let result = decode(&report.output)?;
+    check(&cancelled)?;
     if !collect_changes && !result.1.is_empty() {
         return Err(unavailable());
     }

@@ -82,8 +82,10 @@ impl CloudAccess {
         options: SessionOptions<'_>,
         mut emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
     ) -> Result<(), RunError> {
-        self.run_numbered(project, goal, options, |u| emit(u.event))
-            .await
+        self.run_numbered(project, goal, options, Default::default(), |u| {
+            emit(u.event)
+        })
+        .await
     }
 
     pub(crate) async fn run_numbered(
@@ -91,6 +93,7 @@ impl CloudAccess {
         project: &Path,
         goal: &str,
         options: SessionOptions<'_>,
+        control: crate::Control,
         mut send: impl FnMut(crate::Update) -> Result<(), RunError> + Send,
     ) -> Result<(), RunError> {
         let SessionOptions {
@@ -114,6 +117,7 @@ impl CloudAccess {
             .state_root(&project, id.is_none())
             .map_err(|_| error("session_missing"))?;
         let vault = self.credentials.clone();
+        let _lease = id.map(|id| self.control_for(&root, id)).transpose()?;
         let id = id.map(str::to_owned);
         let working = project.clone();
         let (mut session, mut files) = tokio::task::spawn_blocking(move || {
@@ -185,7 +189,11 @@ impl CloudAccess {
             )
             .map_err(|_| error("provider_unavailable"))?;
         let (channel, mut inbox) = crate::interaction::Channel::new();
-        let commands = Arc::new(crate::terminal::Commands::new(&project, log.clone())?);
+        let commands = Arc::new(crate::terminal::Commands::controlled(
+            &project,
+            log.clone(),
+            control.clone(),
+        )?);
         let gate = crate::terminal::Gate {
             commands: commands.clone(),
             mode,
@@ -209,6 +217,7 @@ impl CloudAccess {
             meter: meter.clone(),
         };
         let mut services = Services {
+            control: control.clone(),
             log: Some(log.clone()),
             recovery,
             deadline,
@@ -339,7 +348,10 @@ impl CloudAccess {
             loop {
                 tokio::select! {
                     result=&mut work=>break output_event(None).and(result),
-                    _=timer.tick()=>if let Err(e)=output_event(None) {break Err(e)},
+                    _=timer.tick()=>{
+                        commands.refresh_jobs();
+                        if let Err(e)=output_event(None) {break Err(e)}
+                    },
                     Some(prompt)=inbox.recv()=>{
                         let answer=crate::interaction::present(prompt.event,options.user,&mut forward);
                         match answer{
@@ -400,6 +412,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    control: crate::Control,
     log: Option<RunLog>,
     recovery: String,
     deadline: std::time::Instant,
@@ -417,6 +430,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            control: Default::default(),
             log: None,
             recovery: String::new(),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
@@ -463,6 +477,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        control: Default::default(),
         log: None,
         recovery: String::new(),
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
@@ -609,14 +624,14 @@ async fn drive_with_tools(
             .push(encode(NewInput::User(services.recovery))?);
     }
     request.items.push(encode(NewInput::User(goal.into()))?);
-    ievolve_kernel::run_until(
+    ievolve_kernel::run_controlled(
         provider,
         &tools,
         request,
         limits,
         |tokens| prices.estimate(&model, tokens),
         emit,
-        services.deadline,
+        (services.deadline, &services.control.kernel),
     )
     .await
 }
@@ -672,6 +687,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            control: Default::default(),
             log: None,
             recovery: String::new(),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),

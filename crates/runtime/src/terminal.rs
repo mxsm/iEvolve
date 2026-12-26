@@ -32,6 +32,7 @@ impl Gate {
         call: &ToolCall,
         require_confirmation: bool,
     ) -> Result<Option<ToolOutput>, RunError> {
+        self.commands.ensure_running()?;
         let session = || {
             self.commands
                 .log
@@ -53,7 +54,9 @@ impl Gate {
         } else {
             self.mode
         };
-        match decide(mode, self.plan, self.sandbox(), &evaluation) {
+        let decision = decide(mode, self.plan, self.sandbox(), &evaluation);
+        self.commands.ensure_running()?;
+        match decision {
             Decision::Deny => {
                 return Ok(Some(failure(
                     "Only file reads are available. The command was not run.",
@@ -69,11 +72,14 @@ impl Gate {
                     request,
                     effects: effects.clone(),
                 })?;
-                if response.as_deref() != Some("yes") {
-                    if response.is_some() {
-                        session()?.refuse(effects)?;
-                        self.commands.shutdown()?;
-                    }
+                let denied = response.as_deref() != Some("yes");
+                // An explicit refusal is durable even if Esc races the reply.
+                if denied && response.is_some() {
+                    session()?.refuse(effects)?;
+                    self.commands.shutdown()?;
+                }
+                self.commands.ensure_running()?;
+                if denied {
                     return Ok(Some(failure(
                         "Command not approved. Do not try another route.",
                     )));
@@ -104,11 +110,33 @@ impl Terminal for Gate {
     }
 }
 
+struct Background {
+    label: String,
+    job: Job,
+}
+
+// Arguments, assignments and shell syntax can contain secrets or terminal
+// control sequences. Only display a plain executable name.
+fn job_label(command: &str, key: &SecretString) -> String {
+    redact(command, key)
+        .split_whitespace()
+        .next()
+        .filter(|word| {
+            word.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/_.+-".contains(&b))
+        })
+        .and_then(|word| word.rsplit('/').next())
+        .filter(|name| !name.is_empty() && name.len() <= 80)
+        .unwrap_or("shell")
+        .to_owned()
+}
+
 pub(crate) struct Commands {
+    pub(crate) control: crate::Control,
     pub(crate) root: ievolve_tools::Project,
     pub(crate) policy: Policy,
     pub(crate) log: RunLog,
-    jobs: Mutex<BTreeMap<String, Job>>,
+    jobs: Mutex<BTreeMap<String, Background>>,
 }
 
 fn error(code: &str) -> RunError {
@@ -168,8 +196,37 @@ pub(crate) fn update(value: Update, stopped: bool) -> ToolOutput {
 }
 
 impl Commands {
+    pub fn controlled(root: &Path, log: RunLog, control: crate::Control) -> Result<Self, RunError> {
+        Ok(Self {
+            control,
+            ..Self::new(root, log)?
+        })
+    }
+
+    pub(crate) fn ensure_running(&self) -> Result<(), RunError> {
+        if self.control.cancelled() {
+            return Err(error("interrupted"));
+        }
+        Ok(())
+    }
+
+    // The UI tick must never wait for process I/O or consume pending output.
+    pub fn refresh_jobs(&self) {
+        if let Ok(jobs) = self.jobs.try_lock() {
+            let active = jobs
+                .iter()
+                .filter(|(_, entry)| !entry.job.is_finished())
+                .map(|(id, entry)| format!("{id} {}", entry.label))
+                .collect::<Vec<_>>();
+            if self.control.jobs() != active {
+                self.control.jobs_changed(active);
+            }
+        }
+    }
+
     pub fn new(root: &Path, log: RunLog) -> Result<Self, RunError> {
         Ok(Self {
+            control: crate::Control::default(),
             root: ievolve_tools::Project::open(root)?,
             policy: policy(root)?,
             log,
@@ -189,24 +246,40 @@ impl Commands {
                     return Ok(failure("Background process limit reached."));
                 }
                 let snapshot = stage(&self.root, &self.policy, key)?;
-                let job = ievolve_sandbox::spawn_files(snapshot, &command, background)
-                    .map_err(unavailable)?;
+                let cancelled = || self.control.cancelled();
+                let failed = |e| {
+                    if cancelled() {
+                        error("interrupted")
+                    } else {
+                        unavailable(e)
+                    }
+                };
+                let job =
+                    ievolve_sandbox::spawn_cancellable(snapshot, &command, background, cancelled)
+                        .map_err(failed)?;
                 if background {
                     let mut bytes = [0; 16];
                     getrandom::fill(&mut bytes).map_err(unavailable)?;
                     let id = hex::encode(bytes);
                     let output = json!({"id":id}).to_string();
-                    jobs.insert(id, job);
+                    jobs.insert(
+                        id,
+                        Background {
+                            label: job_label(&command, key),
+                            job,
+                        },
+                    );
                     ToolOutput { ok: true, output }
                 } else {
-                    update(job.wait().map_err(unavailable)?, false)
+                    drop(jobs);
+                    update(job.wait_cancellable(cancelled).map_err(failed)?, false)
                 }
             }
             TerminalAction::Read { id } => {
                 let Some(entry) = jobs.get_mut(&id) else {
                     return Ok(missing());
                 };
-                let next = entry.poll().map_err(unavailable)?;
+                let next = entry.job.poll().map_err(unavailable)?;
                 if next.status.is_some() {
                     jobs.remove(&id);
                 }
@@ -216,7 +289,7 @@ impl Commands {
                 let Some(entry) = jobs.get_mut(&id) else {
                     return Ok(missing());
                 };
-                entry.send(&input).map_err(unavailable)?;
+                entry.job.send(&input).map_err(unavailable)?;
                 ToolOutput {
                     ok: true,
                     output: "Input sent.".into(),
@@ -226,7 +299,7 @@ impl Commands {
                 let Some(entry) = jobs.remove(&id) else {
                     return Ok(missing());
                 };
-                update(entry.stop().map_err(unavailable)?, true)
+                update(entry.job.stop().map_err(unavailable)?, true)
             }
         })
     }
@@ -255,6 +328,7 @@ impl Commands {
             }
         }
         self.jobs.lock().map_err(unavailable)?.clear();
+        self.control.jobs_changed(vec![]);
         result
     }
     pub(crate) fn checked_key(&self, call: &ToolCall) -> Result<SecretString, RunError> {
@@ -274,12 +348,18 @@ impl Commands {
 
 impl Terminal for Commands {
     fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+        // Shutdown still has to record and stop all handles after Esc.
+        if !matches!(action, TerminalAction::Stop { .. }) {
+            self.ensure_running()?;
+        }
         let key = self.checked_key(call)?;
         let session = || self.log.session.lock().map_err(|_| error("session_failed"));
         session()?.command_started(call)?;
         let result = self.dispatch(action, &key);
+        self.refresh_jobs();
         let mut output = match &result {
             Ok(value) => value.clone(),
+            Err(e) if e.code == "interrupted" => failure("Command interrupted."),
             Err(_) => failure("The sandbox could not run the operation."),
         };
         output.output = redact(&output.output, &key);
@@ -287,6 +367,9 @@ impl Terminal for Commands {
         result.map(|_| output)
     }
 }
+
+#[cfg(test)]
+mod controls;
 
 #[cfg(test)]
 mod tests {

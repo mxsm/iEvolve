@@ -49,7 +49,8 @@ pub fn verdict(required: &[Check], results: &[CheckResult]) -> Verdict {
     Verdict::Passed
 }
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Checks {
     pub(super) required: Vec<Check>,
     // Explicit user overrides continue to take precedence on future project loads.

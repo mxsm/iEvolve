@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Record {
+    Forked(Box<checkpoints::Seed>),
     Event {
         sequence: u64,
         event: AgentEvent,
@@ -89,7 +90,7 @@ enum Observation {
     Event(u64, AgentEvent),
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 enum Plan {
     #[default]
     Inactive,
@@ -163,8 +164,11 @@ impl History {
 
     fn load(records: &[Vec<u8>], mut observe: impl FnMut(Observation)) -> Result<Self, RunError> {
         let mut state = Self::default();
-        for bytes in records {
+        for (index, bytes) in records.iter().enumerate() {
             let record = serde_json::from_slice(bytes).map_err(|_| failed())?;
+            if index != 0 && matches!(record, Record::Forked(_)) {
+                return Err(failed());
+            }
             if let Some(item) = state.apply(record, None)? {
                 observe(item);
             }
@@ -267,6 +271,7 @@ impl History {
             writer.append(&bytes).map_err(storage_error)?;
         }
         match record {
+            Record::Forked(seed) => self.inherit(*seed),
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
                 return Ok(Some(Observation::Event(sequence, event)));

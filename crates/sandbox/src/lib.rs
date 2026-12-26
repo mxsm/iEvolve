@@ -2,7 +2,7 @@
 mod snapshot;
 mod writable;
 
-pub use writable::{run_bounded, run_writable};
+pub use writable::{run_bounded, run_cancellable, run_writable};
 
 use ievolve_process::{Outcome, Process, ProcessSpec};
 use std::{
@@ -85,7 +85,36 @@ pub fn spawn_files(
     command: &str,
     background: bool,
 ) -> io::Result<Job> {
-    launch(launcher("run")?, files, command, background)
+    spawn_cancellable(files, command, background, || false)
+}
+
+/// Check for interruption while transferring the snapshot and waiting for
+/// Bubblewrap to confirm that the command is inside its private namespace.
+pub fn spawn_cancellable(
+    files: Vec<(String, String)>,
+    command: &str,
+    background: bool,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<Job> {
+    check(&cancelled)?;
+    launch(launcher("run")?, files, command, background, &cancelled)
+}
+
+fn check(cancelled: &impl Fn() -> bool) -> io::Result<()> {
+    if cancelled() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    Ok(())
+}
+
+fn wait_for(process: &Process, cancelled: &impl Fn() -> bool) -> io::Result<()> {
+    // Returning early drops the owned Process. Drop closes the bridge's
+    // keepalive, cancels the tree and joins the local supervision workers.
+    while !process.is_finished() {
+        check(cancelled)?;
+        thread::sleep(POLL);
+    }
+    check(cancelled)
 }
 
 fn launch(
@@ -93,11 +122,13 @@ fn launch(
     files: Vec<(String, String)>,
     command: &str,
     background: bool,
+    cancelled: &impl Fn() -> bool,
 ) -> io::Result<Job> {
     started(
-        start_process(spec, files, command, background)?,
+        start_process(spec, files, command, background, cancelled)?,
         background,
         0,
+        cancelled,
     )
 }
 
@@ -106,6 +137,7 @@ fn start_process(
     files: Vec<(String, String)>,
     command: &str,
     background: bool,
+    cancelled: &impl Fn() -> bool,
 ) -> io::Result<Process> {
     if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -113,14 +145,24 @@ fn start_process(
     snapshot::validate(&files)?;
     let mut input = serde_json::to_vec(&(command, background, files)).map_err(|_| unavailable())?;
     input.push(b'\n');
+    check(cancelled)?;
     let process = Process::spawn(spec).map_err(|_| unavailable())?;
-    process.send(&input).map_err(|_| unavailable())?;
+    for chunk in input.chunks(64 * 1024) {
+        check(cancelled)?;
+        process.send(chunk).map_err(|_| unavailable())?;
+    }
     Ok(process)
 }
 
-fn started(process: Process, background: bool, offset: usize) -> io::Result<Job> {
+fn started(
+    process: Process,
+    background: bool,
+    offset: usize,
+    cancelled: &impl Fn() -> bool,
+) -> io::Result<Job> {
     let start = Instant::now();
     loop {
+        check(cancelled)?;
         let finished = process.is_finished();
         let prefix = process.output_since(offset)?;
         if prefix.starts_with(START) {
@@ -140,6 +182,11 @@ fn started(process: Process, background: bool, offset: usize) -> io::Result<Job>
 }
 
 impl Job {
+    /// Inspect liveness without advancing the output cursor.
+    pub fn is_finished(&self) -> bool {
+        self.process.as_ref().is_none_or(Process::is_finished)
+    }
+
     // Invalid bytes expand to replacement characters. Apply the shared cap
     // after decoding as well, including the truncation notice exactly once.
     fn output(&mut self, bytes: &[u8], truncated: bool) -> String {
@@ -194,9 +241,13 @@ impl Job {
         self.finish()
     }
 
-    pub fn wait(mut self) -> io::Result<Update> {
-        while self.process.as_ref().is_some_and(|p| !p.is_finished()) {
-            thread::sleep(POLL);
+    pub fn wait(self) -> io::Result<Update> {
+        self.wait_cancellable(|| false)
+    }
+
+    pub fn wait_cancellable(mut self, cancelled: impl Fn() -> bool) -> io::Result<Update> {
+        if let Some(process) = &self.process {
+            wait_for(process, &cancelled)?;
         }
         self.finish()
     }

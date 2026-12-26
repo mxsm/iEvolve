@@ -105,12 +105,16 @@ impl Verification {
         emit: impl Fn(AgentEvent) -> Result<()> + Copy,
         results: &mut Vec<CheckResult>,
     ) -> Result<Verdict> {
+        let commands = &self.changes.gate.commands;
+        commands.ensure_running()?;
         let snapshot = self.changes.version()?;
         for check in &self.required {
+            commands.ensure_running()?;
             if Instant::now() >= self.changes.deadline {
                 return Err(error("time_limit"));
             }
             let receipt = self.run_one(check.clone()).await?;
+            commands.ensure_running()?;
             self.log
                 .session
                 .lock()
@@ -119,6 +123,7 @@ impl Verification {
             results.push(receipt.clone());
             emit(AgentEvent::Checked(receipt))?;
         }
+        commands.ensure_running()?;
         if Instant::now() >= self.changes.deadline {
             return Err(error("time_limit"));
         }

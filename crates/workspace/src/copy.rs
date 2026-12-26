@@ -8,7 +8,12 @@ use git2::{ObjectType, Oid, Repository, RepositoryInitOptions, Signature};
 
 use crate::{ATTRIBUTES, Error, Result, scan::valid_path, set_executable};
 
-pub(super) fn create(source: &Repository, commit: Oid, dest: &Path) -> Result<()> {
+pub(super) fn create(
+    source: &Repository,
+    commit: Oid,
+    dest: &Path,
+    allow: impl Fn(&Path, &[u8]) -> bool,
+) -> Result<()> {
     let parent = dest.parent().ok_or(Error::Invalid)?;
     let mut builder = tempfile::Builder::new();
     builder.prefix(".ievolve-copy-");
@@ -29,13 +34,19 @@ pub(super) fn create(source: &Repository, commit: Oid, dest: &Path) -> Result<()
             .no_reinit(true)
             .initial_head("main")?,
     )?;
-    populate(source, commit, &target, files.path())?;
+    populate(source, commit, &target, files.path(), allow)?;
     drop(target);
     publish(&private.join(".git"), &files.path().join(".git"))?;
     publish(files.path(), dest)
 }
 
-fn populate(source: &Repository, commit: Oid, target: &Repository, files: &Path) -> Result<()> {
+fn populate(
+    source: &Repository,
+    commit: Oid,
+    target: &Repository,
+    files: &Path,
+    allow: impl Fn(&Path, &[u8]) -> bool,
+) -> Result<()> {
     let root = source.find_commit(commit)?.tree_id();
     let from = source.odb()?;
     let to = target.odb()?;
@@ -59,6 +70,9 @@ fn populate(source: &Repository, commit: Oid, target: &Repository, files: &Path)
                 }
                 mode @ (0o100644 | 0o100755) => {
                     let blob = source.find_blob(entry.id())?;
+                    if !allow(&relative, blob.content()) {
+                        return Err(Error::Rejected);
+                    }
                     if to.write(ObjectType::Blob, blob.content())? != entry.id() {
                         return Err(Error::Invalid);
                     }
@@ -111,6 +125,30 @@ mod tests {
 
     const RAW: &[u8] = b"first\r\nsecond\nlast\r\0\xff";
     const FILE: &str = "nested/文本";
+
+    #[test]
+    fn checked_copy_inspects_historical_blobs_and_never_publishes_a_partial_tree() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("project");
+        let target = temp.path().join("copy");
+        fs::create_dir(&source)?;
+        fs::write(source.join("a"), b"permitted")?;
+        fs::write(source.join("z"), RAW)?;
+        let mut workspace = crate::Workspace::open(&source, &temp.path().join("shadow"))?;
+        let snapshot = workspace.snapshot()?;
+        fs::write(source.join("z"), b"replacement")?;
+        assert!(
+            workspace
+                .copy_checked(snapshot, &target, |_, bytes| bytes != RAW)
+                .is_err()
+        );
+        assert!(!target.exists());
+        workspace.copy_checked(snapshot, &target, |path, bytes| {
+            path != Path::new("z") || bytes == RAW
+        })?;
+        assert_eq!(fs::read(target.join("z"))?, RAW);
+        Ok(())
+    }
 
     fn fixture(root: &Path, mode: i32) -> Result<(Repository, Oid, Oid)> {
         let repo = Repository::init_opts(
@@ -165,7 +203,7 @@ mod tests {
                 .external_template(false)
                 .no_reinit(true),
         )?;
-        populate(&source, commit, &target, &files)?;
+        populate(&source, commit, &target, &files, |_, _| true)?;
         let head = target.head()?.peel_to_commit()?;
         assert_eq!(head.parent_count(), 0);
         assert_eq!(head.tree_id(), source.find_commit(commit)?.tree_id());
@@ -202,7 +240,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let (source, commit, _) = fixture(root.path(), 0o100644)?;
         let dest = root.path().canonicalize()?.join("copy");
-        create(&source, commit, &dest)?;
+        create(&source, commit, &dest, |_, _| true)?;
         assert_eq!(fs::read(dest.join(FILE))?, RAW);
         assert!(dest.join(".git").is_dir());
         #[cfg(unix)]
@@ -215,7 +253,7 @@ mod tests {
             );
         }
         fs::write(dest.join(FILE), b"preserve")?;
-        assert!(create(&source, commit, &dest).is_err());
+        assert!(create(&source, commit, &dest, |_, _| true).is_err());
         assert_eq!(fs::read(dest.join(FILE))?, b"preserve");
         Ok(())
     }
@@ -225,7 +263,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let (source, commit, _) = fixture(root.path(), 0o120000)?;
         let dest = root.path().join("copy");
-        assert!(create(&source, commit, &dest).is_err());
+        assert!(create(&source, commit, &dest, |_, _| true).is_err());
         assert!(!dest.try_exists()?);
         Ok(())
     }

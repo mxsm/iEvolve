@@ -60,6 +60,37 @@ fn private_directory(name: &str) -> bool {
 pub(super) fn excluded(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let name = lower.as_str();
+    const BUILD: &[&str] = &[
+        "target",
+        "node_modules",
+        "build",
+        "dist",
+        ".cache",
+        "__pycache__",
+        ".venv",
+        ".next",
+    ];
+    const BINARY: &[&str] = &[
+        "exe", "dll", "pdb", "so", "dylib", "bin", "o", "obj", "zip", "gz", "png", "jpg", "jpeg",
+        "pdf",
+    ];
+    credential_name(name)
+        || BUILD.contains(&name)
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| BINARY.contains(&ext))
+}
+
+/// A local copy may contain binary assets and build files, but reject
+/// credential paths and recognizable key material even in historical blobs.
+pub fn sensitive_snapshot_file(relative: &Path, bytes: &[u8]) -> bool {
+    relative.iter().any(|name| {
+        name.to_str()
+            .is_none_or(|s| credential_name(&s.to_ascii_lowercase()))
+    }) || sensitive(&String::from_utf8_lossy(bytes))
+}
+
+fn credential_name(name: &str) -> bool {
     const NAMES: &[&str] = &[
         ".netrc",
         ".npmrc",
@@ -77,14 +108,6 @@ pub(super) fn excluded(name: &str) -> bool {
         "service-account.json",
         "auth.json",
         "authorized_keys",
-        "target",
-        "node_modules",
-        "build",
-        "dist",
-        ".cache",
-        "__pycache__",
-        ".venv",
-        ".next",
     ];
     const KEY_NAMES: &[&str] = &[
         "id_rsa",
@@ -96,8 +119,7 @@ pub(super) fn excluded(name: &str) -> bool {
     ];
     const EXTENSIONS: &[&str] = &[
         "key", "pem", "p12", "pfx", "ppk", "p8", "pkcs8", "der", "jks", "keystore", "kdbx", "gpg",
-        "asc", "exe", "dll", "pdb", "so", "dylib", "bin", "o", "obj", "zip", "gz", "png", "jpg",
-        "jpeg", "pdf",
+        "asc",
     ];
     private_directory(name)
         || NAMES.contains(&name)
@@ -117,4 +139,26 @@ pub(super) fn sensitive(text: &str) -> bool {
                 .count()
                 >= 20
         })
+}
+
+#[test]
+fn local_copies_block_credential_files_and_key_material_but_allow_ordinary_assets() {
+    use super::sensitive_snapshot_file as private;
+    for name in [
+        "folder/.ssh/config",
+        "credentials.json",
+        "prod.KEY",
+        "auth/id_rsa",
+        ".npmrc",
+    ] {
+        assert!(private(Path::new(name), b"content"), "{name}");
+    }
+    for data in [
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "sk-synthetic-test-placeholder-only",
+    ] {
+        assert!(private(Path::new("settings"), data.as_bytes()));
+    }
+    assert!(!private(Path::new("assets/image.png"), b"\x89PNG\xff"));
+    assert!(!private(Path::new("dist/index.js"), b"const x = 1;"));
 }

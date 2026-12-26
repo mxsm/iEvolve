@@ -8,7 +8,7 @@ mod terminal;
 
 pub use discussion::{Discussion, discussion};
 pub use editing::{Change, Editor, editing};
-pub use staging::Project;
+pub use staging::{Project, sensitive_snapshot_file};
 pub use terminal::{Terminal, TerminalAction, terminal, writable_terminal};
 
 use files::Directory;
