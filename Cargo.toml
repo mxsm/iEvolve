@@ -13,6 +13,8 @@ repository = "https://github.com/mxsm/iEvolve"
 [workspace.dependencies]
 chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 getrandom = "0.4.4"
+git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
+ignore = "0.4.35"
 hex = "0.4.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 ievolve-authz = { path = "crates/authz" }
@@ -22,6 +24,7 @@ ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-store = { path = "crates/store" }
 ievolve-testkit = { path = "crates/testkit" }
+ievolve-workspace = { path = "crates/workspace" }
 futures-executor = "0.3.34"
 httpdate = "1.0.4"
 keyring = "4.2.0"
@@ -30,6 +33,7 @@ portable-pty = "0.9.0"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 process-wrap = { version = "11.1.0", features = ["std"] }
 regex = "1.13.2"
+rustix = { version = "1.1.7", features = ["fs"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "system-proxy"] }
 secrecy = "0.10.3"
 serde = { version = "1.0.230", features = ["derive", "rc"] }
