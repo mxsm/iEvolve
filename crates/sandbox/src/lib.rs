@@ -37,6 +37,9 @@ pub struct Job {
 pub struct Update {
     pub output: String,
     pub status: Option<i32>,
+    /// The command ran, but its file changes cannot be published. No change
+    /// is returned in that case.
+    pub unsupported: bool,
 }
 
 fn unavailable() -> io::Error {
@@ -216,6 +219,7 @@ impl Job {
             return Ok(Update {
                 output: String::new(),
                 status: self.status,
+                unsupported: false,
             });
         };
         if process.is_finished() {
@@ -230,6 +234,7 @@ impl Job {
         Ok(Update {
             output: self.output(&bytes[..end], false),
             status: None,
+            unsupported: false,
         })
     }
 
@@ -277,6 +282,7 @@ impl Job {
         Ok(Update {
             output,
             status: self.status,
+            unsupported: false,
         })
     }
 }

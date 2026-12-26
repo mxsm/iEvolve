@@ -7,6 +7,7 @@ use serde_json::json;
 fn a_direct_network_error_explains_why_ignoring_the_proxy_fails() {
     let result = crate::terminal::update(
         ievolve_sandbox::Update {
+            unsupported: false,
             status: Some(7),
             output: "curl: (7) Failed to connect".into(),
         },

@@ -215,6 +215,53 @@ async fn stale_edit_must_read_again_after_a_same_size_change() -> Result {
 
 #[tokio::test]
 #[ignore = "needs the installed sandbox and helper"]
+async fn output_survives_when_file_changes_cannot_be_saved() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("code"), "one")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let shell = |id, command| call(id, "shell", json!({"command":command,"background":false}));
+    mock(
+        &server,
+        json!([
+            shell("remove", "rm code; echo first-result; exit 3"),
+            shell(
+                "cache",
+                "mkdir __pycache__ && printf '\\000' > __pycache__/a.pyc && echo second-result"
+            )
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let mut events = vec![];
+    access
+        .run(&root, "run the tests", options(), |e| {
+            events.push(e);
+            Ok(())
+        })
+        .await?;
+    for (id, ok) in [("remove", false), ("cache", true)] {
+        assert!(
+            events.contains(&AgentEvent::ToolFinished { id: id.into(), ok }),
+            "{id}"
+        );
+    }
+    assert_eq!(fs::read(root.join("code"))?, b"one");
+    assert!(!root.join("__pycache__").exists());
+    let requests = server.received_requests().await.ok_or("mock")?;
+    let reply = std::str::from_utf8(&requests[1].body)?;
+    assert!(reply.contains("none of its file changes were saved"));
+    assert!(reply.contains("first-result") && reply.contains("second-result"));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "needs the installed sandbox and helper"]
 async fn plan_test_can_write_only_in_the_disposable_copy() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

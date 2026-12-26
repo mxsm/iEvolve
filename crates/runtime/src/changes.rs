@@ -428,14 +428,20 @@ impl Changes {
             return Err(error("interrupted"));
         }
         let Ok((result, changes)) = result else {
-            return self.finish(
-                call,
-                failure("Sandbox command failed or produced unsupported changes."),
-                &[],
-            );
+            return self.finish(call, failure("The sandbox could not run the command."), &[]);
         };
+        let unsupported = result.unsupported;
         let mut output = update(result, false);
         output.output = redact(&output.output, &key);
+        // The command ran. Keep its result visible when no change is saved.
+        let withheld = |reason: &str| failure(&format!("{reason}\n{}", output.output));
+        if unsupported {
+            return self.finish(
+                call,
+                withheld("The command ran, but none of its file changes were saved. Only new or edited text files can be saved. Deleted, renamed, linked and binary files cannot. Command result"),
+                &[],
+            );
+        }
         let mut replacements = Vec::new();
         for (path, text) in changes {
             let before = original.get(&path).map(|s| s.as_bytes().to_vec());
@@ -454,7 +460,7 @@ impl Changes {
             {
                 return self.finish(
                     call,
-                    failure("Unsupported or stale command changes. Read the files again."),
+                    withheld("The command ran, but its file changes are unsupported or stale and none were saved. Read the files again. Command result"),
                     &[],
                 );
             }
@@ -467,7 +473,7 @@ impl Changes {
         if !self.publish(&replacements, &key)? {
             let result = self.finish(
                 call,
-                failure("Command changes refused or stale. Check the project before continuing."),
+                withheld("The command ran, but its file changes were refused or stale. Check the project before continuing. Command result"),
                 &[],
             )?;
             commands.ensure_running()?;

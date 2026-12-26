@@ -746,6 +746,7 @@ mod tests {
                         assert!(String::from_utf8_lossy(&bytes).contains("totalCents(cart = [])"));
                         Ok(crate::terminal::update(
                             ievolve_sandbox::Update {
+                                unsupported: false,
                                 output: String::new(),
                                 status: Some(0),
                             },
@@ -912,6 +913,7 @@ mod tests {
                     .count();
                 Ok(crate::terminal::update(
                     ievolve_sandbox::Update {
+                        unsupported: false,
                         output: format!("{lines}\n"),
                         status: Some(0),
                     },
