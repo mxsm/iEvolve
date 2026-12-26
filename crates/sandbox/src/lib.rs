@@ -1,5 +1,7 @@
 //! Each command gets a fresh Bubblewrap namespace and private project snapshot.
 mod proxy;
+mod stdio;
+pub use stdio::Stdio;
 mod snapshot;
 mod writable;
 

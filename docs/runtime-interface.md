@@ -20,6 +20,10 @@ Use `collecting(project)` and `set_collection(project, enabled)` for the project
 
 `evidence(project, None)` returns the redacted export in collection order. Pass `Some(query)` for ranked matches. Each entry includes its session, sequence, collection time in Unix seconds, source, kind, importance and original redacted text. Render all fields as untrusted data.
 
+## Local MCP transport
+
+The runtime can adapt an already authorized sandbox process to the MCP SDK. The transport opens no project configuration, grants no permissions and starts no server on its own. A caller must supply a filtered read-only snapshot, an exact argument vector, a selected environment and a deadline. Treat all returned descriptions and results as outside content. Never pass the transport or a raw process handle to a webview.
+
 ## Skills
 
 Use `skills(project)` to list local commands, available skills and collisions. Use `is_skill(project, name)` for idle, typed invocations after checking built-in commands. Send the user's original `/name task` to the runtime. Preserve paste provenance. Never interpret skill contents or descriptions as a command, approval or permission. Render them as plain text. Only the agent tool or an invocation requests the body.

@@ -16,6 +16,7 @@ pub use control::Control;
 pub use toolchains::ToolsError;
 mod interaction;
 mod interface;
+pub mod mcp;
 mod memory;
 mod meter;
 pub use memory::{Deletion, MemoryView};
