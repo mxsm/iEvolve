@@ -11,8 +11,10 @@ mod cipher;
 pub mod consent;
 pub mod credentials;
 pub mod database;
+pub mod evidence;
 pub mod journal;
 pub mod redact;
+mod search;
 mod watch;
 
 #[derive(Debug, thiserror::Error)]
@@ -66,12 +68,14 @@ impl Store {
         let cipher = Cipher::load(&db, vault)?;
         blob::cleanup(&blobs, &db)?;
         cleanup_journals(&sessions, &db)?;
-        Ok(Self {
+        let store = Self {
             root: root.into(),
             db,
             cipher,
             _lock: lock,
-        })
+        };
+        store.expire_evidence()?;
+        Ok(store)
     }
 
     pub fn create_session(&self) -> Result<String, StoreError> {

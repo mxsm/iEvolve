@@ -1,5 +1,5 @@
-//! Only opaque identifiers, counters and states go here. Conversation data,
-//! including goals and tool arguments, belongs in the encrypted journal.
+//! Recovery keeps conversation data in the encrypted journal. The separate
+//! evidence tables hold only redacted excerpts after explicit project consent.
 
 use std::path::Path;
 
@@ -27,6 +27,7 @@ pub struct Step {
 const MIGRATIONS: &[&str] = &[
     include_str!("database/001.sql"),
     include_str!("database/002.sql"),
+    include_str!("database/003.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -210,7 +211,7 @@ mod tests {
                 ]
             );
             let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            assert_eq!(version, 2);
+            assert_eq!(version, 3);
         }
         Ok(())
     }
