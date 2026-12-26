@@ -2181,6 +2181,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ievolve-executors"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "ievolve-kernel"
 version = "0.1.0"
 dependencies = [
@@ -2253,6 +2262,7 @@ dependencies = [
  "hex",
  "ievolve-authz",
  "ievolve-core",
+ "ievolve-executors",
  "ievolve-kernel",
  "ievolve-mcp",
  "ievolve-model",

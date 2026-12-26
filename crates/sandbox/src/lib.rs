@@ -2,6 +2,8 @@
 mod proxy;
 mod stdio;
 pub use stdio::Stdio;
+mod agent;
+pub use agent::{Agent, Frame};
 mod snapshot;
 mod writable;
 
@@ -107,7 +109,7 @@ fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
             "-B",
             "-u",
             "-c",
-            HOST,
+            if mode == "agent" { agent::BRIDGE } else { HOST },
             mode,
         ]
         .map(std::ffi::OsString::from),

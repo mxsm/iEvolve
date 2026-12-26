@@ -196,12 +196,12 @@ def run():
     # left out, so the command reports a missing program.
     argv = base([path for path in sys.argv[2:] if usable(path)])
     mode = sys.argv[1].removeprefix("proxy-")
-    write = mode in ("collect", "discard")
+    write = mode in ("collect", "discard", "agent")
     if write:
         # The synthetic /dev is itself a writable tmpfs by default.
         argv.extend(["--remount-ro", "/dev"])
         # A check can build the whole project, and its files are discarded.
-        size = 1 << (26 if mode == "collect" else 30)
+        size = 1 << (26 if mode != "discard" else 30)
         for mount in ("/workspace", "/tmp"):
             argv.extend(["--size", str(size), "--tmpfs", mount])
     handles = []
@@ -216,6 +216,8 @@ def run():
             os.lseek(fd, 0, os.SEEK_SET)
             handles.append(fd)
             argv.extend(["--file" if write else "--ro-bind-data", str(fd), "/workspace/" + name])
+        if mode == "agent":
+            return agent(argv, handles, command, files, limit)
         if write:
             return writable(argv, handles, command, files, mode == "collect",
                             mode != sys.argv[1], limit)

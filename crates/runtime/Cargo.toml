@@ -15,6 +15,7 @@ getrandom.workspace = true
 hex.workspace = true
 ievolve-authz.workspace = true
 ievolve-core.workspace = true
+ievolve-executors.workspace = true
 ievolve-kernel.workspace = true
 ievolve-mcp.workspace = true
 ievolve-model.workspace = true

@@ -344,3 +344,7 @@ Each `Checked` event includes the requirement and command in `check`, the start 
 | `not_verified` | Verification was incomplete or no checks were configured. A check that exits with 126 or 127 could not start a program and counts as incomplete. An empty check list returns `not_verified`. |
 
 Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, the error identifies that limit. Review the saved changes before resuming.
+
+## External agents
+
+The runtime can exchange a single ACP turn with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check. No external agent command is enabled by this change.

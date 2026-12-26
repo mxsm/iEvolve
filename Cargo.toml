@@ -25,6 +25,7 @@ hex = "0.4.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 ievolve-authz = { path = "crates/authz" }
 ievolve-core = { path = "crates/core" }
+ievolve-executors = { path = "crates/executors" }
 ievolve-kernel = { path = "crates/kernel" }
 ievolve-mcp = { path = "crates/mcp" }
 ievolve-model = { path = "crates/model" }

@@ -155,3 +155,7 @@ Use `CloudAccess::configure_egress` only after showing the complete replacement 
 - Only the active controller may authorize an operation. An observer catching up on an old approval event must never answer it. Preserve the exact request and effects, and require a fresh decision if they change.
 - Enforce project consent separately from tool permission. Keep `watch` output private because saved model requests can include project text. Never use it as a general event log.
 - Treat model text, paths, commands and outputs as untrusted data. Render them as text and localize the surrounding labels and refusal codes. Unsupported actions must stay unavailable even if the sample backend can simulate them.
+
+## External agent turns
+
+The controller in `agents::drive` handles a single confined ACP worker. It offers no host file or terminal operations and delegates only one-time permission requests to a live controller. Cancellation first asks the agent to stop the current turn. A time limit or failure still permits safe collection from the private workspace after the agent exits. Treat updates, trace messages and proposed changes as private, untrusted data. The caller must verify changes on a fresh copy before offering them for acceptance.

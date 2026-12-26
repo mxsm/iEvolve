@@ -146,18 +146,22 @@ def writable(argv, handles, command, files, collect, proxied, limit):
             child.stdout.close()
         # The command already ran. Report its output even if its files cannot
         # be published, and publish none of them.
-        proposed, count = [], 0
-        if collect:
-            try:
-                proposed = changes(fds[0], files)
-                count = len(proposed)
-            except (OSError, ValueError):
-                count = UNSUPPORTED
-        wire = sys.stdout.buffer
-        wire.write(b"IW1" + struct.pack("<BI", code, len(output)) + output)
-        wire.write(struct.pack("<I", count))
-        for name, data in proposed:
-            wire.write(name + b"\0")
-            wire.write(data)
-            wire.write(b"\0")
+        report_changes(fds[0], files, collect, code, output)
     return 0
+
+
+def report_changes(root, files, collect, code, output):
+    proposed, count = [], 0
+    if collect:
+        try:
+            proposed = changes(root, files)
+            count = len(proposed)
+        except (OSError, ValueError):
+            count = UNSUPPORTED
+    wire = sys.stdout.buffer
+    wire.write(b"IW1" + struct.pack("<BI", code, len(output)) + output)
+    wire.write(struct.pack("<I", count))
+    for name, data in proposed:
+        wire.write(name + b"\0")
+        wire.write(data)
+        wire.write(b"\0")

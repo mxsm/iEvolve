@@ -135,7 +135,7 @@ fn run(
     Ok(result)
 }
 
-fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
+pub(super) fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
     let wire = wire.strip_prefix(b"IW1").ok_or_else(unavailable)?;
     let (&code, wire) = wire.split_first().ok_or_else(unavailable)?;
     let (&length, wire) = wire.split_first_chunk::<4>().ok_or_else(unavailable)?;
@@ -181,7 +181,7 @@ fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
     ))
 }
 
-fn validate(files: &Files) -> io::Result<()> {
+pub(super) fn validate(files: &Files) -> io::Result<()> {
     snapshot::validate(files)?;
     let mut seen = std::collections::HashSet::new();
     for (name, _) in files {
