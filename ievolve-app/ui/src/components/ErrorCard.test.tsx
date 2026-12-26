@@ -1,11 +1,36 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../backend/context';
 import { SampleBackend } from '../backend/mock/sample';
+import { setLanguage } from '../i18n';
 import { ErrorCard, ErrorGallery } from './ErrorCard';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); setLanguage('zh-CN'); });
+
+test('switching languages preserves the selected action on each card', async () => {
+  const backend = new SampleBackend();
+  const user = userEvent.setup();
+  setLanguage('en');
+  render(<BackendContext value={backend}><ErrorGallery/></BackendContext>);
+  await screen.findByText('Local model unavailable');
+  const { data } = await backend.load('errors', {});
+  expect(data.flatMap(n => n.actions)).toHaveLength(14);
+  for (const notice of data) {
+    const card = within(screen.getByRole('article', { name: notice.title }));
+    for (const action of notice.actions) {
+      await user.click(card.getByRole('button', { name: action.label }));
+      await card.findByText('Sample result: ' + action.result);
+    }
+  }
+  const control = screen.getByRole('button', { name: 'Reconnect' });
+  control.focus();
+  act(() => setLanguage('zh-CN'));
+  for (const notice of (await backend.load('errors', {})).data) {
+    await screen.findByText('示例结果：' + notice.actions.at(-1)?.result);
+  }
+  expect(document.activeElement).toBe(control);
+});
 
 test('every error explains what happened and what remains, and each action reports its own result', async () => {
   const backend = new SampleBackend();

@@ -15,9 +15,27 @@
 .memory-plot g { cursor: pointer; }
 .memory-plot g:focus-visible { outline: none; }
 .memory-plot g:focus-visible .memory-ring { stroke: var(--ink); stroke-dasharray: 4 3; }
-.memory-plot text { font-size: 13px; fill: var(--ink); stroke: var(--panel); stroke-width: 4px; paint-order: stroke; }
+.memory-plot text { cursor: pointer; font-size: 13px; fill: var(--ink); stroke: var(--panel); stroke-width: 4px; paint-order: stroke; }
 .memory-below { position: absolute; inset: 36.5% 0 0; padding: 6px 16px; border-top: 2px solid var(--w2); background: var(--dock); text-align: right; color: var(--mute); }
 .memory-below span { position: absolute; top: -30px; right: 16px; color: var(--ink); }
+.memory-plot:lang(en) { display: flex; flex-direction: column; }
+.memory-plot:lang(en) svg {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+  position: relative;
+  background: linear-gradient(var(--panel) 36.5%, var(--w2) 36.5% calc(36.5% + 2px), var(--dock) calc(36.5% + 2px));
+}
+.memory-plot:lang(en) .memory-below {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  border: 0;
+  background: none;
+}
+.memory-plot:lang(en) .memory-below span { position: static; }
 .memory-topics { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--dock); }
 .memory-detail { overflow-wrap: anywhere; }
 .memory-detail h2 { font-size: 19px; line-height: 29px; font-weight: 700; }
@@ -26,7 +44,7 @@
 .memory-detail li + li { margin-top: 10px; }
 .memory-detail blockquote { padding: 12px 16px; border-radius: 10px; white-space: pre-line; }
 .memory-detail > p { margin-top: auto; }
-.memory-detail > .actions .btn { flex: 1; height: 38px; padding-inline: 8px; }
+.memory-detail > .actions .btn { flex: 1; min-height: 38px; height: auto; white-space: normal; text-align: center; padding: 5px 8px; }
 .memory-confirm { display: grid; gap: 10px; }
 @media (max-width: 1350px) {
   .memory-page .page-head p { flex-basis: 100%; order: 1; }
@@ -43,5 +61,5 @@
   .memory-page .page-head h1 { font-size: 21px; }
   .memory-water { flex-basis: 360px; }
   .memory-plot text { font-size: 11px; }
-  .memory-plot g:not([aria-checked='true']) text { display: none; }
+  .memory-plot text[data-current='false'] { display: none; }
 }

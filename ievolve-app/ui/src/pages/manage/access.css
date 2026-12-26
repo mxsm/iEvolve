@@ -6,6 +6,9 @@
 .access-policies [aria-pressed="true"] { border-color: var(--sun); background: var(--sunwash); }
 .access-policies b { display: block; margin-bottom: 3px; }
 .access-confirm { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.access-page { overflow-wrap: anywhere; }
+.access-page:lang(en) .access-map { --operation: 94px; --volume: 120px; }
+.access-row > .link { white-space: normal; text-align: right; }
 .access-map {
   --operation: 72px;
   --source: 106px;
@@ -64,6 +67,7 @@
 .skill-books > div { position: relative; display: flex; gap: 5px; }
 .skill-books > div > span { position: absolute; bottom: -32px; font-size: 13px; color: var(--mute); white-space: nowrap; }
 .skill-books .skill-directory { width: 68px; }
+.skill-books:lang(en) .skill-directory { min-width: 68px; }
 .skill-books .skill-directory::before {
   content: '';
   width: 16px;

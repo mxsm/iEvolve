@@ -1,11 +1,15 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Memory } from './Memory';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLanguage('system');
+});
 
 function setup(scene?: string) {
   const backend = new SampleBackend();
@@ -75,4 +79,51 @@ test('empty projects show guidance', async () => {
   setup('empty');
   await screen.findByText('这个项目还没有记忆');
   expect(screen.queryByRole('radiogroup')).toBeNull();
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('heading', { name: 'No memories for this project yet' })).toBeTruthy();
+});
+
+test('translating the map keeps its selection, both drafts, and the saved result', async () => {
+  const { user, backend } = setup();
+  const chart = await screen.findByRole('radiogroup');
+  const points = chart.querySelectorAll<SVGGElement>('[role=radio]');
+  points[0]?.focus();
+  await user.keyboard('{ArrowRight}');
+  const proposal = within(screen.getAllByRole('article')[0]!);
+  await user.click(proposal.getByRole('button', { name: '改一下' }));
+  const suggestion = proposal.getByRole('textbox');
+  await user.clear(suggestion);
+  await user.type(suggestion, '待确认 text');
+  await user.click(screen.getByRole('button', { name: '编辑记忆' }));
+  const input = screen.getByRole('textbox', { name: '记忆内容' });
+  await user.clear(input);
+  await user.type(input, 'integer 分');
+  act(() => setLanguage('en'));
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole('textbox', { name: 'Memory text' })).toBe(input);
+  expect(screen.getByDisplayValue('待确认 text')).toBe(suggestion);
+  expect(screen.getByDisplayValue('integer 分')).toBe(input);
+  expect(screen.getByRole('radiogroup', { name: /Memory map/ })).toBe(chart);
+  expect(points[1]?.getAttribute('aria-checked')).toBe('true');
+  expect(points[1]?.getAttribute('aria-label')).toContain('Above water');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await screen.findByText('Changes saved');
+  act(() => setLanguage('zh-CN'));
+  expect(screen.getByText('已保存修改')).toBeTruthy();
+  const { records, drafts } = (await backend.load('memory', {})).data;
+  expect(records[1]?.text).toBe('integer 分');
+  expect(drafts[0]?.text).not.toBe('待确认 text');
+});
+
+test('switching the confirmation language cannot discard or delete data', async () => {
+  const { user, backend } = setup();
+  await user.click(await screen.findByRole('button', { name: '这批都不要' }));
+  await user.click(screen.getByRole('button', { name: '删干净' }));
+  act(() => setLanguage('en'));
+  expect(screen.getByText(/You cannot undo this/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Delete permanently' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Confirm discard all' })).toBeTruthy();
+  const { records, drafts } = (await backend.load('memory', {})).data;
+  expect(records).toHaveLength(168);
+  expect(drafts).toHaveLength(3);
 });

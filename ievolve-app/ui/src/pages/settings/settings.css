@@ -1,5 +1,6 @@
 .settings-page { width: 100%; max-width: 1540px; margin-inline: auto; }
 .settings-page > * { flex: none; }
+.settings-page > .actions:empty { display: none; }
 .settings-page .page-head { align-items: center; }
 .settings-block { max-width: 820px; }
 .settings-block > p { margin-top: 7px; }
@@ -51,4 +52,10 @@
   .model-results ul { column-gap: 12px; margin-top: 16px; }
   .model-results li { gap: 6px; }
   .model-results .actions { gap: 6px 12px; }
+}
+@media (max-height: 720px) {
+  .model-settings > section:first-child h2:not(:first-child) { margin-top: 16px; }
+  .model-settings .kv { row-gap: 6px; }
+  .model-limit { margin-top: 14px; padding: 12px; }
+  .settings-option { padding-block: 12px; }
 }

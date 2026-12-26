@@ -1,0 +1,88 @@
+{
+  "what": "What happened",
+  "now": "Current status",
+  "actions": "Available actions",
+  "title": "What happened and what you can do",
+  "hint": "Each card shows where it appears, what happened and how to proceed.",
+  "alerts": "Session and storage alerts",
+  "pending": "Working…",
+  "failed": "Couldn’t complete the action. Try again.",
+  "stale": "The state changed. Choose again.",
+  "example": "Sample result: {{result}}",
+  "model": {
+    "place": "In a conversation",
+    "title": "Local model unavailable",
+    "what": "LM Studio didn’t respond at 127.0.0.1:1234.",
+    "now": "Paused at step 6. Your changes are safe. No cloud model will be used.",
+    "primary": "Reconnect",
+    "primaryResult": "Reconnected to LM Studio. Resuming at step 6.",
+    "secondary": "Switch models",
+    "secondaryResult": "Switched to local-coder-14b. Your code stays on this device."
+  },
+  "timeout": {
+    "place": "In a conversation",
+    "title": "Time limit reached",
+    "what": "After 60 minutes, version 2.3 still can’t read the new message.",
+    "now": "3 of 4 checks passed. Nothing was delivered. You can roll back the changes.",
+    "primary": "Add 20 minutes",
+    "primaryResult": "Extended the limit to 80 minutes. Retrying the compatibility test.",
+    "secondary": "View failure",
+    "secondaryResult": "Reading discount_lines failed in compat_v23."
+  },
+  "isolation": {
+    "place": "In a conversation",
+    "title": "Sandbox failed to start",
+    "what": "Windows denied access when creating the sandbox.",
+    "now": "No commands ran. Your project is unchanged.",
+    "primary": "Retry",
+    "primaryResult": "The sandbox is still unavailable. The task remains paused.",
+    "secondary": "View cause",
+    "secondaryResult": "Windows blocked the isolated process. Check the local sandbox policy."
+  },
+  "terminal": {
+    "place": "Below the title bar",
+    "title": "Running in a terminal · Read only",
+    "what": "This session is controlled from a terminal.",
+    "now": "Progress updates here. You can take over when the terminal exits.",
+    "primary": "Notify me on exit",
+    "primaryResult": "You’ll see a prompt to take over when the terminal exits."
+  },
+  "conflict": {
+    "place": "On delivery",
+    "title": "2 merge conflicts",
+    "what": "You edited the same lines in src/order.rs as the task.",
+    "now": "Nothing has been merged. Your changes are intact.",
+    "primary": "Review conflicts",
+    "primaryResult": "Conflict 1 of 2 is on line 45 of src/order.rs. Your version kept the original price. The task applied a discount.",
+    "secondary": "Defer merge",
+    "secondaryResult": "Both changes remain in the working copy."
+  },
+  "preview": {
+    "place": "In the preview",
+    "title": "localhost:5173 isn’t responding",
+    "what": "The development server stopped two minutes ago.",
+    "now": "Your conversation and changes are unaffected.",
+    "primary": "Restart",
+    "primaryResult": "The sample preview is back. It shows bundled content.",
+    "secondary": "Change address",
+    "secondaryResult": "Set the preview to localhost:5174 without connecting to a site."
+  },
+  "signature": {
+    "place": "Settings · Data & updates",
+    "title": "Update signature mismatch",
+    "what": "The download may be corrupt or have been modified.",
+    "now": "You’re still on 0.5.2. The downloaded file was discarded.",
+    "primary": "Download again",
+    "primaryResult": "Verification failed again. Version 0.5.2 is still in use.",
+    "secondary": "View details",
+    "secondaryResult": "The signature on 0.5.3 didn’t match the release key. Installation was blocked."
+  },
+  "disk": {
+    "place": "At the top of the page",
+    "title": "Only 1.8 GB free on drive D",
+    "what": "There may not be enough space for the next snapshot.",
+    "now": "3 tasks are paused. No work was lost.",
+    "primary": "Free 4.8 GB from old copies",
+    "primaryResult": "The sample now has 6.6 GB free. All 3 tasks can resume. No local files were deleted."
+  }
+}

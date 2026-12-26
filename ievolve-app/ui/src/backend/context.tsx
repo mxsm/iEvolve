@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { getLocale, subscribeLanguage, tr } from '../i18n';
 import type { Args, Backend, Data, Snapshot, View } from './contract';
 
 export const BackendContext = createContext<Backend | null>(null);
@@ -14,6 +15,9 @@ type Load<T> = { key: string; snapshot?: Snapshot<T>; error?: string };
 /** Ignore superseded loads. Events are invalidations, so a gap also reloads a full snapshot. */
 export function useView<V extends View>(view: V, args: Args<V>) {
   const backend = useBackend();
+  // Refresh translated records in place. Raw log, output and diff pages are language-independent.
+  const displayLanguage = useSyncExternalStore(subscribeLanguage, getLocale);
+  const locale = view === 'errors' ? displayLanguage : undefined;
   const query = JSON.stringify(args);
   const key = view + query;
   const [result, set] = useState<Load<Data<V>>>({ key });
@@ -32,12 +36,12 @@ export function useView<V extends View>(view: V, args: Args<V>) {
           unfollow = backend.follow(params.id, snapshot.seq, load);
         }
       } catch (error) {
-        if (current === generation) set({ key, error: error instanceof Error ? error.message : '加载失败' });
+        if (current === generation) set({ key, error: error instanceof Error ? error.message : tr('common.failed') });
       }
     };
     const off = backend.onChanged(changed => { if (changed === view) void load(); });
     void load();
     return () => { generation++; off(); unfollow?.(); };
-  }, [backend, key, query, view]);
+  }, [backend, key, query, view, locale]);
   return result.key === key ? result : { key } as Load<Data<V>>;
 }

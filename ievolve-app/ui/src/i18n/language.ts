@@ -18,11 +18,11 @@ function read(): Language {
 }
 
 let current = read();
-let locale = resolveLanguage(current, navigator.language);
+let locale = resolveLanguage(current, typeof window === 'undefined' ? 'zh-CN' : navigator.language);
 const subscribers = new Set<() => void>();
 
 function apply(choice: Language) {
-  const next = resolveLanguage(choice, navigator.language);
+  const next = resolveLanguage(choice, typeof window === 'undefined' ? 'zh-CN' : navigator.language);
   if (choice === current && next === locale) return;
   current = choice;
   locale = next;
@@ -52,9 +52,11 @@ function storage(event: StorageEvent) {
 }
 function systemChanged() { apply(current); }
 
-window.addEventListener('storage', storage);
-window.addEventListener('languagechange', systemChanged);
-import.meta.hot?.dispose(() => {
-  window.removeEventListener('storage', storage);
-  window.removeEventListener('languagechange', systemChanged);
-});
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', storage);
+  window.addEventListener('languagechange', systemChanged);
+  import.meta.hot?.dispose(() => {
+    window.removeEventListener('storage', storage);
+    window.removeEventListener('languagechange', systemChanged);
+  });
+}

@@ -1,3 +1,6 @@
 .appearance > div { display: flex; align-items: center; gap: 16px; padding-block: 16px; border-bottom: 1px solid var(--line); }
 .appearance { max-width: 820px; }
 .appearance .segmented button[aria-pressed=true] { background: var(--sunwash); color: var(--suntext); }
+@media (max-height: 720px) {
+  .appearance > div { padding-block: 12px; }
+}
