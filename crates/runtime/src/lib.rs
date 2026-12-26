@@ -4,4 +4,6 @@ pub use access::*;
 mod capture;
 mod meter;
 mod question;
-pub use question::{DEFAULT_LIMITS, Limits};
+mod terminal;
+pub use ievolve_sandbox::self_check;
+pub use question::{DEFAULT_LIMITS, Limits, SessionOptions};

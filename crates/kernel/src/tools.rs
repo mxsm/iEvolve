@@ -1,7 +1,8 @@
 use std::{collections::HashSet, sync::Arc};
 
 use ievolve_core::{
-    AgentEvent, Effect, Item, ItemKind, ModelProvider, NewInput, RunError, Tool, ToolCall,
+    AgentEvent, Effect, Item, ItemKind, ModelProvider, NewInput, RetrySafety, RunError, Tool,
+    ToolCall,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
@@ -49,18 +50,24 @@ pub fn definitions(tools: &[Arc<dyn Tool>]) -> Result<Arc<[Box<RawValue>]>, RunE
     Ok(definitions.into())
 }
 
-pub(super) struct Read {
+enum Dispatch {
+    Read,
+    Command,
+}
+
+pub(super) struct PreparedCall {
     tool: Arc<dyn Tool>,
     call: ToolCall,
     effects: Vec<Effect>,
+    dispatch: Dispatch,
 }
 
-/// Validate the whole batch before starting even the first read.
+/// Validate the whole batch before starting any tool.
 pub(super) fn prepare(
     tools: &[Arc<dyn Tool>],
     items: &[Item],
     seen: &mut HashSet<String>,
-) -> Result<Vec<Read>, RunError> {
+) -> Result<Vec<PreparedCall>, RunError> {
     #[derive(Deserialize)]
     struct Status {
         status: Option<String>,
@@ -94,17 +101,25 @@ pub(super) fn prepare(
             arguments: RawValue::from_string(arguments).map_err(|_| invalid())?,
         };
         let effects = tool.effects(&call)?;
-        if effects.is_empty()
-            || !effects
-                .iter()
-                .all(|effect| matches!(effect, Effect::Read(_)))
-        {
-            return Err(error("not_read_only"));
-        }
-        batch.push(Read {
+        let dispatch = match call.name.as_str() {
+            // Only runtime can register the sandbox-backed command tools. A
+            // command cannot claim to be a read or request automatic retries.
+            "shell" | "process" => {
+                if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
+                    return Err(error("invalid_command"));
+                }
+                Dispatch::Command
+            }
+            _ if !effects.is_empty() && effects.iter().all(|e| matches!(e, Effect::Read(_))) => {
+                Dispatch::Read
+            }
+            _ => return Err(error("not_read_only")),
+        };
+        batch.push(PreparedCall {
             tool: tool.clone(),
             call,
             effects,
+            dispatch,
         });
     }
     Ok(batch)
@@ -112,19 +127,24 @@ pub(super) fn prepare(
 
 pub(super) async fn execute(
     provider: &dyn ModelProvider,
-    batch: &[Read],
+    batch: &[PreparedCall],
     items: &mut Vec<Item>,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
-    for chunk in batch.chunks(MAX_PARALLEL_READS) {
+    // Consecutive reads can share a group. Each command is its own group,
+    // so neither another command nor a subsequent read can race ahead of it.
+    let groups = batch.chunk_by(|left, right| {
+        matches!(left.dispatch, Dispatch::Read) && matches!(right.dispatch, Dispatch::Read)
+    });
+    for chunk in groups.flat_map(|group| group.chunks(MAX_PARALLEL_READS)) {
         let mut tasks = JoinSet::new();
-        for (index, read) in chunk.iter().enumerate() {
-            let tool = read.tool.clone();
-            let call = read.call.clone();
+        for (index, action) in chunk.iter().enumerate() {
+            let tool = action.tool.clone();
+            let call = action.call.clone();
             emit(AgentEvent::ToolStarted {
                 id: call.call_id.clone(),
                 name: call.name.clone(),
-                effects: read.effects.clone(),
+                effects: action.effects.clone(),
             })?;
             tasks.spawn(async move { (index, tool.run(&call).await) });
         }

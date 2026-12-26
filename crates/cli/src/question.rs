@@ -66,8 +66,14 @@ pub(super) async fn run(
     let mut record = None;
     let mut dollars = false;
     let mut turns = false;
+    let mut sandbox = false;
     while let [flag, value, rest @ ..] = args {
         match flag.to_str() {
+            Some("--sandbox") if !sandbox => {
+                sandbox = true;
+                args = &args[1..];
+                continue;
+            }
             Some("--max-usd") if !dollars => {
                 dollars = true;
                 limits.usd_micros = value
@@ -108,16 +114,26 @@ pub(super) async fn run(
         return Err("Use a new recording path outside the example project.".into());
     }
     let result = CloudAccess::system()?
-        .run_session(&project, id.map(|id| id.0), goal, limits, record, |event| {
-            let mut out = io::stdout().lock();
-            let write = || RunError {
-                code: "output_failed".into(),
-            };
-            serde_json::to_writer(&mut out, &event).map_err(|_| write())?;
-            out.write_all(b"\n")
-                .and_then(|()| out.flush())
-                .map_err(|_| write())
-        })
+        .run(
+            &project,
+            goal,
+            ievolve_runtime::SessionOptions {
+                id: id.map(|id| id.0),
+                limits,
+                record,
+                sandbox,
+            },
+            |event| {
+                let mut out = io::stdout().lock();
+                let write = || RunError {
+                    code: "output_failed".into(),
+                };
+                serde_json::to_writer(&mut out, &event).map_err(|_| write())?;
+                out.write_all(b"\n")
+                    .and_then(|()| out.flush())
+                    .map_err(|_| write())
+            },
+        )
         .await;
     if let Err(err) = &result
         && err.code == "project_consent_required"

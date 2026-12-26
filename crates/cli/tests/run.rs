@@ -8,6 +8,7 @@ fn missing_consent_stops_run_without_output_or_project_changes() -> std::io::Res
     let project = tempfile::tempdir()?;
     for args in [
         &["run", "--json", "What does the parser do?"][..],
+        &["run", "--json", "--sandbox", "Print the working directory"],
         &[
             "resume",
             "--json",

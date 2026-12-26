@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Mutex};
 
-use ievolve_core::{Item, ModelRequest, RunError};
+use ievolve_core::{Item, ModelRequest, RunError, ToolCall, ToolOutput};
 use ievolve_store::{
     Store,
     credentials::{CredentialError, Credentials},
@@ -47,6 +47,137 @@ fn request() -> serde_json::Result<ModelRequest> {
 
 fn code<T>(result: Result<T, RunError>) -> Option<String> {
     result.err().map(|err| err.code)
+}
+
+fn command(id: &str, name: &str) -> serde_json::Result<ToolCall> {
+    Ok(ToolCall {
+        call_id: id.into(),
+        name: name.into(),
+        arguments: serde_json::from_str(if name == "shell" {
+            r#"{ "command":"private-command", "background":true }"#
+        } else {
+            r#"{ "action":"stop", "id":"job" }"#
+        })?,
+    })
+}
+
+#[test]
+fn command_records_are_encrypted_and_ordered_without_changing_the_wire_history() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    let request = request()?;
+    let start = command("launch", "shell")?;
+    let stop = command("cleanup-job", "process")?;
+    let started = ToolOutput {
+        ok: true,
+        output: "job".into(),
+    };
+    let stopped = ToolOutput {
+        ok: false,
+        output: "private-output".into(),
+    };
+    session.sent(&request, BODY)?;
+    session.completed(&[])?;
+    assert!(session.command_finished("launch", &started).is_err());
+    assert!(
+        session
+            .command_started(&command("unknown", "other")?)
+            .is_err()
+    );
+    session.command_started(&start)?;
+    assert!(session.command_started(&start).is_err());
+    assert!(session.command_finished("wrong", &started).is_err());
+    session.command_finished("launch", &started)?;
+    assert!(session.command_finished("launch", &started).is_err());
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.command_started(&start).is_err());
+    let next = serde_json::to_vec(&request)?;
+    session.sent(&request, &next)?;
+    session.completed(&[])?;
+    session.command_started(&stop)?;
+    session.command_finished("cleanup-job", &stopped)?;
+    drop(session);
+
+    let session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.pending_command().is_none());
+    assert_eq!(
+        session.history()?.ok_or("missing request")?.items,
+        request.items
+    );
+    assert_eq!(Session::observe(root, &vault, &id)?, [BODY, &next]);
+    let records = Store::observe(root, &vault, &id)?;
+    assert_eq!(records.len(), 8);
+    let record = |i: usize| serde_json::from_slice::<serde_json::Value>(&records[i]);
+    assert_eq!(
+        record(2)?["CommandStarted"]["call"],
+        serde_json::to_value(start)?
+    );
+    assert_eq!(
+        record(3)?["CommandFinished"],
+        serde_json::json!({"id":"launch","result":started})
+    );
+    assert_eq!(
+        record(6)?["CommandStarted"]["call"],
+        serde_json::to_value(stop)?
+    );
+    assert_eq!(
+        record(7)?["CommandFinished"],
+        serde_json::json!({"id":"cleanup-job","result":stopped})
+    );
+    let encrypted = std::fs::read(root.join("sessions").join(format!("{id}.log")))?;
+    for text in ["private-command", "private-output"] {
+        assert!(
+            !encrypted
+                .windows(text.len())
+                .any(|chunk| chunk == text.as_bytes())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn interruption_after_intent_requires_reconciliation_before_continuing() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    session.sent(&request()?, BODY)?;
+    session.completed(&[])?;
+    let intent = command("first", "shell")?;
+    session.command_started(&intent)?;
+    drop(session);
+    let mut resumed = Session::open(root, &vault, Some(&id))?;
+    let pending = resumed.pending_command().ok_or("lost command intent")?;
+    assert_eq!(serde_json::to_vec(pending)?, serde_json::to_vec(&intent)?);
+    assert_eq!(
+        code(resumed.history()).as_deref(),
+        Some("command_check_required")
+    );
+    assert!(resumed.sent(&request()?, BODY).is_err());
+    assert!(resumed.command_started(&intent).is_err());
+    assert!(
+        resumed
+            .command_started(&command("retry", "shell")?)
+            .is_err()
+    );
+    assert_eq!(Session::observe(root, &vault, &id)?, [BODY]);
+    assert_eq!(Store::observe(root, &vault, &id)?.len(), 3);
+    resumed.command_finished(
+        "first",
+        &ToolOutput {
+            ok: false,
+            output: "checked".into(),
+        },
+    )?;
+    assert!(resumed.pending_command().is_none());
+    assert!(resumed.history()?.is_some());
+    Ok(())
 }
 
 #[test]

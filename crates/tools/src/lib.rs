@@ -1,6 +1,11 @@
-//! Read-only project tools. The same validated arguments drive authorization and execution.
+//! Project tools. The same validated arguments drive authorization and execution.
 mod files;
 mod scan;
+mod staging;
+mod terminal;
+
+pub use staging::Project;
+pub use terminal::{Terminal, TerminalAction, terminal};
 
 use files::Directory;
 use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOutput, ToolSpec};

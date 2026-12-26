@@ -10,6 +10,15 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn child() -> Test {
     let mode = std::env::var("PROCESS_TEST").unwrap_or_default();
     match mode.as_str() {
+        "monitor" => {
+            eprintln!("launcher diagnostic");
+            println!("ready");
+            io::stdout().flush()?;
+            let mut line = String::new();
+            io::stdin().read_line(&mut line)?;
+            assert_eq!(line, "finish\n");
+            println!("done");
+        }
         "output" => {
             let block = [b'a'; 64 * 1024];
             for _ in 0..2048 {
@@ -45,6 +54,37 @@ fn spec(dir: &tempfile::TempDir, mode: &str) -> io::Result<ProcessSpec> {
     spec.env.insert("PROCESS_TEST".into(), mode.into());
     spec.timeout = Duration::from_secs(20);
     Ok(spec)
+}
+
+#[test]
+fn monitors_stdout_while_keeping_stdin_open() -> Test {
+    use std::time::Instant;
+    let dir = tempfile::tempdir()?;
+    let mut command = spec(&dir, "monitor")?;
+    command.stdout_only = true;
+    let process = Process::spawn(command)?;
+    let start = Instant::now();
+    let offset = loop {
+        let bytes = process.output_since(0)?;
+        if String::from_utf8_lossy(&bytes).contains("ready") {
+            break bytes.len();
+        }
+        assert!(start.elapsed() < Duration::from_secs(3));
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(!process.is_finished());
+    process.send(b"finish\n")?;
+    while !process.is_finished() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let tail = process.output_since(offset)?;
+    assert!(String::from_utf8_lossy(&tail).contains("done"));
+    let report = process.wait()?;
+    assert_eq!(report.outcome, Outcome::Exited(0));
+    assert!(!String::from_utf8_lossy(&report.output).contains("launcher diagnostic"));
+    assert_eq!(tail, report.output[offset..]);
+    Ok(())
 }
 
 #[test]

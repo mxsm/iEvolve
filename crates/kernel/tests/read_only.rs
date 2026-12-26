@@ -23,15 +23,19 @@ struct Probe {
 
 impl Probe {
     fn new() -> serde_json::Result<Arc<Self>> {
+        Self::named("read", RetrySafety::Repeatable)
+    }
+
+    fn named(name: &str, retry: RetrySafety) -> serde_json::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             spec: ToolSpec {
-                name: "read".into(),
+                name: name.into(),
                 description: "Read a file.".into(),
                 parameters: to_raw_value(&json!({
                     "type":"object", "properties":{"path":{"type":"string"}},
                     "required":["path"], "additionalProperties":false
                 }))?,
-                retry: RetrySafety::Repeatable,
+                retry,
             },
             runs: AtomicUsize::default(),
             active: AtomicUsize::default(),
@@ -90,7 +94,11 @@ fn item(value: Value) -> serde_json::Result<Item> {
 }
 
 fn call(id: &str, path: &str) -> serde_json::Result<Item> {
-    item(json!({"type":"function_call", "name":"read", "call_id":id,
+    named_call(id, "read", path)
+}
+
+fn named_call(id: &str, name: &str, path: &str) -> serde_json::Result<Item> {
+    item(json!({"type":"function_call", "name":name, "call_id":id,
         "arguments":json!({"path":path}).to_string()}))
 }
 
@@ -222,6 +230,131 @@ async fn reads_concurrently_and_keeps_the_exact_prefix_then_all_items_then_resul
         },
         usd_micros: Some(90),
     }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn commands_separate_parallel_reads_and_run_one_at_a_time_in_call_order() -> Test {
+    let read = Probe::new()?;
+    let tools: Vec<Arc<dyn Tool>> = vec![
+        read.clone(),
+        Probe::named("shell", RetrySafety::CheckFirst)?,
+        Probe::named("process", RetrySafety::CheckFirst)?,
+    ];
+    let items = [
+        call("a", "a")?,
+        call("b", "b")?,
+        named_call("c", "shell", "unknown")?,
+        named_call("d", "process", "unknown")?,
+        call("e", "e")?,
+        call("f", "f")?,
+    ];
+    let mut turn: Vec<_> = items
+        .iter()
+        .cloned()
+        .map(|item| Ok(ModelEvent::Item(item)))
+        .collect();
+    turn.push(Ok(finished(Stop::Complete, 1)));
+    let model = FakeModel::new([
+        turn,
+        vec![
+            Ok(ModelEvent::Text("done".into())),
+            Ok(finished(Stop::Complete, 1)),
+        ],
+    ]);
+    let mut events = Vec::new();
+    let initial = request(&model, &tools)?;
+    run(
+        &model,
+        &tools,
+        initial.clone(),
+        LIMITS,
+        |_| Ok(1),
+        |event| {
+            match event {
+                AgentEvent::ToolStarted { id, .. } => events.push(format!("+{id}")),
+                AgentEvent::ToolFinished { id, .. } => events.push(format!("-{id}")),
+                _ => {}
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    assert_eq!(
+        events,
+        [
+            "+a", "+b", "-a", "-b", "+c", "-c", "+d", "-d", "+e", "+f", "-e", "-f"
+        ]
+    );
+    assert_eq!(read.peak.load(SeqCst), 2);
+    let mut expected = initial.items;
+    expected.extend(items);
+    for id in ["a", "b", "c", "d", "e", "f"] {
+        expected.push(model.encode(NewInput::ToolResult {
+            call_id: id.into(),
+            output: format!("result {id}"),
+        })?);
+    }
+    assert_eq!(model.requests()?[1].items, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn commands_cannot_claim_read_access_or_opt_into_automatic_retries() -> Test {
+    for (name, retry, path) in [
+        ("shell", RetrySafety::Repeatable, "unknown"),
+        ("shell", RetrySafety::CheckFirst, "a"),
+        ("process", RetrySafety::CheckFirst, "write"),
+        ("process", RetrySafety::CheckFirst, "none"),
+        ("other", RetrySafety::CheckFirst, "unknown"),
+    ] {
+        let probe = Probe::named(name, retry)?;
+        let read = Probe::new()?;
+        let tools: Vec<Arc<dyn Tool>> = vec![read.clone(), probe.clone()];
+        let model = FakeModel::new([vec![
+            Ok(ModelEvent::Item(call("a", "a")?)),
+            Ok(ModelEvent::Item(named_call("b", name, path)?)),
+            Ok(finished(Stop::Complete, 1)),
+        ]]);
+        assert!(
+            run(
+                &model,
+                &tools,
+                request(&model, &tools)?,
+                LIMITS,
+                |_| Ok(1),
+                |_| Ok(())
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(probe.runs.load(SeqCst), 0);
+        assert_eq!(read.runs.load(SeqCst), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_command_prevents_later_dispatch_or_retry() -> Test {
+    let shell = Probe::named("shell", RetrySafety::CheckFirst)?;
+    let tools: Vec<Arc<dyn Tool>> = vec![shell.clone()];
+    let model = FakeModel::new([vec![
+        Ok(ModelEvent::Item(named_call("fail", "shell", "unknown")?)),
+        Ok(ModelEvent::Item(named_call("later", "shell", "unknown")?)),
+        Ok(finished(Stop::Complete, 1)),
+    ]]);
+    let result = run(
+        &model,
+        &tools,
+        request(&model, &tools)?,
+        LIMITS,
+        |_| Ok(1),
+        |_| Ok(()),
+    )
+    .await;
+    assert_eq!(result, Err(RunError { code: "io".into() }));
+    assert_eq!(shell.runs.load(SeqCst), 1);
+    assert_eq!(model.requests()?.len(), 1);
     Ok(())
 }
 

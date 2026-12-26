@@ -1,0 +1,233 @@
+use crate::{access::NAME, capture::RunLog};
+use ievolve_authz::{Decision, Layer, Policy};
+use ievolve_core::{Effect, RunError, ToolCall, ToolOutput};
+use ievolve_sandbox::{Job, Update};
+use ievolve_store::redact::redact;
+use ievolve_tools::{Terminal, TerminalAction};
+use secrecy::SecretString;
+use serde_json::json;
+use std::{collections::BTreeMap, path::Path, sync::Mutex};
+
+pub(crate) struct Commands {
+    root: ievolve_tools::Project,
+    policy: Policy,
+    log: RunLog,
+    jobs: Mutex<BTreeMap<String, Job>>,
+}
+
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+fn unavailable<T>(_: T) -> RunError {
+    error("sandbox_unavailable")
+}
+fn failure(reason: &str) -> ToolOutput {
+    ToolOutput {
+        ok: false,
+        output: reason.into(),
+    }
+}
+
+// The opt-in command capability permits only sandboxed actions and project
+// reads. Neither a repository setting nor a command can add host permissions.
+fn policy(root: &Path) -> Result<Policy, RunError> {
+    let read_only = Layer::new(Decision::Deny)
+        .with(Effect::Read(".".into()), Decision::Allow)
+        .with(Effect::Unknown, Decision::Allow);
+    Policy::new(root, read_only.clone(), read_only.clone(), read_only).map_err(unavailable)
+}
+
+fn stage(
+    project: &ievolve_tools::Project,
+    rules: &Policy,
+    key: &SecretString,
+) -> Result<Vec<(String, String)>, RunError> {
+    let check = rules.evaluate(&[Effect::Unknown]);
+    let limits = check
+        .sandbox
+        .filter(|_| check.decision == Decision::Allow)
+        .ok_or_else(|| error("sandbox_denied"))?;
+    let files = project.files(|relative| {
+        let name = relative.to_string_lossy();
+        redact(&name, key) == name && limits.permits(&Effect::Read(relative.into()))
+    })?;
+    files
+        .into_iter()
+        .map(|(path, bytes)| {
+            let name = path
+                .to_str()
+                .ok_or_else(|| error("invalid_path"))?
+                .replace('\\', "/");
+            let text = std::str::from_utf8(&bytes).map_err(unavailable)?;
+            Ok((name, redact(text, key)))
+        })
+        .collect()
+}
+
+pub(crate) fn update(value: Update, stopped: bool) -> ToolOutput {
+    ToolOutput {
+        ok: stopped || value.status.is_none_or(|s| s == 0),
+        output: json!({"output":value.output,"exit":value.status}).to_string(),
+    }
+}
+
+impl Commands {
+    pub fn new(root: &Path, log: RunLog) -> Result<Self, RunError> {
+        Ok(Self {
+            root: ievolve_tools::Project::open(root)?,
+            policy: policy(root)?,
+            log,
+            jobs: Mutex::default(),
+        })
+    }
+
+    fn dispatch(&self, action: TerminalAction, key: &SecretString) -> Result<ToolOutput, RunError> {
+        let mut jobs = self.jobs.lock().map_err(unavailable)?;
+        let missing = || failure("Unknown or finished process.");
+        Ok(match action {
+            TerminalAction::Shell {
+                command,
+                background,
+            } => {
+                if background && jobs.len() >= 4 {
+                    return Ok(failure("Background process limit reached."));
+                }
+                let snapshot = stage(&self.root, &self.policy, key)?;
+                let job = ievolve_sandbox::spawn_files(snapshot, &command, background)
+                    .map_err(unavailable)?;
+                if background {
+                    let mut bytes = [0; 16];
+                    getrandom::fill(&mut bytes).map_err(unavailable)?;
+                    let id = hex::encode(bytes);
+                    let output = json!({"id":id}).to_string();
+                    jobs.insert(id, job);
+                    ToolOutput { ok: true, output }
+                } else {
+                    update(job.wait().map_err(unavailable)?, false)
+                }
+            }
+            TerminalAction::Read { id } => {
+                let Some(entry) = jobs.get_mut(&id) else {
+                    return Ok(missing());
+                };
+                let next = entry.poll().map_err(unavailable)?;
+                if next.status.is_some() {
+                    jobs.remove(&id);
+                }
+                update(next, false)
+            }
+            TerminalAction::Send { id, input } => {
+                let Some(entry) = jobs.get_mut(&id) else {
+                    return Ok(missing());
+                };
+                entry.send(&input).map_err(unavailable)?;
+                ToolOutput {
+                    ok: true,
+                    output: "Input sent.".into(),
+                }
+            }
+            TerminalAction::Stop { id } => {
+                let Some(entry) = jobs.remove(&id) else {
+                    return Ok(missing());
+                };
+                update(entry.stop().map_err(unavailable)?, true)
+            }
+        })
+    }
+
+    // On journal or credential failure the owned job handles must still die.
+    pub fn shutdown(&self) -> Result<(), RunError> {
+        let ids: Vec<_> = self
+            .jobs
+            .lock()
+            .map_err(unavailable)?
+            .keys()
+            .cloned()
+            .collect();
+        let mut result = Ok(());
+        for id in ids {
+            let call = ToolCall {
+                call_id: format!("cleanup-{id}"),
+                name: "process".into(),
+                arguments: serde_json::value::to_raw_value(
+                    &json!({"id":id,"action":"stop","input":""}),
+                )
+                .map_err(unavailable)?,
+            };
+            if let Err(e) = self.perform(&call, TerminalAction::Stop { id }) {
+                result = Err(e);
+            }
+        }
+        self.jobs.lock().map_err(unavailable)?.clear();
+        result
+    }
+}
+
+impl Terminal for Commands {
+    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+        let key = self
+            .log
+            .vault
+            .get(NAME)
+            .map_err(|_| error("credential_unavailable"))?;
+        if redact(call.arguments.get(), &key) != call.arguments.get()
+            || redact(&call.call_id, &key) != call.call_id
+        {
+            return Err(error("sensitive_command"));
+        }
+        let session = || self.log.session.lock().map_err(|_| error("session_failed"));
+        session()?.command_started(call)?;
+        let result = self.dispatch(action, &key);
+        let mut output = match &result {
+            Ok(value) => value.clone(),
+            Err(_) => failure("The sandbox could not run the operation."),
+        };
+        output.output = redact(&output.output, &key);
+        session()?.command_finished(&call.call_id, &output)?;
+        result.map(|_| output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ievolve_core::Effect;
+    use std::fs;
+
+    #[test]
+    fn project_copy_honors_the_narrowest_policy_and_masks_tokens()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        fs::write(root.join("sample"), "user supplied-key")?;
+        fs::write(root.join(".gitignore"), "hidden\n")?;
+        fs::write(root.join("hidden"), "not visible")?;
+        fs::write(root.join("blocked"), "manually refused")?;
+        let mut rules = policy(root)?;
+        rules.refuse(Effect::Read("blocked".into()))?;
+        let evaluation = rules.evaluate(&[Effect::Unknown]);
+        assert_eq!(evaluation.decision, Decision::Allow);
+        let limits = evaluation.sandbox.ok_or("missing sandbox restrictions")?;
+        assert!(!limits.permits(&Effect::Write("sample".into())));
+        assert!(!limits.permits(&Effect::Connect {
+            host: "example.com".into(),
+            port: 443
+        }));
+        let copy: BTreeMap<_, _> = stage(
+            &ievolve_tools::Project::open(root)?,
+            &rules,
+            &"supplied-key".into(),
+        )?
+        .into_iter()
+        .collect();
+        assert_eq!(copy.get("sample").ok_or("sample")?, "user [REDACTED]");
+        for file in ["blocked", "hidden"] {
+            assert!(!copy.contains_key(file));
+        }
+        assert_eq!(
+            fs::read_to_string(root.join("sample"))?,
+            "user supplied-key"
+        );
+        Ok(())
+    }
+}

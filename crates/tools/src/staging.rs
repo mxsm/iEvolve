@@ -1,0 +1,111 @@
+//! Additional exclusions for the bulk snapshot mounted into command sandboxes.
+use ievolve_core::RunError;
+use std::path::{Path, PathBuf};
+
+/// Retain the project identity across commands, even between snapshots.
+pub struct Project(super::files::Directory);
+
+impl Project {
+    pub fn open(project: &Path) -> Result<Self, RunError> {
+        let invalid = || RunError {
+            code: "invalid_project".into(),
+        };
+        let root = super::files::Directory::project(project).map_err(|_| invalid())?;
+        if root
+            .path()
+            .iter()
+            .any(|part| part.to_str().is_none_or(private_directory))
+        {
+            return Err(invalid());
+        }
+        Ok(Self(root))
+    }
+
+    /// Capture only permitted relative UTF-8 files. If rules cannot be inspected
+    /// or the traversal reaches its resource limits, discard the whole snapshot.
+    pub fn files(
+        &self,
+        include: impl Fn(&Path) -> bool,
+    ) -> Result<Vec<(PathBuf, Vec<u8>)>, RunError> {
+        super::scan::stage(&self.0, &include).map_err(|_| RunError {
+            code: "project_snapshot_failed".into(),
+        })
+    }
+}
+
+// Also check the canonical project root: a caller can start in a directory
+// that would have been pruned when scanning from its parent.
+fn private_directory(name: &str) -> bool {
+    const PRIVATE: &[&str] = &[
+        ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".ievolve", ".private",
+        "private", "secrets", ".secrets", ".env", ".git",
+    ];
+    PRIVATE.iter().any(|n| name.eq_ignore_ascii_case(n))
+        || name
+            .get(..5)
+            .is_some_and(|s| s.eq_ignore_ascii_case(".env."))
+}
+
+// Prune before opening a file or entering a directory. The scanner already
+// rejects aliases, Git metadata, environment files and ignored paths.
+pub(super) fn excluded(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let name = lower.as_str();
+    const NAMES: &[&str] = &[
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        ".pgpass",
+        ".htpasswd",
+        ".git-credentials",
+        ".gitconfig",
+        ".gitmodules",
+        "credentials",
+        "credentials.json",
+        "credentials.toml",
+        "secrets.json",
+        "secrets.toml",
+        "service-account.json",
+        "auth.json",
+        "authorized_keys",
+        "target",
+        "node_modules",
+        "build",
+        "dist",
+        ".cache",
+        "__pycache__",
+        ".venv",
+        ".next",
+    ];
+    const KEY_NAMES: &[&str] = &[
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "private_key",
+        "private-key",
+    ];
+    const EXTENSIONS: &[&str] = &[
+        "key", "pem", "p12", "pfx", "ppk", "p8", "pkcs8", "der", "jks", "keystore", "kdbx", "gpg",
+        "asc", "exe", "dll", "pdb", "so", "dylib", "bin", "o", "obj", "zip", "gz", "png", "jpg",
+        "jpeg", "pdf",
+    ];
+    private_directory(name)
+        || NAMES.contains(&name)
+        || KEY_NAMES.iter().any(|prefix| name.starts_with(prefix))
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+}
+
+pub(super) fn sensitive(text: &str) -> bool {
+    text.contains("PRIVATE KEY-----")
+        || text.contains("BEGIN PGP PRIVATE KEY BLOCK")
+        || text.contains("PuTTY-User-Key-File-")
+        || text.split("sk-").skip(1).any(|tail| {
+            tail.bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                .count()
+                >= 20
+        })
+}

@@ -13,6 +13,8 @@ pub struct ProcessSpec {
     pub timeout: Duration,
     pub pty: Option<(u16, u16)>,
     pub output_limit: usize,
+    /// Discard launcher diagnostics on the separate stderr pipe.
+    pub stdout_only: bool,
 }
 
 impl ProcessSpec {
@@ -25,6 +27,7 @@ impl ProcessSpec {
             timeout: Duration::from_secs(60),
             pty: None,
             output_limit: 64 * 1024,
+            stdout_only: false,
         }
     }
 }
@@ -182,6 +185,21 @@ fn join<T>(worker: JoinHandle<io::Result<T>>) -> io::Result<T> {
 }
 
 impl Process {
+    /// Check completion without closing an interactive pipe.
+    pub fn is_finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+            && self.readers.iter().all(JoinHandle::is_finished)
+    }
+
+    /// Non-consuming byte offset within the bounded capture.
+    pub fn output_since(&self, offset: usize) -> io::Result<Vec<u8>> {
+        let capture = self
+            .capture
+            .lock()
+            .map_err(|_| io::Error::other("capture failed"))?;
+        Ok(capture.output.get(offset..).unwrap_or_default().to_vec())
+    }
+
     /// Start with a clean environment and an absolute executable and working directory.
     /// stdout and stderr share one byte limit. Excess data is drained and counted.
     pub fn spawn(spec: ProcessSpec) -> io::Result<Self> {
@@ -200,6 +218,7 @@ impl Process {
         let limit = spec.output_limit;
         let timeout = spec.timeout;
         let pty = spec.pty.is_some();
+        let stdout_only = spec.stdout_only;
         let Running {
             tree,
             input,
@@ -208,7 +227,14 @@ impl Process {
         let cancellation = Cancellation(Arc::new(AtomicBool::new(false)));
         let capture = Arc::new(Mutex::new(Capture::default()));
         let mut readers = Vec::new();
-        for reader in outputs {
+        for (index, mut reader) in outputs.into_iter().enumerate() {
+            if stdout_only && index != 0 {
+                readers.push(
+                    thread::Builder::new()
+                        .spawn(move || io::copy(&mut reader, &mut io::sink()).map(|_| ()))?,
+                );
+                continue;
+            }
             let sink = Arc::clone(&capture);
             readers.push(thread::Builder::new().spawn(move || drain(reader, sink, limit, pty))?);
         }

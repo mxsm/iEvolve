@@ -8,6 +8,8 @@ The `question.json` session used gpt-6.1-terra with medium effort on 2026-12-26.
 
 The `session-first.json` and `session-second.json` samples came from separate invocations on the js-cart example with gpt-6.1-terra at medium effort on 2026-12-26. The second process recovered the first question and its answer from the encrypted journal. Run `cargo test -p ievolve-runtime replay_an_example` to reproduce both halves offline. The test closes and reopens the journal between invocations and compares all four request bodies.
 
+The `shell.json` session ran `wc -l < cart.js` inside the read-only sandbox on 2026-12-26 with gpt-6.1-terra at medium effort. Run `cargo test -p ievolve-runtime replay_sandboxed_line_count` to check the tool arguments, line count, returned result and answer offline. The live sandbox tests exercise the process backend separately.
+
 To collect a new **paid** sample, import a credential first. From the repository root run `cargo xtask live --max-usd 0.25 --record <new-file>`. The command requires an explicit positive limit and interactive consent for a fresh example. It revokes the grant after the run. It checks for successful tools, a specific answer and a cache hit on every request after the first. A cache miss fails the probe even when the answer is correct. CI cannot run this command. Omit `--record` to check without saving.
 
 Use `Recording::save` for sanitized sessions from the example repositories only. Record the model, reasoning effort and date. Remove headers, request identifiers and credentials. Replace encrypted reasoning with the literal `[redacted]`. Review every byte before publishing. The automated scan catches common patterns and cannot identify every secret.

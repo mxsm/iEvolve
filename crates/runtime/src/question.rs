@@ -17,6 +17,13 @@ pub const DEFAULT_LIMITS: Limits = Limits {
     usd_micros: 3_000_000,
 };
 
+pub struct SessionOptions<'a> {
+    pub id: Option<&'a str>,
+    pub limits: Limits,
+    pub record: Option<&'a Path>,
+    pub sandbox: bool,
+}
+
 fn error(code: &str) -> RunError {
     RunError { code: code.into() }
 }
@@ -38,8 +45,35 @@ impl CloudAccess {
         goal: &str,
         limits: Limits,
         record: Option<&Path>,
+        emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+    ) -> Result<(), RunError> {
+        self.run(
+            project,
+            goal,
+            SessionOptions {
+                id,
+                limits,
+                record,
+                sandbox: false,
+            },
+            emit,
+        )
+        .await
+    }
+
+    pub async fn run(
+        &self,
+        project: &Path,
+        goal: &str,
+        options: SessionOptions<'_>,
         mut emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
     ) -> Result<(), RunError> {
+        let SessionOptions {
+            id,
+            limits,
+            record,
+            sandbox,
+        } = options;
         let project = project
             .canonicalize()
             .map_err(|_| error("invalid_project"))?;
@@ -89,6 +123,14 @@ impl CloudAccess {
                 },
             )
             .map_err(|_| error("provider_unavailable"))?;
+        let commands = if sandbox {
+            Some(Arc::new(crate::terminal::Commands::new(
+                &project,
+                log.clone(),
+            )?))
+        } else {
+            None
+        };
         let recording = RecordingProvider(&cloud, log);
         let receipts = || {
             meter
@@ -96,18 +138,33 @@ impl CloudAccess {
                 .map(|mut m| m.receipts())
                 .map_err(|_| error("meter_unavailable"))
         };
-        let result = drive(&recording, &project, history, goal, limits, |event| {
-            if matches!(event, AgentEvent::Usage { .. }) {
-                // Include charged output-limit retries in the public usage stream.
-                for receipt in receipts()? {
-                    emit(receipt)?;
+        let result = drive_with_tools(
+            &recording,
+            &project,
+            history,
+            goal,
+            limits,
+            commands
+                .as_ref()
+                .map(|c| c.clone() as Arc<dyn ievolve_tools::Terminal>),
+            |event| {
+                if matches!(event, AgentEvent::Usage { .. }) {
+                    // Include charged output-limit retries in the public usage stream.
+                    for receipt in receipts()? {
+                        emit(receipt)?;
+                    }
+                    Ok(())
+                } else {
+                    emit(event)
                 }
-                Ok(())
-            } else {
-                emit(event)
-            }
-        })
+            },
+        )
         .await;
+        if let Some(commands) = commands {
+            tokio::task::spawn_blocking(move || commands.shutdown())
+                .await
+                .map_err(|_| error("shutdown_failed"))??;
+        }
         for receipt in receipts()? {
             emit(receipt)?;
         }
@@ -119,6 +176,7 @@ impl CloudAccess {
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn drive(
     provider: &dyn ModelProvider,
     project: &Path,
@@ -127,7 +185,28 @@ pub(crate) async fn drive(
     limits: Limits,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
 ) -> Result<(), RunError> {
-    let tools = ievolve_tools::read_only(project)?;
+    drive_with_tools(provider, project, history, goal, limits, None, emit).await
+}
+
+async fn drive_with_tools(
+    provider: &dyn ModelProvider,
+    project: &Path,
+    history: Option<ModelRequest>,
+    goal: &str,
+    limits: Limits,
+    terminal: Option<Arc<dyn ievolve_tools::Terminal>>,
+    emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+) -> Result<(), RunError> {
+    let mut tools = ievolve_tools::read_only(project)?;
+    let introduction = if let Some(service) = terminal {
+        tools.extend(ievolve_tools::terminal(service)?);
+        include_str!("sandbox.md")
+    } else {
+        include_str!("read-only.md")
+    };
+    let guidance = [introduction, include_str!("evidence.md")]
+        .concat()
+        .replace("\r\n", "\n");
     let prices = PriceTable::default();
     let encode = |input| provider.encode(input).map_err(|_| error("invalid_input"));
     let mut request = match history {
@@ -136,9 +215,7 @@ pub(crate) async fn drive(
             model: DEFAULT_MODEL.into(),
             effort: DEFAULT_EFFORT.into(),
             tools: ievolve_kernel::definitions(&tools)?,
-            items: vec![encode(NewInput::Guidance(
-                include_str!("read-only.md").replace("\r\n", "\n"),
-            ))?],
+            items: vec![encode(NewInput::Guidance(guidance))?],
             max_output_tokens: 2048,
         },
     };
@@ -193,6 +270,65 @@ mod tests {
             usage,
             [(0, Some(1486)), (1114, Some(283)), (1217, Some(318))]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn replay_sandboxed_line_count_without_launching_a_process()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ievolve_core::{ToolCall, ToolOutput};
+        use ievolve_tools::{Terminal, TerminalAction};
+        struct Example;
+        impl Terminal for Example {
+            fn perform(
+                &self,
+                call: &ToolCall,
+                action: TerminalAction,
+            ) -> Result<ToolOutput, RunError> {
+                assert_eq!(call.name, "shell");
+                assert_eq!(
+                    action,
+                    TerminalAction::Shell {
+                        command: "wc -l < cart.js".into(),
+                        background: false
+                    }
+                );
+                let lines = include_str!("../../../tests/fixtures/js-cart/cart.js")
+                    .lines()
+                    .count();
+                Ok(crate::terminal::update(
+                    ievolve_sandbox::Update {
+                        output: format!("{lines}\n"),
+                        status: Some(0),
+                    },
+                    false,
+                ))
+            }
+        }
+        let project = tempfile::tempdir()?;
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let replay = Replay::new(Recording::load(&base.join("replays/shell.json"))?)?;
+        let mut events = Vec::new();
+        let goal = "Use the shell tool in the foreground once with the exact command wc -l < cart.js to count the source lines in cart.js. Reply only with the number from the command.";
+        drive_with_tools(
+            &replay,
+            project.path(),
+            None,
+            goal,
+            DEFAULT_LIMITS,
+            Some(Arc::new(Example)),
+            |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(replay.remaining()?, 0);
+        assert!(events.contains(&AgentEvent::Text("3".into())));
+        assert!(events.contains(&AgentEvent::ToolFinished {
+            id: "fixture1".into(),
+            ok: true
+        }));
         Ok(())
     }
 }

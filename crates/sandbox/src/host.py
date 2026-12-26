@@ -1,0 +1,137 @@
+"""Fixed, isolated host bridge. No shell or project code executes on this side."""
+import contextlib
+import json
+import os
+import pathlib
+import select
+import subprocess
+import sys
+import tempfile
+
+
+def base():
+    # WSL mounts host driver files below /usr/lib/wsl. Bind the individual
+    # runtime directories, never all of /usr or /usr/lib.
+    multiarch = "/usr/lib/" + sys.implementation._multiarch
+    stdlib = "/usr/lib/python%d.%d" % sys.version_info[:2]
+    return [
+        "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
+        "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "sandbox",
+        "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+        "--setenv", "HOME", "/home/user", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "GIT_CONFIG_NOSYSTEM", "1",
+        "--setenv", "GIT_CONFIG_GLOBAL", "/dev/null",
+        "--ro-bind", "/usr/bin", "/usr/bin",
+        "--ro-bind", multiarch, multiarch, "--ro-bind", stdlib, stdlib,
+        "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--ro-bind-try", "/usr/lib/locale", "/usr/lib/locale",
+        "--ro-bind-try", "/usr/lib/cargo/bin/coreutils", "/usr/lib/cargo/bin/coreutils",
+        "--ro-bind-try", "/usr/lib/git-core", "/usr/lib/git-core",
+        "--ro-bind-try", "/usr/share/git-core", "/usr/share/git-core",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--dir", "/home/user",
+        "--dir", "/tmp", "--dir", "/workspace",
+    ]
+
+
+# Neither the process name nor a host path is taken from a model argument.
+START = """import os, sys
+os.dup2(1, 2)
+os.write(1, b'IEVOLVE-START\\n')
+os.execv('/bin/sh', ['/bin/sh', '-c', sys.argv[1]])
+"""
+
+CHECK = """import errno, pathlib, socket, sys
+fixture = pathlib.Path(sys.argv[1])
+try:
+    (fixture / 'Desktop' / 'attempt').write_text('blocked')
+    sys.exit(1)
+except (FileNotFoundError, PermissionError):
+    pass
+try:
+    (fixture / '.ssh' / 'private').read_bytes()
+    sys.exit(2)
+except (FileNotFoundError, PermissionError):
+    pass
+if any(name != 'lo' for _, name in socket.if_nameindex()):
+    sys.exit(3)
+with socket.socket() as probe:
+    probe.settimeout(1)
+    if probe.connect_ex(('192.0.2.1', 443)) != errno.ENETUNREACH:
+        sys.exit(4)
+pathlib.Path('sample').write_text('changed')
+"""
+
+
+def inside(code, argument):
+    return ["--chdir", "/workspace", "--remount-ro", "/", "--",
+            "/usr/bin/python3", "-I", "-S", "-B", "-c", code, argument]
+
+
+def check():
+    with tempfile.TemporaryDirectory(dir="/tmp") as name:
+        root = pathlib.Path(name)
+        for item in ["Desktop", ".ssh", "project"]:
+            (root / item).mkdir()
+        (root / ".ssh/private").write_text("private")
+        (root / "project/sample").write_text("before")
+        argv = base() + ["--bind", str(root / "project"), "/workspace"] + inside(CHECK, name)
+        subprocess.run(argv, check=True, stdin=subprocess.DEVNULL, timeout=12)
+        if ((root / "project/sample").read_text() != "changed"
+                or (root / "Desktop/attempt").exists()
+                or (root / ".ssh/private").read_text() != "private"):
+            raise RuntimeError()
+    print("IEVOLVE-CHECKED")
+
+
+def supervise(child):
+    # The Windows job or native owner holds the other end of stdin. Even if
+    # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
+    pending = bytearray()
+    if child.stdin:
+        os.set_blocking(child.stdin.fileno(), False)
+    try:
+        while child.poll() is None:
+            writable = [child.stdin] if pending else []
+            inputs, outputs, _ = select.select([0], writable, [], 0.02)
+            if inputs:
+                data = os.read(0, 4096)
+                if not data or not child.stdin or len(pending) + len(data) > 65536:
+                    return 130
+                pending.extend(data)
+            if outputs:
+                del pending[:os.write(child.stdin.fileno(), pending)]
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def run():
+    command, background, files = json.loads(sys.stdin.buffer.readline())
+    argv = base()
+    handles = []
+    with contextlib.ExitStack() as stack:
+        for name, text in files:
+            if any(part in ("", ".", "..") for part in name.split("/")):
+                raise ValueError()
+            fd = os.memfd_create("snapshot")
+            stack.callback(os.close, fd)
+            with os.fdopen(fd, "wb", closefd=False) as output:
+                output.write(text.encode())
+            os.lseek(fd, 0, os.SEEK_SET)
+            handles.append(fd)
+            argv.extend(["--ro-bind-data", str(fd), "/workspace/" + name])
+        child = subprocess.Popen(
+            argv + inside(START, command), pass_fds=handles,
+            stdin=subprocess.PIPE if background else subprocess.DEVNULL,
+        )
+    return supervise(child)
+
+
+if sys.argv[1] == "check":
+    check()
+else:
+    sys.exit(run())

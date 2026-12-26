@@ -23,6 +23,7 @@ ievolve-kernel = { path = "crates/kernel" }
 ievolve-model = { path = "crates/model" }
 ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
+ievolve-sandbox = { path = "crates/sandbox" }
 ievolve-store = { path = "crates/store" }
 ievolve-supervisor = { path = "crates/supervisor" }
 ievolve-testkit = { path = "crates/testkit" }

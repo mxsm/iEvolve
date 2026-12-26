@@ -1,0 +1,219 @@
+//! Each command gets a fresh Bubblewrap namespace and a read-only snapshot.
+mod snapshot;
+
+use ievolve_process::{Outcome, Process, ProcessSpec};
+use std::{
+    io,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+const START: &[u8] = b"IEVOLVE-START\n";
+const HOST: &str = include_str!("host.py");
+const MAX_OUTPUT: usize = 64 * 1024;
+const TRUNCATED: &str = "\n[truncated]\n";
+const POLL: Duration = Duration::from_millis(10);
+
+pub struct Job {
+    process: Option<Process>,
+    background: bool,
+    offset: usize,
+    remaining: Option<usize>,
+    status: Option<i32>,
+}
+
+#[derive(Debug)]
+pub struct Update {
+    pub output: String,
+    pub status: Option<i32>,
+}
+
+fn unavailable() -> io::Error {
+    io::Error::other("command sandbox unavailable")
+}
+
+fn launcher(mode: &str) -> io::Result<ProcessSpec> {
+    #[cfg(windows)]
+    let mut spec = {
+        let system =
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(unavailable)?)
+                .join("System32");
+        let mut spec = ProcessSpec::new(system.join("wsl.exe"), system);
+        spec.args
+            .extend(["--cd", "/tmp", "--exec", "/usr/bin/env", "-i"].map(std::ffi::OsString::from));
+        spec
+    };
+    #[cfg(not(windows))]
+    let mut spec = ProcessSpec::new("/usr/bin/env", "/tmp");
+    spec.args.extend(
+        [
+            "PATH=/usr/bin:/bin",
+            "HOME=/nonexistent",
+            "/usr/bin/python3",
+            "-I",
+            "-S",
+            "-B",
+            "-u",
+            "-c",
+            HOST,
+            mode,
+        ]
+        .map(std::ffi::OsString::from),
+    );
+    spec.stdout_only = true;
+    spec.output_limit = MAX_OUTPUT - TRUNCATED.len() + START.len();
+    Ok(spec)
+}
+
+/// Only pass a filtered, private snapshot of ordinary project text files.
+pub fn spawn(snapshot: &Path, command: &str, background: bool) -> io::Result<Job> {
+    spawn_files(
+        snapshot::collect(snapshot).map_err(|_| unavailable())?,
+        command,
+        background,
+    )
+}
+
+/// Names are project-relative paths. The caller supplies only authorized,
+/// filtered UTF-8 text. No original workspace directory enters the sandbox.
+pub fn spawn_files(
+    files: Vec<(String, String)>,
+    command: &str,
+    background: bool,
+) -> io::Result<Job> {
+    launch(launcher("run")?, files, command, background)
+}
+
+fn launch(
+    spec: ProcessSpec,
+    files: Vec<(String, String)>,
+    command: &str,
+    background: bool,
+) -> io::Result<Job> {
+    if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    snapshot::validate(&files)?;
+    let mut input = serde_json::to_vec(&(command, background, files)).map_err(|_| unavailable())?;
+    input.push(b'\n');
+    let process = Process::spawn(spec).map_err(|_| unavailable())?;
+    process.send(&input).map_err(|_| unavailable())?;
+    started(process, background, 0)
+}
+
+fn started(process: Process, background: bool, offset: usize) -> io::Result<Job> {
+    let start = Instant::now();
+    loop {
+        let finished = process.is_finished();
+        let prefix = process.output_since(offset)?;
+        if prefix.starts_with(START) {
+            return Ok(Job {
+                process: Some(process),
+                background,
+                offset: offset + START.len(),
+                remaining: Some(MAX_OUTPUT - TRUNCATED.len()),
+                status: None,
+            });
+        }
+        if !START.starts_with(&prefix) || finished || start.elapsed() >= Duration::from_secs(20) {
+            return Err(unavailable());
+        }
+        thread::sleep(POLL);
+    }
+}
+
+impl Job {
+    // Invalid bytes expand to replacement characters. Apply the shared cap
+    // after decoding as well, including the truncation notice exactly once.
+    fn output(&mut self, bytes: &[u8], truncated: bool) -> String {
+        let Some(remaining) = self.remaining else {
+            return String::new();
+        };
+        let mut text = String::from_utf8_lossy(bytes).into_owned();
+        if truncated || text.len() > remaining {
+            text.truncate(text.floor_char_boundary(remaining));
+            text.push_str(TRUNCATED);
+            self.remaining = None;
+        } else {
+            self.remaining = Some(remaining - text.len());
+        }
+        text
+    }
+
+    pub fn poll(&mut self) -> io::Result<Update> {
+        let Some(process) = &self.process else {
+            return Ok(Update {
+                output: String::new(),
+                status: self.status,
+            });
+        };
+        if process.is_finished() {
+            return self.finish();
+        }
+        let bytes = process.output_since(self.offset)?;
+        let end = match std::str::from_utf8(&bytes) {
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            _ => bytes.len(),
+        };
+        self.offset += end;
+        Ok(Update {
+            output: self.output(&bytes[..end], false),
+            status: None,
+        })
+    }
+
+    pub fn send(&mut self, input: &str) -> io::Result<()> {
+        if !self.background || input.len() > 4096 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.process
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .send(input.as_bytes())
+    }
+
+    pub fn stop(mut self) -> io::Result<Update> {
+        // Close the keepalive pipe. The bridge kills and waits for Bubblewrap.
+        self.finish()
+    }
+
+    pub fn wait(mut self) -> io::Result<Update> {
+        while self.process.as_ref().is_some_and(|p| !p.is_finished()) {
+            thread::sleep(POLL);
+        }
+        self.finish()
+    }
+
+    fn finish(&mut self) -> io::Result<Update> {
+        let Some(process) = self.process.take() else {
+            return self.poll();
+        };
+        let report = process.wait()?;
+        self.status = Some(match report.outcome {
+            Outcome::Exited(code) => code,
+            Outcome::TimedOut => 124,
+            Outcome::Cancelled => 130,
+            Outcome::Signalled => 137,
+        });
+        let output = self.output(
+            &report.output[self.offset..],
+            report.total > report.output.len() as u64,
+        );
+        Ok(Update {
+            output,
+            status: self.status,
+        })
+    }
+}
+
+pub fn self_check() -> io::Result<()> {
+    let result = Process::spawn(launcher("check")?)?.wait()?;
+    if result.outcome != Outcome::Exited(0) || result.output != b"IEVOLVE-CHECKED\n" {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
