@@ -11,7 +11,7 @@ pub use transport::response_body;
 use ievolve_core::{
     BoxFut, Item, ModelError, ModelProvider, ModelRequest, ModelStream, NewInput, Stop, Usage,
 };
-use reqwest::{Client, Url, header::HeaderValue};
+use reqwest::{Client, Url};
 use std::{sync::Arc, time::Duration};
 
 pub const DEFAULT_MODEL: &str = "gpt-6.2-sol";
@@ -38,11 +38,19 @@ pub enum Report {
     Filtered(String),
 }
 
+/// Reauthorize and sanitize each outbound attempt, including retries.
+pub struct Authorized {
+    pub key: secrecy::SecretString,
+    pub request: Option<ModelRequest>,
+}
+
+type Authorize = dyn Fn(Option<ModelRequest>) -> Result<Authorized, ModelError> + Send + Sync;
+
 #[derive(Clone)]
 pub struct OpenAi {
     client: Client,
     base: Url,
-    authorization: HeaderValue,
+    authorize: Arc<Authorize>,
     prices: Arc<PriceTable>,
     report: Arc<dyn Fn(Report) + Send + Sync>,
 }

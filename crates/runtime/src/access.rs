@@ -1,0 +1,108 @@
+use ievolve_core::ModelError;
+use ievolve_model::openai::{Authorized, OpenAi, PriceTable, Report};
+use ievolve_store::{
+    consent::ConsentStore,
+    credentials::{CredentialError, Credentials, SystemCredentials, read_key},
+    redact::sanitize_request,
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+const NAME: &str = "openai";
+
+pub struct CloudAccess {
+    consent: Arc<ConsentStore>,
+    credentials: Arc<dyn Credentials>,
+    endpoint: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AccessError {
+    #[error(transparent)]
+    Key(#[from] CredentialError),
+    #[error(transparent)]
+    Provider(#[from] ModelError),
+    #[error("Cannot access project consent")]
+    Consent,
+}
+
+impl CloudAccess {
+    pub fn system() -> Result<Self, AccessError> {
+        let home = std::env::home_dir()
+            .ok_or(AccessError::Consent)?
+            .join(".ievolve");
+        Ok(Self {
+            consent: Arc::new(ConsentStore::new(home)),
+            credentials: Arc::new(SystemCredentials),
+            endpoint: "https://api.openai.com".into(),
+        })
+    }
+
+    pub fn set(&self, project: &Path, allow: bool) -> Result<(), AccessError> {
+        self.consent
+            .set(project, allow)
+            .map_err(|_| AccessError::Consent)
+    }
+
+    /// The explicit import command validates only the key, without a project payload.
+    pub async fn import(&self, path: &Path) -> Result<(), AccessError> {
+        let key = read_key(path)?;
+        let candidate = key.clone();
+        let validator = OpenAi::new(
+            &self.endpoint,
+            move |request| {
+                if request.is_some() {
+                    return Err(ModelError::InvalidItem);
+                }
+                Ok(Authorized {
+                    key: candidate.clone(),
+                    request: None,
+                })
+            },
+            PriceTable::default(),
+            |_| {},
+        )?;
+        validator.list_models().await?;
+        let credentials = self.credentials.clone();
+        tokio::task::spawn_blocking(move || credentials.save(NAME, &key))
+            .await
+            .map_err(|_| CredentialError::Unavailable)??;
+        Ok(())
+    }
+
+    pub fn provider(
+        &self,
+        project: PathBuf,
+        prices: PriceTable,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<OpenAi, AccessError> {
+        let project = project.canonicalize().map_err(|_| AccessError::Consent)?;
+        let consent = self.consent.clone();
+        let vault = self.credentials.clone();
+        Ok(OpenAi::new(
+            &self.endpoint,
+            move |original| {
+                if !matches!(consent.allowed(&project), Ok(true)) {
+                    return Err(ModelError::NeedsUser {
+                        code: "project_consent_required".into(),
+                    });
+                }
+                let key = vault.get(NAME).map_err(|_| ModelError::NeedsUser {
+                    code: "credential_unavailable".into(),
+                })?;
+                let request = original
+                    .as_ref()
+                    .map(|r| sanitize_request(r, &key))
+                    .transpose()?;
+                Ok(Authorized { key, request })
+            },
+            prices,
+            report,
+        )?)
+    }
+}
+
+#[cfg(test)]
+mod tests;

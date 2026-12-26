@@ -1,4 +1,4 @@
-use super::{OpenAi, PriceTable, Report, errors};
+use super::{Authorized, OpenAi, PriceTable, Report, errors};
 use ievolve_core::{ModelError, ModelRequest};
 use reqwest::{
     Client, Response, Url,
@@ -69,7 +69,10 @@ impl OpenAi {
     /// Accept only an origin or its v1 root. Plain HTTP is limited to numeric loopback.
     pub fn new(
         base: &str,
-        key: &SecretString,
+        authorize: impl Fn(Option<ModelRequest>) -> Result<Authorized, ModelError>
+        + Send
+        + Sync
+        + 'static,
         prices: PriceTable,
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<Self, ModelError> {
@@ -99,18 +102,10 @@ impl OpenAi {
             builder = builder.no_proxy();
         }
         let client = builder.build().map_err(|_| reject("invalid_transport"))?;
-        let secret = key.expose_secret();
-        if secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(reject("invalid_key"));
-        }
-        let bearer = SecretString::from(format!("Bearer {secret}"));
-        let mut authorization =
-            HeaderValue::from_str(bearer.expose_secret()).map_err(|_| reject("invalid_key"))?;
-        authorization.set_sensitive(true);
         Ok(Self {
             client,
             base,
-            authorization,
+            authorize: std::sync::Arc::new(authorize),
             prices: prices.into(),
             report: std::sync::Arc::new(report),
         })
@@ -165,17 +160,31 @@ impl OpenAi {
         &self,
         op: &Operation<'_>,
     ) -> Result<Response, (Option<u16>, ModelError)> {
+        let original = match op {
+            Operation::Create(r) | Operation::Count(r) => Some((*r).clone()),
+            Operation::List => None,
+        };
+        let authorize = self.authorize.clone();
+        // Credential services may perform blocking IPC. Cancelling this future
+        // drops the result before any HTTP request can be started.
+        let Authorized { key, request } = tokio::task::spawn_blocking(move || authorize(original))
+            .await
+            .map_err(|_| (None, reject("authorization_failed")))?
+            .map_err(|e| (None, e))?;
         let mut url = self.base.clone();
-        let (path, body) = match op {
-            Operation::Create(r) => ("responses", Some(response_body(r).map_err(|e| (None, e))?)),
-            Operation::Count(r) => (
+        let (path, body) = match (op, request.as_ref()) {
+            (Operation::Create(_), Some(r)) => {
+                ("responses", Some(response_body(r).map_err(|e| (None, e))?))
+            }
+            (Operation::Count(_), Some(r)) => (
                 "responses/input_tokens",
                 Some(
-                    serde_json::to_vec(&Input::from(*r))
+                    serde_json::to_vec(&Input::from(r))
                         .map_err(|_| (None, ModelError::InvalidItem))?,
                 ),
             ),
-            Operation::List => ("models", None),
+            (Operation::List, None) => ("models", None),
+            _ => return Err((None, ModelError::InvalidItem)),
         };
         url.set_path(&format!("/v1/{path}"));
         let request = match body {
@@ -186,8 +195,10 @@ impl OpenAi {
                 .body(body),
             None => self.client.get(url),
         };
+        let header = bearer(&key).map_err(|e| (None, e))?;
+        drop(key);
         let response = request
-            .header(AUTHORIZATION, self.authorization.clone())
+            .header(AUTHORIZATION, header)
             .send()
             .await
             .map_err(|_| (None, ModelError::Interrupted))?;
@@ -219,7 +230,7 @@ impl OpenAi {
         retries: &mut u32,
         stream: bool,
     ) -> Result<(), ModelError> {
-        let discard = stream && matches!(status, None | Some(200));
+        let discard = stream && (status == Some(200) || error == ModelError::Interrupted);
         (self.report)(Report::Failure {
             status,
             error: error.clone(),
@@ -258,4 +269,16 @@ async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, Mode
         data.extend_from_slice(&chunk);
     }
     Ok(data)
+}
+
+fn bearer(key: &SecretString) -> Result<HeaderValue, ModelError> {
+    let secret = key.expose_secret();
+    if secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(reject("invalid_key"));
+    }
+    let bearer = SecretString::from(format!("Bearer {secret}"));
+    let mut authorization =
+        HeaderValue::from_str(bearer.expose_secret()).map_err(|_| reject("invalid_key"))?;
+    authorization.set_sensitive(true);
+    Ok(authorization)
 }

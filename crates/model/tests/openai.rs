@@ -1,6 +1,5 @@
 use ievolve_core::*;
 use ievolve_model::{encode, openai::*};
-use secrecy::SecretString;
 use serde_json::{Value, json};
 use std::{
     sync::mpsc::{Receiver, channel},
@@ -14,12 +13,15 @@ use wiremock::{
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const COMPLETE: &str = "data: {\"type\":\"response.completed\",\"response\":{\"output\":[{ \"type\":\"message\", \"content\":[], \"z\":1.00 }],\"usage\":{\"input_tokens\":100,\"input_tokens_details\":{\"cached_tokens\":20},\"output_tokens\":10,\"output_tokens_details\":{\"reasoning_tokens\":3}}}}\n\n";
 const PARTIAL: &str = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"name\":\"never\",\"call_id\":\"c\",\"arguments\":\"{}\"}}\n\n";
-fn key() -> SecretString {
-    "fake-local-only".into()
+fn authorize(request: Option<ModelRequest>) -> std::result::Result<Authorized, ModelError> {
+    Ok(Authorized {
+        key: "fake-local-only".into(),
+        request,
+    })
 }
 fn provider(server: &MockServer) -> Result<(OpenAi, Receiver<Report>)> {
     let (tx, rx) = channel();
-    let client = OpenAi::new(&server.uri(), &key(), PriceTable::default(), move |r| {
+    let client = OpenAi::new(&server.uri(), authorize, PriceTable::default(), move |r| {
         let _ = tx.send(r);
     })?;
     Ok((client, rx))
@@ -157,7 +159,7 @@ async fn metadata_calls_are_scoped_to_the_configured_origin() -> Result {
         "https://localhost/#frag",
         "file:///fake",
     ] {
-        assert!(OpenAi::new(bad, &key(), PriceTable::default(), |_| {}).is_err());
+        assert!(OpenAi::new(bad, authorize, PriceTable::default(), |_| {}).is_err());
     }
     Ok(())
 }
