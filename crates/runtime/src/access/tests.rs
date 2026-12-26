@@ -546,3 +546,93 @@ async fn replay_an_example_across_a_closed_and_reopened_journal() -> Result {
     assert_eq!(bodies.len(), 4);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires the live command sandbox and a local process helper"]
+async fn sandboxed_tools_stream_input_stop_and_reap_jobs() -> Result {
+    use crate::{capture::RunLog, terminal::Commands};
+    use ievolve_core::ToolCall;
+    use ievolve_supervisor::Session;
+    use serde_json::json;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("work");
+    fs::create_dir(&root)?;
+    fs::write(root.join("test.txt"), "allowed")?;
+    fs::write(root.join(".gitignore"), "ignored\n")?;
+    fs::write(root.join("ignored"), "must never leave")?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let session = Session::open(&temp.path().join("store"), &*vault, None)?;
+    let log = RunLog {
+        session: Arc::new(Mutex::new(session)),
+        vault,
+        example: None,
+    };
+    let commands = Arc::new(Commands::new(&root, log.clone())?);
+    let tools = ievolve_tools::terminal(commands.clone())?;
+    let call = |id: &str, name: &str, args: serde_json::Value| -> Result<ToolCall> {
+        Ok(ToolCall {
+            call_id: id.into(),
+            name: name.into(),
+            arguments: serde_json::value::to_raw_value(&args)?,
+        })
+    };
+    let read = call(
+        "1",
+        "shell",
+        json!({"command":"cat test.txt && test ! -e ignored && ! (echo bad >test.txt) 2>/dev/null","background":false}),
+    )?;
+    let out = tools[0].run(&read).await?;
+    assert!(out.ok && out.output.contains("allowed"), "{out:?}");
+    assert_eq!(fs::read_to_string(root.join("test.txt"))?, "allowed");
+    let launch = call(
+        "2",
+        "shell",
+        json!({"command":"read msg && echo received:$msg && sleep 30","background":true}),
+    )?;
+    let started = tools[0].run(&launch).await?;
+    assert!(started.ok, "{started:?}");
+    let info: serde_json::Value = serde_json::from_str(&started.output)?;
+    let id = info["id"].as_str().ok_or("no handle")?;
+    let process = |n: &str, action: &str, input: &str| {
+        call(n, "process", json!({"id":id,"action":action,"input":input}))
+    };
+    assert!(tools[1].run(&process("3", "send", "hello\n")?).await?.ok);
+    let mut collected = String::new();
+    for i in 0..80 {
+        let result = tools[1]
+            .run(&process(&format!("poll{i}"), "read", "")?)
+            .await?;
+        assert!(result.ok);
+        collected.push_str(&result.output);
+        if collected.contains("received:hello") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(collected.matches("received:hello").count(), 1);
+    assert!(
+        !tools[1]
+            .run(&process("4", "read", "")?)
+            .await?
+            .output
+            .contains("received:hello")
+    );
+    assert!(tools[1].run(&process("5", "stop", "")?).await?.ok);
+    assert!(!tools[1].run(&process("6", "read", "")?).await?.ok);
+    let abandoned = call(
+        "7",
+        "shell",
+        json!({"command":"sleep 30","background":true}),
+    )?;
+    assert!(tools[0].run(&abandoned).await?.ok);
+    commands.shutdown()?;
+    assert!(
+        log.session
+            .lock()
+            .map_err(|_| "session")?
+            .pending_command()
+            .is_none()
+    );
+    Ok(())
+}

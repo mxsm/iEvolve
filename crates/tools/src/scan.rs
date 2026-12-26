@@ -6,6 +6,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::{
     fs::File,
     io::{self, Read},
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -54,8 +55,17 @@ pub(super) fn allowed_name(name: &str) -> bool {
             .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+enum Mode<'a> {
+    Read,
+    Search(&'a str),
+    Stage {
+        include: &'a dyn Fn(&Path) -> bool,
+        files: &'a mut Vec<(PathBuf, Vec<u8>)>,
+    },
+}
+
 struct Scan<'a> {
-    query: Option<&'a str>,
+    mode: Mode<'a>,
     rules: Vec<Gitignore>,
     start: Instant,
     entries: usize,
@@ -66,19 +76,11 @@ struct Scan<'a> {
 
 pub(super) fn run(root: &Directory, request: &Request) -> io::Result<String> {
     let root = &root.pin_project()?;
-    let (path, query) = match request {
-        Request::Read(path) => (Some(path.as_str()), None),
-        Request::Search(query) => (None, Some(query.as_str())),
+    let (path, mode) = match request {
+        Request::Read(path) => (Some(path.as_str()), Mode::Read),
+        Request::Search(query) => (None, Mode::Search(query)),
     };
-    let mut scan = Scan {
-        query,
-        rules: vec![],
-        start: Instant::now(),
-        entries: 0,
-        bytes: 0,
-        output: String::new(),
-        truncated: false,
-    };
+    let mut scan = Scan::new(mode);
     scan.visit(root, "", path, 0)?;
     if scan.truncated {
         const NOTE: &str = "\n[truncated]\n";
@@ -89,7 +91,37 @@ pub(super) fn run(root: &Directory, request: &Request) -> io::Result<String> {
     Ok(scan.output)
 }
 
-impl Scan<'_> {
+pub(super) fn stage(
+    project: &Directory,
+    include: &dyn Fn(&Path) -> bool,
+) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
+    let root = project.pin_project()?;
+    let mut files = Vec::new();
+    let mut scan = Scan::new(Mode::Stage {
+        include,
+        files: &mut files,
+    });
+    scan.visit(&root, "", None, 0)?;
+    if scan.full() {
+        return Err(denied());
+    }
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+impl<'a> Scan<'a> {
+    fn new(mode: Mode<'a>) -> Self {
+        Self {
+            mode,
+            rules: vec![],
+            start: Instant::now(),
+            entries: 0,
+            bytes: 0,
+            output: String::new(),
+            truncated: false,
+        }
+    }
+
     fn full(&mut self) -> bool {
         self.truncated |= self.output.len() > MAX_OUTPUT
             || self.bytes >= MAX_BYTES
@@ -98,8 +130,13 @@ impl Scan<'_> {
     }
 
     fn text(&mut self, file: File, limit: usize) -> io::Result<String> {
+        let size = file.metadata()?.len();
+        if size > limit as u64 {
+            return Err(denied());
+        }
         let limit = limit.min(MAX_BYTES - self.bytes);
-        if file.metadata()?.len() > limit as u64 {
+        if size > limit as u64 {
+            self.truncated |= matches!(self.mode, Mode::Stage { .. });
             return Err(denied());
         }
         let mut bytes = Vec::new();
@@ -122,10 +159,16 @@ impl Scan<'_> {
 
     fn load_rules(&mut self, dir: &Directory, prefix: &str) -> io::Result<()> {
         const NAME: &str = ".gitignore";
+        let path = format!("{prefix}{NAME}");
         match dir.is_dir(NAME) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Ok(false) if !self.ignored(&format!("{prefix}{NAME}"), false) => {}
+            Ok(false) if !self.ignored(&path, false) => {}
             _ => return Err(denied()),
+        }
+        if let Mode::Stage { include, .. } = &self.mode
+            && (path.len() > MAX_PATH || !include(Path::new(&path)))
+        {
+            return Err(denied());
         }
         // Never let the matcher resolve a path or query global Git settings.
         let text = self.text(dir.file(NAME)?, MAX_RULES)?;
@@ -166,7 +209,9 @@ impl Scan<'_> {
                     break;
                 }
                 let name = name?;
-                if allowed_name(&name) {
+                if allowed_name(&name)
+                    && !(matches!(self.mode, Mode::Stage { .. }) && super::staging::excluded(&name))
+                {
                     names.push(name);
                 }
             }
@@ -191,13 +236,13 @@ impl Scan<'_> {
         depth: usize,
     ) -> io::Result<()> {
         let path = format!("{prefix}{name}");
-        let search = self.query.is_some();
+        let browse = !matches!(self.mode, Mode::Read);
         let directory = match dir.is_dir(name) {
             Ok(value) if !self.ignored(&path, value) => value,
-            _ if search => return Ok(()),
+            _ if browse => return Ok(()),
             _ => return Err(denied()),
         };
-        if !search && directory != tail.is_some() {
+        if !browse && directory != tail.is_some() {
             return Err(denied());
         }
         if path.len() > MAX_PATH || (directory && depth + 1 >= MAX_DEPTH) || self.full() {
@@ -207,13 +252,24 @@ impl Scan<'_> {
         if directory {
             return self.visit(&dir.child(name)?, &format!("{path}/"), tail, depth + 1);
         }
+        if let Mode::Stage { include, .. } = &self.mode
+            && !include(Path::new(&path))
+        {
+            return Ok(());
+        }
         let text = match dir.file(name).and_then(|file| self.text(file, MAX_FILE)) {
             Ok(text) => text,
-            Err(_) if search => return Ok(()),
+            Err(_) if browse => return Ok(()),
             Err(e) => return Err(e),
         };
+        if let Mode::Stage { files, .. } = &mut self.mode {
+            if !super::staging::sensitive(&text) {
+                files.push((path.into(), text.into_bytes()));
+            }
+            return Ok(());
+        }
         for (index, line) in text.lines().enumerate() {
-            if let Some(query) = self.query {
+            if let Mode::Search(query) = self.mode {
                 if !line.contains(query) {
                     continue;
                 }

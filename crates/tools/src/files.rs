@@ -15,6 +15,10 @@ pub(super) struct Directory {
 }
 
 impl Directory {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub(super) fn project(project: &Path) -> io::Result<Self> {
         if !fs::symlink_metadata(project)?.is_dir() {
             return Err(denied());

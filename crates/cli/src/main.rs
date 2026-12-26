@@ -12,8 +12,9 @@ const USAGE: &str = "Usage: ievolve --version
        ievolve auth openai --from-file <path>
        ievolve egress allow openai
        ievolve egress revoke openai
-       ievolve run --json [--max-usd <amount>] [--max-turns <count>] <question>
-       ievolve resume --json <session-id> [--max-usd <amount>] [--max-turns <count>] <follow-up>
+       ievolve sandbox check
+       ievolve run --json [--sandbox] [--max-usd <amount>] [--max-turns <count>] <question>
+       ievolve resume --json <session-id> [--sandbox] [--max-usd <amount>] [--max-turns <count>] <follow-up>
        ievolve watch --json <session-id>";
 
 fn confirm(project: &str) -> Result<(), Box<dyn Error>> {
@@ -43,6 +44,12 @@ Withdraw permission with 'ievolve egress revoke openai'."
 async fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, check] if cmd == "sandbox" && check == "check" => {
+            ievolve_runtime::self_check()?;
+            println!(
+                "Sandbox checks passed. Desktop writes, private reads and network access were blocked. A temporary project edit succeeded."
+            );
+        }
         [cmd, json, rest @ ..] if cmd == "run" && json == "--json" => {
             question::run(None, rest).await?
         }

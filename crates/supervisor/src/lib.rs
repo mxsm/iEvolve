@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, path::Path};
 
-use ievolve_core::{Item, ItemKind, ModelRequest, RunError};
+use ievolve_core::{Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput};
 use ievolve_store::{Controller, Store, StoreError, credentials::Credentials};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 enum Record {
     Sent { request: ModelRequest, body: String },
     Completed { items: Vec<Item> },
+    CommandStarted { call: ToolCall },
+    CommandFinished { id: String, result: ToolOutput },
 }
 
 pub struct Session {
@@ -25,6 +27,8 @@ pub struct Session {
 struct History {
     request: Option<ModelRequest>,
     awaiting_reply: bool,
+    commands: HashSet<String>,
+    pending: Option<ToolCall>,
 }
 
 fn failed() -> RunError {
@@ -46,6 +50,15 @@ fn storage_error(error: StoreError) -> RunError {
 }
 
 impl History {
+    fn require_checked(&self) -> Result<(), RunError> {
+        if self.pending.is_some() {
+            return Err(RunError {
+                code: "command_check_required".into(),
+            });
+        }
+        Ok(())
+    }
+
     fn load(records: &[Vec<u8>], mut observe: impl FnMut(String)) -> Result<Self, RunError> {
         let mut state = Self::default();
         for bytes in records {
@@ -64,9 +77,28 @@ impl History {
         record: Record,
         writer: Option<&mut Controller>,
     ) -> Result<Option<String>, RunError> {
+        if !matches!(&record, Record::CommandFinished { .. }) {
+            self.require_checked()?;
+        }
         let extend = match &record {
             Record::Sent { .. } => false,
             Record::Completed { items } => self.can_extend(items)?,
+            Record::CommandStarted { call } => {
+                if !matches!(call.name.as_str(), "shell" | "process")
+                    || call.call_id.trim().is_empty()
+                    || !call.arguments.get().trim_start().starts_with('{')
+                    || self.commands.contains(&call.call_id)
+                {
+                    return Err(failed());
+                }
+                false
+            }
+            Record::CommandFinished { id, .. } => {
+                if self.pending.as_ref().map(|c| &c.call_id) != Some(id) {
+                    return Err(failed());
+                }
+                false
+            }
         };
         if let Some(writer) = writer {
             let bytes = serde_json::to_vec(&record).map_err(|_| failed())?;
@@ -87,6 +119,15 @@ impl History {
                         .extend(items);
                 }
                 self.awaiting_reply = false;
+                Ok(None)
+            }
+            Record::CommandStarted { call } => {
+                self.commands.insert(call.call_id.clone());
+                self.pending = Some(call);
+                Ok(None)
+            }
+            Record::CommandFinished { .. } => {
+                self.pending = None;
                 Ok(None)
             }
         }
@@ -163,7 +204,28 @@ impl Session {
     }
 
     pub fn history(&self) -> Result<Option<ModelRequest>, RunError> {
+        self.history.require_checked()?;
         Ok(self.history.request.clone())
+    }
+
+    /// Commit the sanitized intent before dispatch. Do not execute on error.
+    pub fn command_started(&mut self, call: &ToolCall) -> Result<(), RunError> {
+        self.append(Record::CommandStarted { call: call.clone() })
+    }
+
+    /// Record the sanitized result for this call, including failed attempts.
+    /// For a background launch, the result is its handle. A later process
+    /// action such as shutdown gets its own intent and result.
+    pub fn command_finished(&mut self, id: &str, result: &ToolOutput) -> Result<(), RunError> {
+        self.append(Record::CommandFinished {
+            id: id.into(),
+            result: result.clone(),
+        })
+    }
+
+    /// A pending intent after a restart needs verification before continuing.
+    pub fn pending_command(&self) -> Option<&ToolCall> {
+        self.history.pending.as_ref()
     }
 
     /// Read the authenticated prefix without taking ownership of the session.

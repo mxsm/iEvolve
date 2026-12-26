@@ -31,3 +31,20 @@ Every attempt is committed to the encrypted journal before sending. A saved atte
 Only one controller can write to a session. A competing controller exits with `session_busy`. The operating system releases the lock when the owner exits, including on forced termination.
 
 The observer metadata is authenticated against the session and the location of its private state directory. Copying or moving that directory invalidates the binding. A journal created before this metadata was introduced must be opened once by its controller before it can be watched.
+
+## Run commands in a read-only sandbox
+
+Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together. The backend uses Bubblewrap and Python 3 on Linux. On Windows it runs them in the default WSL2 distribution. It requires working unprivileged user namespaces. A missing backend fails closed.
+
+```sh
+ievolve sandbox check
+ievolve run --json --sandbox "Use wc to count the lines in cart.js"
+```
+
+The self-check uses synthetic files. It tries to write outside the project, read a private file, connect to an external address and edit a dedicated writable test project. The first three probes must be blocked. The last must succeed.
+
+`--sandbox` enables shell commands for this invocation. Supply the same flag when resuming the session so the tool definitions stay fixed. Each command gets an isolated Linux process tree, a clean environment, no network and its own read-only view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+
+Commands have a 60-second timeout and a 64 KiB output budget. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
+
+For local verification build the process helper first and run `cargo test -p ievolve-sandbox -p ievolve-runtime -- --include-ignored`. The default offline suite marks the live sandbox cases ignored on hosts that may lack namespace support.

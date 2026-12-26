@@ -1,0 +1,329 @@
+use super::*;
+use std::{
+    fs, thread,
+    time::{Duration, Instant},
+};
+
+#[test]
+fn a_missing_backend_never_runs_the_command() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut spec = launcher("run")?;
+    spec.program = tmp.path().join("missing");
+    spec.cwd = tmp.path().into();
+    assert!(launch(spec, vec![], "echo unsafe > marker", false).is_err());
+    assert!(!tmp.path().join("marker").try_exists()?);
+    Ok(())
+}
+
+#[test]
+fn memory_snapshots_require_safe_bounded_names_and_text() {
+    for path in [
+        "/absolute",
+        "../escape",
+        "a/../b",
+        "a/./b",
+        "a//b",
+        "C:path",
+        "a\\b",
+        "a\nb",
+        "",
+    ] {
+        assert!(snapshot::validate(&[(path.into(), "safe".into())]).is_err());
+    }
+    assert!(snapshot::validate(&[("a".into(), "binary\0".into())]).is_err());
+    assert!(snapshot::validate(&[("a".into(), "".into()), ("a".into(), "".into())]).is_err());
+    assert!(snapshot::validate(&vec![("a".into(), String::new()); 2049]).is_err());
+    assert!(snapshot::validate(&[("a".into(), "x".repeat(32 * 1024 * 1024 + 1))]).is_err());
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn memory_files_are_data_and_do_not_expose_host_mounts() -> io::Result<()> {
+    let files = vec![
+        ("a/command $(echo BAD);'".into(), "✓".into()),
+        ("empty".into(), "".into()),
+    ];
+    let command = r#"set -eu
+test ! -e /usr/lib/wsl
+test ! -e /usr/local
+test -f empty && test ! -s empty
+test "$(hostname)" = sandbox
+if grep -qE 'drvfs|/mnt/[a-z]/' /proc/self/mountinfo; then exit 5; fi
+cat a/*"#;
+    let result = spawn_files(files, command, false)?.wait()?;
+    assert_eq!(result.status, Some(0));
+    assert_eq!(result.output, "✓");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn supports_the_full_snapshot_entry_budget() -> io::Result<()> {
+    let files = (0..2048)
+        .map(|i| (format!("src/d{i}/file"), i.to_string()))
+        .collect();
+    let result = spawn_files(files, "cat src/d2047/file", false)?.wait()?;
+    assert_eq!(result.status, Some(0));
+    assert_eq!(result.output, "2047");
+    Ok(())
+}
+
+#[test]
+fn refuses_missing_or_linked_snapshots_and_empty_commands() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("snapshot");
+    assert!(spawn(&root, "exit 0", false).is_err());
+    fs::create_dir(&root)?;
+    assert!(spawn(&root, " ", false).is_err());
+    let outside = tmp.path().join("outside");
+    fs::write(&outside, "private")?;
+    fs::hard_link(&outside, root.join("linked"))?;
+    assert!(spawn(&root, "exit 0", false).is_err());
+    fs::remove_file(root.join("linked"))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, root.join("link"))?;
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&outside, root.join("link"))?;
+    assert!(spawn(&root, "exit 0", false).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn self_check_runs_all_four_probes() -> io::Result<()> {
+    self_check()
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn snapshot_and_host_are_isolated() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir(tmp.path().join("src"))?;
+    let file = tmp.path().join("src/read me");
+    fs::write(&file, "original\n")?;
+    let command = r#"set -eu
+test "$(cat 'src/read me')" = 'original'
+test "$PWD" = /workspace
+test -z "$(env | grep -E 'KEY|SECRET|TOKEN|PROXY|WSL' || true)"
+test ! -e /mnt && test ! -e /run && test ! -e /root
+test ! -e "$HOME/.ssh"
+if (echo replace > 'src/read me') 2>/dev/null; then exit 1; fi
+if (echo new > created) 2>/dev/null; then exit 2; fi
+if (mkdir /escape) 2>/dev/null; then exit 3; fi
+if unshare -Ur true 2>/dev/null; then exit 4; fi
+printf "ok\n"; printf "stderr\n" >&2; exit 9"#;
+    let result = spawn(tmp.path(), command, false)?.wait()?;
+    assert_eq!(result.status, Some(9), "{result:?}");
+    assert_eq!(result.output, "ok\nstderr\n");
+    assert_eq!(fs::read_to_string(file)?, "original\n");
+    assert!(!tmp.path().join("created").exists());
+    Ok(())
+}
+
+fn ready(job: &mut Job) -> io::Result<()> {
+    let mut seen = String::new();
+    let start = Instant::now();
+    while !seen.contains("ready") {
+        let next = job.poll()?;
+        assert_eq!(next.status, None, "{next:?}");
+        seen.push_str(&next.output);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(job.poll()?.output.is_empty());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn background_input_stop_and_incremental_output() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut first = spawn(
+        tmp.path(),
+        "printf ready; read -r value; printf '%s' \"$value\"",
+        true,
+    )?;
+    ready(&mut first)?;
+    let mut other = spawn(tmp.path(), "printf ready; sleep 30", true)?;
+    ready(&mut other)?;
+    assert_ne!(other.stop()?.status, Some(0));
+    first.send("世界\n")?;
+    let update = first.wait()?;
+    assert_eq!(update.output, "世界");
+    assert_eq!(update.status, Some(0));
+    let output = spawn(tmp.path(), "yes X | head -c 300000", false)?.wait()?;
+    assert_eq!(output.status, Some(0));
+    assert!(output.output.len() <= 65536 && output.output.contains("truncated"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn invalid_utf8_cannot_expand_beyond_the_output_budget() -> io::Result<()> {
+    let mut spec = launcher("run")?;
+    spec.env
+        .insert("IEVOLVE_TEST_FAKE_KEY".into(), "synthetic".into());
+    let command = r#"test -z "$IEVOLVE_TEST_FAKE_KEY" || exit 3
+python3 -I -B -S -c 'import sys; sys.stdout.buffer.write(bytes([255]) * 40000)'"#;
+    let result = launch(spec, vec![], command, false)?.wait()?;
+    assert_eq!(result.status, Some(0));
+    assert!(result.output.len() <= MAX_OUTPUT && result.output.ends_with(TRUNCATED));
+    Ok(())
+}
+
+// Resolve only the descendants of this test's bridge. Hold pidfds before
+// cancellation, so neither PID reuse nor an unobserved child can yield a pass.
+const MONITOR: &str = r#"
+import os, pathlib, select, sys, time
+root = int(sys.argv[1])
+deadline = time.monotonic() + 4
+def proc(pid):
+    return pathlib.Path('/proc') / str(pid)
+if sys.argv[2].encode() not in (proc(root) / 'cmdline').read_bytes().split(b'\0'):
+    sys.exit(1)
+handles = {}
+poll = select.poll()
+while True:
+    queue = [root]
+    while queue:
+        pid = queue.pop()
+        if pid not in handles:
+            handles[pid] = os.pidfd_open(pid)
+            poll.register(handles[pid], select.POLLIN)
+        children = proc(pid) / 'task' / str(pid) / 'children'
+        queue.extend(int(c) for c in children.read_text().split())
+    if len(handles) >= 6:
+        break
+    if time.monotonic() >= deadline:
+        sys.exit(2)
+    time.sleep(0.01)
+if poll.poll(0):
+    sys.exit(3)
+print('monitor-ready')
+deadline = time.monotonic() + 6
+while handles and time.monotonic() < deadline:
+    for fd, _ in poll.poll(100):
+        poll.unregister(fd)
+        handles = {pid: handle for pid, handle in handles.items() if handle != fd}
+if handles:
+    sys.exit(4)
+"#;
+
+fn monitor(pid: &str, token: &str) -> io::Result<Process> {
+    let mut spec = launcher("probe")?;
+    spec.args.truncate(spec.args.len() - 2);
+    spec.args
+        .extend([MONITOR, pid, token].map(std::ffi::OsString::from));
+    let watcher = Process::spawn(spec)?;
+    let start = Instant::now();
+    while !watcher.output_since(0)?.starts_with(b"monitor-ready") {
+        if watcher.is_finished() || start.elapsed() > Duration::from_secs(8) {
+            panic!("monitor startup: {:?}", watcher.wait()?.outcome);
+        }
+        thread::sleep(POLL);
+    }
+    Ok(watcher)
+}
+
+fn tree(token: &str) -> io::Result<(Job, String)> {
+    let mut spec = launcher("run")?;
+    let source = spec.args.len() - 2;
+    // The diagnostic PID goes only to the test parent, never to the command.
+    spec.args[source] = format!("import os\nprint(os.getpid())\n{HOST}").into();
+    spec.args.push(token.into());
+    let process = Process::spawn(spec)?;
+    let command = r#"exec python3 -I -B -S -c '
+import os, time
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        print("ready", flush=True)
+time.sleep(30)
+'"#;
+    let mut bytes = serde_json::to_vec(&(command, true, Vec::<(String, String)>::new()))?;
+    bytes.push(b'\n');
+    process.send(&bytes)?;
+    let start = Instant::now();
+    loop {
+        let bytes = process.output_since(0)?;
+        if let Some(index) = bytes.iter().position(|b| *b == b'\n') {
+            let pid = String::from_utf8_lossy(&bytes[..index]).into_owned();
+            let mut job = started(process, true, index + 1)?;
+            ready(&mut job)?;
+            return Ok((job, pid));
+        }
+        if start.elapsed() > Duration::from_secs(10) {
+            return Err(unavailable());
+        }
+        thread::sleep(POLL);
+    }
+}
+
+#[test]
+#[ignore = "requires Bubblewrap, Python and Linux pidfds"]
+fn cancelling_and_dropping_reap_detached_descendants() -> io::Result<()> {
+    for cancel in [true, false] {
+        let dir = tempfile::tempdir()?;
+        let token = dir
+            .path()
+            .file_name()
+            .ok_or_else(unavailable)?
+            .to_string_lossy();
+        let (job, pid) = tree(&token)?;
+        let watcher = monitor(&pid, &token)?;
+        if cancel {
+            assert_ne!(job.stop()?.status, Some(0));
+        } else {
+            drop(job);
+        }
+        assert_eq!(watcher.wait()?.outcome, Outcome::Exited(0));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap, Python and Linux pidfds"]
+fn killing_the_owner_reaps_detached_descendants() -> io::Result<()> {
+    const TEST_ROOT: &str = "IEVOLVE_TEST_SANDBOX_ROOT";
+    if let Some(root) = std::env::var_os(TEST_ROOT) {
+        let dir = Path::new(&root);
+        assert_eq!(
+            std::env::current_dir()?.canonicalize()?,
+            dir.canonicalize()?
+        );
+        let token = dir.file_name().ok_or_else(unavailable)?.to_string_lossy();
+        let (_job, pid) = tree(&token)?;
+        fs::write("pid-ready", pid)?;
+        fs::rename("pid-ready", "pid")?;
+        thread::sleep(Duration::from_secs(25));
+        panic!("the owner was not killed");
+    }
+    let dir = tempfile::tempdir()?;
+    let token = dir
+        .path()
+        .file_name()
+        .ok_or_else(unavailable)?
+        .to_string_lossy();
+    let mut owner = std::process::Command::new(std::env::current_exe()?)
+        .current_dir(dir.path())
+        .env(TEST_ROOT, dir.path())
+        .args([
+            "--ignored",
+            "--exact",
+            "tests::killing_the_owner_reaps_detached_descendants",
+        ])
+        .spawn()?;
+    let start = Instant::now();
+    let pid_path = dir.path().join("pid");
+    while !pid_path.exists() && start.elapsed() < Duration::from_secs(15) {
+        if owner.try_wait()?.is_some() {
+            return Err(unavailable());
+        }
+        thread::sleep(POLL);
+    }
+    let watcher = fs::read_to_string(pid_path).and_then(|pid| monitor(&pid, &token));
+    owner.kill()?;
+    assert!(!owner.wait()?.success());
+    assert_eq!(watcher?.wait()?.outcome, Outcome::Exited(0));
+    Ok(())
+}

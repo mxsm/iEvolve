@@ -1994,9 +1994,13 @@ dependencies = [
 name = "ievolve-runtime"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
+ "hex",
+ "ievolve-authz",
  "ievolve-core",
  "ievolve-kernel",
  "ievolve-model",
+ "ievolve-sandbox",
  "ievolve-store",
  "ievolve-supervisor",
  "ievolve-tools",
@@ -2007,6 +2011,17 @@ dependencies = [
  "time",
  "tokio",
  "wiremock",
+]
+
+[[package]]
+name = "ievolve-sandbox"
+version = "0.1.0"
+dependencies = [
+ "ievolve-process",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "winapi-util",
 ]
 
 [[package]]

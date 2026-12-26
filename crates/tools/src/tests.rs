@@ -4,6 +4,9 @@ use ievolve_core::{Effect, RetrySafety, ToolCall, ToolOutput};
 use serde_json::{Value, json, value::to_raw_value};
 use std::fs;
 
+mod staging;
+mod terminal;
+
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn call(name: &str, arguments: Value) -> Result<ToolCall> {
@@ -195,6 +198,7 @@ fn junctions_are_never_searched() -> Result {
     let tools = read_only(&project)?;
     assert!(!read(&tools, "alias/file")?.ok);
     assert!(!search(&tools, "marker")?.output.contains("marker"));
+    assert!(Project::open(&project)?.files(|_| true)?.is_empty());
     Ok(())
 }
 
