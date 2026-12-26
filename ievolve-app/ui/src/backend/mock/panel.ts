@@ -1,8 +1,21 @@
-import type { DiffLine, Session, Status } from '../../domain/types';
+import type { DiffLine, Session, SessionItem, Status } from '../../domain/types';
+import { getLocale } from '../../i18n/language';
 import type { Action, Args, Page, Result } from '../contract';
 
 export const unsafeText = '<script>alert(1)</script><form><button>测试按钮</button></form>';
 export const largeCount = 5000;
+const comments = new WeakSet<DiffLine>();
+const locations = new WeakMap<SessionItem, string>();
+
+export function localizeLine(line: DiffLine): DiffLine {
+  return !comments.has(line) && line.note === '2.4.0 抽成常量，别处也要用'
+    ? { ...line, note: 'Make 2.4.0 a constant so we can reuse it.' } : line;
+}
+
+export function localizeComment(item: Extract<SessionItem, { kind: 'user' }>): SessionItem {
+  const label = locations.get(item);
+  return item.quote && label ? { ...item, quote: { ...item.quote, label } } : item;
+}
 
 export function isLarge(id: string, file: number, scene?: string) {
   return scene === 'large' && id === 'order' && file === 0;
@@ -10,7 +23,7 @@ export function isLarge(id: string, file: number, scene?: string) {
 
 export function checkRange({ offset, limit }: { offset: number; limit: number }) {
   if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
-    throw new Error('分页范围无效');
+    throw new Error(getLocale() === 'en' ? 'Invalid page range' : '分页范围无效');
   }
 }
 
@@ -23,7 +36,8 @@ export class Changes {
     const { id, file, scene, offset, limit } = args;
     if (!isLarge(id, file, scene)) {
       const lines = session.files[file]?.lines ?? [];
-      return { rows: lines.slice(offset, offset + limit), offset, total: lines.length };
+      const rows = lines.slice(offset, offset + limit);
+      return { rows: getLocale() === 'en' ? rows.map(localizeLine) : rows, offset, total: lines.length };
     }
     const rows: DiffLine[] = [];
     for (let i = offset; i < Math.min(offset + limit, largeCount); i++) {
@@ -36,14 +50,19 @@ export class Changes {
     const { id, scene, file, line } = action;
     const diff = session.files[file];
     const text = action.text.trim();
-    if (!text) return { kind: 'refused', reason: '请输入意见' };
+    if (!text) return { kind: 'refused', reason: getLocale() === 'en' ? 'Enter a comment' : '请输入意见' };
     if (!diff || !Number.isInteger(line) || line < 0) return { kind: 'stale' };
-    const row = this.page(session, { id, file, scene, offset: line, limit: 1 }).rows[0];
+    const row = isLarge(id, file, scene)
+      ? this.page(session, { id, file, scene, offset: line, limit: 1 }).rows[0]
+      : diff.lines[line];
     if (!row?.sign) return { kind: 'stale' };
     row.note = text;
+    comments.add(row);
     if (isLarge(id, file, scene)) this.notes.set(line, text);
     const label = `${diff.dir}${diff.name} · 第 ${row.n} 行`;
-    session.items.push({ kind: 'user', quote: { icon: 'file', label }, text });
+    const item = { kind: 'user', quote: { icon: 'file', label }, text } as const;
+    locations.set(item, `${diff.dir}${diff.name} · Line ${row.n}`);
+    session.items.push(item);
     return { kind: 'done' };
   }
 }

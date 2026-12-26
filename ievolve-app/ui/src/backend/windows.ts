@@ -1,4 +1,6 @@
 import type { ApprovalRequest, SessionSummary } from '../domain/types';
+import { subscribeLanguage, tr } from '../i18n';
+import { refreshLanguage } from '../i18n/language';
 import type { Action, Backend, Result } from './contract';
 
 /** The main webview owns all state. Auxiliary windows only see open tasks and the current prompt. */
@@ -18,7 +20,7 @@ type Message =
   | { kind: 'result'; token: string; result: Result };
 
 const channelName = 'ievolve-sample-windows';
-const unavailable: Result = { kind: 'refused', reason: '没有收到主窗口的回应，请重新查看请求。' };
+const unavailable = (): Result => ({ kind: 'refused', reason: tr('windows.unavailable') });
 
 async function snapshot(backend: Backend): Promise<PanelState> {
   const [{ data: projects }, { data: setup }] = await Promise.all([
@@ -73,15 +75,16 @@ export function serveWindows(backend: Backend, navigate: (path: Destination) => 
       });
       send({ kind: 'result', token, result });
     } catch {
-      send({ kind: 'result', token, result: unavailable });
+      send({ kind: 'result', token, result: unavailable() });
     }
   };
   const off = backend.onChanged(view => {
     if (view === 'projects' || view === 'setup') void publish();
   });
+  const unsubscribe = subscribeLanguage(() => { void publish(); });
   // Together with the panel's hello this covers either window starting first.
   void publish();
-  return () => { closed = true; off(); channel.close(); };
+  return () => { closed = true; off(); unsubscribe(); channel.close(); };
 }
 
 export function connectPanel(preview = false) {
@@ -96,6 +99,18 @@ export function connectPanel(preview = false) {
     state = next;
     listeners.forEach(listener => listener());
   };
+  const unsubscribe = subscribeLanguage(async () => {
+    const sample = standalone;
+    if (!sample) return;
+    const next = await snapshot(sample);
+    if (!closed && standalone === sample) update(next);
+  });
+  function resume() {
+    if (document.hidden) return;
+    refreshLanguage();
+    send({ kind: 'hello' });
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', resume);
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data?.kind === 'state') {
       standalone = undefined;
@@ -119,11 +134,11 @@ export function connectPanel(preview = false) {
 
   // Reuse ApprovalCard without exposing any other view or action to a secondary window.
   const backend: Backend = {
-    async load() { throw new Error('请在主窗口查看'); },
+    async load() { throw new Error(tr('windows.viewInMain')); },
     follow: () => () => {},
     onChanged: () => () => {},
     async act(action) {
-      if (closed || action.type !== 'approve') return { kind: 'refused', reason: '请在主窗口操作' };
+      if (closed || action.type !== 'approve') return { kind: 'refused', reason: tr('windows.actInMain') };
       if (standalone) {
         const sample = standalone;
         const result = await sample.act(action);
@@ -133,7 +148,7 @@ export function connectPanel(preview = false) {
       }
       const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
       return new Promise<Result>(resolve => {
-        const timer = setTimeout(() => pending.get(token)?.(unavailable), 5000);
+        const timer = setTimeout(() => pending.get(token)?.(unavailable()), 5000);
         pending.set(token, result => {
           clearTimeout(timer);
           pending.delete(token);
@@ -153,9 +168,11 @@ export function connectPanel(preview = false) {
     navigate: (path: Destination) => send({ kind: 'navigate', path }),
     close() {
       closed = true;
+      unsubscribe();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', resume);
       channel.close();
       listeners.clear();
-      pending.forEach(finish => finish(unavailable));
+      pending.forEach(finish => finish(unavailable()));
     },
   };
 }

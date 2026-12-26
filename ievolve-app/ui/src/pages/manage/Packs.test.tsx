@@ -54,13 +54,17 @@ test('the selected pack and trial evidence survive translation and activation', 
   const pack = await screen.findByRole('button', { name: /退款金额复核/ });
   await user.click(pack);
   act(() => setLanguage('en'));
+  expect(await screen.findByRole('button', { name: /Refund amount review/ })).toBe(pack);
   expect(screen.getByRole('button', { pressed: true })).toBe(pack);
   expect(document.activeElement).toBe(pack);
   expect(screen.getByText('Without pack')).toBeTruthy();
   expect(screen.getByText('With pack')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Enable pack' }));
   await screen.findByText('Pack enabled for the next matching task.');
+  const plan = (await backend.load('home', { text: 'Check refunds' })).data;
+  expect(plan.carried.some(item => item.text === 'Refund amount review')).toBe(true);
   act(() => setLanguage('zh-CN'));
+  expect(await screen.findByRole('button', { name: /退款金额复核/ })).toBe(pack);
   expect(screen.getByRole('status').textContent).toBe('已启用，下次匹配时会带上。');
   expect((await backend.load('packs', {})).data[1]?.enabled).toBe(true);
 });

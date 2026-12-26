@@ -9,15 +9,16 @@ export function resolveLanguage(choice: Language, system: string): Locale {
   return /^en(?:-|$)/i.test(system) ? 'en' : 'zh-CN';
 }
 
-function read(): Language {
+function read(fallback: Language = 'system'): Language {
   try {
     const value = localStorage.getItem(key);
     if (value === 'en' || value === 'zh-CN') return value;
-  } catch { /* A storage failure must not prevent first paint. */ }
+  } catch { return fallback; }
   return 'system';
 }
 
 let current = read();
+let temporary = false;
 let locale = resolveLanguage(current, typeof window === 'undefined' ? 'zh-CN' : navigator.language);
 const subscribers = new Set<() => void>();
 
@@ -30,9 +31,14 @@ function apply(choice: Language) {
 }
 
 export function setLanguage(choice: Language) {
-  try { localStorage.setItem(key, choice); }
-  catch { /* Keep the change for this window if storage is unavailable. */ }
+  try { localStorage.setItem(key, choice); temporary = false; }
+  catch { temporary = true; }
   apply(choice);
+}
+
+/** A suspended webview can miss storage and system locale notifications. */
+export function refreshLanguage() {
+  apply(temporary ? current : read(current));
 }
 
 export function subscribeLanguage(notify: () => void) {
@@ -48,7 +54,7 @@ export function useLanguage() {
 }
 
 function storage(event: StorageEvent) {
-  if (event.key === key || event.key === null) apply(read());
+  if (event.key === key || event.key === null) refreshLanguage();
 }
 function systemChanged() { apply(current); }
 

@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act as update, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SampleBackend } from '../backend/mock/sample';
 import { TOKIO_APPROVAL } from '../backend/mock/sessions';
-import type { PanelState } from '../backend/windows';
+import { connectPanel, type PanelState } from '../backend/windows';
+import { getLocale, setLanguage } from '../i18n';
+import { refreshLanguage } from '../i18n/language';
 import * as shell from '../platform/shell';
 import { PanelWindow } from './PanelWindow';
 
@@ -13,7 +15,7 @@ beforeEach(() => {
   vi.mocked(shell.inShell).mockReturnValue(true);
   vi.mocked(shell.quit).mockResolvedValue(undefined);
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); vi.unstubAllGlobals(); setLanguage('system'); });
 
 function setup(kind: 'approval' | 'tray') {
   const backend = new SampleBackend();
@@ -76,4 +78,49 @@ test('tray routes tasks and provides distinct open, hide and quit controls', asy
   expect(shell.quit).not.toHaveBeenCalled();
   await user.click(screen.getByText('退出'));
   expect(shell.quit).toHaveBeenCalledOnce();
+});
+
+test('a live language change keeps tray focus and does not trigger an action', async () => {
+  const { act, navigate, user } = setup('tray');
+  const choose = screen.getByRole('button', { name: /挑选/ });
+  choose.focus();
+  update(() => { setLanguage('en'); });
+  expect(document.title).toBe('iEvolve · Task progress');
+  expect(screen.getByRole('button', { name: /Choose/ })).toBe(choose);
+  expect(document.activeElement).toBe(choose);
+  expect(screen.getByRole('button', { name: 'Hide tray panel' })).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+  await user.keyboard('{Enter}');
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/monitor/compare');
+});
+
+test('the approval window changes language without answering or replacing the request', async () => {
+  const { user, act } = setup('approval');
+  update(() => { setLanguage('en'); });
+  expect(document.title).toBe('iEvolve · Approval request');
+  expect(screen.getByRole('button', { name: 'Decide later' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Allow once/ })).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'approve', id: TOKIO_APPROVAL.session, request: TOKIO_APPROVAL.id, digest: TOKIO_APPROVAL.digest, allow: false,
+  });
+});
+
+test('a resumed panel rechecks the preference and preserves in-memory choices if storage fails', () => {
+  const client = connectPanel();
+  try {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    localStorage.setItem('language', 'en');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(getLocale()).toBe('zh-CN');
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(getLocale()).toBe('en');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+    setLanguage('zh-CN');
+    refreshLanguage();
+    expect(getLocale()).toBe('zh-CN');
+  } finally { client.close(); }
 });

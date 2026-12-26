@@ -1,10 +1,13 @@
 import type { Preflight, Project, Session, SessionItem, Status } from '../../domain/types';
 import type { Action, Args, Backend, Data, Result, SessionEvent, Snapshot, View } from '../contract';
-import { PREFLIGHT, PROJECTS, SESSIONS } from './sessions';
+import { getLocale, type Locale } from '../../i18n/language';
+import {
+  clearSampleQueue, localizedPreflight, localizedQueue, localizeProjects, localizeSession, PROJECTS, SESSIONS,
+} from './sessions';
 import { Changes, checkRange, isLarge, largeCount, resolveRun, unsafeText } from './panel';
-import { comparison, delivery, overview } from './monitor';
+import { canonicalCandidate, comparison, delivery, localizedComparison, overview } from './monitor';
 
-import { packs } from './packs';
+import { localizedPacks, packs } from './packs';
 import { MemoryStore } from './memory';
 import { ToolsStore } from './tools';
 import { AccessStore } from './access';
@@ -13,17 +16,13 @@ import { SettingsStore } from './settings';
 import { SetupStore } from './setup';
 import { ErrorStore } from './errors';
 
-function initialCriteria({ text, project = 'shop-core' }: Args<'home'>): Preflight {
-  const task = text?.trim() || PREFLIGHT.sample;
-  if (task === PREFLIGHT.sample && project === 'shop-core') return PREFLIGHT;
-  return {
-    sample: PREFLIGHT.sample,
-    criteria: [
-      { name: task, from: '你说的', how: '按任务描述核对结果', mark: 'you' },
-      { name: '原有测试没有新增失败', from: '项目必测', how: '运行项目测试', mark: 'folder' },
-    ],
-    carried: project === 'shop-core' ? PREFLIGHT.carried.filter(item => item.note.startsWith('你置顶的')) : [],
-  };
+const answers = {
+  'zh-CN': ['收到。', '先核对任务描述，', '再看项目结构', '和相关测试。', '我会按完成标准', '逐项检查，', '整理需要留意的地方。', '\n\n这是示例回复，', '没有实际修改文件。'],
+  en: ['Got it.', ' I’ll review the task,', ' the project structure', ' and the relevant tests.', ' Then I’ll check', ' each acceptance criterion', ' and flag concerns.', '\n\nThis is a sample reply.', ' No files were changed.'],
+};
+
+function say(zh: string, en: string) {
+  return getLocale() === 'en' ? en : zh;
 }
 
 function page<T>(rows: T[], { offset, limit }: { offset: number; limit: number }) {
@@ -37,8 +36,9 @@ function summary({ files, output: _output, log: _log, ...session }: Session, sce
     if (!session.tabs.includes('log')) session.tabs = [...session.tabs, 'log'];
   }
   if (scene === 'long') {
+    const english = getLocale() === 'en';
     session.items = Array.from({ length: 1000 }, (_, i) => ({
-      kind: i % 2 ? 'text' : 'user', text: `第 ${i + 1} 条消息，核对订单字段和兼容性测试。`,
+      kind: i % 2 ? 'text' : 'user', text: english ? `Message ${i + 1}. Check order fields and compatibility tests.` : `第 ${i + 1} 条消息，核对订单字段和兼容性测试。`,
     }));
   }
   const changes = files.map(({ lines, ...file }, i) => {
@@ -59,25 +59,39 @@ export class SampleBackend implements Backend {
   private tools = new ToolsStore();
   private access = new AccessStore();
 
-  private preflight(args: Args<'home'>): Preflight {
-    const base = initialCriteria(args);
+  private preflight(args: Args<'home'>, locale = getLocale()): Preflight {
+    const english = locale === 'en';
+    const base = localizedPreflight(locale);
     const project = args.project ?? 'shop-core';
-    const records = this.memory.read(false, project).records;
-    const sample = !args.text || args.text === PREFLIGHT.sample;
+    const records = this.memory.read(false, project, locale).records;
+    const task = args.text?.trim() || base.sample;
+    // A sample prompt can already be in the composer when the language changes.
+    const sample = task === base.sample || task === localizedPreflight(english ? 'zh-CN' : 'en').sample;
     const carried: Preflight['carried'] = [];
     for (const record of records) {
       const index = ['m-142', 'm-143', 'm-144'].indexOf(record.id);
       if (!record.pinned && !(sample && (index === 0 || index === 1))) continue;
-      const original = PREFLIGHT.carried[index];
-      carried.push({ kind: 'mem', text: record.label && original ? original.text : record.text, local: !record.external,
-        note: record.pinned ? (record.external ? '你置顶的。你允许它发给外部模型' : '你置顶的。只留在本机') : original?.note ?? '来自这个项目' });
+      const original = base.carried[index];
+      const pinned = record.external
+        ? (english ? 'Pinned by you. Sharing with external models is allowed.' : '你置顶的。你允许它发给外部模型')
+        : (english ? 'Pinned by you. Kept on this device.' : '你置顶的。只留在本机');
+      carried.push({
+        kind: 'mem', text: record.label && original ? original.text : record.text, local: !record.external,
+        note: record.pinned ? pinned : original?.note ?? (english ? 'From this project' : '来自这个项目'),
+      });
     }
-    if (project === 'shop-core') this.packs.forEach((pack, i) => {
-      if (pack.enabled && [/订单消息|对外消息/, /退款/, /对账/][i]?.test(args.text || PREFLIGHT.sample)) {
+    if (project === 'shop-core') localizedPacks(this.packs, locale).forEach((pack, i) => {
+      if (pack.enabled && [/订单消息|对外消息|(?:order|public) message/i, /退款|refund/i, /对账|reconcil/i][i]?.test(task)) {
         carried.push({ kind: 'pack', text: pack.name, note: pack.description });
       }
     });
-    const criteria = base.criteria.filter(item => item.mark !== 'mem' || records.some(record => record.id === 'm-142'));
+    const criteria: Preflight['criteria'] = sample && project === 'shop-core'
+      ? base.criteria.filter(item => item.mark !== 'mem' || records.some(record => record.id === 'm-142'))
+      : [
+        { name: task, from: english ? 'Your request' : '你说的', how: english ? 'Check against your description' : '按任务描述核对结果', mark: 'you' },
+        { name: english ? 'No new test failures' : '原有测试没有新增失败', from: english ? 'Project requirement' : '项目必测',
+          how: english ? 'Run project tests' : '运行项目测试', mark: 'folder' },
+      ];
     return { ...base, criteria, carried };
   }
 
@@ -94,24 +108,52 @@ export class SampleBackend implements Backend {
 
   private session(id: string) {
     const session = this.sessions.get(id);
-    if (!session) throw new Error('找不到这个会话');
+    if (!session) throw new Error(say('找不到这个会话', 'Session not found'));
     return session;
+  }
+
+  // Keep both snapshots at task creation. Later memory or pack edits must not
+  // alter the decisions shown for an already running task.
+  private plans = new Map<string, Record<Locale, Preflight>>();
+  private replies = new WeakMap<SessionItem, number>();
+
+  private display(session: Session) {
+    const locale = getLocale();
+    const plan = this.plans.get(session.id)?.[locale];
+    const view = plan ? {
+      ...session, carried: plan.carried, usage: say('上下文用了 1%', '1% of context used'),
+      hint: session.running ? say('插一句话，它做完手上这步就会看到', 'Send a message for the next step') : say('接着说', 'Continue the conversation'),
+      criteria: plan.criteria.map(({ name, from, how }) => ({ name, from, how, state: 'idle' as const })),
+    } : localizeSession(session);
+    if (locale === 'en') {
+      const items = view.items.map((item, i) => {
+        const original = session.items[i]!;
+        const progress = this.replies.get(original);
+        if (progress !== undefined) return { kind: 'text' as const, text: answers.en.slice(0, progress).join('') };
+        if (plan && item.kind === 'text' && item.text === '已中断，保留已有对话。') {
+          return { ...item, text: 'Interrupted. Your conversation was kept.' };
+        }
+        return item;
+      });
+      return { ...view, items };
+    }
+    return view;
   }
 
   private readers: { [V in View]: (args: Args<V>) => Data<V> } = {
     overview: () => overview(this.projects, this.sessions),
     delivery: () => delivery(this.session('order'), this.decision),
-    compare: () => ({ ...comparison, selected: this.selected }),
+    compare: () => localizedComparison(this.selected),
     home: args => this.preflight(args),
     setup: ({ scene }) => this.setup.read(scene),
     settings: () => this.settings.read(),
     errors: () => this.errors.read(),
-    packs: ({ scene }) => scene === 'empty' ? [] : this.packs,
+    packs: ({ scene }) => scene === 'empty' ? [] : localizedPacks(this.packs),
     memory: ({ scene }) => this.memory.read(scene === 'empty'),
     tools: ({ scene }) => this.tools.read(scene === 'empty'),
     access: ({ scene }) => this.access.read(scene === 'empty', this.session('tokio').items.some(i => i.kind === 'approval')),
-    projects: ({ scene }) => scene === 'empty' ? [] : this.projects,
-    session: ({ id, scene }) => summary(this.session(id), scene),
+    projects: ({ scene }) => scene === 'empty' ? [] : localizeProjects(this.projects),
+    session: ({ id, scene }) => summary(this.display(this.session(id)), scene),
     diff: args => this.changes.page(this.session(args.id), args),
     output: args => {
       const { output } = this.session(args.id);
@@ -125,7 +167,7 @@ export class SampleBackend implements Backend {
 
   async load<V extends View>(view: V, args: Args<V>): Promise<Snapshot<Data<V>>> {
     if (args.scene === 'slow') await new Promise(resolve => setTimeout(resolve, 1800));
-    if (args.scene === 'failed') throw new Error('加载失败，请重试');
+    if (args.scene === 'failed') throw new Error(say('加载失败，请重试', 'Loading failed. Try again.'));
     const seq = 'id' in args && typeof args.id === 'string' ? this.events.get(args.id)?.length ?? 0 : 0;
     return { seq, data: structuredClone(this.readers[view](args)) };
   }
@@ -179,15 +221,18 @@ export class SampleBackend implements Backend {
     const { id } = session;
     this.stop(id);
     this.status(session, 'now');
-    const reply: SessionItem = { kind: 'text', text: '收到。' };
+    let progress = 1;
+    const reply: SessionItem = { kind: 'text', text: answers['zh-CN'][0]! };
+    this.replies.set(reply, progress);
     session.items.push({ kind: 'user', text }, reply);
-    const chunks = ['先核对任务描述，', '再看项目结构', '和相关测试。', '我会按完成标准', '逐项检查，', '整理需要留意的地方。', '\n\n这是示例回复，', '没有实际修改文件。'];
     this.timers.set(id, setInterval(() => {
-      reply.text += chunks.shift();
-      if (!chunks.length) {
+      reply.text += answers['zh-CN'][progress++];
+      this.replies.set(reply, progress);
+      if (progress === answers['zh-CN'].length) {
         this.stop(id);
         if (session.queued) {
-          const queued = session.queued;
+          const queued = localizedQueue(session)!;
+          clearSampleQueue(session);
           delete session.queued;
           this.reply(session, queued);
         } else {
@@ -201,10 +246,12 @@ export class SampleBackend implements Backend {
   private start(action: Extract<Action, { type: 'start' }>): Result {
     const project = this.projects.find(p => p.name === action.project);
     const text = action.text.trim();
-    if (!project || !text) return { kind: 'refused', reason: '请选择项目并描述任务' };
+    if (!project || !text) return { kind: 'refused', reason: say('请选择项目并描述任务', 'Choose a project and describe the task.') };
     const id = 'task-' + this.nextTask++;
     const name = [...text].slice(0, 40).join('');
-    const { criteria, carried } = this.preflight(action);
+    const plan = { 'zh-CN': this.preflight(action, 'zh-CN'), en: this.preflight(action, 'en') };
+    this.plans.set(id, plan);
+    const { criteria, carried } = plan['zh-CN'];
     const session: Session = {
       id, project: project.name, name, who: action.who, mode: action.mode,
       checks: { passed: 0, running: 0, total: criteria.length },
@@ -231,7 +278,7 @@ export class SampleBackend implements Backend {
       if (action.type === 'start') return this.start({ ...action, mode: 'read', who: 'native' });
       if (action.type === 'resolve' || action.type === 'choose' || action.type === 'extra' ||
           action.type === 'tools' || (action.type === 'approve' && action.allow)) {
-        return { kind: 'refused', reason: '当前为只读模式，请先完成沙箱检查' };
+        return { kind: 'refused', reason: say('当前为只读模式，请先完成沙箱检查', 'Read-only mode is on. Complete the sandbox checks first.') };
       }
     }
     if (action.type === 'pack') {
@@ -258,8 +305,9 @@ export class SampleBackend implements Backend {
     if (action.type === 'choose') {
       const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === 'recon');
       if (this.selected || !entry) return { kind: 'stale' };
-      if (!comparison.candidates.some(c => c.who === action.who)) return { kind: 'refused', reason: '找不到这个结果' };
-      this.selected = action.who;
+      const who = canonicalCandidate(action.who);
+      if (!comparison.candidates.some(c => c.who === who)) return { kind: 'refused', reason: say('找不到这个结果', 'Result not found') };
+      this.selected = who;
       entry.status = 'done';
       entry.when = '刚刚';
       this.changed(entry.id);
@@ -267,9 +315,9 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     const session = this.sessions.get(action.id);
-    if (!session) return { kind: 'refused', reason: '找不到这个会话' };
+    if (!session) return { kind: 'refused', reason: say('找不到这个会话', 'Session not found') };
     if (action.type !== 'approve' && action.type !== 'comment' && session.items.some(item => item.kind === 'approval')) {
-      return { kind: 'refused', reason: '请先处理审批请求' };
+      return { kind: 'refused', reason: say('请先处理审批请求', 'Respond to the approval request first.') };
     }
     if (action.type === 'comment') {
       const result = this.changes.comment(session, action);
@@ -282,7 +330,7 @@ export class SampleBackend implements Backend {
       this.listeners.forEach(refresh => refresh('diff'));
     } else if (action.type === 'message') {
       const text = action.text.trim();
-      if (!text) return { kind: 'refused', reason: '请输入消息' };
+      if (!text) return { kind: 'refused', reason: say('请输入消息', 'Enter a message.') };
       if (action.queue && session.running) {
         session.queued = [session.queued, text].filter(Boolean).join('\n');
       } else {
@@ -290,13 +338,15 @@ export class SampleBackend implements Backend {
       }
     } else if (action.type === 'queue') {
       if (!session.queued) return { kind: 'stale' };
-      if (action.send) this.reply(session, session.queued);
+      if (action.send) this.reply(session, localizedQueue(session)!);
+      clearSampleQueue(session);
       delete session.queued;
     } else if (action.type === 'interrupt') {
       if (!session.running) return { kind: 'stale' };
       this.stop(session.id);
       this.status(session, 'bad');
       session.items.push({ kind: 'text', text: '已中断，保留已有对话。' });
+      clearSampleQueue(session);
       delete session.queued;
     } else if (action.type === 'skipMemory') {
       const item = session.items[action.index];

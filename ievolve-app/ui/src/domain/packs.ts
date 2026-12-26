@@ -1,4 +1,5 @@
 export interface Pack {
+  id: string;
   name: string;
   version: number;
   description: string;

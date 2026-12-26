@@ -1,5 +1,8 @@
 // Sample data. Every name, file and number below is made up for the design.
-import type { ApprovalRequest, DiffLine, FileDiff, Project, Session } from '../../domain/types';
+import type { ApprovalRequest, DiffLine, FileDiff, Preflight, Project, Session, SessionItem } from '../../domain/types';
+import { getLocale, type Locale } from '../../i18n/language';
+import { localizeComment, localizeLine } from './panel';
+import { sampleText, taskNames } from './sessionEnglish';
 
 /** Compact diff notation: "18+text", "45-text", "44 text", or "..." for a gap. */
 const lines = (...rows: string[]): DiffLine[] => rows.map((row) => {
@@ -251,3 +254,102 @@ export const PREFLIGHT = {
     { kind: 'pack' as const, text: '对外消息兼容性检查', note: '能力包，会在动手前查还有哪些旧版在用' },
   ],
 };
+
+export function localizedPreflight(locale: Locale = getLocale()): Preflight {
+  if (locale !== 'en') return PREFLIGHT;
+  return {
+    sample: sampleText(PREFLIGHT.sample),
+    criteria: PREFLIGHT.criteria.map(c => ({ ...c, name: sampleText(c.name), from: sampleText(c.from), how: sampleText(c.how) })),
+    carried: PREFLIGHT.carried.map(c => ({ ...c, text: sampleText(c.text), note: sampleText(c.note) })),
+  };
+}
+
+export function localizeProjects(projects: Project[]): Project[] {
+  if (getLocale() !== 'en') return projects;
+  return projects.map(project => ({
+    ...project,
+    sessions: project.sessions.map(entry => ({
+      ...entry, name: taskNames.get(entry.id) ?? entry.name,
+      when: entry.when && sampleText(entry.when),
+    })),
+  }));
+}
+
+// Once the initial queue has been consumed, identical new text belongs to the user.
+const consumed = new WeakSet<Session>();
+export function clearSampleQueue(session: Session) {
+  consumed.add(session);
+}
+
+export function localizedQueue(session: Session) {
+  const initial = SESSIONS.order!.queued!;
+  const value = session.queued;
+  if (getLocale() === 'en' && session.id === 'order' && !consumed.has(session)
+    && (value === initial || value?.startsWith(initial + '\n'))) {
+    return sampleText(initial) + value.slice(initial.length);
+  }
+  return value;
+}
+
+function fileCopy(file: FileDiff): FileDiff {
+  return { ...file, why: sampleText(file.why), lines: file.lines.map(localizeLine) };
+}
+
+function localizeItem(item: SessionItem, original: SessionItem | undefined, title: string): SessionItem {
+  // Only the original example prompts occupy these slots. Appended messages, quotes
+  // and streamed output must never be passed through the sample dictionary.
+  if (item.kind === 'user') {
+    if (original?.kind !== 'user' || original.text !== item.text) return localizeComment(item);
+    return { ...item, text: original.text === '修复退款金额少一分钱' || original.text === '登录页换成新样式' ? title : sampleText(item.text) };
+  }
+  if (!original) {
+    return item.kind === 'text' && item.text === '已中断，保留已有对话。' ? { ...item, text: sampleText(item.text) } : item;
+  }
+  switch (item.kind) {
+    case 'text':
+    case 'earlier': return { ...item, text: sampleText(item.text) };
+    case 'step': return { ...item, text: sampleText(item.text), tail: item.tail && sampleText(item.tail), detail: item.detail?.map(sampleText) };
+    case 'memory': return { ...item, text: sampleText(item.text), used: sampleText(item.used), skipped: sampleText(item.skipped) };
+    case 'approval': {
+      const request = item.request;
+      return { ...item, request: {
+        ...request, task: title, title: sampleText(request.title), short: sampleText(request.short), claim: sampleText(request.claim),
+        facts: request.facts.map(f => ({ ...f, label: sampleText(f.label), value: f.code ? f.value : sampleText(f.value) })),
+      } };
+    }
+    case 'broken': return { ...item, run: {
+      title: sampleText(item.run.title),
+      facts: item.run.facts.map(([label, value]) => [sampleText(label), sampleText(value)]),
+      ways: item.run.ways.map(w => ({
+        title: sampleText(w.title), note: sampleText(w.note), action: sampleText(w.action),
+        result: sampleText(w.result), next: w.next && sampleText(w.next),
+      })),
+    } };
+    case 'recovery': return { ...item, recovery: {
+      title: sampleText(item.recovery.title), note: sampleText(item.recovery.note), footnote: sampleText(item.recovery.footnote),
+      steps: item.recovery.steps.map(s => ({ ...s, verb: sampleText(s.verb), result: sampleText(s.result) })),
+      files: item.recovery.files.map(fileCopy),
+    } };
+    default: return item;
+  }
+}
+
+export function localizeSession(session: Session): Session {
+  const name = taskNames.get(session.id);
+  const fixture = SESSIONS[session.id];
+  if (getLocale() !== 'en' || !name || !fixture) return session;
+  return {
+    ...session, name, queued: localizedQueue(session), note: session.note && sampleText(session.note),
+    usage: sampleText(session.usage), hint: sampleText(session.hint), diffNote: session.diffNote && sampleText(session.diffNote),
+    items: session.items.map((item, i) => localizeItem(item, fixture.items[i], name)),
+    files: session.files.map(fileCopy),
+    commands: session.commands.map(c => ({ ...c, result: sampleText(c.result) })),
+    criteria: session.criteria.map(c => ({ ...c, name: sampleText(c.name), from: sampleText(c.from) })),
+    carried: session.carried.map(c => ({ ...c, text: sampleText(c.text), note: sampleText(c.note) })),
+    scope: session.scope.map(s => ({ ...s, text: sampleText(s.text) })),
+    preview: session.preview && {
+      ...session.preview, title: 'Daily statement', action: 'Export spreadsheet',
+      columns: ['Date', 'Orders', 'Due', 'Discount', 'Paid'],
+    },
+  };
+}

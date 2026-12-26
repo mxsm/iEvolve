@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ApprovalRequest } from '../domain/types';
+import { setLanguage } from '../i18n';
 import { SampleBackend } from './mock/sample';
 import { connectPanel, serveWindows } from './windows';
 
 const dispose: Array<() => void> = [];
-afterEach(() => { dispose.splice(0).forEach(close => close()); });
+afterEach(() => { dispose.splice(0).forEach(close => close()); setLanguage('system'); });
 
 function panel() {
   const client = connectPanel();
@@ -62,4 +63,30 @@ test('main-window updates reach the tray and read-only mode cannot be bypassed b
   await backend.act(answer(prompt, false));
   await vi.waitFor(() => expect(client.getSnapshot()?.request).toBeUndefined());
   expect(client.getSnapshot()?.tasks.find(t => t.id === prompt.session)?.status).toBe('bad');
+});
+
+test('new and existing panels receive translated snapshots with the same pending approval', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act');
+  dispose.push(serveWindows(backend, vi.fn()));
+  const approval = panel();
+  const tray = panel();
+  await vi.waitFor(() => expect(approval.getSnapshot()?.request).toBeTruthy());
+  const initial = approval.getSnapshot()!.request!;
+  setLanguage('en');
+  const late = panel();
+  for (const client of [approval, tray, late]) {
+    await vi.waitFor(() => expect(client.getSnapshot()?.request?.task).toMatch(/^Upgrade tokio/));
+    const next = client.getSnapshot()!.request!;
+    expect(next).toMatchObject({ id: initial.id, session: initial.session, digest: initial.digest });
+    expect(next.title).not.toBe(initial.title);
+    expect(next.facts.filter(f => f.code).map(f => f.value)).toEqual(initial.facts.filter(f => f.code).map(f => f.value));
+    expect(client.getSnapshot()?.tasks.find(task => task.id === initial.session)?.name).toBe(next.task);
+  }
+  setLanguage('zh-CN');
+  await vi.waitFor(() => expect(tray.getSnapshot()?.request).toEqual(initial));
+  expect(act).not.toHaveBeenCalled();
+  expect((await approval.backend.act(answer(initial, false))).kind).toBe('done');
+  expect(act).toHaveBeenCalledExactlyOnceWith(answer(initial, false));
+  await vi.waitFor(() => expect(tray.getSnapshot()?.request).toBeUndefined());
 });

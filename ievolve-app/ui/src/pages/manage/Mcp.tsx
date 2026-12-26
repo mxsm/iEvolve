@@ -30,7 +30,7 @@ function ToolTable({ service, initial }: { service: McpService; initial: boolean
         <td>{tool.description}</td>
         <td>{tool.claimed}</td>
         <td>{tool.registered ?? <span className="c-sun">{t('tools.mcp.unregistered')}</span>}</td>
-        <td>{t(tool.registered === '只读' ? 'tools.mcp.direct' : 'tools.mcp.ask')}</td>
+        <td>{t(tool.readOnly ? 'tools.mcp.direct' : 'tools.mcp.ask')}</td>
       </tr>)}</tbody>
     </table>}
   </section>;
@@ -115,7 +115,7 @@ export function Mcp({ scene }: { scene?: string }) {
       {problem.kind === 'refused' ? problem.reason : t(problem.kind === 'stale' ? 'tools.mcp.stale' : 'tools.mcp.failed')}
     </p>}
     {repository && <Review key={repository.command + repository.state} service={repository} act={act} busy={busy}/>}
-    {services.map((service, index) => <ToolTable key={service.name} service={service} initial={index === 0}/>)}
+    {services.map((service, index) => <ToolTable key={service.id} service={service} initial={index === 0}/>)}
     <footer className="mcp-notes small mute">
       <p>{t('tools.mcp.claimHint')}</p>
       <p>{t('tools.mcp.inputHint')}</p>

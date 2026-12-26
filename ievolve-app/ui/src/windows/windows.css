@@ -31,7 +31,10 @@
 .approval-body .approval-card { padding: 20px 22px; }
 .approval-body .approval-card > h2 + p { margin-top: 5px; }
 .approval-body .approval-card .kv { grid-template-columns: 54px 1fr; }
+.approval-body:lang(en) .approval-card .kv { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); }
 .approval-body .approval-card .claim { margin-block: 16px; }
+:root[data-size="large"] .approval-body:lang(en) .approval-card { padding-block: 15px; }
+:root[data-size="large"] .approval-body:lang(en) .approval-card .claim { margin-block: 11px; }
 .approval-body .approval-card .btn { height: 39px; }
 .approval-body .approval-card code { font-size: .94em; }
 .approval-window > footer { padding-inline: 24px; }
@@ -54,6 +57,9 @@
 .tray-action { display: flex; align-items: center; gap: 4px; color: var(--mute); }
 .tray-task[data-waiting="true"] .tray-action { color: var(--suntext); }
 .tray-window > footer { gap: 8px; padding-inline: 16px; }
+.tray-window:lang(en) > footer { gap: 4px; padding-inline: 10px; }
+.tray-window:lang(en) > footer .btn { padding-inline: 9px; }
+.tray-window:lang(en) > header { gap: 6px; padding-inline: 12px; }
 @media (max-height: 590px) {
   .panel-window > header { height: 46px; }
   .panel-window > footer { min-height: 54px; padding-block: 8px; }

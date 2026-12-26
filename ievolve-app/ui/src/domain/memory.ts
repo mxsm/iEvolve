@@ -10,7 +10,8 @@ export interface MemoryData {
 }
 export type MemoryAction = { type: 'memory'; project: string } & (
   | { op: 'project' }
-  | { op: 'edit' | 'remember'; id: string; text: string }
+  | { op: 'edit'; id: string; text: string }
+  | { op: 'remember'; id: string; text: string; asSuggested?: boolean }
   | { op: 'pin'; id: string; pinned: boolean }
   | { op: 'delete'; id: string; confirmed: true }
   | { op: 'dismiss'; id?: string }

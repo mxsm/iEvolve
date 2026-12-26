@@ -75,6 +75,7 @@ test('delivery keeps the decision and open diff intact when language changes', a
   expect(screen.getByRole('button', { name: 'Keep change', pressed: true })).toBe(document.activeElement);
   expect(screen.getByText('Change kept.')).toBeTruthy();
   expect(screen.getAllByText('Acceptance evidence').length).toBeGreaterThan(0);
+  await screen.findByRole('heading', { name: 'Add discount details to order messages' });
   expect(file[0]!.getAttribute('aria-expanded')).toBe('true');
   expect(diff.isConnected && diff.textContent).toBe(code);
   await user.tab();
