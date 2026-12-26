@@ -93,7 +93,7 @@ export async function screenshots(browser, origin) {
   await mkdir(output, { recursive: true });
   for (const variant of variants) {
     const { theme, width, height, key } = variant;
-    const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme });
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height }, colorScheme: theme });
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     console.log('Capturing', key);

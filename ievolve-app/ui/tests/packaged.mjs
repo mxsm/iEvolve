@@ -1,4 +1,4 @@
-// Run from the repository root after a Windows Tauri build, with iEvolve closed.
+// A side-by-side test requires a build with its own Tauri identifier and executable name.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -8,10 +8,12 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { checkLanguage } from './language.mjs';
 import { measure } from './performance.mjs';
 import { errors } from './scenes.mjs';
 
-const exe = fileURLToPath(new URL('../../../target/release/ievolve-app.exe', import.meta.url));
+const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
+const exe = fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
 const grants = {
   main: [
     'ui_ready', 'show_approval', 'plugin:window|close', 'plugin:window|minimize',
@@ -140,6 +142,10 @@ async function checkPages(page) {
   for (const [route, expected] of screens) {
     await go(route);
     await page.locator('main').getByText(expected, { exact: true }).first().waitFor();
+    if (route === '/') {
+      await page.locator('.home').getByRole('heading', { name: '今天想做什么？' }).waitFor();
+      await page.locator('.home textarea[aria-label="任务描述"]').waitFor();
+    }
     await page.locator('.titlebar').getByText('示例数据', { exact: true }).waitFor();
   }
   for (const [scene, path] of Object.entries(errors)) {
@@ -213,8 +219,8 @@ async function checkShutdown(child, exit, profile) {
 async function run() {
   assert.equal(process.platform, 'win32', 'Requires Windows and WebView2');
   await access(exe);
-  assert.equal(powershell('(Get-Process -Name ievolve-app -ErrorAction SilentlyContinue).Id; exit 0'), '',
-    'Close iEvolve first. A second launch would activate the existing instance.');
+  assert.equal(powershell(`(Get-Process -Name ${app} -ErrorAction SilentlyContinue).Id; exit 0`), '',
+    `Close ${app} first. A second launch would activate the existing instance.`);
   const profile = await mkdtemp(join(tmpdir(), 'ievolve-check-'));
   const netlog = join(profile, 'network.json');
   const started = performance.now();
@@ -255,11 +261,11 @@ async function run() {
     await checkPermissions(main, 'main');
     await checkPermissions(approval, 'approval');
     await checkPermissions(tray, 'tray');
-    await main.locator('.home').getByRole('heading', { name: '今天想做什么？' }).waitFor();
-    await main.locator('.home textarea[aria-label="任务描述"]').waitFor();
+    await main.locator('.home textarea').waitFor();
     console.log('Startup rendered the home composer and finished loading bundled fonts');
     if (!splash.isClosed()) await splash.waitForEvent('close');
     await measure(main, readyMs);
+    await checkLanguage(main);
     await checkPages(main);
     await tray.evaluate(() => { void window.__TAURI_INTERNALS__.invoke('quit'); });
     await checkShutdown(child, exit, profile);

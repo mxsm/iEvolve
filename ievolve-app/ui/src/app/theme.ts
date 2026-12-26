@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 export const themes = [
-  { key: 'system', name: '跟随系统' },
-  { key: 'dark', name: '深色' },
-  { key: 'light', name: '浅色' },
+  { key: 'system', name: 'nav.system' },
+  { key: 'dark', name: 'nav.dark' },
+  { key: 'light', name: 'nav.light' },
 ] as const;
 export type Theme = typeof themes[number]['key'];
 

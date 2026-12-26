@@ -65,7 +65,7 @@ A new capability file also has to be listed under `app.security.capabilities` in
 
 - The desktop app is at the repository root as `ievolve-app`. Other crates will go in `crates/<name>` as package `ievolve-<name>`. The one that assembles them is planned as `runtime`, because `app` would clash with the desktop app's name.
 - Workspace lints deny `unsafe` code, `unwrap()`, and `expect()`, in tests too.
-- UI text is Simplified Chinese. Code comments, issues, pull requests, and commit messages are in English.
+- Desktop UI text uses bundled Simplified Chinese and English translations in `ievolve-app/ui/src/i18n`. Keep user text, code, paths and raw output unchanged. Code comments, issues, pull requests, and commit messages are in English.
 - `README.md` and `README.zh-CN.md` have the same structure. Change both together.
 - Work goes from an issue to a branch (`feat/…`, `docs/…`) to a squash-merged pull request. The PR title becomes the commit subject: a plain imperative sentence with no `feat:` prefix.
 - Issue titles start with `[Bug]`, `[Enhancement]`, `[Docs]`, `[Question]`, or `[Feature]`, and use the matching label and the sections from `.github/ISSUE_TEMPLATE`.

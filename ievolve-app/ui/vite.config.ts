@@ -13,5 +13,5 @@ export default defineConfig({
       input: ['index.html', 'approval.html', 'tray.html', 'splash.html'],
     },
   },
-  test: { environment: 'jsdom' },
+  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },
 });
