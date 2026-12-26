@@ -1,12 +1,16 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext, useView } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Conversation } from './Conversation';
 import { Resolution } from './Resolution';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLanguage('system');
+});
 
 function setup(id: string) {
   const backend = new SampleBackend();
@@ -63,4 +67,19 @@ test('a stale resolution never reports success', async () => {
   await user.click(await screen.findByRole('button', { name: '先停着' }));
   expect((await screen.findByRole('alert')).textContent).toContain('状态已变化');
   expect(screen.getByText('断了一半，查不出来')).toBeTruthy();
+});
+
+test('switching languages preserves the selected recovery action and its target session', async () => {
+  const { user, backend } = setup('pay');
+  const submit = vi.spyOn(backend, 'act');
+  const choice = await screen.findByRole('radio', { name: /让 DSH 重来/ });
+  await user.click(choice);
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('radiogroup', { name: 'How to handle the interruption' })).toBeTruthy();
+  expect(screen.getByRole('radio', { checked: true })).toBe(choice);
+  expect(document.activeElement).toBe(choice);
+  expect(screen.getByRole('button', { name: 'View raw log' })).toBeTruthy();
+  await user.tab();
+  await user.keyboard('{Enter}');
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ type: 'resolve', id: 'pay', choice: 1 });
 });

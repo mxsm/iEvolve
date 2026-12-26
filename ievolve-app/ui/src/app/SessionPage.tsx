@@ -1,4 +1,5 @@
 import { useView } from '../backend/context';
+import { useT } from '../i18n';
 import { ErrorCard } from '../components/ErrorCard';
 import { Panel } from '../pages/panel/Panel';
 import { Resolution } from '../pages/session/Resolution';
@@ -8,18 +9,19 @@ import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export function SessionPage({ id, scene, toolbar }: { id: string; scene?: string; toolbar: HTMLElement | null }) {
+  const t = useT();
   const [target, setTarget] = useState('');
   const [visible, setVisible] = useState<boolean>();
   const open = (tab: string) => { setTarget(tab); setVisible(true); };
   const { snapshot, error } = useView('session', { id, scene });
-  if (!snapshot) return <main className="state-page" role="status">{error ?? '正在加载…'}</main>;
+  if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const session = snapshot.data;
   const show = visible ?? (session.panelOpen && !['model', 'timeout', 'isolation'].includes(scene ?? ''));
   const tools: ReactNode = <>
     <span className="mute small clip grow">{session.note}</span>
     <CheckBars {...session.checks}/>
-    <span className="small">{session.checks.passed} / {session.checks.total} 通过</span>
-    <IconButton icon="panel" label="会话面板" aria-pressed={show} onClick={() => setVisible(!show)}/>
+    <span className="small">{t('session.passed', session.checks)}</span>
+    <IconButton icon="panel" label={t('session.panel')} aria-pressed={show} onClick={() => setVisible(!show)}/>
   </>;
   return <>
     {toolbar && createPortal(tools, toolbar)}

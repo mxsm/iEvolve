@@ -1,11 +1,12 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Delivery } from './Delivery';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); setLanguage('system'); });
 
 function setup(backend = new SampleBackend()) {
   render(<BackendContext value={backend}><Delivery/></BackendContext>);
@@ -60,4 +61,23 @@ test('a refused change cannot be marked as kept', async () => {
   await user.click(keep);
   await screen.findByText('已锁定');
   expect(keep.getAttribute('aria-pressed')).toBe('false');
+});
+
+test('delivery keeps the decision and open diff intact when language changes', async () => {
+  const { user } = setup();
+  const file = await screen.findAllByRole('button', { name: /order_created\.rs/ });
+  await user.click(file[0]!);
+  const diff = file[0]!.nextElementSibling!;
+  const code = diff.textContent;
+  await user.click(screen.getByRole('button', { name: '保留改动' }));
+  await screen.findByText('已保留这项改动。');
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('button', { name: 'Keep change', pressed: true })).toBe(document.activeElement);
+  expect(screen.getByText('Change kept.')).toBeTruthy();
+  expect(screen.getAllByText('Acceptance evidence').length).toBeGreaterThan(0);
+  expect(file[0]!.getAttribute('aria-expanded')).toBe('true');
+  expect(diff.isConnected && diff.textContent).toBe(code);
+  await user.tab();
+  await user.keyboard('{Enter}');
+  await screen.findByText('Change removed.');
 });

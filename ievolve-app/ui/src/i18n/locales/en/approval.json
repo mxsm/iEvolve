@@ -1,0 +1,11 @@
+{
+  "allowed": "Allowed once",
+  "denied": "Denied",
+  "stale": "The request changed. Review it again.",
+  "failed": "Couldn’t record the decision. Try again.",
+  "facts": "Verified facts",
+  "claim": "Model’s explanation",
+  "allow": "Allow once",
+  "deny": "Deny",
+  "separate": "Open approval window"
+}

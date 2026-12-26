@@ -5,3 +5,8 @@
 .approval-card .claim { margin: 14px 0 18px; padding: 10px 14px; background: var(--bg); border-radius: 9px; }
 .approval-card .claim h3 { margin: 0 0 4px; color: var(--mute); font-size: 13px; }
 .approval-card button span { font: 11px var(--mono); }
+@container (width < 500px) {
+  .approval-card { padding: 14px; }
+  .approval-card .btn { padding-inline: 10px; }
+  .approval-card .btn .small { font-size: 12px; }
+}

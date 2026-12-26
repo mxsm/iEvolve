@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act as update, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import type { Backend, SessionView } from '../../backend/contract';
+import { setLanguage } from '../../i18n';
 import { Panel } from './Panel';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); setLanguage('system'); });
 
 const untrusted = '<form><button>确定</button></form><script>run()</script>';
 
@@ -74,4 +75,55 @@ test('preview selects a local table element and can reference it without any nav
     type: 'message', id: 'demo', text: '请检查网页预览中「对账单」的「优惠」。', queue: false,
   });
   expect(await screen.findByText('已引用到对话')).toBeTruthy();
+});
+
+test('language changes keep the selected preview element and do not translate its content', async () => {
+  const { user, act } = setup('preview');
+  const selected = screen.getByRole('button', { name: '优惠' });
+  selected.focus();
+  await user.keyboard('{Enter}');
+  update(() => { setLanguage('en'); });
+  expect(document.activeElement).toBe(selected);
+  expect(screen.getByRole('button', { pressed: true, name: '优惠' })).toBe(selected);
+  expect(screen.getByRole('tab', { name: 'Preview', selected: true })).toBeTruthy();
+  expect(screen.getByText('Selected “优惠”')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Reconciliation details' }).textContent).toContain(untrusted);
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard('{Tab}{Enter}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'message', id: 'demo', text: 'Please check “优惠” in the “对账单” web preview.', queue: false,
+  });
+  await screen.findByText('Added to the chat');
+  update(() => { setLanguage('zh-CN'); });
+  expect(screen.getByText('已引用到对话')).toBeTruthy();
+  expect(screen.getByText('已选「优惠」')).toBeTruthy();
+  expect(act).toHaveBeenCalledOnce();
+});
+
+test('tab selection, panel size, output and current page survive a live language change', async () => {
+  const { user, load } = setup('term');
+  await user.click(await screen.findByText('下一页'));
+  await user.click(screen.getByRole('button', { name: '放大面板' }));
+  const tab = screen.getByRole('tab', { name: '终端' });
+  tab.focus();
+  update(() => { setLanguage('en'); });
+  expect(screen.getByRole('complementary', { name: 'Session details' }).dataset.wide).toBe('true');
+  expect(screen.getByRole('tab', { name: 'Terminal', selected: true })).toBe(tab);
+  expect(document.activeElement).toBe(tab);
+  expect(screen.getByRole('button', { name: 'Restore panel' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Terminal output' }).textContent).toBe(untrusted);
+  expect(screen.getByText('cargo check')).toBeTruthy();
+  expect(screen.getByText('完成')).toBeTruthy();
+  expect(screen.getByText('Lines 101–101 of 101')).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+  await user.keyboard('{ArrowRight}');
+  expect(screen.getByRole('tab', { name: 'Checks', selected: true })).toBe(document.activeElement);
+  expect(screen.getByRole('heading', { name: /Acceptance criteria.*1 \/ 1 passed/ })).toBeTruthy();
+  expect(screen.getByText('可以编译')).toBeTruthy();
+  load.mockResolvedValue({ seq: 1, data: { rows: [{ at: '12:11', text: untrusted }], total: 1, offset: 0 } });
+  await user.keyboard('{End}');
+  expect((await screen.findByRole('list', { name: 'Raw log' })).textContent).toContain(untrusted);
+  await user.keyboard('{Home}');
+  expect(screen.getByRole('tab', { name: 'Changes', selected: true })).toBe(document.activeElement);
+  expect(screen.getByText('0 files')).toBeTruthy();
 });

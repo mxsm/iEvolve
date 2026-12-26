@@ -1,12 +1,13 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Backend } from '../../backend/contract';
 import { BackendContext } from '../../backend/context';
 import type { Overview as Summary } from '../../domain/monitor';
+import { setLanguage } from '../../i18n';
 import { Overview } from './Overview';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); setLanguage('system'); });
 
 const overview: Summary = {
   running: 1, waiting: 1, doneToday: 0, blockedToday: 0,
@@ -69,4 +70,24 @@ test('running tasks interrupt through the backend, waiting tasks link to the own
   await user.click(screen.getByRole('button', { name: '停下' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'interrupt', id: 'run' });
   expect(await screen.findByText('已停下「测试版本」')).toBeTruthy();
+});
+
+test('switching language retains the focused timeline point, task selection and live notice', async () => {
+  const { user } = await setup();
+  await user.click(screen.getByRole('button', { name: '停下' }));
+  await screen.findByText('已停下「测试版本」');
+  const group = screen.getByRole('group', { name: '测试版本的验收时间线' });
+  const points = within(group).getAllByRole('button');
+  await user.click(points[0]!);
+  await user.keyboard('{End}');
+  act(() => setLanguage('en'));
+  expect(screen.getByText('Stopped “测试版本”')).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Acceptance timeline for 测试版本' })).toBe(group);
+  expect(document.activeElement).toBe(points[2]);
+  expect(within(group).getByRole('button', { pressed: true, name: /14:03, 重新通过, 2 of 3 checks passed/ })).toBe(points[2]);
+  await user.keyboard('{ArrowLeft}');
+  expect(document.activeElement).toBe(points[1]);
+  expect(points[1]!.getAttribute('aria-label')).toContain('1 regression');
+  act(() => setLanguage('zh-CN'));
+  expect(within(group).getByRole('button', { pressed: true, name: /回退 1 项/ })).toBe(document.activeElement);
 });

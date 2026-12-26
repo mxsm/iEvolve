@@ -3,21 +3,8 @@ import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import { Atom, ChoiceMenu, Icon, IconButton, Mark } from '../../components/ui';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
+import { useT } from '../../i18n';
 import './home.css';
-
-const executors = [
-  { key: 'native', name: '原生内核' }, { key: 'codex', name: 'Codex' },
-  { key: 'dsh', name: 'DSH' }, { key: 'all', name: '几家一起做' },
-] as const;
-const modes = [
-  { key: 'read', name: '只读' }, { key: 'each', name: '每次都问' }, { key: 'auto', name: '在授权内自动' },
-] as const;
-const suggestions = [
-  ['review', '审查改动', '审查当前改动，列出可能影响兼容性的地方。'],
-  ['bug', '排查问题', '排查测试失败的原因，给出最小复现步骤。'],
-  ['task', '制定计划', '先不改代码，帮我把任务拆成可验收的步骤。'],
-  ['doc', '补充文档', '为最近的改动补充文档，附上使用示例。'],
-] as const;
 
 /** Static decoration keeps the first frame identical across reloads. */
 function Emblem() {
@@ -35,9 +22,10 @@ function Emblem() {
 }
 
 function Summary({ data }: { data: Preflight }) {
+  const t = useT();
   return <div className="home-summary" id="home-summary">
     <section>
-      <h2 className="h2">完成标准</h2>
+      <h2 className="h2">{t('home.criteria')}</h2>
       <ul>{data.criteria.map(({ mark, name, from, how }, index) =>
         <li key={index}>
           {mark === 'folder' ? <Icon name="folder" size={16}/> : <Mark kind={mark}/>}
@@ -45,8 +33,8 @@ function Summary({ data }: { data: Preflight }) {
         </li>)}</ul>
     </section>
     <section>
-      <h2 className="h2">会带上的记忆和能力包</h2>
-      {!data.carried.length && <p className="mute">这个项目还没有相关记忆和能力包。</p>}
+      <h2 className="h2">{t('home.carried')}</h2>
+      {!data.carried.length && <p className="mute">{t('home.empty')}</p>}
       <ul>{data.carried.map(({ kind, text, note }) =>
         <li key={text}>
           {kind === 'mem' ? <Mark kind="mem"/> : <Icon name="pack" size={16}/>}
@@ -59,13 +47,27 @@ function Summary({ data }: { data: Preflight }) {
 type Props = { readOnly?: boolean; project: string; projects: Project[]; scene?: string };
 
 export function Home({ readOnly, project, projects, scene }: Props) {
+  const t = useT();
+  const executors = [
+    { key: 'native', name: t('home.native') }, { key: 'codex', name: 'Codex' },
+    { key: 'dsh', name: 'DSH' }, { key: 'all', name: t('home.multi') },
+  ] as const;
+  const modes = [
+    { key: 'read', name: t('home.read') }, { key: 'each', name: t('home.each') }, { key: 'auto', name: t('home.auto') },
+  ] as const;
+  const suggestions = [
+    ['review', t('home.review'), t('home.reviewPrompt')],
+    ['bug', t('home.bug'), t('home.bugPrompt')],
+    ['task', t('home.task'), t('home.taskPrompt')],
+    ['doc', t('home.doc'), t('home.docPrompt')],
+  ] as const;
   const backend = useBackend();
   const [draft, setDraft] = useState<string>();
   const [expanded, setExpanded] = useState(scene === 'confirm');
   const [who, setWho] = useState<ExecutorId>('native');
   const [mode, setMode] = useState<GrantMode>('auto');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<{ reason: string } | 'stale' | 'failed'>();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const { snapshot, error } = useView('home', { project, text: draft?.trim() });
@@ -79,7 +81,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
   function change(value: string) {
     setDraft(value);
     setExpanded(Boolean(value.trim()));
-    setProblem('');
+    setProblem(undefined);
   }
 
   async function send() {
@@ -88,9 +90,9 @@ export function Home({ readOnly, project, projects, scene }: Props) {
     try {
       const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode });
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
-      else setProblem(result.kind === 'refused' ? result.reason : '任务已变化，请重新确认。');
+      else setProblem(result.kind === 'refused' ? { reason: result.reason } : 'stale');
     } catch {
-      setProblem('任务没有发出，请重试。');
+      setProblem('failed');
     } finally {
       setBusy(false);
     }
@@ -99,10 +101,10 @@ export function Home({ readOnly, project, projects, scene }: Props) {
   return <main className="home scroll">
     <div className={expanded ? 'home-body expanded' : 'home-body'}>
       {!expanded && <Emblem/>}
-      <h1>{expanded ? '发送前确认' : '今天想做什么？'}</h1>
+      <h1>{t(expanded ? 'home.confirm' : 'home.headline')}</h1>
       <div className="home-box">
-        <textarea ref={input} aria-label="任务描述" readOnly={busy} value={text}
-          placeholder="描述你的任务，按 Enter 发送，Shift + Enter 换行"
+        <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
+          placeholder={t('home.hint')}
           onChange={event => change(event.target.value)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
@@ -113,33 +115,37 @@ export function Home({ readOnly, project, projects, scene }: Props) {
             if (!event.repeat) void send();
           }}/>
         <div className="home-tools">
-          <IconButton icon="plus" label="插入示例任务" disabled={!data || busy}
+          <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>
-          {readOnly ? <span className="actions small"><Icon name="lock"/>原生内核 · 只读</span> : <>
-          <ChoiceMenu label={'执行器，' + executor} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
+          {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
+          <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
               {executor}</>}/>
-          <ChoiceMenu label={'授权方式，' + grant} options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
+          <ChoiceMenu label={t('home.grant', { name: grant })} options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
           </>}
           <span className="grow"/>
-          <IconButton icon="task" label="查看完成标准" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
-          <button className="send" aria-label="发送任务" disabled={!text.trim() || busy || !!error} onClick={send}>
+          <IconButton icon="task" label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
+          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error} onClick={send}>
             <Icon name="up" size={20} width={2}/>
           </button>
         </div>
       </div>
       <div className="home-meta small mute">
-        <ChoiceMenu label={'项目，' + project} value={project} options={projects.map(({ name }) => ({ key: name, name }))}
+        <ChoiceMenu label={t('home.project', { name: project })} value={project} options={projects.map(({ name }) => ({ key: name, name }))}
           showValue={<><Icon name="folder" size={16}/>{project}</>}
           onChange={name => { location.hash = href('/', { project: name }); }}
           placement={expanded ? 'down' : 'up'}/>
         <span><Icon name="branch" size={16}/>main</span>
         <button className="tool-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <Mark kind="mem" size={14}/>{memories} 条记忆和 {packs} 个能力包<Icon name={expanded ? 'down' : 'right'} size={14}/>
+          <Mark kind="mem" size={14}/>{t('home.includes', {
+            memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
+          })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
         </button>
       </div>
-      {(problem || error) && <p className="c-bad" role="alert">{problem || error}</p>}
+      {(problem || error) && <p className="c-bad" role="alert">
+        {typeof problem === 'string' ? t(`home.${problem}`) : problem?.reason ?? error}
+      </p>}
       {expanded ? data && <Summary data={data}/> :
         <div className="home-shortcuts">
           {suggestions.map(([icon, name, prompt]) =>

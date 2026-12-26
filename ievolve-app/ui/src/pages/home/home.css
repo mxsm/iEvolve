@@ -22,10 +22,10 @@
 .home-tools .send:disabled { opacity: 1; }
 .home-tools .send:enabled:hover { filter: brightness(1.1); }
 .home-body .menu { width: 220px; }
-.home-meta { padding: 10px 9px 0; gap: 18px; }
+.home-meta { flex-wrap: wrap; padding: 10px 9px 0; gap: 18px; }
 .home-meta .tool-btn { color: inherit; }
 .home-meta > button { margin-left: auto; }
-.home-shortcuts { justify-content: center; margin-top: 31px; gap: 12px; }
+.home-shortcuts { flex-wrap: wrap; justify-content: center; margin-top: 31px; gap: 12px; }
 .home-shortcuts button {
   justify-content: center; height: 40px; padding: 0 17px; color: var(--soft);
   border: 1px solid var(--line); border-radius: 22px;
