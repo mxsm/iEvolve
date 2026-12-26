@@ -1,4 +1,5 @@
 //! Local controller operations. Model tools do not dispatch these commands.
+pub(crate) mod recall;
 use crate::CloudAccess;
 use ievolve_core::RunError;
 pub use ievolve_store::memory::Deletion;
@@ -20,7 +21,7 @@ fn invalid() -> RunError {
     }
 }
 
-fn store_error(err: StoreError) -> RunError {
+pub(crate) fn store_error(err: StoreError) -> RunError {
     let code = match err {
         StoreError::Busy => "memory_busy",
         StoreError::Missing => "memory_missing",

@@ -160,7 +160,7 @@ impl CloudAccess {
             if count > 0 {
                 let event = AgentEvent::ApprovalRequested {
                     request: format!(
-                        "Also share {count} older memory entries with OpenAI? Declining keeps them local. Entries marked local-only stay local."
+                        "Also share older project memory with OpenAI ({count} eligible)? Declining keeps them local. Entries marked local-only stay local."
                     ),
                     effects: vec![],
                 };
@@ -244,6 +244,9 @@ impl CloudAccess {
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
         let prices = PriceTable::default();
+        let memory =
+            crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)?;
+        let validate = memory.clone();
         let capture = record.map(|_| Capture::default());
         let log = RunLog {
             session: Arc::new(Mutex::new(session)),
@@ -253,6 +256,9 @@ impl CloudAccess {
         let requests = log.clone();
         let rates = prices.clone();
         let before = move |req: &ModelRequest| {
+            validate
+                .check()
+                .map_err(|e| ModelError::NeedsUser { code: e.code })?;
             reserve
                 .lock()
                 .map_err(|_| ModelError::InvalidItem)?
@@ -313,6 +319,7 @@ impl CloudAccess {
         };
         let mut services = Services {
             selection,
+            extensions: memory.tools()?,
             proxy: allow
                 && !plan
                 && self
@@ -324,6 +331,7 @@ impl CloudAccess {
                 changes.clone(),
                 mode,
                 key,
+                memory.clone(),
             ),
             instructions,
             log: Some(log.clone()),
@@ -374,6 +382,9 @@ impl CloudAccess {
                 }
                 if matches!(event, AgentEvent::Usage { .. }) {
                     batch.flush(&mut emit)?;
+                    if let Some(event) = memory.take_event()? {
+                        emit(event)?;
+                    }
                     for receipt in receipts()? {
                         emit(receipt)?;
                     }
@@ -527,6 +538,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    extensions: Vec<Arc<dyn ievolve_core::Tool>>,
     proxy: bool,
     selection: crate::Selection,
     instructions: Option<Arc<str>>,
@@ -548,6 +560,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            extensions: vec![],
             proxy: false,
             selection: Default::default(),
             instructions: None,
@@ -599,6 +612,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        extensions: vec![],
         proxy: false,
         selection,
         instructions: None,
@@ -687,6 +701,7 @@ async fn drive_with_tools(
     {
         tools.extend(ievolve_tools::editing(service)?);
     }
+    tools.extend(services.extensions);
     // Restored requests retain their original definitions. The kernel still
     // checks each schema byte before dispatching anything.
     if let Some(previous) = &history
@@ -824,6 +839,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            extensions: vec![],
             proxy: false,
             selection: Default::default(),
             instructions: None,

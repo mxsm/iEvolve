@@ -3,6 +3,44 @@ use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
 impl Store {
+    pub fn offer_memory_tools(&self, audience: Audience) -> Result<bool> {
+        Ok(self.eligible(audience)? && self.db.query_row(
+            "SELECT tools OR EXISTS (SELECT 1 FROM memory WHERE (?1 OR sharing='allowed')) FROM memory_settings",
+            [audience==Audience::Local],|r|r.get(0))?)
+    }
+
+    pub fn accessed_memory(&self, session: &str) -> Result<bool> {
+        Ok(self.db.prepare_cached("SELECT 1 FROM memory_use WHERE session=?1 UNION ALL SELECT 1 FROM memory_directory WHERE session=?1")?.exists([session])?)
+    }
+
+    /// Revalidate the whole session, including tool results and topic names,
+    /// because a response or a later summary can quote an earlier entry.
+    pub fn history_allowed(&self, session: &str, audience: Audience) -> Result<bool> {
+        if !self.accessed_memory(session)? {
+            return Ok(true);
+        }
+        let denied="SELECT 1 FROM memory WHERE id IN (
+            SELECT entry FROM memory_use WHERE session=?1 UNION SELECT entry FROM memory_directory WHERE session=?1
+            ) AND (status<>'active' OR (?2 AND sharing<>'allowed'))";
+        Ok(self.eligible(audience)?
+            && !self
+                .db
+                .prepare_cached(denied)?
+                .exists(params![session, audience == Audience::Cloud])?)
+    }
+
+    pub fn directory(&self, session: &str, audience: Audience) -> Result<Vec<String>> {
+        let topics = self.topics(audience)?;
+        let tx = self.db.unchecked_transaction()?;
+        let insert="INSERT OR IGNORE INTO memory_directory(session,entry)
+            SELECT ?1,max(id) FROM memory WHERE topic=?2 AND status='active' AND (?3 OR sharing='allowed') GROUP BY topic";
+        for topic in &topics {
+            tx.execute(insert, params![session, topic, audience == Audience::Local])?;
+        }
+        tx.commit()?;
+        Ok(topics)
+    }
+
     fn eligible(&self, audience: Audience) -> Result<bool> {
         Ok(self.recall_enabled()? && (audience == Audience::Local || self.sharing_enabled()?))
     }

@@ -15,6 +15,7 @@ const RELATED:&str="WITH RECURSIVE related(kind,id) AS (
     UNION SELECT 'session',e.session FROM evidence e JOIN related r ON r.kind='proof' AND e.id=r.id
     UNION SELECT 'session',m.origin FROM memory m JOIN related r ON r.kind='entry' AND m.id=r.id WHERE m.origin IS NOT NULL
     UNION SELECT 'session',u.session FROM memory_use u JOIN related r ON r.kind='entry' AND u.entry=r.id
+    UNION SELECT 'session',d.session FROM memory_directory d JOIN related r ON r.kind='entry' AND d.entry=r.id
     UNION SELECT 'session',s.id FROM session s JOIN related r ON r.kind='session' AND s.forked_from=r.id
 ) SELECT kind,id FROM related ORDER BY kind,id";
 

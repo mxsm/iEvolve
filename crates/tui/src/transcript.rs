@@ -28,6 +28,9 @@ impl Transcript {
         use AgentEvent::*;
         match event {
             Session { .. } => {}
+            MemoryUsed { run, entries } => {
+                self.push(format!("Memory  Run {run} · entries {entries:?}"))
+            }
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
                 self.checkpoints.push((message, self.lines.len()));

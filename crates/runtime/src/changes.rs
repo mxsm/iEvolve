@@ -45,6 +45,28 @@ pub(crate) struct Files {
     project: PathBuf,
     shadow: PathBuf,
 }
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        // Release before closing, including when a child inherited the fd.
+        let _ = self._lock.unlock();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn workspace_release_with_duplicated_descriptor()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("0".repeat(32));
+    std::fs::create_dir(&state)?;
+    let files = Files::open(dir.path(), &state)?;
+    let _inherited = files._lock.try_clone()?;
+    assert!(Files::open(dir.path(), &state).is_err());
+    drop(files);
+    Files::open(dir.path(), &state)?;
+    Ok(())
+}
 impl Files {
     pub fn open(project: &Path, state: &Path) -> Result<Self> {
         let lock = File::options()

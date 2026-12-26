@@ -128,7 +128,7 @@ pub(super) fn run(args: &[OsString]) -> Result {
         if pending > 0 {
             let yes = ask(
                 &format!(
-                    "Also allow {pending} existing memory entries to be sent to OpenAI? Declining keeps them local. Entries marked local-only stay local."
+                    "Also share older project memory with OpenAI ({pending} eligible)? Declining keeps them local. Entries marked local-only stay local."
                 ),
                 "older memory",
             )?;

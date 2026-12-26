@@ -24,6 +24,8 @@ Use `collecting(project)` and `set_collection(project, enabled)` for the project
 
 Call `memory_command(project, line)` only for direct controller commands. Treat the returned lines as untrusted text. If the response contains a deletion plan, display the entire plan including affected sessions and require a fresh confirmation. Pass that exact plan to `forget_memory(project, plan)`. A busy session or changed scope blocks the operation. The result includes the limits of local erasure.
 
+Render `AgentEvent::MemoryUsed { run, entries }` as project-local IDs. A run can emit more than one batch. Use `/memory used SESSION` through the controller for persisted usage. Start a new session on `memory_scope_changed` to avoid disclosing previously loaded content. Tool notes require user confirmation.
+
 Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memories(project)` and obtain a separate answer before calling `decide_older(project, yes)`. The runtime can present this additional question to a trusted interactive controller on the next run. Previous grants without the memory disclosure and individual local-only entries never imply permission to share.
 
 ## Desktop contract coverage
@@ -51,7 +53,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
 | `packs` | Unavailable | No pack catalog, trials or enablement state. |
-| `memory` | Unavailable | No project memory records, drafts, history or graph. |
+| `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
 | `tools` | Unavailable | No executor inventory, MCP services, repository service grants or upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
 | `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
@@ -59,7 +61,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | `Acceptance` lists configured checks before edits. The pre-start preview from project and text, sample prompt, source labels and carried items are unavailable. |
 | `projects` | Unavailable | Callers provide the project and keep session IDs. No catalog of named projects, sessions, statuses or routes. |
-| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Missing fields include file counts, command history, queued messages, memory, preview and panel state. |
+| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Missing fields include file counts, command history, queued messages, preview and panel state. |
 | `diff` | Unavailable | `Summary.changed` lists paths. There is no paged line diff by file index, line annotation or addition/deletion count. |
 | `output` | Unavailable | A check result includes its own output. There is no paged terminal transcript by session. |
 | `log` | Partial | Ordered tool and check events can populate activity entries. The runtime lacks a paged, timestamped `LogLine` view with stable offsets and totals. |
@@ -111,10 +113,10 @@ These actions come from [memory.ts](../ievolve-app/ui/src/domain/memory.ts), [to
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
 | `memory.project` | Unavailable | No memory project selection. |
-| `memory.edit` | Unavailable | No record editor. |
-| `memory.remember` | Unavailable | No draft acceptance or suggestion storage. |
-| `memory.pin` | Unavailable | No record pinning. |
-| `memory.delete` | Unavailable | No confirmed record deletion. |
+| `memory.edit` | Partial | Corrections create new versions. |
+| `memory.remember` | Partial | Remember a requirement or confirm a candidate by ID. |
+| `memory.pin` | Available | Pin or unpin an entry by ID. |
+| `memory.delete` | Available | Preview and confirm deletion with the same plan. |
 | `memory.dismiss` | Unavailable | No individual or bulk draft dismissal. |
 | `tools.approve` | Unavailable | No repository service launch or environment variable grant. A session approval cannot authorize a service. |
 | `tools.disable` | Unavailable | No service disable action. |
