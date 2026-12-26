@@ -172,7 +172,21 @@ ievolve run --json --sandbox "Use wc to count the lines in cart.js"
 
 The self-check uses synthetic files. It tries to write outside the project, read a private file, connect to an external address and edit a dedicated writable test project. The first three probes must be blocked. The last must succeed.
 
-`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated Linux process tree, a clean environment, no network and its own view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated Linux process tree, a clean environment, no network and its own view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Commands can use the programs in `/usr/bin`, including GCC, and the folders you add below. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+
+### Let commands use a toolchain
+
+Compilers and runtimes installed under `/opt`, `/usr/local` or a home directory are hidden until you add their folders. A folder inside `/usr/lib` or `/usr/share` can be added too.
+
+```sh
+ievolve sandbox tools set /home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu
+ievolve sandbox tools status
+ievolve sandbox tools clear
+```
+
+Use the full path in the Linux environment. On Windows this is the path inside the default WSL2 distribution. `set` replaces the whole list, accepts up to 16 folders and asks for confirmation in the terminal. Commands in every project see them read-only at the same path. If a folder contains `bin`, its programs come first in `PATH`. Links, whole home directories, Windows drives and folders with credential files directly inside them are refused. Files deeper in a folder are not checked, so choose the smallest folder that works. A command can read everything in it, and its output goes to the selected model.
+
+The list belongs to you and is stored outside the project. A project file or model cannot change it. A folder that disappears or becomes unsafe is left out, and commands that need it report a missing program. Running sessions keep the list that they started with.
 
 Commands have a 60-second timeout and a 64 KiB output budget. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
 

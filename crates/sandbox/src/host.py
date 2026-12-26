@@ -9,15 +9,45 @@ import sys
 import tempfile
 
 
-def base():
+PRIVATE = frozenset((
+    ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".ievolve",
+    ".private", "private", "secrets", ".secrets", ".env", ".git", "keyrings", ".netrc",
+    ".npmrc", ".pypirc", ".pgpass", ".git-credentials", "auth.json",
+))
+
+
+def private(name):
+    name = name.lower()
+    return name in PRIVATE or name.startswith(("credentials", "id_rsa", "id_ed25519"))
+
+
+def usable(path):
+    """Accept a tool folder chosen by the user. Refuse whole home directories,
+    system folders, Windows drives, links and folders that hold credentials."""
+    parts = path.split("/")[1:]
+    depth = {"opt": 2, "usr": 3, "root": 3, "home": 4}.get(parts[0] if parts else "")
+    if (not path.startswith("/") or depth is None or len(parts) < depth
+            or parts[0] == "usr" and parts[1] not in ("local", "lib", "share")
+            or parts[:3] == ["usr", "lib", "wsl"] or any(map(private, parts))):
+        return False
+    try:
+        return (os.path.realpath(path) == path and os.path.isdir(path)
+                and not any(map(private, os.listdir(path))))
+    except OSError:
+        return False
+
+
+def base(tools=()):
     # WSL mounts host driver files below /usr/lib/wsl. Bind the individual
     # runtime directories, never all of /usr or /usr/lib.
     multiarch = "/usr/lib/" + sys.implementation._multiarch
     stdlib = "/usr/lib/python%d.%d" % sys.version_info[:2]
-    return [
+    programs = [p if p.endswith("/bin") else p + "/bin" for p in tools]
+    programs = [p for p in programs if os.path.isdir(p)]
+    argv = [
         "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
         "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "sandbox",
-        "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+        "--clearenv", "--setenv", "PATH", ":".join(programs + ["/usr/bin", "/bin"]),
         "--setenv", "HOME", "/home/user", "--setenv", "LANG", "C.UTF-8",
         "--setenv", "GIT_CONFIG_NOSYSTEM", "1",
         "--setenv", "GIT_CONFIG_GLOBAL", "/dev/null",
@@ -28,11 +58,19 @@ def base():
         "--ro-bind-try", "/usr/lib/cargo/bin/coreutils", "/usr/lib/cargo/bin/coreutils",
         "--ro-bind-try", "/usr/lib/git-core", "/usr/lib/git-core",
         "--ro-bind-try", "/usr/share/git-core", "/usr/share/git-core",
+        # GCC keeps its passes, startup files and the cc link outside /usr/bin.
+        "--ro-bind-try", "/usr/lib/gcc", "/usr/lib/gcc",
+        "--ro-bind-try", "/usr/libexec/gcc", "/usr/libexec/gcc",
+        "--ro-bind-try", "/usr/include", "/usr/include",
+        "--ro-bind-try", "/etc/alternatives", "/etc/alternatives",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
         "--symlink", "usr/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--dir", "/home/user",
         "--dir", "/tmp", "--dir", "/workspace",
     ]
+    for path in tools:
+        argv.extend(["--ro-bind", path, path])
+    return argv
 
 
 # Neither the process name nor a host path is taken from a model argument.
@@ -139,7 +177,9 @@ def supervise(child, output=None, proxy=None):
 
 def run():
     command, background, files = json.loads(sys.stdin.buffer.readline())
-    argv = base()
+    # Check again at every launch. A folder that became unsafe or vanished is
+    # left out, so the command reports a missing program.
+    argv = base([path for path in sys.argv[2:] if usable(path)])
     mode = sys.argv[1].removeprefix("proxy-")
     write = mode in ("collect", "discard")
     if write:
@@ -170,5 +210,8 @@ def run():
 
 if sys.argv[1] == "check":
     check()
+elif sys.argv[1] == "tools":
+    print("IEVOLVE-TOOLS")
+    print("\n".join(path for path in sys.argv[2:] if not usable(path)))
 else:
     sys.exit(run())

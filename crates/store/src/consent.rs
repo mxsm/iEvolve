@@ -37,6 +37,7 @@ pub struct Connection {
 mod audit;
 #[cfg(test)]
 mod policy_tests;
+mod tools;
 
 fn domain(value: &str) -> bool {
     value.len() <= 253
@@ -215,7 +216,6 @@ impl ConsentStore {
         let mut current = read(&file, &id)?;
         change(&mut current)?;
         current.validate()?;
-        let dir = file.parent().ok_or(ConsentError::UnsafePath)?;
         let record = Record {
             project: id,
             level: current.level,
@@ -226,21 +226,7 @@ impl ConsentStore {
         if data.len() as u64 > MAX_SETTINGS {
             return Err(ConsentError::Invalid);
         }
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&data)?;
-        temp.as_file().sync_all()?;
-        // Clear the Windows temporary attribute before publishing. std's rename
-        // also supports replacing a record while another reader has it open.
-        let path = temp
-            .into_temp_path()
-            .keep()
-            .map_err(|_| ConsentError::Access)?;
-        let mut staged = tempfile::TempPath::try_from_path(path)?;
-        fs::rename(&staged, &file)?;
-        staged.disable_cleanup(true);
-        #[cfg(unix)]
-        fs::File::open(dir)?.sync_all()?;
-        Ok(())
+        publish(&file, &data)
     }
 
     fn location(&self, project: &Path, create: bool) -> Result<(PathBuf, String), ConsentError> {
@@ -286,6 +272,26 @@ impl ConsentStore {
         }
         Ok((file, id))
     }
+}
+
+/// Replace a settings file as a whole. Its folder must already be checked.
+fn publish(file: &Path, data: &[u8]) -> Result<(), ConsentError> {
+    let dir = file.parent().ok_or(ConsentError::UnsafePath)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    temp.write_all(data)?;
+    temp.as_file().sync_all()?;
+    // Clear the Windows temporary attribute before publishing. std's rename
+    // also supports replacing a record while another reader has it open.
+    let path = temp
+        .into_temp_path()
+        .keep()
+        .map_err(|_| ConsentError::Access)?;
+    let mut staged = tempfile::TempPath::try_from_path(path)?;
+    fs::rename(&staged, file)?;
+    staged.disable_cleanup(true);
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 fn create_directory(path: &Path) -> io::Result<()> {

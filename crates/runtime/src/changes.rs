@@ -417,11 +417,24 @@ impl Changes {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         let cancelled = || commands.control.cancelled();
         let result = if let Some(proxy) = proxy {
-            ievolve_sandbox::run_proxied(staged, command, collect, remaining, cancelled, &|url| {
-                proxy.fetch(url, &key)
-            })
+            ievolve_sandbox::run_proxied(
+                staged,
+                command,
+                collect,
+                remaining,
+                &commands.tools,
+                cancelled,
+                &|url| proxy.fetch(url, &key),
+            )
         } else {
-            ievolve_sandbox::run_cancellable(staged, command, collect, remaining, cancelled)
+            ievolve_sandbox::run_cancellable(
+                staged,
+                command,
+                collect,
+                remaining,
+                &commands.tools,
+                cancelled,
+            )
         };
         if commands.control.cancelled() {
             self.finish(call, failure("Command interrupted."), &[])?;

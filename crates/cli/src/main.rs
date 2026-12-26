@@ -2,6 +2,7 @@ use ievolve_runtime::CloudAccess;
 mod egress;
 mod interactive;
 mod question;
+mod toolchains;
 use std::{env, error::Error, path::Path, process::ExitCode};
 
 const USAGE: &str = "Usage: ievolve
@@ -14,6 +15,8 @@ const USAGE: &str = "Usage: ievolve
        ievolve egress local|unrestricted|status|log
        ievolve egress selected <openai|domain> ...
        ievolve sandbox check
+       ievolve sandbox tools status|clear
+       ievolve sandbox tools set <linux-folder> ...
        ievolve run --json [options] [--plan] <goal>
        ievolve resume --json <session-id> [options] [--plan | --approve-plan] <follow-up>
        ievolve watch --json <session-id>
@@ -49,6 +52,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "Sandbox checks passed. Desktop writes, private reads and network access were blocked. A temporary project edit succeeded."
             );
         }
+        [cmd, tools, rest @ ..] if cmd == "sandbox" && tools == "tools" => toolchains::run(rest)?,
         [cmd, json, rest @ ..] if cmd == "run" && json == "--json" => {
             question::run(root, None, rest).await?
         }

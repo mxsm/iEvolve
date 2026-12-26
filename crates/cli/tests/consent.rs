@@ -92,3 +92,29 @@ fn malformed_import_reveals_neither_the_path_nor_its_contents() -> std::io::Resu
     assert!(path.is_file());
     Ok(())
 }
+
+#[test]
+fn only_interactive_users_can_add_sandbox_folders() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let work = temp.path().join("repo");
+    fs::create_dir(&work)?;
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(&work)
+            .env("HOME", temp.path())
+            .env("USERPROFILE", temp.path())
+            .args(["sandbox", "tools"])
+            .args(args)
+            .output()
+    };
+    let refused = invoke(&["set", "/opt/rust"])?;
+    let reason = String::from_utf8(refused.stderr)?;
+    assert!(!refused.status.success() && reason.contains("terminal"));
+    assert!(reason.contains("/opt/rust") && reason.contains("read-only"));
+    assert!(!invoke(&["set"])?.status.success());
+    let status = invoke(&["status"])?;
+    assert!(status.status.success());
+    assert_eq!(String::from_utf8(status.stdout)?.trim(), "[]");
+    assert!(!temp.path().join(".ievolve").exists());
+    Ok(())
+}
