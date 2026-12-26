@@ -65,6 +65,8 @@ pub enum Command {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
+    /// Provisional output from the previous attempt must be cleared.
+    Discarded,
     Text(String),
     Thinking(String),
     Plan(Vec<String>),

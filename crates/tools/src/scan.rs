@@ -1,0 +1,230 @@
+use super::{
+    MAX_OUTPUT, Request,
+    files::{Directory, denied},
+};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use std::{
+    fs::File,
+    io::{self, Read},
+    time::{Duration, Instant},
+};
+
+pub(super) const MAX_PATH: usize = 1024;
+pub(super) const MAX_DEPTH: usize = 32;
+const MAX_FILE: usize = 1024 * 1024;
+const MAX_RULES: usize = 64 * 1024;
+const MAX_BYTES: usize = 32 * MAX_FILE;
+const MAX_ENTRIES: usize = 20_000;
+const MAX_TIME: Duration = Duration::from_secs(3);
+
+fn invalid_character(c: char) -> bool {
+    c.is_control()
+        || r#"\/:*?"<>|"#.contains(c)
+        || matches!(c,
+            '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{206f}' | '\u{feff}')
+}
+
+/// Apply one portable policy to both discovered names and supplied paths.
+pub(super) fn allowed_name(name: &str) -> bool {
+    if name.is_empty() || name.ends_with([' ', '.']) || name.chars().any(invalid_character) {
+        return false;
+    }
+    let upper = name.to_uppercase();
+    if matches!(upper.as_str(), ".GIT" | ".ENV") || upper.starts_with(".ENV.") {
+        return false;
+    }
+    let stem = upper
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    !matches!(stem, "CON" | "PRN" | "NUL" | "AUX" | "CONIN$" | "CONOUT$")
+        && !stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| {
+                matches!(
+                    n,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        && !stem
+            .rsplit_once('~')
+            .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+struct Scan<'a> {
+    query: Option<&'a str>,
+    rules: Vec<Gitignore>,
+    start: Instant,
+    entries: usize,
+    bytes: usize,
+    output: String,
+    truncated: bool,
+}
+
+pub(super) fn run(root: &Directory, request: &Request) -> io::Result<String> {
+    let root = &root.pin_project()?;
+    let (path, query) = match request {
+        Request::Read(path) => (Some(path.as_str()), None),
+        Request::Search(query) => (None, Some(query.as_str())),
+    };
+    let mut scan = Scan {
+        query,
+        rules: vec![],
+        start: Instant::now(),
+        entries: 0,
+        bytes: 0,
+        output: String::new(),
+        truncated: false,
+    };
+    scan.visit(root, "", path, 0)?;
+    if scan.truncated {
+        const NOTE: &str = "\n[truncated]\n";
+        scan.output
+            .truncate(scan.output.floor_char_boundary(MAX_OUTPUT - NOTE.len()));
+        scan.output.push_str(NOTE);
+    }
+    Ok(scan.output)
+}
+
+impl Scan<'_> {
+    fn full(&mut self) -> bool {
+        self.truncated |= self.output.len() > MAX_OUTPUT
+            || self.bytes >= MAX_BYTES
+            || self.start.elapsed() >= MAX_TIME;
+        self.truncated
+    }
+
+    fn text(&mut self, file: File, limit: usize) -> io::Result<String> {
+        let limit = limit.min(MAX_BYTES - self.bytes);
+        if file.metadata()?.len() > limit as u64 {
+            return Err(denied());
+        }
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        self.bytes += bytes.len();
+        if bytes.len() > limit || bytes.contains(&0) {
+            return Err(denied());
+        }
+        String::from_utf8(bytes).map_err(|_| denied())
+    }
+
+    fn ignored(&self, path: &str, directory: bool) -> bool {
+        self.rules
+            .iter()
+            .rev()
+            .map(|rules| rules.matched(path, directory))
+            .find(|m| !m.is_none())
+            .is_some_and(|m| m.is_ignore())
+    }
+
+    fn load_rules(&mut self, dir: &Directory, prefix: &str) -> io::Result<()> {
+        const NAME: &str = ".gitignore";
+        match dir.is_dir(NAME) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Ok(false) if !self.ignored(&format!("{prefix}{NAME}"), false) => {}
+            _ => return Err(denied()),
+        }
+        // Never let the matcher resolve a path or query global Git settings.
+        let text = self.text(dir.file(NAME)?, MAX_RULES)?;
+        let mut builder = GitignoreBuilder::new(prefix.trim_end_matches('/'));
+        builder
+            .case_insensitive(cfg!(windows))
+            .map_err(io::Error::other)?;
+        for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+            if i >= 2048 || line.len() > MAX_PATH {
+                return Err(denied());
+            }
+            builder.add_line(None, line).map_err(io::Error::other)?;
+        }
+        self.rules.push(builder.build().map_err(io::Error::other)?);
+        Ok(())
+    }
+
+    fn visit(
+        &mut self,
+        dir: &Directory,
+        prefix: &str,
+        path: Option<&str>,
+        depth: usize,
+    ) -> io::Result<()> {
+        let previous = self.rules.len();
+        self.load_rules(dir, prefix)?;
+        if let Some(path) = path {
+            let (name, tail) = path
+                .split_once('/')
+                .map_or((path, None), |(a, b)| (a, Some(b)));
+            self.entry(dir, prefix, name, tail, depth)?;
+        } else {
+            let mut names = vec![];
+            for name in dir.names()? {
+                self.entries += 1;
+                if self.entries > MAX_ENTRIES || self.full() {
+                    self.truncated = true;
+                    break;
+                }
+                let name = name?;
+                if allowed_name(&name) {
+                    names.push(name);
+                }
+            }
+            names.sort_unstable();
+            for name in names {
+                if self.full() {
+                    break;
+                }
+                self.entry(dir, prefix, &name, None, depth)?;
+            }
+        }
+        self.rules.truncate(previous);
+        Ok(())
+    }
+
+    fn entry(
+        &mut self,
+        dir: &Directory,
+        prefix: &str,
+        name: &str,
+        tail: Option<&str>,
+        depth: usize,
+    ) -> io::Result<()> {
+        let path = format!("{prefix}{name}");
+        let search = self.query.is_some();
+        let directory = match dir.is_dir(name) {
+            Ok(value) if !self.ignored(&path, value) => value,
+            _ if search => return Ok(()),
+            _ => return Err(denied()),
+        };
+        if !search && directory != tail.is_some() {
+            return Err(denied());
+        }
+        if path.len() > MAX_PATH || (directory && depth + 1 >= MAX_DEPTH) || self.full() {
+            self.truncated = true;
+            return Ok(());
+        }
+        if directory {
+            return self.visit(&dir.child(name)?, &format!("{path}/"), tail, depth + 1);
+        }
+        let text = match dir.file(name).and_then(|file| self.text(file, MAX_FILE)) {
+            Ok(text) => text,
+            Err(_) if search => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for (index, line) in text.lines().enumerate() {
+            if let Some(query) = self.query {
+                if !line.contains(query) {
+                    continue;
+                }
+                self.output.push_str(&path);
+                self.output.push(':');
+            }
+            self.output.push_str(&format!("{}: {line}\n", index + 1));
+            if self.full() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}

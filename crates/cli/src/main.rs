@@ -1,4 +1,5 @@
 use ievolve_runtime::CloudAccess;
+mod question;
 use std::{
     env,
     error::Error,
@@ -10,7 +11,8 @@ use std::{
 const USAGE: &str = "Usage: ievolve --version
        ievolve auth openai --from-file <path>
        ievolve egress allow openai
-       ievolve egress revoke openai";
+       ievolve egress revoke openai
+       ievolve run --json [--max-usd <amount>] [--max-turns <count>] <question>";
 
 fn confirm(project: &str) -> Result<(), Box<dyn Error>> {
     eprintln!(
@@ -39,6 +41,7 @@ Withdraw permission with 'ievolve egress revoke openai'."
 async fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, json, rest @ ..] if cmd == "run" && json == "--json" => question::run(rest).await?,
         [version] if version == "--version" => println!("ievolve {}", env!("CARGO_PKG_VERSION")),
         [auth, name, flag, path] if auth == "auth" && name == "openai" && flag == "--from-file" => {
             CloudAccess::system()?.import(Path::new(path)).await?;

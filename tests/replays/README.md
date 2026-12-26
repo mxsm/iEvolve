@@ -4,6 +4,10 @@ Run `cargo test -p ievolve-model` from the repository root. The rust-count recor
 
 The `config-replace.json`, `config-patch.json` and `config-terra.json` recordings come from real Responses API calls on the [first model comparison fixture](../fixtures/model-tasks). Each covers an edit and its acknowledgement. Call identifiers are local placeholders. The replay test feeds the recorded output items back in order and verifies the target file and edit.
 
+The `question.json` session used gpt-6.1-terra with medium effort on 2026-12-26. Run `cargo test -p ievolve-runtime recorded_question` to replay the entire loop in a temporary copy of rust-count, including literal search, numbered reads and cached usage. The final answer identifies the file, the nonblank-line rule and the expected count.
+
+To collect a new **paid** sample, import a credential first. From the repository root run `cargo xtask live --max-usd 0.25 --record <new-file>`. The command requires an explicit positive limit and interactive consent for a fresh example. It revokes the grant after the run. It checks for successful tools, a specific answer and a cache hit on every request after the first. A cache miss fails the probe even when the answer is correct. CI cannot run this command. Omit `--record` to check without saving.
+
 Use `Recording::save` for sanitized sessions from the example repositories only. Record the model, reasoning effort and date. Remove headers, request identifiers and credentials. Replace encrypted reasoning with the literal `[redacted]`. Review every byte before publishing. The automated scan catches common patterns and cannot identify every secret.
 
 Replay compares raw item and tool bytes. A mismatch identifies the turn, field and first differing byte or array length. Turns start at one, indices and offsets at zero. Use the original JSON fragments when assembling replacements.

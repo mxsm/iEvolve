@@ -211,3 +211,153 @@ fn check_no_secret(root: &Path) -> Result {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn question_requires_consent_before_any_request() -> Result {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("repo");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let access = temporary(temp.path(), &server, vault.clone());
+    let err = access
+        .question(&project, "Hello", crate::DEFAULT_LIMITS, None, |_| Ok(()))
+        .await
+        .err()
+        .ok_or("unexpected success")?;
+    assert_eq!(err.code, "project_consent_required");
+    assert_eq!(vault.reads.load(Ordering::SeqCst), 0);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("mock log")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn budget_blocks_first_send_or_retry_before_spending() -> Result {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("repo");
+    fs::create_dir(&project)?;
+    for (usd_micros, expected) in [(1, 0usize), (35_000, 1)] {
+        let server = MockServer::start().await;
+        let vault = Arc::new(FakeStore::default());
+        vault.save(NAME, &FAKE.into())?;
+        let access = temporary(temp.path(), &server, vault);
+        access.set(&project, true)?;
+        // No terminal receipt. Keep the reservation when retrying.
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("data: [DONE]\n\n"))
+            .mount(&server)
+            .await;
+        let limits = crate::Limits {
+            turns: 2,
+            usd_micros,
+        };
+        let err = access
+            .question(&project, "Hello", limits, None, |_| Ok(()))
+            .await
+            .err()
+            .ok_or("unexpected success")?;
+        assert_eq!(err.code, "cost_limit");
+        assert_eq!(
+            server.received_requests().await.ok_or("mock log")?.len(),
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Result {
+    use ievolve_core::AgentEvent;
+    use ievolve_model::{Recording, Replay};
+    use serde_json::json;
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("repo");
+    fs::create_dir(&project)?;
+    fs::write(project.join("input.txt"), "Small example\n")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    let reply = |items, cached| {
+        let value = json!({"type":"response.completed","response":{"output":items,"usage":{
+            "input_tokens":1500,"input_tokens_details":{"cached_tokens":cached},"output_tokens":20}}});
+        ResponseTemplate::new(200).set_body_string(format!("data: {value}\n\n"))
+    };
+    let call = json!([{"type":"reasoning","id":"internal-1","encrypted_content":"opaque","summary":[]},
+        {"id":"internal-2","call_id":"original-id","type":"function_call","name":"read","arguments":r#"{"path":"input.txt"}"#}]);
+    let answer = json!([{"type":"message","id":"internal-3","role":"assistant","content":[{"type":"output_text","text":"Small example"}]}]);
+    for (output, cache) in [(call, 0), (answer, 1024)] {
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(reply(output, cache))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let record = temp.path().join("test.json");
+    let mut events = Vec::new();
+    let goal = format!("What is in input.txt? {FAKE}");
+    access
+        .question(
+            &project,
+            &goal,
+            crate::DEFAULT_LIMITS,
+            Some(&record),
+            |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
+        .await?;
+    assert!(events.contains(&AgentEvent::Text("Small example".into())));
+    assert!(events.iter().any(
+        |e| matches!(e,AgentEvent::Usage{tokens,usd_micros:Some(628)} if tokens.cached ==1024)
+    ));
+    let raw = fs::read_to_string(&record)?;
+    for private in [FAKE, "original-id", "internal-", "opaque"] {
+        assert!(!raw.contains(private));
+    }
+    let data = Recording::load(&record)?;
+    assert_eq!(data.turns.len(), 2);
+    let second = &data.turns[1].request;
+    assert!(second.items.starts_with(&data.turns[0].request.items));
+    assert!(
+        second
+            .items
+            .last()
+            .ok_or("missing output")?
+            .raw
+            .get()
+            .contains("Small example")
+    );
+    let logs = server.received_requests().await.ok_or("mock log")?;
+    for log in &logs {
+        let body = std::str::from_utf8(&log.body)?;
+        assert!(!body.contains(FAKE));
+        assert!(body.contains("[REDACTED]"));
+        let v: serde_json::Value = serde_json::from_str(body)?;
+        let tools = v["tools"].as_array().ok_or("tools")?;
+        assert_eq!(tools.len(), 2);
+        assert!(tools.iter().all(|t| t["strict"] == true));
+    }
+    let replay = Replay::new(data)?;
+    crate::question::drive(
+        &replay,
+        &project,
+        "What is in input.txt? [REDACTED]",
+        crate::DEFAULT_LIMITS,
+        |_| Ok(()),
+    )
+    .await?;
+    assert_eq!(replay.remaining()?, 0);
+    Ok(())
+}

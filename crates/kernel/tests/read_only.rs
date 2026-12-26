@@ -1,0 +1,416 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering::SeqCst},
+};
+
+use ievolve_core::*;
+use ievolve_kernel::{Limits, definitions, run};
+use ievolve_testkit::FakeModel;
+use serde_json::{Value, json, value::to_raw_value};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+const LIMITS: Limits = Limits {
+    turns: 3,
+    usd_micros: 100,
+};
+
+struct Probe {
+    spec: ToolSpec,
+    runs: AtomicUsize,
+    active: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+impl Probe {
+    fn new() -> serde_json::Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            spec: ToolSpec {
+                name: "read".into(),
+                description: "Read a file.".into(),
+                parameters: to_raw_value(&json!({
+                    "type":"object", "properties":{"path":{"type":"string"}},
+                    "required":["path"], "additionalProperties":false
+                }))?,
+                retry: RetrySafety::Repeatable,
+            },
+            runs: AtomicUsize::default(),
+            active: AtomicUsize::default(),
+            peak: AtomicUsize::default(),
+        }))
+    }
+}
+
+impl Tool for Probe {
+    fn spec(&self) -> &ToolSpec {
+        &self.spec
+    }
+
+    fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Args {
+            path: String,
+        }
+        let Args { path } = serde_json::from_str(call.arguments.get()).map_err(|_| RunError {
+            code: "bad_path".into(),
+        })?;
+        Ok(match path.as_str() {
+            "write" => vec![Effect::Read("a".into()), Effect::Write("b".into())],
+            "unknown" => vec![Effect::Unknown],
+            "none" => Vec::new(),
+            _ => vec![Effect::Read(path.into())],
+        })
+    }
+
+    fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput, RunError>> {
+        Box::pin(async move {
+            self.runs.fetch_add(1, SeqCst);
+            self.peak
+                .fetch_max(self.active.fetch_add(1, SeqCst) + 1, SeqCst);
+            tokio::task::yield_now().await;
+            if call.call_id == "0" {
+                tokio::task::yield_now().await;
+            }
+            self.active.fetch_sub(1, SeqCst);
+            if call.call_id == "fail" {
+                return Err(RunError { code: "io".into() });
+            }
+            Ok(ToolOutput {
+                ok: call.call_id != "2",
+                output: format!("result {}", call.call_id),
+            })
+        })
+    }
+}
+
+fn item(value: Value) -> serde_json::Result<Item> {
+    Ok(Item {
+        raw: to_raw_value(&value)?,
+    })
+}
+
+fn call(id: &str, path: &str) -> serde_json::Result<Item> {
+    item(json!({"type":"function_call", "name":"read", "call_id":id,
+        "arguments":json!({"path":path}).to_string()}))
+}
+
+fn finished(stop: Stop, input: u64) -> ModelEvent {
+    ModelEvent::Finished {
+        stop,
+        usage: Usage {
+            input,
+            cached: input / 2,
+            ..Usage::default()
+        },
+    }
+}
+
+fn request(
+    model: &FakeModel,
+    tools: &[Arc<dyn Tool>],
+) -> Result<ModelRequest, Box<dyn std::error::Error>> {
+    Ok(ModelRequest {
+        model: "test".into(),
+        effort: "medium".into(),
+        max_output_tokens: 100,
+        tools: definitions(tools)?,
+        items: vec![model.encode(NewInput::User("question".into()))?],
+    })
+}
+
+#[test]
+fn advertises_strict_schemas_and_refuses_name_collisions() -> Test {
+    let tool: Arc<dyn Tool> = Probe::new()?;
+    let schemas = definitions(std::slice::from_ref(&tool))?;
+    assert_eq!(schemas.len(), 1);
+    let schema: Value = serde_json::from_str(schemas[0].get())?;
+    assert_eq!(
+        schema,
+        json!({
+            "type":"function", "name":"read", "description":"Read a file.",
+        "strict":true, "parameters":tool.spec().parameters
+        })
+    );
+    assert!(definitions(&[tool.clone(), tool]).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn reads_concurrently_and_keeps_the_exact_prefix_then_all_items_then_results() -> Test {
+    let probe = Probe::new()?;
+    let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+    let mut items = vec![Item {
+        raw: serde_json::from_str(r#"{ "type": "reasoning", "x": 1.00 }"#)?,
+    }];
+    for id in 0..9 {
+        items.push(call(&id.to_string(), "a")?);
+    }
+    items.push(item(json!({"type":"future","data":42}))?);
+    let mut turn: Vec<_> = items
+        .iter()
+        .cloned()
+        .map(|item| Ok(ModelEvent::Item(item)))
+        .collect();
+    turn.push(Ok(finished(Stop::Complete, 10)));
+    let model = FakeModel::new([
+        turn,
+        vec![
+            Ok(ModelEvent::Text("answer".into())),
+            Ok(ModelEvent::Item(item(
+                json!({"type":"message","content":"answer"}),
+            )?)),
+            Ok(finished(Stop::Complete, 90)),
+        ],
+    ]);
+    let initial = request(&model, &tools)?;
+    let mut events = Vec::new();
+    run(
+        &model,
+        &tools,
+        initial.clone(),
+        LIMITS,
+        |u| Ok(u.input),
+        |event| {
+            events.push(event);
+            Ok(())
+        },
+    )
+    .await?;
+    assert_eq!(probe.runs.load(SeqCst), 9);
+    assert!((2..=4).contains(&probe.peak.load(SeqCst)));
+    let requests = model.requests()?;
+    assert_eq!(requests.len(), 2);
+    for req in &requests {
+        assert!(Arc::ptr_eq(&req.tools, &initial.tools));
+        assert_eq!(req.model, initial.model);
+        assert_eq!(req.effort, initial.effort);
+        assert_eq!(req.max_output_tokens, initial.max_output_tokens);
+    }
+    assert_eq!(requests[0].items, initial.items);
+    let mut expected = initial.items;
+    expected.extend(items);
+    for id in 0..9 {
+        expected.push(model.encode(NewInput::ToolResult {
+            call_id: id.to_string(),
+            output: format!("result {id}"),
+        })?);
+    }
+    assert_eq!(requests[1].items, expected);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::Text(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::ToolStarted { .. }))
+            .count(),
+        9
+    );
+    assert!(events.contains(&AgentEvent::ToolFinished {
+        id: "2".into(),
+        ok: false
+    }));
+    assert!(events.contains(&AgentEvent::Usage {
+        tokens: Usage {
+            input: 90,
+            cached: 45,
+            ..Usage::default()
+        },
+        usd_micros: Some(90),
+    }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn discards_provisional_items_and_recovers_a_message_without_deltas() -> Test {
+    let probe = Probe::new()?;
+    let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+    let model = FakeModel::new([vec![
+        Ok(ModelEvent::Thinking("thinking".into())),
+        Ok(ModelEvent::Text("old".into())),
+        Ok(ModelEvent::Item(call("old", "a")?)),
+        Ok(ModelEvent::Discarded),
+        Ok(ModelEvent::Item(item(
+            json!({"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"new"}]}),
+        )?)),
+        Ok(finished(Stop::Complete, 10)),
+    ]]);
+    let mut events = Vec::new();
+    run(
+        &model,
+        &tools,
+        request(&model, &tools)?,
+        LIMITS,
+        |_| Ok(1),
+        |event| {
+            events.push(event);
+            Ok(())
+        },
+    )
+    .await?;
+    let visible: Vec<_> = events
+        .into_iter()
+        .filter(|e| !matches!(e, AgentEvent::Usage { .. }))
+        .collect();
+    assert_eq!(
+        visible,
+        [
+            AgentEvent::Thinking("thinking".into()),
+            AgentEvent::Text("old".into()),
+            AgentEvent::Discarded,
+            AgentEvent::Text("new".into()),
+        ]
+    );
+    assert_eq!(probe.runs.load(SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_incomplete_or_invalid_batches_before_any_tool_runs() -> Test {
+    let probe = Probe::new()?;
+    let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+    let end = Ok(finished(Stop::Complete, 1));
+    let bad = |name: &str, args: &str, status: &str| {
+        item(json!({"type":"function_call","call_id":"bad","name":name,
+            "arguments":args,"status":status}))
+        .map(ModelEvent::Item)
+    };
+    for rest in [
+        vec![],
+        vec![Err(ModelError::Interrupted)],
+        vec![Ok(finished(Stop::OutputLimit, 1))],
+        vec![Ok(finished(Stop::Filtered, 1))],
+        vec![Ok(ModelEvent::Item(call("a", "a")?)), end.clone()],
+        vec![Ok(ModelEvent::Item(call("b", "write")?)), end.clone()],
+        vec![Ok(ModelEvent::Item(call("b", "unknown")?)), end.clone()],
+        vec![Ok(ModelEvent::Item(call("b", "none")?)), end.clone()],
+        vec![Ok(bad("read", "{", "completed")?), end.clone()],
+        vec![Ok(bad("read", r#"["a"]"#, "completed")?), end.clone()],
+        vec![
+            Ok(bad("shell", r#"{"path":"a"}"#, "completed")?),
+            end.clone(),
+        ],
+        vec![Ok(bad("read", r#"{"path":"a"}"#, "incomplete")?), end],
+    ] {
+        let mut turn = vec![Ok(ModelEvent::Item(call("a", "a")?))];
+        turn.extend(rest);
+        let model = FakeModel::new([turn]);
+        assert!(
+            run(
+                &model,
+                &tools,
+                request(&model, &tools)?,
+                LIMITS,
+                |_| Ok(1),
+                |_| Ok(())
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(probe.runs.load(SeqCst), 0);
+        assert_eq!(model.requests()?.len(), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn limits_prevent_further_requests_and_tool_calls() -> Test {
+    for (turns, usd_micros, sent, code) in [
+        (0, 20, 0, "turn_limit"),
+        (2, 0, 0, "cost_limit"),
+        (1, 20, 1, "turn_limit"),
+        (3, 5, 1, "cost_limit"),
+        (3, 19, 2, "cost_limit"),
+        (3, 20, 2, "cost_limit"),
+    ] {
+        let probe = Probe::new()?;
+        let tools: Vec<Arc<dyn Tool>> = vec![probe.clone()];
+        let model = FakeModel::new([
+            vec![
+                Ok(ModelEvent::Item(call("a", "a")?)),
+                Ok(finished(Stop::Complete, 10)),
+            ],
+            vec![
+                Ok(ModelEvent::Item(call("b", "b")?)),
+                Ok(finished(Stop::Complete, 10)),
+            ],
+        ]);
+        let limits = Limits { turns, usd_micros };
+        let result = run(
+            &model,
+            &tools,
+            request(&model, &tools)?,
+            limits,
+            |u| Ok(u.input),
+            |_| Ok(()),
+        )
+        .await;
+        assert_eq!(result, Err(RunError { code: code.into() }));
+        assert_eq!(model.requests()?.len(), sent);
+        assert_eq!(probe.runs.load(SeqCst), sent.saturating_sub(1));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn reports_all_completed_reads_before_stopping_on_a_tool_error() -> Test {
+    let tools: Vec<Arc<dyn Tool>> = vec![Probe::new()?];
+    let model = FakeModel::new([vec![
+        Ok(ModelEvent::Item(call("fail", "a")?)),
+        Ok(ModelEvent::Item(call("other", "b")?)),
+        Ok(finished(Stop::Complete, 1)),
+    ]]);
+    let mut finished = Vec::new();
+    let result = run(
+        &model,
+        &tools,
+        request(&model, &tools)?,
+        LIMITS,
+        |_| Ok(1),
+        |event| {
+            if let AgentEvent::ToolFinished { id, ok } = event {
+                finished.push((id, ok));
+            }
+            Ok(())
+        },
+    )
+    .await;
+    assert_eq!(result, Err(RunError { code: "io".into() }));
+    assert_eq!(finished, [("fail".into(), false), ("other".into(), true)]);
+    assert_eq!(model.requests()?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_errors_cannot_expose_arbitrary_text() -> Test {
+    for (code, expected) in [
+        ("cost_limit", "cost_limit"),
+        ("private", "request_rejected"),
+    ] {
+        let model = FakeModel::new([vec![Err(ModelError::Rejected {
+            code: code.into(),
+            message: "sensitive".into(),
+        })]]);
+        let result = run(
+            &model,
+            &[],
+            request(&model, &[])?,
+            LIMITS,
+            |_| Ok(1),
+            |_| Ok(()),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(RunError {
+                code: expected.into()
+            })
+        );
+    }
+    Ok(())
+}

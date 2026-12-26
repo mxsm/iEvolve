@@ -93,6 +93,15 @@ fn check(bytes: &[u8]) -> Result<(), ModelError> {
 
 impl Recording {
     pub fn save(&self, path: &Path) -> Result<(), ModelError> {
+        self.write(path, true)
+    }
+
+    /// A new live recording must never overwrite a previous result.
+    pub fn save_new(&self, path: &Path) -> Result<(), ModelError> {
+        self.write(path, false)
+    }
+
+    fn write(&self, path: &Path, replace: bool) -> Result<(), ModelError> {
         self.validate()?;
         let mut bytes = serde_json::to_vec_pretty(self).map_err(|_| error("invalid recording"))?;
         bytes.push(b'\n');
@@ -106,8 +115,13 @@ impl Recording {
         tmp.write_all(&bytes)
             .and_then(|()| tmp.as_file().sync_all())
             .map_err(|_| error("cannot write recording"))?;
-        tmp.persist(path)
-            .map_err(|_| error("cannot replace recording"))?;
+        if replace {
+            tmp.persist(path)
+                .map_err(|_| error("cannot replace recording"))?;
+        } else {
+            tmp.persist_noclobber(path)
+                .map_err(|_| error("cannot create recording"))?;
+        }
         Ok(())
     }
 

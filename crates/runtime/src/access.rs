@@ -1,4 +1,4 @@
-use ievolve_core::ModelError;
+use ievolve_core::{ModelError, ModelRequest};
 use ievolve_model::openai::{Authorized, OpenAi, PriceTable, Report};
 use ievolve_store::{
     consent::ConsentStore,
@@ -78,6 +78,20 @@ impl CloudAccess {
         prices: PriceTable,
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<OpenAi, AccessError> {
+        self.checked_provider(project, prices, |_| Ok(()), report)
+    }
+
+    pub(crate) fn check_consent(&self, project: &Path) -> bool {
+        matches!(self.consent.allowed(project), Ok(true))
+    }
+
+    pub(crate) fn checked_provider(
+        &self,
+        project: PathBuf,
+        prices: PriceTable,
+        before: impl Fn(&ModelRequest) -> Result<(), ModelError> + Send + Sync + 'static,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<OpenAi, AccessError> {
         let project = project.canonicalize().map_err(|_| AccessError::Consent)?;
         let consent = self.consent.clone();
         let vault = self.credentials.clone();
@@ -96,6 +110,9 @@ impl CloudAccess {
                     .as_ref()
                     .map(|r| sanitize_request(r, &key))
                     .transpose()?;
+                if let Some(sanitized) = &request {
+                    before(sanitized)?;
+                }
                 Ok(Authorized { key, request })
             },
             prices,

@@ -9,14 +9,17 @@ publish = false
 
 [dependencies]
 ievolve-core.workspace = true
+ievolve-kernel.workspace = true
 ievolve-model.workspace = true
 ievolve-store.workspace = true
+ievolve-tools.workspace = true
 secrecy.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true
 wiremock.workspace = true
 
