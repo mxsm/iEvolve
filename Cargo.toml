@@ -15,6 +15,7 @@ chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 getrandom = "0.4.4"
 hex = "0.4.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+ievolve-authz = { path = "crates/authz" }
 ievolve-core = { path = "crates/core" }
 ievolve-model = { path = "crates/model" }
 ievolve-process = { path = "crates/process" }
@@ -26,6 +27,7 @@ httpdate = "1.0.4"
 keyring = "4.2.0"
 nix = { version = "0.31.3", features = ["term", "process", "signal", "fs"] }
 portable-pty = "0.9.0"
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 process-wrap = { version = "11.1.0", features = ["std"] }
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "system-proxy"] }
@@ -37,6 +39,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["time", "sync", "rt", "macros"] }
 wiremock = "0.6.5"
+winapi-util = "0.1.11"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
 tauri-plugin-single-instance = "2.5.5"
