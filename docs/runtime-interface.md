@@ -7,6 +7,7 @@ The terminal and other native clients use [`ievolve-runtime`](../crates/runtime/
 Create a `CloudAccess::system()` client and keep the canonical project path with its session ID. Front ends never open storage or start sandboxes.
 
 - Await `act(project, Action::Run { goal, options }, callback)`. Supply `options.id` to resume. The callback gets each committed `Update { sequence, event }`. The session event identifies the new session. A separate `User::answer` handles questions and confirmations after display. Observing a prompt cannot grant approval.
+- Use `claim(project, id)` to keep a controller across idle periods. Pass a fresh `Control` to `act_controlled` for each run. The controller can steer, cancel and inspect the active jobs. Use `fork(project, id, message, destination)` to start a separate session at an earlier checkpoint.
 - Use `events(project, id, 0)` for a snapshot. Sequence numbers start at one and continue across resumes and undo. Keep the last sequence applied. `events(project, id, after)` returns only later updates, or `invalid_cursor` for a future sequence. Older journals have no UI events until their next run.
 - To subscribe, call `follow(project, id, after)` and await `next()` on the returned handle. Drop it to unsubscribe. A follower reads the authenticated journal without taking the controller lock. Idle polls wait 250 ms. A reconnect can use a different process and needs no model access.
 - Await `act(project, Action::Undo { id, message }, callback)` to restore files and conversation. The result acknowledges the operation. The audit stream keeps the original events. Use `watch(project, id)` to inspect model requests separately.
@@ -58,9 +59,9 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
 | `start` | Partial | Use `Action::Run` with a new session and the submitted goal. Only `who = native` is available. Resolve the selected project to a trusted directory. Map `read`, `each` and `auto` to `ReadOnly`, `Ask` and `Auto`, respectively. No `codex`, `dsh` or `all` executor selection. |
-| `message` | Partial | Resume an idle session with `Action::Run` and its ID. No mid-run steering or queued delivery. |
-| `queue` | Unavailable | No stored message queue to send or discard. |
-| `interrupt` | Unavailable | No session cancellation action. Disconnecting an observer only stops delivery to that observer. |
+| `message` | Partial | Resume an idle session with `Action::Run` and its ID. Use `Control::steer` within an active run. The terminal holds queued messages locally. |
+| `queue` | Unavailable | No shared or persistent message queue to send or discard. |
+| `interrupt` | Covered | The active controller calls `Control::cancel`. Disconnecting an observer only stops delivery to that observer. |
 | `approve` | Partial | An active controller can answer the exact `ApprovalRequested` prompt through `User::answer`. The desktop's asynchronous request ID and digest exchange needs a bridge that rejects stale, mismatched and repeated responses. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
 | `comment` | Unavailable | No line comments or quoted diff references. |

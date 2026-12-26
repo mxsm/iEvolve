@@ -1,0 +1,204 @@
+use ievolve_core::{AgentEvent, RunError};
+use ievolve_runtime::{CloudAccess, Control, Limits, PermissionMode, Update, User};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+    time::Duration,
+};
+
+pub enum Notice {
+    Output(Update),
+    Prompt {
+        approval: bool,
+        reply: Sender<String>,
+    },
+    End(Result<(), String>),
+}
+
+pub struct Worker {
+    pub rx: Receiver<Notice>,
+    pub control: Control,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+struct Dialog {
+    tx: Sender<Notice>,
+    control: Control,
+}
+
+impl User for Dialog {
+    fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+        let approval = match event {
+            AgentEvent::Question { .. } => false,
+            AgentEvent::ApprovalRequested { .. } => true,
+            _ => return Ok(None),
+        };
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(Notice::Prompt { approval, reply })
+            .map_err(|_| disconnected())?;
+        while !self.control.cancelled() {
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(_) if self.control.cancelled() => break,
+                Ok(s) if approval && s != "yes" => return Ok(Some("no".into())),
+                Ok(s) => return Ok(Some(s)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn disconnected() -> RunError {
+    RunError {
+        code: "user_disconnected".into(),
+    }
+}
+
+pub struct Run {
+    pub client: CloudAccess,
+    pub project: PathBuf,
+    pub id: String,
+    pub mode: PermissionMode,
+    pub goal: String,
+    pub limits: Limits,
+    pub record: Option<PathBuf>,
+}
+
+impl Worker {
+    fn spawn(task: impl FnOnce(Dialog) -> Result<(), String> + Send + 'static) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let control = Control::default();
+        let dialog = Dialog {
+            tx: tx.clone(),
+            control: control.clone(),
+        };
+        let handle = thread::spawn(move || {
+            let result = task(dialog);
+            let _ = tx.send(Notice::End(result));
+        });
+        Self {
+            rx,
+            control,
+            handle: Some(handle),
+        }
+    }
+    pub fn start(run: Run) -> Self {
+        Self::spawn(move |dialog| {
+            use ievolve_runtime::{Action, SessionOptions, Writes};
+            let writes = if run.mode == PermissionMode::ReadOnly {
+                Writes::Disabled
+            } else {
+                Writes::Project { denied: vec![] }
+            };
+            let options = SessionOptions {
+                id: Some(&run.id),
+                limits: run.limits,
+                record: run.record.as_deref(),
+                mode: run.mode,
+                writes,
+                checks: vec![],
+                remove_checks: vec![],
+                plan: false,
+                approve_plan: false,
+                user: Some(&dialog),
+            };
+            runtime()?
+                .block_on(run.client.act_controlled(
+                    &run.project,
+                    Action::Run {
+                        goal: &run.goal,
+                        options,
+                    },
+                    dialog.control.clone(),
+                    |update| {
+                        dialog
+                            .tx
+                            .send(Notice::Output(update))
+                            .map_err(|_| disconnected())
+                    },
+                ))
+                .map_err(|e| e.code)
+        })
+    }
+    pub fn watch(mut subscription: ievolve_runtime::Follow) -> Self {
+        Self::spawn(move |dialog| {
+            runtime()?.block_on(async {
+                let stopped = async {
+                    while !dialog.control.cancelled() {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                };
+                tokio::pin!(stopped);
+                loop {
+                    tokio::select! {
+                        update=subscription.next()=>{
+                            let output=update.map_err(|e|e.code)?;
+                            if dialog.tx.send(Notice::Output(output)).is_err(){break;}
+                        }
+                        _=&mut stopped=>break,
+                    }
+                }
+                Ok(())
+            })
+        })
+    }
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "worker_failed".into())
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.control.cancel();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_fresh_response_can_approve_and_escape_releases_a_waiting_tool()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (answer, expected) in [
+            (Some("yes"), Some("yes")),
+            (Some(" yes "), Some("no")),
+            (None, None),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            let control = Control::default();
+            let dialog = Dialog {
+                tx,
+                control: control.clone(),
+            };
+            let job = thread::spawn(move || {
+                dialog.answer(&AgentEvent::ApprovalRequested {
+                    request: "write".into(),
+                    effects: vec![],
+                })
+            });
+            let Notice::Prompt {
+                approval: true,
+                reply,
+            } = rx.recv_timeout(Duration::from_secs(3))?
+            else {
+                return Err("prompt".into());
+            };
+            match answer {
+                Some(s) => reply.send(s.into())?,
+                None => control.cancel(),
+            }
+            assert_eq!(job.join().map_err(|_| "worker")??.as_deref(), expected);
+        }
+        Ok(())
+    }
+}

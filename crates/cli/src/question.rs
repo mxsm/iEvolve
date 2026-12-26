@@ -159,12 +159,7 @@ fn parse<'a>(
     while let Some(flag) = flags.next() {
         match flag.to_str() {
             Some("--mode") if mode.is_none() => {
-                mode = Some(match flags.next().and_then(|s| s.to_str()) {
-                    Some("read-only") => PermissionMode::ReadOnly,
-                    Some("ask") => PermissionMode::Ask,
-                    Some("auto") => PermissionMode::Auto,
-                    _ => return Err(super::USAGE.into()),
-                });
+                mode = Some(parse_mode(flags.next().ok_or(super::USAGE)?)?);
             }
             Some("--sandbox") if mode.is_none() => {
                 legacy = true;
@@ -269,22 +264,80 @@ fn parse<'a>(
     ))
 }
 
+pub(super) fn tui(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    let project = env::current_dir()?.canonicalize()?;
+    let mut options = ievolve_tui::Options {
+        project,
+        id: None,
+        mode: PermissionMode::ReadOnly,
+        limits: DEFAULT_LIMITS,
+        record: None,
+    };
+    let (flags, extra) = args.as_chunks::<2>();
+    if !extra.is_empty() {
+        return Err(super::USAGE.into());
+    }
+    let mut mode = false;
+    let mut dollars = false;
+    for pair in flags {
+        let value = &pair[1];
+        match pair[0].to_str() {
+            Some("--session") if options.id.is_none() => {
+                options.id = Some(SessionId::parse(value)?.0.into())
+            }
+            Some("--mode") if !mode => {
+                mode = true;
+                options.mode = parse_mode(value)?;
+            }
+            Some("--max-usd") if !dollars => {
+                options.limits.usd_micros = value
+                    .to_str()
+                    .and_then(micros)
+                    .ok_or("Invalid limit in USD")?;
+                dollars = true;
+            }
+            Some("--record") if cfg!(feature = "live") && options.record.is_none() => {
+                let output = Path::new(value);
+                validate_record(output, &options.project)?;
+                options.record = Some(output.to_owned());
+            }
+            _ => return Err(super::USAGE.into()),
+        }
+    }
+    ievolve_tui::open(CloudAccess::system()?, options)
+}
+
+fn parse_mode(value: &OsStr) -> Result<PermissionMode, Box<dyn Error>> {
+    match value.to_str() {
+        Some("read-only") => Ok(PermissionMode::ReadOnly),
+        Some("ask") => Ok(PermissionMode::Ask),
+        Some("auto") => Ok(PermissionMode::Auto),
+        _ => Err(super::USAGE.into()),
+    }
+}
+
+fn validate_record(output: &Path, project: &Path) -> Result<(), Box<dyn Error>> {
+    if !output.is_absolute()
+        || output.try_exists()?
+        || output
+            .parent()
+            .ok_or("Invalid recording path")?
+            .canonicalize()?
+            .starts_with(project)
+    {
+        return Err("Use a new recording path outside the example project.".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn run(
     id: Option<SessionId<'_>>,
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
     let (goal, options) = parse(id.map(|id| id.0), args)?;
     let project = env::current_dir()?.canonicalize()?;
-    if let Some(output) = options.record
-        && (!output.is_absolute()
-            || output.try_exists()?
-            || output
-                .parent()
-                .ok_or("Invalid recording path")?
-                .canonicalize()?
-                .starts_with(&project))
-    {
-        return Err("Use a new recording path outside the example project.".into());
+    if let Some(output) = options.record {
+        validate_record(output, &project)?;
     }
     let result = CloudAccess::system()?
         .act(&project, Action::Run { goal, options }, |update| {
