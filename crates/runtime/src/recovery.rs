@@ -55,8 +55,8 @@ fn resolve(
         session.file_state(current.as_deref())
     });
     let outcome=match state{
-        Some(FileState::Applied)=>Some(ToolOutput{ok:true,output:"The file matches the expected result. The change was not repeated.".into()}),
-        Some(FileState::Unchanged)=>Some(ToolOutput{ok:false,output:"The file matches the original bytes. The change was not applied. Read it again before editing.".into()}),
+        Some(FileState::Applied)=>Some(ToolOutput{image:None,ok:true,output:"The file matches the expected result. The change was not repeated.".into()}),
+        Some(FileState::Unchanged)=>Some(ToolOutput{image:None,ok:false,output:"The file matches the original bytes. The change was not applied. Read it again before editing.".into()}),
         _=>None,
     };
     if outcome.is_none() {
@@ -101,7 +101,7 @@ fn resolve(
     let ok = outcome.as_ref().is_some_and(|r| r.ok);
     match outcome{
         Some(output)=>session.command_finished(&call.call_id,&output)?,
-        None=>session.accept_unknown(&call.call_id,&ToolOutput{ok:false,output:"Outcome unknown. The user accepted the current state. The action was not repeated. Do not repeat it.".into()})?
+        None=>session.accept_unknown(&call.call_id,&ToolOutput{image:None,ok:false,output:"Outcome unknown. The user accepted the current state. The action was not repeated. Do not repeat it.".into()})?
     }
     emit(
         session,
@@ -135,7 +135,9 @@ pub(crate) fn guidance(session: &Session) -> String {
             let background = call.name == "shell"
                 && serde_json::from_str::<serde_json::Value>(call.arguments.get())
                     .is_ok_and(|v| v["background"] == true);
-            let output = if (background && result.ok) || call.name == "process" {
+            let output = if result.image.is_some() {
+                "Image pixels were not carried over. Read the image again if still needed."
+            } else if (background && result.ok) || call.name == "process" {
                 "Previous job is no longer running. The action was not repeated."
             } else {
                 &result.output

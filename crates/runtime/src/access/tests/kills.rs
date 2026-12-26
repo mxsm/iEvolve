@@ -112,6 +112,7 @@ fn child(index: usize) -> Result {
         session.snapshot_taken(&workspace.snapshot()?.to_string())?;
     }
     let result = ToolOutput {
+        image: None,
         ok: true,
         output: "published".into(),
     };

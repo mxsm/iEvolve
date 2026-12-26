@@ -13,6 +13,7 @@ impl Editor for Mock {
         assert_eq!(call.call_id, "test");
         self.0.lock().map_err(|_| invalid())?.push(action);
         Ok(ToolOutput {
+            image: None,
             ok: true,
             output: "done".into(),
         })

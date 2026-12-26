@@ -202,3 +202,17 @@ fn corrupted_segment_header_cannot_replace_the_goal_or_consume_a_later_instructi
     assert!(compact(encode, &next, &Carry::default()).is_err());
     Ok(())
 }
+#[test]
+fn compact_retains_goal_pixels_but_never_inlines_the_data_url_into_the_summary() -> Test {
+    let goal = item(
+        json!({"type":"message","role":"user","content":[{"type":"input_text","text":"picture goal"},{"type":"input_image","image_url":"data:image/jpeg;base64,QUJD"}]}),
+    )?;
+    let original = request(vec![
+        encode(NewInput::Guidance("instructions".into()))?,
+        goal.clone(),
+    ])?;
+    let (next, summary) = compact(encode, &original, &Carry::default())?;
+    assert!(summary.contains("picture goal") && !summary.contains("QUJD"));
+    assert!(next.items.iter().any(|i| i.raw.get() == goal.raw.get()));
+    Ok(())
+}

@@ -15,6 +15,8 @@ pub use changes::Writes;
 pub use control::Control;
 pub use toolchains::ToolsError;
 mod interaction;
+mod pictures;
+pub use ievolve_tools::Picture;
 mod interface;
 pub mod mcp;
 mod memory;

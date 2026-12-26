@@ -81,6 +81,7 @@ fn encrypted_events_survive_restart_and_undo_without_changing_pending_work_or_wi
         [(3, approval.clone())]
     );
     let output = ToolOutput {
+        image: None,
         ok: true,
         output: "done".into(),
     };

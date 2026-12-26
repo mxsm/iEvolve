@@ -70,6 +70,7 @@ pub(super) fn allowed_name(name: &str) -> bool {
 enum Mode<'a> {
     Read(Option<&'a Observer>),
     Header(&'a mut String),
+    Image(&'a mut Vec<u8>),
     Current(&'a mut Option<Vec<u8>>),
     Search(&'a str),
     Stage {
@@ -107,6 +108,17 @@ pub(super) fn run(
         scan.output.push_str(NOTE);
     }
     Ok(scan.output)
+}
+
+pub(super) fn image(project: &Directory, path: &str) -> io::Result<Vec<u8>> {
+    let root = project.pin_project()?;
+    let mut bytes = vec![];
+    let mut scan = Scan::new(Mode::Image(&mut bytes));
+    scan.visit(&root, "", Some(path), 0)?;
+    if scan.full() {
+        return Err(denied());
+    }
+    Ok(bytes)
 }
 
 pub(super) fn header(project: &Directory, path: &str) -> io::Result<String> {
@@ -305,6 +317,18 @@ impl<'a> Scan<'a> {
         if let Mode::Stage { include, .. } = &self.mode
             && !include(Path::new(&path))
         {
+            return Ok(());
+        }
+        if let Mode::Image(bytes) = &mut self.mode {
+            const LIMIT: u64 = 4 * 1024 * 1024;
+            let file = dir.file(name)?;
+            if file.metadata()?.len() > LIMIT {
+                return Err(denied());
+            }
+            file.take(LIMIT + 1).read_to_end(bytes)?;
+            if bytes.len() as u64 > LIMIT {
+                return Err(denied());
+            }
             return Ok(());
         }
         if let Mode::Header(out) = &mut self.mode {

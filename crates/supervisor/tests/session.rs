@@ -140,6 +140,7 @@ fn detected_divergence_blocks_older_undo_targets_across_restart() -> Test {
     session.command_finished(
         "one",
         &ToolOutput {
+            image: None,
             ok: false,
             output: "blocked".into(),
         },
@@ -177,6 +178,7 @@ fn snapshots_after_interrupted_edits_cannot_clear_check_first_or_allow_undo() ->
         session.command_finished(
             "unsafe",
             &ToolOutput {
+                image: None,
                 ok: true,
                 output: "checked".into(),
             },
@@ -342,10 +344,12 @@ fn command_records_are_encrypted_and_ordered_without_changing_the_wire_history()
     let start = command("launch", "shell")?;
     let stop = command("cleanup-job", "process")?;
     let started = ToolOutput {
+        image: None,
         ok: true,
         output: "job".into(),
     };
     let stopped = ToolOutput {
+        image: None,
         ok: false,
         output: "private-output".into(),
     };
@@ -441,6 +445,7 @@ fn interruption_after_intent_requires_reconciliation_before_continuing() -> Test
     resumed.command_finished(
         "first",
         &ToolOutput {
+            image: None,
             ok: false,
             output: "checked".into(),
         },

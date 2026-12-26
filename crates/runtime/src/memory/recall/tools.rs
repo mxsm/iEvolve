@@ -69,7 +69,13 @@ impl Tool for MemoryTool {
 impl MemoryRun {
     fn execute(&self, action: Action) -> Result<ToolOutput> {
         let store = self.access.project_store(&self.project)?;
-        let success = |output| Ok(ToolOutput { ok: true, output });
+        let success = |output| {
+            Ok(ToolOutput {
+                image: None,
+                ok: true,
+                output,
+            })
+        };
         if !store
             .offer_memory_tools(self.audience)
             .map_err(store_error)?

@@ -89,6 +89,7 @@ impl Tool for Probe {
                 return Err(RunError { code: "io".into() });
             }
             Ok(ToolOutput {
+                image: None,
                 ok: call.call_id != "2",
                 output: format!("result {}", call.call_id),
             })

@@ -14,6 +14,7 @@ fn call(id: &str, name: &str, args: serde_json::Value) -> serde_json::Result<Too
 
 fn output(ok: bool) -> ToolOutput {
     ToolOutput {
+        image: None,
         ok,
         output: "private tool output".into(),
     }

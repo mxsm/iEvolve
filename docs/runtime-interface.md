@@ -141,6 +141,10 @@ These actions come from [memory.ts](../ievolve-app/ui/src/domain/memory.ts), [to
 | `access.policy` | Partial | `configure_egress` supports local, selected and unrestricted project settings. |
 | `access.permit` | Partial | `CloudAccess::set` records explicit project consent for OpenAI. It cannot grant arbitrary hosts or agents access. |
 
+## Image input
+
+A controller can supply a `Picture` via `User::picture` from an explicitly attached RGBA buffer. Check `ModelProfile.images` before reading the clipboard. A model request to read a project image requires a live approval. The runtime checks the path and re-encodes the pixels before transmission. A client must surface `images_unsupported` and other image errors. Keep image data out of diagnostics and public exports.
+
 ## Web access
 
 Use `CloudAccess::configure_egress` only after showing the complete replacement policy and obtaining consent. `Settings.search` requires OpenAI authorization and discloses queries to hosted search, which can go beyond the listed domains. `Settings.fetch` requires exact domains. Old grants default to false for both fields. The controller must confirm each individual query and fetch. Display tool data as untrusted text. `CloudAccess::connections` can include a private path in `Connection.address` for web requests and reported sources. Never navigate to a reported address automatically.

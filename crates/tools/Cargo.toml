@@ -8,6 +8,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
+image.workspace = true
 ievolve-core.workspace = true
 ignore.workspace = true
 serde.workspace = true

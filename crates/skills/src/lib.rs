@@ -225,6 +225,7 @@ impl Tool for Load {
                 .await
                 .map_err(|_| invalid())?;
             Ok(ToolOutput {
+                image: None,
                 ok: result.is_some(),
                 output: result.unwrap_or_else(|| "Skill unavailable. List skills again.".into()),
             })

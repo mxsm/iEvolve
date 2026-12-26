@@ -11,6 +11,7 @@ use std::{path::Path, sync::Arc};
 use tokio::task::spawn_blocking;
 
 struct Reader {
+    channel: Option<crate::interaction::Channel>,
     inner: Arc<dyn Tool>,
     log: RunLog,
 }
@@ -66,17 +67,45 @@ impl Tool for Reader {
 
     fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput, RunError>> {
         Box::pin(async move {
-            self.effects(call)?;
+            let effects = self.effects(call)?;
+            let channel = self.channel.clone();
             let log = self.log.clone();
             let pending = call.clone();
             let secret = spawn_blocking(move || {
                 let secret = key(log.vault.as_ref(), &pending)?;
+                if let [Effect::Read(path)] = effects.as_slice()
+                    && path.to_str().is_some_and(ievolve_tools::image_path)
+                {
+                    let refused = || log.session.lock().map(|s| s.refusals().contains(&effects[0])).map_err(failed);
+                    if refused()? {
+                        return Ok::<_, RunError>(None);
+                    }
+                    let Some(channel) = channel else { return Ok(None) };
+                    let response = channel.request(AgentEvent::ApprovalRequested {
+                        request: format!("Send project image {path:?} to the model? Visible secrets in pixels cannot be redacted."),
+                        effects: effects.clone(),
+                    })?;
+                    if response.as_deref() != Some("yes") {
+                        if response.is_some() {
+                            log.session.lock().map_err(failed)?.refuse(&effects)?;
+                        }
+                        return Ok(None);
+                    }
+                    if refused()? {
+                        return Ok(None);
+                    }
+                }
                 log.session.lock().map_err(failed)?.read_started(&pending)?;
-                Ok::<_, RunError>(secret)
+                Ok::<_, RunError>(Some(secret))
             })
             .await
             .map_err(failed)??;
 
+            let Some(secret) = secret else {
+                return Ok(crate::terminal::failure(
+                    "Image read not approved. Do not retry.",
+                ));
+            };
             let result = read(self.inner.as_ref(), call, &secret).await?;
             let session = self.log.session.clone();
             let id = call.call_id.clone();
@@ -93,11 +122,16 @@ impl Tool for Reader {
     }
 }
 
-pub(crate) fn journal(tools: &mut [Arc<dyn Tool>], log: RunLog) {
+pub(crate) fn journal(
+    tools: &mut [Arc<dyn Tool>],
+    log: RunLog,
+    channel: Option<crate::interaction::Channel>,
+) {
     for tool in tools {
         if matches!(tool.spec().name.as_str(), "read" | "search") {
             *tool = Arc::new(Reader {
                 inner: tool.clone(),
+                channel: channel.clone(),
                 log: log.clone(),
             });
         }
@@ -116,13 +150,15 @@ pub(crate) async fn repeat(
     }
     // Restrict recovery to the built-in readers. Their existing intent stays
     // pending until its matching result commits, even across another restart.
-    let tools = ievolve_tools::read_only(project)?;
+    // Validate the original path without opening the interrupted image again.
+    let tools = ievolve_tools::readers(project, None, true)?;
     for call in pending {
         let tool = tools
             .iter()
             .find(|tool| tool.spec().name == call.name)
             .ok_or_else(|| failed(()))?;
         let effects = effects(tool.as_ref(), &call)?;
+        let image = matches!(effects.as_slice(),[Effect::Read(p)] if p.to_str().is_some_and(ievolve_tools::image_path));
         let secret = key(vault, &call)?;
         emit(
             session,
@@ -132,7 +168,11 @@ pub(crate) async fn repeat(
                 effects,
             },
         )?;
-        let result = read(tool.as_ref(), &call, &secret).await?;
+        let result = if image {
+            crate::terminal::failure("Interrupted image read requires fresh permission.")
+        } else {
+            read(tool.as_ref(), &call, &secret).await?
+        };
         session.read_finished(&call.call_id, &result)?;
         emit(
             session,
@@ -230,7 +270,7 @@ mod tests {
             }),
         )?;
         let definitions = ievolve_kernel::definitions(&tools)?;
-        journal(&mut tools, log.clone());
+        journal(&mut tools, log.clone(), None);
         assert_eq!(
             serde_json::to_vec(&definitions)?,
             serde_json::to_vec(&ievolve_kernel::definitions(&tools)?)?
@@ -298,6 +338,23 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn a_recovered_image_request_needs_fresh_permission() -> Test {
+        let state = tempfile::tempdir()?;
+        let work = tempfile::tempdir()?;
+        let vault = Vault::default();
+        let mut session = Session::open(state.path(), &vault, None)?;
+        session.read_started(&call("read", "example.png")?)?;
+        fs::write(
+            work.path().join("example.png"),
+            include_bytes!("../../../tests/fixtures/images/red.png"),
+        )?;
+        repeat(work.path(), &mut session, &vault, &mut |_, _| Ok(())).await?;
+        assert!(session.pending_reads().is_empty());
+        assert!(session.unreported()[0].1.image.is_none());
+        assert!(session.unreported()[0].1.output.contains("permission"));
+        Ok(())
+    }
     #[tokio::test]
     async fn restart_retries_only_unfinished_reads_against_current_files_and_rules() -> Test {
         let state = tempfile::tempdir()?;

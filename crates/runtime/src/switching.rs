@@ -115,6 +115,11 @@ pub(crate) fn transition(
         session.select_model(&selection.model, &selection.effort)?;
         return Ok(None);
     };
+    if !crate::profile(&selection.model)?.images
+        && prior.items.iter().any(crate::pictures::has_image)
+    {
+        return Err(crate::pictures::unsupported());
+    }
     if prior.model == selection.model && prior.effort == selection.effort {
         session.select_model(&selection.model, &selection.effort)?;
         return Ok(None);

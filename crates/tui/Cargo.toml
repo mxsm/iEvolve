@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+arboard.workspace = true
 crossterm.workspace = true
 ievolve-core.workspace = true
 ievolve-runtime.workspace = true

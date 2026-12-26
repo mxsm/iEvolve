@@ -10,6 +10,8 @@ pub struct Editor {
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    PasteImage,
+    ClearDraft,
     Skills,
     Memory(String),
     Outside(Box<Intent>),
@@ -53,7 +55,21 @@ impl Editor {
             PageDown => return Intent::Scroll(-5),
             _ if watch => return Intent::None,
             Esc if running => return Intent::Stop,
-            Esc => *self = Self::default(),
+            Char('v')
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && !running
+                    && !prompt
+                    && key.kind == KeyEventKind::Press =>
+            {
+                return Intent::PasteImage;
+            }
+            F(6) if !running && !prompt && key.kind == KeyEventKind::Press => {
+                return Intent::PasteImage;
+            }
+            Esc => {
+                *self = Self::default();
+                return Intent::ClearDraft;
+            }
             Tab if prompt => {}
             Enter | Tab => {
                 if key.kind != KeyEventKind::Press {
@@ -363,5 +379,18 @@ fn skill_invocation_is_an_idle_typed_request_only() {
             editor.key_with_skills(key, running, false, false, |s| s == "demo"),
             expected
         );
+    }
+}
+#[test]
+fn paste_an_image_only_when_editing_an_idle_draft() {
+    let key = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL);
+    let mut input = Editor::default();
+    assert_eq!(input.key(key, false, false, false), Intent::PasteImage);
+    for (busy, prompt, watch) in [
+        (true, false, false),
+        (true, true, false),
+        (false, false, true),
+    ] {
+        assert_eq!(input.key(key, busy, prompt, watch), Intent::None);
     }
 }
