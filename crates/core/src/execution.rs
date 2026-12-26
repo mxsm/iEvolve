@@ -97,6 +97,10 @@ pub enum AgentEvent {
     Checkpoint {
         message: usize,
     },
+    MemoryUsed {
+        run: u64,
+        entries: Vec<i64>,
+    },
     Rewound {
         message: usize,
     },

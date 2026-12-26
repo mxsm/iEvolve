@@ -124,7 +124,13 @@ pub(super) fn prepare(
                 }
                 Dispatch::Serial
             }
-            "ask_user" | "update_plan" => {
+            "memory_note" => {
+                if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
+                    return Err(error("invalid_memory_note"));
+                }
+                Dispatch::Serial
+            }
+            "ask_user" | "update_plan" | "memory_search" | "memory_read" => {
                 if !effects.is_empty() || tool.spec().retry != RetrySafety::Repeatable {
                     return Err(error("invalid_interaction"));
                 }

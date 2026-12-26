@@ -88,8 +88,10 @@ pub(crate) fn automatic(
     changes: Arc<Changes>,
     mode: PermissionMode,
     key: SecretString,
+    memory: Arc<crate::memory::recall::MemoryRun>,
 ) -> Control {
     control.kernel = control.kernel.with_boundary(move |provider, request| {
+        memory.prepare(provider, request)?;
         // Receipts include cache reads. A large new tool result can cross
         // the threshold before the next receipt, so bound unsent bytes too.
         let size = {

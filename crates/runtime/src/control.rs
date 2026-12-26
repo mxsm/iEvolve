@@ -12,6 +12,35 @@ pub(crate) struct Lease {
     _file: File,
 }
 
+impl Drop for Lease {
+    fn drop(&mut self) {
+        // A concurrent fork can retain a duplicate descriptor until exec.
+        // The last controller owns the lock, independent of that duplicate.
+        let _ = self._file.unlock();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn controller_release_with_duplicated_descriptor() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("controller");
+    let file = File::create(&path)?;
+    file.try_lock()?;
+    let _inherited = file.try_clone()?;
+    let other = File::open(&path)?;
+    let lease = Arc::new(Lease { path, _file: file });
+    let owner = lease.clone();
+    drop(lease);
+    assert!(matches!(
+        other.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(owner);
+    other.try_lock()?;
+    Ok(())
+}
+
 #[derive(Clone, Default)]
 pub struct Control {
     pub(crate) kernel: ievolve_kernel::Control,

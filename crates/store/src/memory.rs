@@ -304,7 +304,7 @@ impl Store {
     }
     pub fn set_recall(&self, on: bool) -> Result<()> {
         self.db
-            .execute("UPDATE memory_settings SET recall=?1", [on])?;
+            .execute("UPDATE memory_settings SET recall=?1,tools=?1", [on])?;
         Ok(())
     }
     pub fn recall_enabled(&self) -> Result<bool> {

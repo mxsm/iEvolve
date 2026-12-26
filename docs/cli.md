@@ -48,6 +48,12 @@ Use `/memory candidate EVIDENCE_ID TEXT` to link a proposal to evidence. Inspect
 
 New entries follow explicit project permission to send memory to OpenAI. Grants from versions that did not mention memory do not cover it. Re-run `ievolve egress allow openai` to review the scope. Older entries require a separate yes. Declining keeps them local. An entry marked with `/memory local ID` stays local even after approval. Revoking the project grant stops future sends.
 
+A new session loads up to 20 eligible entries and 60 topic names. Matches on a later path, name, search or error add up to three entries each, skipping previous automatic results. The terminal reports entry IDs for each run. A topic name alone does not count as a use.
+
+When a project has eligible memory, the model can use `memory_search` (top ten), `memory_read` (by ID) and `memory_note` (a candidate for review). To offer the tools in an empty project, run `/memory on` before starting a new session. Resuming keeps the original tool list. Turning recall off stops new loads and makes installed memory tools return empty results.
+
+A conversation or its summary may quote an earlier entry. If an entry is withdrawn, loses permission or recall is switched off, start a new session. Reusing affected history fails with `memory_scope_changed`. Sessions that have seen memory, including just the topic list, cannot be forked into another project.
+
 Use `ievolve memory export` for JSON Lines including candidates and historical versions. Keep exports private. `/memory delete ID` previews linked versions, evidence and whole sessions that will be permanently erased. Review the scope, then type `/memory confirm-delete ID` to proceed. The shell asks for an interactive confirmation. Close controllers that still own any affected sessions first. If the scope changes, preview it again. The report lists what was removed and what remains outside the application's control, including exports, provider copies and committed files.
 
 ## Control project connections

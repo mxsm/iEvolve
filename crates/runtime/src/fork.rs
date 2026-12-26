@@ -35,6 +35,13 @@ impl CloudAccess {
             .state_root(project, false)
             .map_err(|_| error("session_missing"))?;
         let _lease = self.control_for(&state, id)?;
+        if self
+            .project_store(project)?
+            .accessed_memory(id)
+            .map_err(crate::memory::store_error)?
+        {
+            return Err(error("memory_scope_changed"));
+        }
         let source = Session::open(&state, &*self.credentials, Some(id))?;
         let point = source
             .fork_snapshot(message)?

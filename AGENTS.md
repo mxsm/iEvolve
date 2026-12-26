@@ -8,7 +8,7 @@ iEvolve is a local-first agent harness, the same kind of tool as Claude Code or 
 
 The first stage of the execution kernel works. The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands, and verify changes. `docs/cli.md` describes the current behavior and limits, so update it with every behavior change. #105 tracks the next stage.
 
-Handing tasks to other agents, memory, and learning are not built yet. The READMEs describe them as intended behavior. `docs/experiments` holds the results of the trials tracked in #37.
+Project memory supports confirmed requirements, recall and user review. Handing tasks to other agents and background learning are not built yet. The READMEs describe them as intended behavior. `docs/experiments` holds the results of the trials tracked in #37.
 
 The desktop app in `ievolve-app` uses sample data (#5). `ievolve-app/README.md` is the setup guide.
 
