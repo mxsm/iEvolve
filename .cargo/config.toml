@@ -1,5 +1,6 @@
 [alias]
 xtask = "run --quiet --locked -p xtask --"
+replay-accept = "run --quiet --locked -p ievolve-model --example accept --"
 
 [env]
 MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }

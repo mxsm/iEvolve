@@ -12,11 +12,14 @@ repository = "https://github.com/mxsm/iEvolve"
 
 [workspace.dependencies]
 ievolve-core = { path = "crates/core" }
+ievolve-model = { path = "crates/model" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-testkit = { path = "crates/testkit" }
-serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+futures-executor = "0.3.34"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 tempfile = "3.27.0"
+thiserror = "2.0.24"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
 tauri-plugin-single-instance = "2.5.5"

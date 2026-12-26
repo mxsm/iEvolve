@@ -1,0 +1,116 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+use crate::{BoxFut, Usage};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Effect {
+    Read(PathBuf),
+    Write(PathBuf),
+    Execute { program: String, args: Vec<String> },
+    Connect { host: String, port: u16 },
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RetrySafety {
+    Repeatable,
+    CheckFirst,
+}
+
+#[derive(Debug)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Box<RawValue>,
+    pub retry: RetrySafety,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub call_id: String,
+    pub name: String,
+    pub arguments: Box<RawValue>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutput {
+    pub ok: bool,
+    pub output: String,
+}
+
+/// Inspect effects before requesting authorization. Run only the authorized call.
+pub trait Tool: Send + Sync {
+    fn spec(&self) -> &ToolSpec;
+    fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError>;
+    fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput, RunError>>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunSpec {
+    pub run_id: String,
+    pub workspace: PathBuf,
+    pub goal: String,
+    pub resume: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Command {
+    Steer(String),
+    Approve { request: String, allow: bool },
+    Cancel,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum AgentEvent {
+    Text(String),
+    Thinking(String),
+    Plan(Vec<String>),
+    ToolStarted {
+        id: String,
+        name: String,
+        effects: Vec<Effect>,
+    },
+    ToolFinished {
+        id: String,
+        ok: bool,
+    },
+    ApprovalRequested {
+        request: String,
+        effects: Vec<Effect>,
+    },
+    Usage {
+        tokens: Usage,
+        usd_micros: Option<u64>,
+    },
+    Unknown {
+        protocol: String,
+        payload: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunOutcome {
+    /// The supervisor independently verifies this claim.
+    pub claimed_done: bool,
+    pub resume: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("execution failed: {code}")]
+pub struct RunError {
+    pub code: String,
+}
+
+pub trait Executor: Send + Sync {
+    fn id(&self) -> &str;
+    fn start(&self, spec: RunSpec) -> BoxFut<'_, Result<Box<dyn RunHandle>, RunError>>;
+}
+
+pub trait RunHandle: Send {
+    fn next_event(&mut self) -> BoxFut<'_, Option<Result<AgentEvent, RunError>>>;
+    fn send(&mut self, command: Command) -> BoxFut<'_, Result<(), RunError>>;
+    fn finish(self: Box<Self>) -> BoxFut<'static, Result<RunOutcome, RunError>>;
+}

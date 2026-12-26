@@ -1,0 +1,22 @@
+{
+  "model": "fixture",
+  "effort": "none",
+  "date": "2026-12-26",
+  "turns": [
+    {
+      "request": {
+        "model": "fixture",
+        "effort": "none",
+        "tools": [],
+        "items": [{"type":"message","role":"user","content":"How does rust-count handle empty lines?"}],
+        "max_output_tokens": 128
+      },
+      "events": [
+        {"Text": "It skips "},
+        {"Text": "them."},
+        {"Item": { "type":"message", "role":"assistant", "content":"It skips them.", "number":1.00 }},
+        {"Finished": {"stop":"Complete","usage":{"input":0,"cached":0,"cache_write":0,"output":0,"reasoning":0}}}
+      ]
+    }
+  ]
+}
