@@ -1,0 +1,191 @@
+use ievolve_core::{RunError, ToolCall, ToolOutput};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{History, Record, Session, failed};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    Applied,
+    Unchanged,
+    Conflict,
+}
+
+pub(super) struct Digests {
+    pub(super) before: Option<[u8; 32]>,
+    pub(super) after: [u8; 32],
+}
+
+pub(super) struct Pending {
+    pub(super) call: ToolCall,
+    baseline: Option<String>,
+    digests: Option<Digests>,
+}
+
+fn digest(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+// The runtime still has to resolve and authorize the target when recovering.
+// Reject paths that are not portable relative names before journaling them.
+fn valid_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.split('.').next().unwrap_or_default().trim_end();
+    !name.is_empty()
+        && !name.ends_with([' ', '.'])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || r#"\\:*?"<>|"#.contains(c))
+        && !matches!(lower.as_str(), ".git" | ".gitignore" | ".env")
+        && !lower.starts_with(".env.")
+        && !matches!(stem, "con" | "nul" | "aux" | "prn" | "conin$" | "conout$")
+        && !stem
+            .strip_prefix("com")
+            .or_else(|| stem.strip_prefix("lpt"))
+            .is_some_and(|n| {
+                matches!(
+                    n,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+}
+
+pub(super) fn retain_path(call: &mut ToolCall) -> Result<(), RunError> {
+    #[derive(Deserialize, Serialize)]
+    struct Target {
+        path: String,
+    }
+    let Target { path } = serde_json::from_str(call.arguments.get()).map_err(|_| failed())?;
+    #[cfg(windows)]
+    let path = path.replace('\\', "/");
+    if path.len() > 1024
+        || path.contains("[REDACTED]")
+        || path.split('/').count() > 32
+        || !path.split('/').all(valid_name)
+    {
+        return Err(failed());
+    }
+    call.arguments = serde_json::value::to_raw_value(&Target { path }).map_err(|_| failed())?;
+    Ok(())
+}
+
+impl History {
+    pub(super) fn validate_call(&self, call: &ToolCall, allowed: &[&str]) -> Result<(), RunError> {
+        if self.pending.is_some()
+            || !allowed.contains(&call.name.as_str())
+            || call.call_id.trim().is_empty()
+            || !call.arguments.get().trim_start().starts_with('{')
+            || self.call_ids.contains(&call.call_id)
+        {
+            return Err(failed());
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_index(&self, id: &str) -> Result<usize, RunError> {
+        self.reads
+            .iter()
+            .position(|c| c.call_id == id)
+            .ok_or_else(failed)
+    }
+
+    pub(super) fn start_command(&mut self, call: ToolCall, digests: Option<Digests>) {
+        #[derive(Deserialize)]
+        struct Shell {
+            background: bool,
+        }
+        self.had_background |= call.name == "shell"
+            && serde_json::from_str::<Shell>(call.arguments.get()).is_ok_and(|s| s.background);
+        self.call_ids.insert(call.call_id.clone());
+        self.pending = Some(Pending {
+            call,
+            baseline: self.timeline.latest.clone(),
+            digests,
+        });
+    }
+
+    pub(super) fn finish_command(
+        &mut self,
+        result: ToolOutput,
+        uncertain: bool,
+    ) -> Result<(), RunError> {
+        let call = self.pending.take().ok_or_else(failed)?.call;
+        if uncertain {
+            self.uncertain.push(call.clone());
+        }
+        self.unreported.push((call, result));
+        Ok(())
+    }
+}
+
+impl Session {
+    /// Record the intended file change without copying the proposed content
+    /// or the previous contents into the recovery record.
+    pub fn file_started(
+        &mut self,
+        call: &ToolCall,
+        before: Option<&[u8]>,
+        after: &[u8],
+    ) -> Result<(), RunError> {
+        self.append(Record::FileStarted {
+            call: call.clone(),
+            before: before.map(digest),
+            after: digest(after),
+        })
+    }
+
+    /// Missing and empty files are distinct. A legacy intent has no evidence.
+    pub fn file_state(&self, current: Option<&[u8]>) -> Option<FileState> {
+        let digests = self.history.pending.as_ref()?.digests.as_ref()?;
+        let actual = current.map(digest);
+        Some(if actual == Some(digests.after) {
+            FileState::Applied
+        } else if actual == digests.before {
+            FileState::Unchanged
+        } else {
+            FileState::Conflict
+        })
+    }
+
+    pub fn pending_baseline(&self) -> Option<&str> {
+        self.history.pending.as_ref()?.baseline.as_deref()
+    }
+
+    pub fn read_started(&mut self, call: &ToolCall) -> Result<(), RunError> {
+        self.append(Record::ReadStarted { call: call.clone() })
+    }
+
+    pub fn read_finished(&mut self, id: &str, result: &ToolOutput) -> Result<(), RunError> {
+        self.append(Record::ReadFinished {
+            id: id.into(),
+            result: result.clone(),
+        })
+    }
+
+    /// Outstanding reads in journal start order, including parallel calls.
+    pub fn pending_reads(&self) -> Vec<ToolCall> {
+        self.history.reads.clone()
+    }
+
+    /// Completions in journal order since the most recent send or rewind.
+    pub fn unreported(&self) -> &[(ToolCall, ToolOutput)] {
+        &self.history.unreported
+    }
+
+    pub fn had_background(&self) -> bool {
+        self.history.had_background
+    }
+
+    /// Resolve the pending intent without treating the action as safe to retry.
+    pub fn accept_unknown(&mut self, id: &str, result: &ToolOutput) -> Result<(), RunError> {
+        self.append(Record::CommandUncertain {
+            id: id.into(),
+            result: result.clone(),
+        })
+    }
+
+    /// These actions need fresh approval even after a conversation rewind.
+    pub fn uncertain_commands(&self) -> &[ToolCall] {
+        &self.history.uncertain
+    }
+}

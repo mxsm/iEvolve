@@ -35,11 +35,25 @@ ievolve resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 
 `watch` prints a point-in-time snapshot of the saved JSON request bodies in order. It can run while another terminal controls the session. Run it again to see newer requests. It does not require cloud access. Keep this output private. The bodies contain the conversation and any project data sent to the model, with recognized credentials masked. No HTTP headers are included.
 
-Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and appends a new question to the previous conversation. If the previous reply was interrupted, the last saved input is available. A tool call awaiting results is never replayed automatically.
+Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and resolves interrupted work before sending the follow-up. If the previous reply was interrupted, the last saved input is available.
 
 Only one controller can write to a session. A competing controller exits with `session_busy`. The operating system releases the lock when the owner exits, including on forced termination.
 
 The observer metadata is authenticated against the session and the location of its private state directory. Copying or moving that directory invalidates the binding. A journal created before this metadata was introduced must be opened once by its controller before it can be watched.
+
+## Recover interrupted work
+
+Use `ievolve resume --json <session-id> "Continue the task"` in the same project. Recovery looks for operations with a saved start and no result.
+
+| Interrupted operation | What happens on resume |
+| --- | --- |
+| `read` or `search` | iEvolve repeats the read against current files and ignore rules and saves the result. |
+| `edit` or `write` | iEvolve compares the file with the saved before and after hashes. A match records whether the change took effect without writing again. A conflicting version needs your review. |
+| `shell`, `process` or `run_check` | iEvolve shows changes since the snapshot preceding the operation and asks you to review the current state. |
+
+For a conflict or interrupted command, review the changes in an interactive terminal. Type exactly `yes` to accept the current state and continue. This leaves the files as they are and does not run the operation again. Any other answer or an unavailable terminal leaves the operation pending. You can resume later to review it again.
+
+Background jobs stop when iEvolve exits. On resume the model learns that those jobs are no longer running and receives any saved results still awaiting delivery.
 
 ## Permissions and plans
 

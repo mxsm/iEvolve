@@ -7,6 +7,8 @@ pub use changes::Writes;
 mod interaction;
 mod meter;
 mod question;
+mod reads;
+mod recovery;
 mod terminal;
 mod verification;
 pub use ievolve_authz::PermissionMode;
