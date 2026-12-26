@@ -1,6 +1,7 @@
 use super::*;
 mod evidence;
 mod memory;
+mod skills;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};
 use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL};
 use secrecy::{ExposeSecret, SecretString};
@@ -63,6 +64,7 @@ impl Credentials for FakeStore {
 }
 fn temporary(root: &Path, server: &MockServer, credentials: Arc<FakeStore>) -> CloudAccess {
     CloudAccess {
+        bundled_skills: &[],
         selection: None,
         folder: None,
         lease: None,

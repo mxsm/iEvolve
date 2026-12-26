@@ -229,6 +229,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             ("/undo N", ""),
             ("/fork N", ""),
             ("/compact", ""),
+            ("/skills", ""),
         ],
         _ => vec![("Enter", "send"), ("Tab", "queue"), ("Esc", "stop")],
     };

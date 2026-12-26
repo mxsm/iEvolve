@@ -96,7 +96,7 @@ ievolve run --json --model qwen3:1.7b "Where is the parser defined?"
 ievolve tui --model qwen3:1.7b
 ```
 
-Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and redirects disabled. They require no cloud permission or API key. The local encrypted journal still uses the system credential store. The [local trial](experiments/local.md) describes the model's limitations.
+Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and redirects disabled. The local adapter sends developer guidance with the system role so that Ollama includes project guidance and skill references. The original journal keeps the developer role. Local requests require no cloud permission or API key. The local encrypted journal still uses the system credential store. The [local trial](experiments/local.md) describes the model's limitations.
 
 | Model | Destination | Context in tokens | Efforts | Image support |
 | --- | --- | ---: | --- | --- |
@@ -121,6 +121,7 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
 | `/remember TEXT` | Confirm a project requirement. |
+| `/skills` | Show commands, skills and which definition wins a name conflict. |
 | `/memory` | List project entries, their sources, status, sharing and history. |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
@@ -133,6 +134,16 @@ Type exactly `yes` to approve a displayed request. Other submitted answers decli
 Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
+
+## Use a skill
+
+Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.
+
+Use the [Agent Skills format](https://agentskills.io/specification). Each folder contains a `SKILL.md` with a YAML header. The name must match the folder. Name and description are required. Put personal skills in `~/.ievolve/skills/` and project skills in `.agents/skills/`. Only an absent project skills directory enables the `.claude/skills/` fallback. Built-in commands and reserved names win, then bundled skills, personal skills and project skills. `/review` is reserved.
+
+The first request lists names and descriptions. The model can request a body with `load_skill`. A typed invocation includes the body with that turn. These are untrusted references. Header fields such as `allowed-tools` have no authority. Loading a skill never executes code. Run a project script using its project-relative path through the sandboxed shell. For personal skills, `load_skill` can return a text script as `name/scripts/file` for use with a sandboxed interpreter. The personal directory stays outside the sandbox. Normal command approvals, network and file restrictions apply. Skill text can be sent to the chosen model.
+
+Headers are limited to 16 KiB, files to 1 MiB and each skills directory to 1,024 entries. Invalid headers, links and ignored files are unavailable. Start a new session to refresh the initial directory.
 
 ## Project instructions and long sessions
 

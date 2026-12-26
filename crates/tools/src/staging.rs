@@ -3,7 +3,7 @@ use ievolve_core::RunError;
 use std::path::{Path, PathBuf};
 
 /// Retain the project identity across commands, even between snapshots.
-pub struct Project(super::files::Directory);
+pub struct Project(pub(super) super::files::Directory);
 
 impl Project {
     /// Re-read a permitted target using the original project identity and

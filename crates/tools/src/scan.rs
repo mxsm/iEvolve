@@ -69,6 +69,7 @@ pub(super) fn allowed_name(name: &str) -> bool {
 
 enum Mode<'a> {
     Read(Option<&'a Observer>),
+    Header(&'a mut String),
     Current(&'a mut Option<Vec<u8>>),
     Search(&'a str),
     Stage {
@@ -106,6 +107,17 @@ pub(super) fn run(
         scan.output.push_str(NOTE);
     }
     Ok(scan.output)
+}
+
+pub(super) fn header(project: &Directory, path: &str) -> io::Result<String> {
+    let root = project.pin_project()?;
+    let mut data = String::new();
+    let mut scan = Scan::new(Mode::Header(&mut data));
+    scan.visit(&root, "", Some(path), 0)?;
+    if scan.full() {
+        return Err(denied());
+    }
+    Ok(data)
 }
 
 pub(super) fn current(project: &Directory, path: &str) -> io::Result<Option<Vec<u8>>> {
@@ -294,6 +306,28 @@ impl<'a> Scan<'a> {
             && !include(Path::new(&path))
         {
             return Ok(());
+        }
+        if let Mode::Header(out) = &mut self.mode {
+            use std::io::{BufRead, BufReader};
+            let file = dir.file(name)?;
+            if file.metadata()?.len() > MAX_FILE as u64 {
+                return Err(denied());
+            }
+            let mut reader = BufReader::new(file.take(16 * 1024));
+            let mut line = String::new();
+            while reader.read_line(&mut line)? > 0 {
+                let marker = line.trim_end() == "---";
+                if out.is_empty() && !marker {
+                    return Err(denied());
+                }
+                let done = !out.is_empty() && marker;
+                out.push_str(&line);
+                if done && !super::staging::sensitive(out) {
+                    return Ok(());
+                }
+                line.clear();
+            }
+            return Err(denied());
         }
         let text = match dir.file(name).and_then(|file| self.text(file, MAX_FILE)) {
             Ok(text) => text,

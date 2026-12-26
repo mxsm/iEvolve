@@ -111,8 +111,21 @@ pub fn local_body(request: &ModelRequest) -> Result<Vec<u8>, ModelError> {
         stream: bool,
         max_output_tokens: u32,
     }
+    // Ollama accepts the developer role but drops it before tokenization.
+    // Translate only on the local wire. Keep the stored prefix and raw tool
+    // arguments byte-for-byte, including any role-like strings in the data.
+    let mut local = request.clone();
+    for item in &mut local.items {
+        let mut value: serde_json::Value =
+            serde_json::from_str(item.raw.get()).map_err(|_| ModelError::InvalidItem)?;
+        if value["type"] == "message" && value["role"] == "developer" {
+            value["role"] = "system".into();
+            item.raw =
+                serde_json::value::to_raw_value(&value).map_err(|_| ModelError::InvalidItem)?;
+        }
+    }
     serde_json::to_vec(&Body {
-        input: request.into(),
+        input: (&local).into(),
         store: false,
         stream: true,
         max_output_tokens: request.max_output_tokens,

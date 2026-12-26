@@ -14,6 +14,7 @@ pub(crate) const NAME: &str = "openai";
 
 #[derive(Clone)]
 pub struct CloudAccess {
+    pub(crate) bundled_skills: &'static [(&'static str, &'static str)],
     pub(crate) selection: Option<crate::Selection>,
     pub(crate) folder: Option<PathBuf>,
     pub(crate) lease: Option<Arc<crate::control::Lease>>,
@@ -38,6 +39,7 @@ impl CloudAccess {
             .ok_or(AccessError::Consent)?
             .join(".ievolve");
         Ok(Self {
+            bundled_skills: crate::skills::BUNDLED,
             selection: None,
             folder: None,
             lease: None,

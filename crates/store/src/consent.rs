@@ -189,6 +189,11 @@ impl ConsentStore {
     }
 
     /// Use a dedicated absolute state directory provided by the runtime.
+    /// Root for user-owned configuration, never a model-visible path.
+    pub fn config_root(&self) -> &Path {
+        &self.home
+    }
+
     pub fn new(home: PathBuf) -> Self {
         Self { home }
     }

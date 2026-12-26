@@ -24,6 +24,7 @@ pub use profiles::*;
 mod question;
 mod reads;
 mod recovery;
+mod skills;
 mod stream;
 mod switching;
 mod terminal;
