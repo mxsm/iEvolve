@@ -14,6 +14,7 @@ pub(crate) const NAME: &str = "openai";
 
 #[derive(Clone)]
 pub struct CloudAccess {
+    pub(crate) folder: Option<PathBuf>,
     pub(crate) lease: Option<Arc<crate::control::Lease>>,
     pub(crate) consent: Arc<ConsentStore>,
     pub(crate) credentials: Arc<dyn Credentials>,
@@ -36,6 +37,7 @@ impl CloudAccess {
             .ok_or(AccessError::Consent)?
             .join(".ievolve");
         Ok(Self {
+            folder: None,
             lease: None,
             consent: Arc::new(ConsentStore::new(home)),
             credentials: Arc::new(SystemCredentials),

@@ -12,6 +12,7 @@ pub enum Intent {
     None,
     Quit,
     Stop,
+    Compact,
     Scroll(isize),
     Send(String),
     Steer(String),
@@ -95,6 +96,9 @@ impl Editor {
 }
 
 fn command(text: &str) -> Intent {
+    if text == "/compact" {
+        return Intent::Compact;
+    }
     let mut fields = text.splitn(3, ' ');
     let name = fields.next();
     let Some(n) = fields
@@ -148,6 +152,14 @@ mod tests {
 
     #[test]
     fn only_an_idle_controller_can_undo_or_fork() {
+        assert_eq!(
+            press("/compact", Enter, false, false, false),
+            Intent::Compact
+        );
+        assert_eq!(
+            press("/compact", Enter, true, false, false),
+            Intent::Invalid
+        );
         assert_eq!(
             press("/undo 3", Enter, false, false, false),
             Intent::Undo(3)

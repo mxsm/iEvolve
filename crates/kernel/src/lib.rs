@@ -1,5 +1,6 @@
 //! Conversation loop for reads, edits, sandboxed commands and user interaction.
 
+pub mod context;
 mod control;
 mod tools;
 
@@ -250,6 +251,11 @@ pub async fn run_controlled(
             request
                 .items
                 .push(provider.encode(NewInput::User(text)).map_err(model_error)?);
+        }
+        if let Some(boundary) = &control.boundary
+            && let Some(summary) = boundary(provider, &mut request)?
+        {
+            emit(AgentEvent::Compacted { summary })?;
         }
         limits.turns -= 1;
         // Only the provider stream is safe to cancel. Let any mutation

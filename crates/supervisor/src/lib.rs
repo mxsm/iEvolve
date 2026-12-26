@@ -3,6 +3,7 @@
 mod checkpoints;
 mod checks;
 mod recovery;
+mod segments;
 
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, verdict};
 pub use recovery::FileState;
@@ -25,6 +26,10 @@ enum Record {
     Event {
         sequence: u64,
         event: AgentEvent,
+    },
+    Segment {
+        request: ModelRequest,
+        summary: String,
     },
     Sent {
         request: ModelRequest,
@@ -116,6 +121,7 @@ pub struct Session {
 #[derive(Default)]
 struct History {
     last_event: u64,
+    progress: segments::Progress,
     request: Option<ModelRequest>,
     awaiting_reply: bool,
     call_ids: HashSet<String>,
@@ -193,6 +199,13 @@ impl History {
         }
         match record {
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
+            Record::Segment { request, summary }
+                if summary.trim().is_empty() || !Self::paired(&request.items)? =>
+            {
+                Err(RunError {
+                    code: "invalid_segment".into(),
+                })
+            }
             Record::CheckRecorded { result } if !self.checks.required.contains(&result.check) => {
                 Err(failed())
             }
@@ -274,10 +287,20 @@ impl History {
             Record::Forked(seed) => self.inherit(*seed),
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
+                self.progress.observe(&event);
                 return Ok(Some(Observation::Event(sequence, event)));
             }
-            Record::ChecksUpdated { .. } => self.checks = next_checks.ok_or_else(failed)?,
-            Record::CheckRecorded { .. } => {}
+            Record::Segment { request, .. } => {
+                self.request = Some(request);
+                self.awaiting_reply = false;
+                self.progress.last_input = 0;
+                self.progress.last_items = 0;
+            }
+            Record::ChecksUpdated { remove, .. } => {
+                self.checks = next_checks.ok_or_else(failed)?;
+                self.remove_check_tasks(&remove);
+            }
+            Record::CheckRecorded { result } => self.progress.check(&result),
             Record::Refused { effects } => self.refusals.extend(effects),
             Record::Checkpoint { snapshot } => self.checkpoint(snapshot),
             Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),
@@ -291,6 +314,7 @@ impl History {
             Record::PlanApproved { .. } => self.plan = Plan::Inactive,
             Record::Sent { request, body } => {
                 self.unreported.clear();
+                self.progress.last_items = request.items.len();
                 self.request = Some(request);
                 self.awaiting_reply = true;
                 return Ok(Some(Observation::Body(body)));
@@ -333,6 +357,10 @@ impl History {
         if !self.awaiting_reply {
             return Err(failed());
         }
+        Self::paired(items)
+    }
+
+    fn paired(items: &[Item]) -> Result<bool, RunError> {
         let mut pending = HashSet::new();
         for item in items {
             match item.kind().map_err(|_| failed())? {

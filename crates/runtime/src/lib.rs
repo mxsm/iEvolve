@@ -3,6 +3,7 @@ mod access;
 pub use access::*;
 mod capture;
 mod changes;
+mod context;
 mod control;
 mod fork;
 pub use changes::Writes;

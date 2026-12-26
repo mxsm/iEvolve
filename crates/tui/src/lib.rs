@@ -149,6 +149,14 @@ impl App {
                     .map_err(|e| e.code)?;
                 self.chat.apply(AgentEvent::Rewound { message: n });
             }
+            Intent::Compact => {
+                let id = self.options.id.as_deref().ok_or("session_missing")?;
+                let summary = self
+                    .client
+                    .compact(&self.options.project, id, self.options.mode)
+                    .map_err(|e| e.code)?;
+                self.chat.apply(AgentEvent::Compacted { summary });
+            }
             Intent::Fork(n, destination) => {
                 let id = self.options.id.as_deref().ok_or("session_missing")?;
                 let project = &self.options.project;
@@ -170,7 +178,7 @@ impl App {
             }
             Intent::Invalid => self
                 .chat
-                .push("Use /undo N or /fork N [new-directory] when idle.".into()),
+                .push("Use /compact, /undo N or /fork N [new-directory] when idle.".into()),
         }
         self.scroll = 0;
         Ok(())

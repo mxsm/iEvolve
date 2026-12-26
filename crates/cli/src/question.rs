@@ -264,8 +264,20 @@ fn parse<'a>(
     ))
 }
 
-pub(super) fn tui(args: &[OsString]) -> Result<(), Box<dyn Error>> {
-    let project = env::current_dir()?.canonicalize()?;
+fn project_client(
+    root: Option<&Path>,
+) -> Result<(std::path::PathBuf, CloudAccess), Box<dyn Error>> {
+    let current = env::current_dir()?.canonicalize()?;
+    let root = root.unwrap_or(&current).canonicalize()?;
+    let relative = current
+        .strip_prefix(&root)
+        .map_err(|_| "invalid_project_folder")?;
+    let client = CloudAccess::system()?.in_folder(relative.to_owned());
+    Ok((root, client))
+}
+
+pub(super) fn tui(root: Option<&Path>, args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    let (project, client) = project_client(root)?;
     let mut options = ievolve_tui::Options {
         project,
         id: None,
@@ -304,7 +316,7 @@ pub(super) fn tui(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             _ => return Err(super::USAGE.into()),
         }
     }
-    ievolve_tui::open(CloudAccess::system()?, options)
+    ievolve_tui::open(client, options)
 }
 
 fn parse_mode(value: &OsStr) -> Result<PermissionMode, Box<dyn Error>> {
@@ -331,15 +343,16 @@ fn validate_record(output: &Path, project: &Path) -> Result<(), Box<dyn Error>> 
 }
 
 pub(super) async fn run(
+    root: Option<&Path>,
     id: Option<SessionId<'_>>,
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
     let (goal, options) = parse(id.map(|id| id.0), args)?;
-    let project = env::current_dir()?.canonicalize()?;
+    let (project, client) = project_client(root)?;
     if let Some(output) = options.record {
         validate_record(output, &project)?;
     }
-    let result = CloudAccess::system()?
+    let result = client
         .act(&project, Action::Run { goal, options }, |update| {
             write_update(io::stdout().lock(), &update, Output::Event)
         })

@@ -2,12 +2,14 @@
 mod discussion;
 mod editing;
 mod files;
+mod instructions;
 mod scan;
 mod staging;
 mod terminal;
 
 pub use discussion::{Discussion, discussion};
 pub use editing::{Change, Editor, editing};
+pub use instructions::instructions;
 pub use staging::{Project, sensitive_snapshot_file};
 pub use terminal::{Terminal, TerminalAction, terminal, writable_terminal};
 

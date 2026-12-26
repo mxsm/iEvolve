@@ -10,6 +10,7 @@ use std::{
 };
 
 const USAGE: &str = "Usage: ievolve
+       ievolve --project <ancestor> run|resume|tui ...
        ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>]
        ievolve --version
        ievolve auth openai --from-file <path>
@@ -31,7 +32,7 @@ fn confirm(project: &str) -> Result<(), Box<dyn Error>> {
     eprintln!(
         "Project {project}
 OpenAI (api.openai.com) will receive the conversation, files the model reads,
-command output and AGENTS.md.
+command output and instructions from AGENTS.md or CLAUDE.md.
 Unread files and recognized keys are excluded. Files ignored by .gitignore
 require separate permission. Key detection cannot recognize every secret.
 By default, OpenAI does not use API data for training. Abuse monitoring logs
@@ -53,9 +54,21 @@ Withdraw permission with 'ievolve egress revoke openai'."
 
 async fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    match args.as_slice() {
-        [] => question::tui(&[])?,
-        [cmd, rest @ ..] if cmd == "tui" => question::tui(rest)?,
+    let (root, args) = match args.as_slice() {
+        [flag, path, rest @ ..] if flag == "--project" => {
+            if !rest
+                .first()
+                .is_some_and(|s| s == "run" || s == "resume" || s == "tui")
+            {
+                return Err(USAGE.into());
+            }
+            (Some(Path::new(path)), rest)
+        }
+        args => (None, args),
+    };
+    match args {
+        [] => question::tui(root, &[])?,
+        [cmd, rest @ ..] if cmd == "tui" => question::tui(root, rest)?,
         [cmd, check] if cmd == "sandbox" && check == "check" => {
             ievolve_runtime::self_check()?;
             println!(
@@ -63,10 +76,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
             );
         }
         [cmd, json, rest @ ..] if cmd == "run" && json == "--json" => {
-            question::run(None, rest).await?
+            question::run(root, None, rest).await?
         }
         [cmd, json, id, rest @ ..] if cmd == "resume" && json == "--json" => {
-            question::run(Some(question::SessionId::parse(id)?), rest).await?
+            question::run(root, Some(question::SessionId::parse(id)?), rest).await?
         }
         [cmd, json, id] if cmd == "watch" && json == "--json" => {
             question::watch(question::SessionId::parse(id)?)?

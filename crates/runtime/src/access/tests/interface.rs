@@ -56,26 +56,7 @@ async fn replay_cart(name: &str, goal: &str, mode: PermissionMode, expected: &st
     let writer = temporary(temp.path(), &server, vault.clone());
     let reader = temporary(temp.path(), &server, vault);
     writer.set(&root, true)?;
-    for turn in &recording.turns {
-        let items = turn
-            .events
-            .iter()
-            .filter_map(|e| match e {
-                ievolve_core::ModelEvent::Item(i) => Some(i.raw.get()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let body = format!(
-            r#"{{"type":"response.completed","response":{{"output":[{items}],"usage":{{"input_tokens":1200,"output_tokens":40}}}}}}"#
-        );
-        Mock::given(method("POST"))
-            .and(path("/v1/responses"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(format!("data: {body}\n\n")))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-    }
+    replay_responses(&server, &recording).await;
     let mut updates = Vec::new();
     let mut action = question(None, goal);
     if let Action::Run { options, .. } = &mut action
@@ -218,4 +199,27 @@ async fn json_lines_and_a_reconnecting_client_share_the_durable_stream() -> Resu
         client.into_iter().map(|u| u.event).collect::<Vec<_>>()
     );
     Ok(())
+}
+
+pub(super) async fn replay_responses(server: &MockServer, recording: &ievolve_model::Recording) {
+    for turn in &recording.turns {
+        let items = turn
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                ievolve_core::ModelEvent::Item(i) => Some(i.raw.get()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = format!(
+            r#"{{"type":"response.completed","response":{{"output":[{items}],"usage":{{"input_tokens":1200,"output_tokens":40}}}}}}"#
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!("data: {body}\n\n")))
+            .up_to_n_times(1)
+            .mount(server)
+            .await;
+    }
 }
