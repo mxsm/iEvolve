@@ -10,6 +10,13 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// Show what the user is about to allow and require a typed yes.
 pub(super) fn confirm(notice: &str, scope: &str) -> Result {
+    if ask(notice, scope)? {
+        Ok(())
+    } else {
+        Err("Permission unchanged.".into())
+    }
+}
+fn ask(notice: &str, scope: &str) -> Result<bool> {
     eprintln!("{notice}");
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("An interactive terminal is required to grant permission.".into());
@@ -18,10 +25,7 @@ pub(super) fn confirm(notice: &str, scope: &str) -> Result {
     io::stderr().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
-    if answer.trim_end_matches(['\r', '\n']) != "yes" {
-        return Err("Permission unchanged.".into());
-    }
-    Ok(())
+    Ok(answer.trim_end_matches(['\r', '\n']) == "yes")
 }
 
 fn selected(names: &[&str]) -> Result<Settings> {
@@ -118,6 +122,18 @@ pub(super) fn run(args: &[OsString]) -> Result {
             println!("Egress permissions saved for {label}.");
         }
         _ => return Err(super::USAGE.into()),
+    }
+    if matches!(args.as_slice(), ["allow", "openai"] | ["selected", ..]) {
+        let pending = access.older_memories(&project)?;
+        if pending > 0 {
+            let yes = ask(
+                &format!(
+                    "Also allow {pending} existing memory entries to be sent to OpenAI? Declining keeps them local. Entries marked local-only stay local."
+                ),
+                "older memory",
+            )?;
+            access.decide_older(&project, yes)?;
+        }
     }
     Ok(())
 }

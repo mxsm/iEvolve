@@ -1,5 +1,6 @@
 use super::*;
 mod evidence;
+mod memory;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};
 use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL};
 use secrecy::{ExposeSecret, SecretString};

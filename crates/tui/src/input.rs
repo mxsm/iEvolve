@@ -10,6 +10,7 @@ pub struct Editor {
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    Memory(String),
     Outside(Box<Intent>),
     None,
     Quit,
@@ -107,6 +108,12 @@ impl Editor {
 }
 
 fn command(text: &str) -> Intent {
+    if matches!(
+        text.split_whitespace().next(),
+        Some("/remember" | "/memory")
+    ) {
+        return Intent::Memory(text.into());
+    }
     if text == "/compact" {
         return Intent::Compact;
     }
@@ -172,6 +179,35 @@ mod tests {
         input.key(KeyEvent::from(key), running, prompt, watch)
     }
 
+    #[test]
+    fn memory_commands_are_idle_controller_actions_only() {
+        for line in [
+            "/remember Keep v1",
+            "/memory",
+            "/memory delete 5",
+            "/memory confirm 3",
+        ] {
+            assert_eq!(
+                press(line, Enter, false, false, false),
+                Intent::Memory(line.into())
+            );
+            assert_eq!(press(line, Enter, true, false, false), Intent::Invalid);
+            assert_eq!(press(line, Enter, false, false, true), Intent::None);
+            let mut editor = Editor {
+                pasted: true,
+                text: line.into(),
+                cursor: line.len(),
+            };
+            assert_eq!(
+                editor.key(KeyEvent::from(Enter), false, false, false),
+                Intent::Invalid
+            );
+        }
+        assert_eq!(
+            press("/memoryx", Enter, false, false, false),
+            Intent::Invalid
+        );
+    }
     #[test]
     fn enter_interrupts_at_a_boundary_tab_waits_for_completion_and_escape_stops() {
         assert_eq!(

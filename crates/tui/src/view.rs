@@ -225,6 +225,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         ("ready", _) => vec![
             ("Enter", "send"),
             ("/model", ""),
+            ("/memory", ""),
             ("/undo N", ""),
             ("/fork N", ""),
             ("/compact", ""),

@@ -2,6 +2,7 @@ use ievolve_runtime::CloudAccess;
 mod egress;
 mod evidence;
 mod interactive;
+mod memory;
 mod question;
 mod toolchains;
 use std::{env, error::Error, path::Path, process::ExitCode};
@@ -12,6 +13,8 @@ const USAGE: &str = "Usage: ievolve
        ievolve --version
        ievolve auth openai --from-file <path>
        ievolve evidence status|on|off|export|search <query>
+       ievolve remember <entry>
+       ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|correct|delete] ...
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve egress local|unrestricted|status|log
@@ -75,6 +78,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "OpenAI key saved in the system credential store. Delete the original file when ready."
             );
         }
+        [cmd, ..] if cmd == "remember" || cmd == "memory" => memory::run(args)?,
         [cmd, rest @ ..] if cmd == "evidence" => evidence::run(rest)?,
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
         _ => return Err(USAGE.into()),
