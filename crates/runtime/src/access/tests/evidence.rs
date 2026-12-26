@@ -1,0 +1,155 @@
+use super::*;
+use crate::{
+    User,
+    evidence::{Collector, Kind},
+};
+use ievolve_core::{AgentEvent, Check, CheckResult, RunError, Verdict};
+
+struct Person(bool);
+impl User for Person {
+    fn interactive(&self) -> bool {
+        true
+    }
+    fn pasted(&self) -> bool {
+        self.0
+    }
+    fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        Ok(Some("no private fixture".into()))
+    }
+}
+
+#[tokio::test]
+async fn collect_only_human_words_and_trusted_results_with_provenance() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let (_, id) = access.claim(&root, None)?;
+    let mut c = Collector {
+        access: &access,
+        project: &root,
+        session: id,
+        key: FAKE.into(),
+        user: Some(&Person(true)),
+        sequence: 7.into(),
+    };
+    c.input("before", Kind::Goal)?;
+    access.set_collection(&root, true)?;
+    c.input("short paste", Kind::Goal)?;
+    c.user = Some(&Person(false));
+    c.input("line 1\nline 2", Kind::Requirement)?;
+    c.input(&"a".repeat(2000), Kind::Goal)?;
+    c.input(&format!("Correction: keep {FAKE}"), Kind::Requirement)?;
+    let event = AgentEvent::ApprovalRequested {
+        request: "remove temp".into(),
+        effects: vec![],
+    };
+    assert_ne!(c.answer(&event)?.as_deref(), Some("yes"));
+    let mut check = CheckResult {
+        check: Check {
+            requirement: "tests".into(),
+            command: "cargo test".into(),
+        },
+        started_ms: 1,
+        duration_ms: 2,
+        verdict: Verdict::Failed,
+        output: "wrong sum".into(),
+    };
+    let mut failed = vec![];
+    c.check(&check, &mut failed)?;
+    check.verdict = Verdict::Passed;
+    check.output = "4 passed".into();
+    c.check(&check, &mut failed)?;
+    access.set_collection(&root, false)?;
+    c.input("after", Kind::Goal)?;
+    let all = access.evidence(&root, None)?;
+    assert_eq!(
+        all.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        [
+            Kind::Paste,
+            Kind::Paste,
+            Kind::Paste,
+            Kind::Correction,
+            Kind::Refusal,
+            Kind::Check,
+            Kind::Repair
+        ]
+    );
+    assert!(
+        all.iter()
+            .all(|e| e.sequence == 7 && !e.text.contains(FAKE))
+    );
+    assert!(all[3].important && all[6].important);
+    assert!(all[4].text.contains("private fixture") && all[4].text.contains("remove temp"));
+    assert!(all[6].text.contains("wrong sum") && all[6].text.contains("4 passed"));
+    Ok(())
+}
+#[tokio::test]
+async fn replay_opt_in_and_verify_collection_does_not_change_the_request() -> Result {
+    use ievolve_model::{Recording, openai::response_body};
+    let recording = Recording::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/evidence.json"),
+    )?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("cart");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    access.set(&root, true)?;
+    struct Accept;
+    impl User for Accept {
+        fn interactive(&self) -> bool {
+            true
+        }
+        fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+            assert!(
+                matches!(event,AgentEvent::ApprovalRequested{request,effects} if request==crate::EVIDENCE_NOTICE && effects.is_empty())
+            );
+            Ok(Some("yes".into()))
+        }
+    }
+    super::interface::replay_responses(&server, &recording).await;
+    let goal = "Reply only with the identifier totalCents. Do not use tools.";
+    let options = crate::SessionOptions {
+        id: None,
+        mode: crate::PermissionMode::ReadOnly,
+        writes: crate::Writes::Disabled,
+        limits: crate::DEFAULT_LIMITS,
+        record: None,
+        checks: vec![],
+        remove_checks: vec![],
+        plan: false,
+        approve_plan: false,
+        user: Some(&Accept),
+    };
+    let mut output = String::new();
+    access
+        .run(&root, goal, options, |event| {
+            if let AgentEvent::Text(text) = event {
+                output.push_str(&text)
+            }
+            Ok(())
+        })
+        .await?;
+    assert_eq!(output, "totalCents");
+    let requests = server.received_requests().await.ok_or("no requests")?;
+    assert_eq!(requests.len(), recording.turns.len());
+    for (request, turn) in requests.iter().zip(&recording.turns) {
+        assert!(request.body == response_body(&turn.request)?);
+    }
+    let fresh = temporary(temp.path(), &server, vault);
+    assert!(fresh.collecting(&root)?);
+    assert_eq!(fresh.evidence(&root, Some("Cents"))?[0].text, goal);
+    fresh.set_collection(&root, false)?;
+    assert!(!access.collecting(&root)?);
+    let other = temp.path().join("other");
+    fs::create_dir(&other)?;
+    assert!(fresh.evidence(&other, None)?.is_empty());
+    Ok(())
+}

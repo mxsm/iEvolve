@@ -23,11 +23,18 @@ pub struct Worker {
 }
 
 struct Dialog {
+    pasted: bool,
     tx: Sender<Notice>,
     control: Control,
 }
 
 impl User for Dialog {
+    fn interactive(&self) -> bool {
+        true
+    }
+    fn pasted(&self) -> bool {
+        self.pasted
+    }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         let approval = match event {
             AgentEvent::Question { .. } => false,
@@ -41,7 +48,9 @@ impl User for Dialog {
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(_) if self.control.cancelled() => break,
-                Ok(s) if approval && s != "yes" => return Ok(Some("no".into())),
+                Ok(s) if approval && s != "yes" && !s.starts_with("no ") => {
+                    return Ok(Some("no".into()));
+                }
                 Ok(s) => return Ok(Some(s)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -58,6 +67,7 @@ fn disconnected() -> RunError {
 }
 
 pub struct Run {
+    pub pasted: bool,
     pub client: CloudAccess,
     pub project: PathBuf,
     pub id: String,
@@ -72,6 +82,7 @@ impl Worker {
         let (tx, rx) = mpsc::channel();
         let control = Control::default();
         let dialog = Dialog {
+            pasted: false,
             tx: tx.clone(),
             control: control.clone(),
         };
@@ -86,7 +97,8 @@ impl Worker {
         }
     }
     pub fn start(run: Run) -> Self {
-        Self::spawn(move |dialog| {
+        Self::spawn(move |mut dialog| {
+            dialog.pasted = run.pasted;
             use ievolve_runtime::{Action, SessionOptions, Writes};
             let writes = if run.mode == PermissionMode::ReadOnly {
                 Writes::Disabled
@@ -177,6 +189,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let control = Control::default();
             let dialog = Dialog {
+                pasted: false,
                 tx,
                 control: control.clone(),
             };

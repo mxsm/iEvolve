@@ -3,12 +3,14 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub struct Editor {
+    pub pasted: bool,
     pub text: String,
     pub cursor: usize,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    Outside(Box<Intent>),
     None,
     Quit,
     Stop,
@@ -43,7 +45,7 @@ impl Editor {
                 if key.kind != KeyEventKind::Press {
                     return Intent::None;
                 }
-                let text = std::mem::take(self).text;
+                let Editor { text, pasted, .. } = std::mem::take(self);
                 if prompt {
                     return Intent::Answer(text);
                 }
@@ -52,19 +54,26 @@ impl Editor {
                     return Intent::None;
                 }
                 if trimmed.starts_with('/') {
+                    if pasted {
+                        return Intent::Invalid;
+                    }
                     return if running || key.code == Tab {
                         Intent::Invalid
                     } else {
                         command(trimmed)
                     };
                 }
-                if !running {
-                    return Intent::Send(text);
-                }
-                return if key.code == Tab {
+                let intent = if !running {
+                    Intent::Send(text)
+                } else if key.code == Tab {
                     Intent::Queue(text)
                 } else {
                     Intent::Steer(text)
+                };
+                return if pasted {
+                    Intent::Outside(Box::new(intent))
+                } else {
+                    intent
                 };
             }
             Char(c)
@@ -123,6 +132,27 @@ fn command(text: &str) -> Intent {
         (Some("/undo"), None) => Intent::Undo(n),
         (Some("/fork"), path) => Intent::Fork(n, path.map(PathBuf::from)),
         _ => Intent::Invalid,
+    }
+}
+
+#[test]
+fn paste_provenance_survives_edits_and_queueing() {
+    use KeyCode::*;
+    for (running, key, intent) in [
+        (false, Enter, Intent::Send("a".into())),
+        (true, Tab, Intent::Queue("a".into())),
+        (true, Enter, Intent::Steer("a".into())),
+    ] {
+        let mut input = Editor {
+            pasted: true,
+            ..Default::default()
+        };
+        input.key(KeyEvent::from(Char('a')), running, false, false);
+        assert_eq!(
+            input.key(KeyEvent::from(key), running, false, false),
+            Intent::Outside(Box::new(intent))
+        );
+        assert!(!input.pasted);
     }
 }
 

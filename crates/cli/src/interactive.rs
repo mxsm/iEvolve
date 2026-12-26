@@ -13,6 +13,9 @@ pub(super) fn user() -> Option<&'static dyn User> {
 }
 
 impl User for Terminal {
+    fn interactive(&self) -> bool {
+        user().is_some()
+    }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         if user().is_none() {
             return Ok(None);
@@ -33,7 +36,10 @@ fn prompt(
         AgentEvent::ApprovalRequested { request, effects } => {
             writeln!(out, "Request  {request:?}")?;
             writeln!(out, "Effects  {effects:?}")?;
-            write!(out, "Approve this request? Type yes to approve [no] ")?;
+            write!(
+                out,
+                "Approve this request? Type yes to approve or no with an optional reason [no] "
+            )?;
             true
         }
         AgentEvent::Question { question, options } => {
@@ -54,7 +60,7 @@ fn prompt(
     if let Some(body) = line.strip_suffix('\n') {
         line.truncate(body.strip_suffix('\r').unwrap_or(body).len());
     }
-    if approval && line != "yes" {
+    if approval && line != "yes" && !line.starts_with("no ") {
         return Ok(Some("no".into()));
     }
     Ok(Some(line))
