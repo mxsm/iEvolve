@@ -26,6 +26,7 @@ use tokio_native_tls::{TlsConnector, native_tls};
 use tower_service::Service;
 
 type Reply = (u16, Vec<u8>);
+pub mod model;
 const LIMIT: usize = 1024 * 1024;
 const FAILED: Reply = (502, Vec::new());
 const DENIED: Reply = (403, Vec::new());
@@ -205,12 +206,18 @@ fn connect_request<C>(
 }
 
 async fn download(target: Uri) -> Option<Reply> {
+    Some(get(verified_stream(&target).await?, &target).await)
+}
+
+async fn verified_stream(
+    target: &Uri,
+) -> Option<impl AsyncRead + AsyncWrite + Unpin + Send + 'static> {
     let name = target.host()?;
     // Absolute DNS query, without a machine-specific search suffix.
     let absolute = format!("{name}.");
     let address = pin(lookup_host((absolute.as_str(), 443)).await.ok()?)?;
     let tls = TlsConnector::from(native_tls::TlsConnector::new().ok()?);
-    let route = Matcher::from_system().intercept(&target);
+    let route = Matcher::from_system().intercept(target);
     let stream = if let Some(proxy) = route {
         let mut http = HttpConnector::new();
         http.enforce_http(false);
@@ -220,8 +227,7 @@ async fn download(target: Uri) -> Option<Reply> {
     } else {
         MaybeHttpsStream::Http(TokioIo::new(TcpStream::connect(address).await.ok()?))
     };
-    let verified = tls.connect(name, TokioIo::new(stream)).await.ok()?;
-    Some(get(verified, &target).await)
+    tls.connect(name, TokioIo::new(stream)).await.ok()
 }
 
 async fn get<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(stream: T, target: &Uri) -> Reply {

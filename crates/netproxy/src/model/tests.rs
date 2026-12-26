@@ -1,0 +1,80 @@
+use super::*;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+const CHAT: &[u8] =
+    br#"{"model":"qwen3:1.7b","messages":[{"role":"user","content":"test"}],"stream":true}"#;
+#[test]
+fn reject_alternate_models_uploads_and_invalid_routes_before_egress() {
+    for body in [
+        "",
+        "{}",
+        r#"{"model":"other:cloud","messages":[{}],"stream":true}"#,
+        r#"{"model":"qwen3:1.7b","messages":[{"session_log":true}],"stream":true}"#,
+        r#"{"model":"qwen3:1.7b","messages":[{}],"stream":true,"feedback":{}}"#,
+        r#"{"model":"qwen3:1.7b","messages":[{"image_url":"https://example.com"}],"stream":true}"#,
+    ] {
+        let mut audited = None;
+        assert_eq!(
+            Model::Ollama.send(
+                body.as_bytes(),
+                Duration::from_secs(1),
+                |h| {
+                    audited = Some(h);
+                    true
+                },
+                || false
+            ),
+            DENIED
+        );
+        assert_eq!(audited, Some(""));
+    }
+    let mut seen = None;
+    assert_eq!(
+        Model::Ollama.send(
+            CHAT,
+            Duration::from_secs(1),
+            |h| {
+                seen = Some(h);
+                false
+            },
+            || false
+        ),
+        DENIED
+    );
+    assert_eq!(seen, Some("127.0.0.1"));
+}
+#[tokio::test]
+async fn only_the_host_can_sign_and_redirects_are_never_followed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let key = SecretString::from("test-only");
+    for (route, signed) in [
+        (Model::Ollama, false),
+        (
+            Model::DeepSeek {
+                model: "qwen3:1.7b",
+                key: &key,
+            },
+            true,
+        ),
+    ] {
+        let (client, mut server) = tokio::io::duplex(4096);
+        let validate = async {
+            let mut buf = vec![0; 4096];
+            let n = server.read(&mut buf).await?;
+            let msg = std::str::from_utf8(&buf[..n])?;
+            assert!(msg.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
+            assert_eq!(msg.contains("authorization: Bearer test-only\r\n"), signed);
+            assert_eq!(msg.contains("test-only"), signed);
+            assert!(msg.contains(if signed {
+                "host: api.deepseek.com\r\n"
+            } else {
+                "host: 127.0.0.1:11434\r\n"
+            }));
+            server.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://example.com\r\nContent-Length: 0\r\n\r\n").await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (result, reply) = tokio::join!(validate, route.post(client, CHAT.to_vec()));
+        result?;
+        assert_eq!(reply, FAILED);
+    }
+    Ok(())
+}

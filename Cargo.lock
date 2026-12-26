@@ -2239,6 +2239,8 @@ dependencies = [
  "hyper",
  "hyper-tls",
  "hyper-util",
+ "secrecy",
+ "serde_json",
  "tokio",
  "tokio-native-tls",
  "tower-service",
@@ -2288,6 +2290,7 @@ dependencies = [
 name = "ievolve-sandbox"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "ievolve-process",
  "rustix",
  "serde_json",

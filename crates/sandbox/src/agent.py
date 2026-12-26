@@ -1,17 +1,23 @@
 """A trusted, framed agent bridge. No host path is writable from the namespace."""
 
 AGENT_START = """import json, os, socket, sys
+args, env, proxy = json.loads(sys.argv[1])
 root = os.open('/workspace', os.O_DIRECTORY | os.O_NOFOLLOW)
 with socket.socket(fileno=os.dup(0)) as link:
-    socket.send_fds(link, [b'A'], [root])
+    if proxy:
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 8080))
+            server.listen(4)
+            socket.send_fds(link, [b'A'], [root, server.fileno()])
+    else:
+        socket.send_fds(link, [b'A'], [root])
 os.close(root)
-args, env = json.loads(sys.argv[1])
 os.environ.update(env)
 os.execvpe(args[0], args, os.environ)
 """
 
 
-def relay(child, channel, limit):
+def relay(child, channel, limit, proxy):
     deadline = time.monotonic() + limit / 1000
     incoming, outgoing, lines = bytearray(), bytearray(), bytearray()
     total = 0
@@ -28,7 +34,11 @@ def relay(child, channel, limit):
         if outgoing:
             poll.register(channel, select.POLLOUT)
         poll.register(child.stdout, select.POLLIN)
+        if proxy and not closing:
+            proxy.register(poll)
         ready = dict(poll.poll(25))
+        if proxy and not closing:
+            proxy.step(ready)
         if 0 in ready:
             block = os.read(0, 65536)
             if not block:
@@ -43,10 +53,13 @@ def relay(child, channel, limit):
                     deadline = min(deadline, time.monotonic() + 3)
                     closing = True
                     break
+                if proxy and frame[:1] == b'R':
+                    proxy.reply(frame[1:])
+                    continue
                 if frame[:1] != b'A':
                     return 125
                 outgoing.extend(frame[1:] + b'\n')
-            if len(incoming) + len(outgoing) > 262144:
+            if len(incoming) > 1500000 or len(outgoing) > 262144:
                 return 125
         if outgoing and channel.fileno() in ready:
             try:
@@ -56,7 +69,8 @@ def relay(child, channel, limit):
             except ConnectionError:
                 outgoing.clear()
         if closing and not outgoing and channel.fileno() >= 0:
-            channel.shutdown(socket.SHUT_WR)
+            with contextlib.suppress(OSError):
+                channel.shutdown(socket.SHUT_WR)
             channel.close()
         if child.stdout.fileno() in ready:
             block = os.read(child.stdout.fileno(), 65536)
@@ -89,12 +103,18 @@ def agent(argv, handles, command, files, limit):
         try:
             bootstrap.close()
             channel.settimeout(8)
-            tag, fds, flags, _ = socket.recv_fds(channel, 1, 1)
+            count = 2 if json.loads(command)[2] else 1
+            tag, fds, flags, _ = socket.recv_fds(channel, 1, count)
             for fd in fds:
                 stack.callback(os.close, fd)
-            if tag != b'A' or len(fds) != 1 or flags & socket.MSG_CTRUNC:
+            if tag != b'A' or len(fds) != count or flags & socket.MSG_CTRUNC:
                 raise RuntimeError()
-            code = relay(child, channel, limit)
+            proxy = None
+            if count == 2:
+                listener = stack.enter_context(socket.socket(fileno=os.dup(fds[1])))
+                proxy = AgentProxy(listener)
+                stack.callback(proxy.close)
+            code = relay(child, channel, limit, proxy)
         finally:
             if child.poll() is None:
                 child.kill()

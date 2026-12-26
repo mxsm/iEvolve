@@ -69,3 +69,33 @@ fn controller_runs_one_turn_and_collects_on_cancellation() -> io::Result<()> {
     }
     Ok(())
 }
+#[test]
+fn every_model_attempt_rechecks_scope_and_logs_before_sending()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_store::consent::{ConsentStore, Level, Settings};
+    let temp = tempfile::tempdir()?;
+    let store = ConsentStore::new(temp.path().join("config"));
+    let project = temp.path().join("project");
+    std::fs::create_dir(&project)?;
+    let host = "api.deepseek.com";
+    let allowed = |target| authorize(&store, &project, target, true);
+    assert!(!allowed(host));
+    let grant = Settings {
+        level: Level::Selected,
+        domains: [host.to_owned()].into(),
+        ..Default::default()
+    };
+    store.configure(&project, &grant)?;
+    assert!(allowed(host));
+    assert!(!allowed("other.example.com"));
+    store.configure(&project, &Settings::default())?;
+    assert!(!allowed(host));
+    assert!(allowed("127.0.0.1"));
+    assert!(!allowed(""));
+    assert!(!authorize(&store, &project, "127.0.0.1", false));
+    let log = store.connections(&project)?;
+    assert_eq!(log.len(), 7);
+    assert_eq!(log.iter().filter(|e| e.outcome == "attempt").count(), 2);
+    assert!(log.iter().all(|e| e.kind == "agent" && e.address.is_none()));
+    Ok(())
+}

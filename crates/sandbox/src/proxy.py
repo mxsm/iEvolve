@@ -78,13 +78,19 @@ class Proxy:
                 if not self.response:
                     self.close()
                 return
-            block = self.client.recv(16385 - len(self.data))
+            block = self.client.recv(self.read_size())
         except BlockingIOError:
             return
         except ConnectionError:
             if self.response:
                 return self.close()
             block = b""
+        self.consume(block)
+
+    def read_size(self):
+        return 16385 - len(self.data)
+
+    def consume(self, block):
         self.data.extend(block)
         if not block or len(self.data) > 16384 or b"\r\n\r\n" in self.data:
             self.submit(get_target(self.data))
