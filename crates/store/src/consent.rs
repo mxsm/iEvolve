@@ -37,6 +37,32 @@ impl From<io::Error> for ConsentError {
 }
 
 impl ConsentStore {
+    /// Preflight a new copy after validating the source project's state root.
+    /// A removed directory may still have live consent bound to its old path.
+    pub fn unused_project(&self, destination: &Path) -> Result<bool, ConsentError> {
+        let parent = destination
+            .parent()
+            .ok_or(ConsentError::UnsafePath)?
+            .canonicalize()?;
+        if parent.starts_with(self.home.canonicalize()?) {
+            return Ok(false);
+        }
+        let target = parent.join(destination.file_name().ok_or(ConsentError::UnsafePath)?);
+        let id = project_id(&target);
+        for path in [
+            target,
+            self.home.join("consent").join(format!("{id}.json")),
+            self.home.join("projects").join(&id),
+        ] {
+            match fs::symlink_metadata(path) {
+                Ok(_) => return Ok(false),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(true)
+    }
+
     /// Reuse the same canonical project identity and trusted ancestors as consent.
     /// Reading a session never creates a state directory or grants network access.
     pub fn state_root(&self, project: &Path, create: bool) -> Result<PathBuf, ConsentError> {
@@ -213,6 +239,33 @@ mod tests {
         let first = entries.next().ok_or("no record")??;
         assert!(entries.next().is_none());
         Ok(first.path())
+    }
+
+    #[test]
+    fn a_new_copy_cannot_silently_reuse_consent_or_a_previous_state_directory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().join("state");
+        let store = ConsentStore::new(home.clone());
+        let source = temp.path().join("source");
+        fs::create_dir(&source)?;
+        store.state_root(&source, true)?;
+        let destination = temp.path().join("copy");
+        assert!(store.unused_project(&destination)?);
+        assert!(!destination.exists());
+        assert!(!store.unused_project(&home.join("copy"))?);
+        fs::create_dir(&destination)?;
+        assert!(!store.unused_project(&destination)?);
+        store.set(&destination, true)?;
+        fs::remove_dir(&destination)?;
+        assert!(!store.unused_project(&destination)?);
+        fs::create_dir(&destination)?;
+        assert!(store.allowed(&destination)?);
+        let old = temp.path().join("old");
+        fs::create_dir(&old)?;
+        store.state_root(&old, true)?;
+        fs::remove_dir(&old)?;
+        assert!(!store.unused_project(&old)?);
+        Ok(())
     }
 
     #[test]

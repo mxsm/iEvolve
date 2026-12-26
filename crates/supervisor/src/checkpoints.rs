@@ -1,6 +1,23 @@
-use ievolve_core::{ModelRequest, RunError};
+use std::{collections::HashSet, path::Path};
 
-use crate::{History, Plan, Record, Session, failed};
+use ievolve_core::{Effect, ModelRequest, RunError, ToolCall};
+use ievolve_store::credentials::Credentials;
+use serde::{Deserialize, Serialize};
+
+use crate::{History, Plan, Record, Session, checks::Checks, failed};
+
+// Inherit one conversation prefix, never another project's journal or snapshot IDs.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Seed {
+    request: Option<ModelRequest>,
+    plan: Plan,
+    checks: Checks,
+    refusals: Vec<Effect>,
+    uncertain: Vec<ToolCall>,
+    call_ids: HashSet<String>,
+    had_background: bool,
+}
 
 struct Checkpoint {
     snapshot: String,
@@ -28,6 +45,26 @@ pub(super) fn validate_id(value: &str) -> Result<(), RunError> {
 }
 
 impl History {
+    fn fork_point(&self, message: usize) -> Result<&Checkpoint, RunError> {
+        self.require_checked()?;
+        message
+            .checked_sub(1)
+            .and_then(|index| self.timeline.messages.get(index))
+            .ok_or_else(|| RunError {
+                code: "invalid_message".into(),
+            })
+    }
+
+    pub(super) fn inherit(&mut self, seed: Seed) {
+        self.request = seed.request;
+        self.plan = seed.plan;
+        self.checks = seed.checks;
+        self.refusals = seed.refusals;
+        self.uncertain = seed.uncertain;
+        self.call_ids = seed.call_ids;
+        self.had_background = seed.had_background;
+    }
+
     pub(super) fn target(&self, message: usize) -> Result<(String, String), RunError> {
         self.require_checked()?;
         let index = message.checked_sub(1).ok_or_else(failed)?;
@@ -83,6 +120,38 @@ impl History {
 }
 
 impl Session {
+    /// A divergence blocks undo, but does not change an immutable snapshot.
+    pub fn fork_snapshot(&self, message: usize) -> Result<&str, RunError> {
+        Ok(&self.history.fork_point(message)?.snapshot)
+    }
+
+    /// Start a fresh encrypted journal. Later refusals and checks still apply.
+    /// Any plan in progress needs fresh approval in the new project.
+    pub fn fork_to(
+        &self,
+        message: usize,
+        root: &Path,
+        vault: &dyn Credentials,
+    ) -> Result<Self, RunError> {
+        let point = self.history.fork_point(message)?;
+        let plan = match &point.plan {
+            Plan::Inactive if self.in_plan() => Plan::Drafting,
+            other => other.clone(),
+        };
+        let seed = Seed {
+            request: point.request.clone(),
+            plan,
+            checks: self.history.checks.clone(),
+            refusals: self.history.refusals.clone(),
+            uncertain: self.history.uncertain.clone(),
+            call_ids: self.history.call_ids.clone(),
+            had_background: self.history.had_background,
+        };
+        let mut child = Self::open(root, vault, None)?;
+        child.append(Record::Forked(Box::new(seed)))?;
+        Ok(child)
+    }
+
     /// Record the state before a user message. Message numbers start at one.
     pub fn checkpoint(&mut self, snapshot: &str) -> Result<usize, RunError> {
         self.append(Record::Checkpoint {

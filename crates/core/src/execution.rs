@@ -97,6 +97,9 @@ pub enum AgentEvent {
     Checkpoint {
         message: usize,
     },
+    Rewound {
+        message: usize,
+    },
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

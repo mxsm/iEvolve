@@ -5,12 +5,56 @@ use std::{
 };
 
 #[test]
+fn cancellation_precedes_dispatch_even_without_a_backend() {
+    assert!(matches!(
+        spawn_cancellable(vec![], "", false, || true),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted
+    ));
+    assert!(matches!(
+        run_cancellable(vec![], "", true, Duration::ZERO, || true),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted
+    ));
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn interrupt_discards_private_changes_and_stops_a_check() {
+    for collect in [true, false] {
+        let start = Instant::now();
+        let result = run_cancellable(
+            vec![],
+            "echo pending > scratch; sleep 6",
+            collect,
+            Duration::from_secs(8),
+            || start.elapsed() > Duration::from_millis(500),
+        );
+        assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Interrupted));
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn probing_liveness_does_not_consume_background_output() -> io::Result<()> {
+    let mut job = spawn_files(vec![], "printf done", true)?;
+    let start = Instant::now();
+    while !job.is_finished() {
+        assert!(start.elapsed() < Duration::from_secs(3));
+        thread::sleep(POLL);
+    }
+    let result = job.poll()?;
+    assert_eq!(result.status, Some(0));
+    assert_eq!(result.output, "done");
+    Ok(())
+}
+
+#[test]
 fn a_missing_backend_never_runs_the_command() -> io::Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut spec = launcher("run")?;
     spec.program = tmp.path().join("missing");
     spec.cwd = tmp.path().into();
-    assert!(launch(spec, vec![], "echo unsafe > marker", false).is_err());
+    assert!(launch(spec, vec![], "echo unsafe > marker", false, &|| false).is_err());
     assert!(!tmp.path().join("marker").try_exists()?);
     Ok(())
 }
@@ -165,7 +209,7 @@ fn invalid_utf8_cannot_expand_beyond_the_output_budget() -> io::Result<()> {
         .insert("IEVOLVE_TEST_FAKE_KEY".into(), "synthetic".into());
     let command = r#"test -z "$IEVOLVE_TEST_FAKE_KEY" || exit 3
 python3 -I -B -S -c 'import sys; sys.stdout.buffer.write(bytes([255]) * 40000)'"#;
-    let result = launch(spec, vec![], command, false)?.wait()?;
+    let result = launch(spec, vec![], command, false, &|| false)?.wait()?;
     assert_eq!(result.status, Some(0));
     assert!(result.output.len() <= MAX_OUTPUT && result.output.ends_with(TRUNCATED));
     Ok(())
@@ -259,9 +303,27 @@ time.sleep(30)
 
 fn tree(token: &str) -> io::Result<(Job, String)> {
     let (process, pid) = tree_bridge(token, "run")?;
-    let mut job = started(process, true, pid.len() + 1)?;
+    let mut job = started(process, true, pid.len() + 1, &|| false)?;
     ready(&mut job)?;
     Ok((job, pid))
+}
+
+#[test]
+#[ignore = "requires Bubblewrap, Python and Linux pidfds"]
+fn interrupt_while_waiting_reaps_the_owned_tree() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let token = dir
+        .path()
+        .file_name()
+        .ok_or_else(unavailable)?
+        .to_string_lossy();
+    let (job, pid) = tree(&token)?;
+    let watcher = monitor(&pid, &token)?;
+    let start = Instant::now();
+    let result = job.wait_cancellable(|| start.elapsed() >= Duration::from_millis(20));
+    assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Interrupted));
+    assert_eq!(watcher.wait()?.outcome, Outcome::Exited(0));
+    Ok(())
 }
 
 #[test]

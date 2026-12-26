@@ -12,6 +12,8 @@ use secrecy::SecretString;
 mod checks;
 #[path = "session/events.rs"]
 mod events;
+#[path = "session/fork.rs"]
+mod fork;
 #[path = "session/recovery.rs"]
 mod recovery;
 

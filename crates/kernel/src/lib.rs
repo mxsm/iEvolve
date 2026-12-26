@@ -1,16 +1,18 @@
 //! Conversation loop for reads, edits, sandboxed commands and user interaction.
 
+mod control;
 mod tools;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use ievolve_core::{
-    AgentEvent, Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, RunError,
-    Stop, Tool, Usage,
+    AgentEvent, Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, NewInput,
+    RunError, Stop, Tool, Usage,
 };
 use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
 
+pub use control::Control;
 pub use tools::definitions;
 
 #[derive(Clone, Copy, Debug)]
@@ -98,13 +100,15 @@ async fn receive(
     provider: &dyn ModelProvider,
     request: &ModelRequest,
     deadline: Instant,
+    control: &Control,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<Reply, RunError> {
     let mut stream = provider.stream(request).await.map_err(model_error)?;
     let mut items = Vec::new();
     let mut has_text = false;
     loop {
-        // An always-ready stream need never yield to the async timeout.
+        // An always-ready stream may never yield to the timeout or cancellation.
+        control.check()?;
         check_time(deadline)?;
         let event = stream.next().await.ok_or_else(|| error("interrupted"))?;
         match event.map_err(model_error)? {
@@ -192,12 +196,36 @@ pub async fn run(
 pub async fn run_until(
     provider: &dyn ModelProvider,
     tools: &[Arc<dyn Tool>],
+    request: ModelRequest,
+    limits: Limits,
+    price: impl Fn(&Usage) -> Result<u64, ModelError> + Send + Sync,
+    emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+    deadline: std::time::Instant,
+) -> Result<(), RunError> {
+    run_controlled(
+        provider,
+        tools,
+        request,
+        limits,
+        price,
+        emit,
+        (deadline, &Control::default()),
+    )
+    .await
+}
+
+/// Accept new user instructions between tool batches, keeping the original
+/// deadline, budget and tool definitions for all subsequent model requests.
+pub async fn run_controlled(
+    provider: &dyn ModelProvider,
+    tools: &[Arc<dyn Tool>],
     mut request: ModelRequest,
     mut limits: Limits,
     price: impl Fn(&Usage) -> Result<u64, ModelError> + Send + Sync,
     mut emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
-    deadline: std::time::Instant,
+    (deadline, control): (std::time::Instant, &Control),
 ) -> Result<(), RunError> {
+    control.check()?;
     limits.check()?;
     let deadline = Instant::from_std(deadline).min(limits.deadline()?);
     check_time(deadline)?;
@@ -215,14 +243,24 @@ pub async fn run_until(
         }
     }
     loop {
+        control.check()?;
         limits.check()?;
         check_time(deadline)?;
+        for text in control.take_pending() {
+            request
+                .items
+                .push(provider.encode(NewInput::User(text)).map_err(model_error)?);
+        }
         limits.turns -= 1;
         // Only the provider stream is safe to cancel. Let any mutation
         // already in progress settle and report its result.
-        let reply = timeout_at(deadline, receive(provider, &request, deadline, &mut emit))
-            .await
-            .map_err(|_| error("time_limit"))??;
+        let reply = tokio::select! {
+            biased;
+            () = control.wait_cancelled() => return Err(error("interrupted")),
+            result = timeout_at(deadline, receive(provider, &request, deadline, control, &mut emit)) => {
+                result.map_err(|_| error("time_limit"))??
+            }
+        };
         let cost = price(&reply.usage);
         emit(AgentEvent::Usage {
             tokens: reply.usage,
@@ -238,6 +276,7 @@ pub async fn run_until(
             .checked_sub(reply.usage.input)
             .and_then(|left| left.checked_sub(reply.usage.output))
             .ok_or_else(|| error("token_limit"))?;
+        control.check()?;
         check_time(deadline)?;
         match reply.stop {
             Stop::Filtered => return Err(error("filtered")),
@@ -249,10 +288,21 @@ pub async fn run_until(
             if !reply.has_text {
                 emit(AgentEvent::Text(answer(&reply.items)?))?;
             }
-            return Ok(());
+            control.check()?;
+            if !control.has_pending() {
+                return Ok(());
+            }
         }
         limits.check()?;
         request.items.extend(reply.items);
-        tools::execute(provider, &batch, &mut request.items, deadline, &mut emit).await?;
+        tools::execute(
+            provider,
+            &batch,
+            &mut request.items,
+            deadline,
+            control,
+            &mut emit,
+        )
+        .await?;
     }
 }

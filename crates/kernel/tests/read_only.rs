@@ -8,6 +8,8 @@ use ievolve_kernel::{Limits, definitions, run};
 use ievolve_testkit::FakeModel;
 use serde_json::{Value, json, value::to_raw_value};
 
+mod control;
+
 type Test = Result<(), Box<dyn std::error::Error>>;
 const LIMITS: Limits = Limits {
     turns: 3,

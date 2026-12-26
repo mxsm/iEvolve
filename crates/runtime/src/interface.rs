@@ -104,6 +104,17 @@ impl CloudAccess {
         action: Action<'_>,
         emit: impl FnMut(Update) -> Result<(), RunError> + Send,
     ) -> Result<(), Refusal> {
+        self.act_controlled(project, action, Default::default(), emit)
+            .await
+    }
+
+    pub async fn act_controlled(
+        &self,
+        project: &Path,
+        action: Action<'_>,
+        control: crate::Control,
+        emit: impl FnMut(Update) -> Result<(), RunError> + Send,
+    ) -> Result<(), Refusal> {
         match action {
             Action::Run { goal, options } => {
                 let kind = if options.id.is_some() {
@@ -111,7 +122,7 @@ impl CloudAccess {
                 } else {
                     "run"
                 };
-                self.run_numbered(project, goal, options, emit)
+                self.run_numbered(project, goal, options, control, emit)
                     .await
                     .map_err(|e| Refusal::new(e, kind))
             }

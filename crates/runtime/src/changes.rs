@@ -98,6 +98,7 @@ impl CloudAccess {
             .consent
             .state_root(project, false)
             .map_err(|_| error("session_missing"))?;
+        let _lease = self.control_for(&state, id)?;
         let mut session = Session::open(&state, &*self.credentials, Some(id))?;
         let (before, current) = session.undo_target(message)?;
         let files = Files::open(project, &state)?;
@@ -111,7 +112,9 @@ impl CloudAccess {
             return Err(error("undo_conflict"));
         }
         session.rewind(message)?;
-        session.snapshot_taken(&restored.to_string())
+        session.snapshot_taken(&restored.to_string())?;
+        session.record_event(&AgentEvent::Rewound { message })?;
+        Ok(())
     }
 }
 
@@ -328,7 +331,7 @@ impl Changes {
     }
     fn publish(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
         for change in changes {
-            if !self.approve(change, key)? {
+            if self.gate.commands.control.cancelled() || !self.approve(change, key)? {
                 return Ok(false);
             }
         }
@@ -348,7 +351,8 @@ impl Changes {
         let files = self.files.lock().map_err(unavailable)?;
         let workspace = files.workspace()?;
         for change in changes {
-            if Instant::now() >= self.deadline {
+            // Never interrupt a replacement halfway through publication.
+            if self.gate.commands.control.cancelled() || Instant::now() >= self.deadline {
                 return Ok(false);
             }
             self.reads
@@ -398,9 +402,14 @@ impl Changes {
         self.snapshot(&[])?;
         self.session()?.command_started(call)?;
         let remaining = self.deadline.saturating_duration_since(Instant::now());
-        let Ok((result, changes)) =
-            ievolve_sandbox::run_bounded(staged, command, collect, remaining)
-        else {
+        let result = ievolve_sandbox::run_cancellable(staged, command, collect, remaining, || {
+            commands.control.cancelled()
+        });
+        if commands.control.cancelled() {
+            self.finish(call, failure("Command interrupted."), &[])?;
+            return Err(error("interrupted"));
+        }
+        let Ok((result, changes)) = result else {
             return self.finish(
                 call,
                 failure("Sandbox command failed or produced unsupported changes."),
@@ -438,11 +447,13 @@ impl Changes {
             });
         }
         if !self.publish(&replacements, &key)? {
-            return self.finish(
+            let result = self.finish(
                 call,
                 failure("Command changes refused or stale. Check the project before continuing."),
                 &[],
-            );
+            )?;
+            commands.ensure_running()?;
+            return Ok(result);
         }
         self.finish(call, output, &replacements)
     }

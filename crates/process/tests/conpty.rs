@@ -13,6 +13,13 @@ const HELPER: &str = env!("CARGO_BIN_EXE_ievolve-host");
 
 #[test]
 fn real_conpty() -> io::Result<()> {
+    if env::var_os("IEVOLVE_PIPE_FIXTURE").is_some() {
+        // A piped child must not be attached to the controller console.
+        if let Ok(mut console) = fs::OpenOptions::new().write(true).open(r"\\.\CONOUT$") {
+            console.write_all(b"child-attached")?;
+        }
+        return Ok(());
+    }
     // Run this test executable as the interactive fixture as well.
     if env::var_os("IEVOLVE_CONPTY_FIXTURE").is_some() {
         return interactive_fixture();
@@ -69,6 +76,7 @@ fn run_bridge(with_path: bool) -> io::Result<()> {
     assert_eq!(result.status.code(), Some(1025), "{output} {error}");
     assert!(!output.contains("\x1b[6n"), "{output}");
     assert!(output.contains("conpty-confirmed"), "{output}");
+    assert!(!output.contains("child-attached"), "{output}");
     assert!(output.contains("117") && output.contains("37"), "{output}");
     Ok(())
 }
@@ -97,6 +105,11 @@ fn interactive_fixture() -> io::Result<()> {
         .arg("con")
         .status()?;
     assert!(status.success());
+    let mut spec = ievolve_process::ProcessSpec::new(env::current_exe()?, env::current_dir()?);
+    spec.env.insert("IEVOLVE_PIPE_FIXTURE".into(), "yes".into());
+    spec.args = ["--exact", "real_conpty"].map(Into::into).to_vec();
+    let report = ievolve_process::Process::spawn(spec)?.wait()?;
+    assert_eq!(report.outcome, ievolve_process::Outcome::Exited(0));
     fs::write("ready", b"")?;
     let mut line = String::new();
     io::stdin().read_line(&mut line)?;

@@ -1,0 +1,98 @@
+//! A writer lease spans the idle time between interactive requests.
+use crate::CloudAccess;
+use ievolve_core::RunError;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+pub(crate) struct Lease {
+    path: PathBuf,
+    _file: File,
+}
+
+#[derive(Clone, Default)]
+pub struct Control {
+    pub(crate) kernel: ievolve_kernel::Control,
+    jobs: Arc<Mutex<Vec<String>>>,
+}
+
+impl Control {
+    pub fn jobs(&self) -> Vec<String> {
+        self.jobs.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+    pub(crate) fn jobs_changed(&self, jobs: Vec<String>) {
+        if let Ok(mut list) = self.jobs.lock() {
+            *list = jobs;
+        }
+    }
+    pub fn cancelled(&self) -> bool {
+        self.kernel.cancelled()
+    }
+    pub fn cancel(&self) {
+        self.kernel.cancel();
+    }
+    pub fn steer(&self, message: String) {
+        self.kernel.steer(message);
+    }
+    pub fn take_pending(&self) -> Vec<String> {
+        self.kernel.take_pending()
+    }
+}
+
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+
+impl CloudAccess {
+    pub(crate) fn control_for(&self, root: &Path, id: &str) -> Result<Arc<Lease>, RunError> {
+        if id.len() != 32 || !id.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')) {
+            return Err(error("invalid_session"));
+        }
+        let path = root.join(format!("{id}.controller"));
+        if let Some(lease) = &self.lease
+            && lease.path == path
+        {
+            return Ok(lease.clone());
+        }
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|_| error("session_failed"))?;
+        file.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => error("session_busy"),
+            _ => error("session_failed"),
+        })?;
+        Ok(Arc::new(Lease { path, _file: file }))
+    }
+
+    /// Keep the returned client alive for the entire interactive session.
+    /// Observers use the unclaimed client and cannot answer a controller's prompts.
+    pub fn claim(&self, project: &Path, id: Option<&str>) -> Result<(Self, String), RunError> {
+        if id.is_none() && !self.check_consent(project) {
+            return Err(error("project_consent_required"));
+        }
+        let root = self
+            .consent
+            .state_root(project, id.is_none())
+            .map_err(|_| error("session_missing"))?;
+        let mut client = self.clone();
+        let id = match id {
+            Some(id) => {
+                client.lease = Some(self.control_for(&root, id)?);
+                ievolve_supervisor::Session::open(&root, &*self.credentials, Some(id))?;
+                id.to_owned()
+            }
+            None => {
+                let session = ievolve_supervisor::Session::open(&root, &*self.credentials, None)?;
+                client.lease = Some(self.control_for(&root, session.id())?);
+                session.id().into()
+            }
+        };
+        Ok((client, id))
+    }
+}

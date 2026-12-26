@@ -29,6 +29,8 @@ pub enum Error {
     Ignored,
     #[error("workspace changed since it was read")]
     Changed,
+    #[error("copy rejected by file policy")]
+    Rejected,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -277,11 +279,22 @@ impl Workspace {
     }
 
     pub fn copy(&self, snapshot: Snapshot, dest: &Path) -> Result<()> {
+        self.copy_checked(snapshot, dest, |_, _| true)
+    }
+
+    /// Check the selected tree, not the current project. A rejected file
+    /// prevents publication of the entire copy.
+    pub fn copy_checked(
+        &self,
+        snapshot: Snapshot,
+        dest: &Path,
+        allow: impl Fn(&Path, &[u8]) -> bool,
+    ) -> Result<()> {
         let dest = destination(dest)?;
         if dest.try_exists()? || overlaps(&self.project, &dest) || overlaps(&self.shadow, &dest) {
             return Err(Error::Invalid);
         }
-        copy::create(&self.repo, snapshot.0, &dest)
+        copy::create(&self.repo, snapshot.0, &dest, allow)
     }
 }
 
