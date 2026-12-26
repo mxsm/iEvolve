@@ -73,8 +73,8 @@ impl CloudAccess {
     /// Keep the returned client alive for the entire interactive session.
     /// Observers use the unclaimed client and cannot answer a controller's prompts.
     pub fn claim(&self, project: &Path, id: Option<&str>) -> Result<(Self, String), RunError> {
-        if id.is_none() && !self.check_consent(project) {
-            return Err(error("project_consent_required"));
+        if id.is_none() {
+            self.authorize_model(project, &self.selection.clone().unwrap_or_default())?;
         }
         let root = self
             .consent
@@ -88,7 +88,10 @@ impl CloudAccess {
                 id.to_owned()
             }
             None => {
-                let session = ievolve_supervisor::Session::open(&root, &*self.credentials, None)?;
+                let mut session =
+                    ievolve_supervisor::Session::open(&root, &*self.credentials, None)?;
+                let choice = self.selection.clone().unwrap_or_default();
+                session.select_model(&choice.model, &choice.effort)?;
                 client.lease = Some(self.control_for(&root, session.id())?);
                 session.id().into()
             }

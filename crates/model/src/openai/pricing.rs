@@ -52,6 +52,16 @@ impl PriceTable {
             code: code.into(),
             message: message.into(),
         };
+        let Some(ordinary) = ordinary_input(usage).filter(|_| usage.reasoning <= usage.output)
+        else {
+            return Err(reject(
+                "invalid_usage",
+                "Inconsistent or unsupported token counts",
+            ));
+        };
+        if model == super::LOCAL_MODEL {
+            return Ok(0);
+        }
         let rates = self
             .models
             .get(model)
@@ -63,14 +73,6 @@ impl PriceTable {
         {
             return Err(reject("unknown_price", "Missing pricing date or rates"));
         }
-        let Some(ordinary) = ordinary_input(usage).filter(|_| usage.reasoning <= usage.output)
-        else {
-            return Err(reject(
-                "invalid_usage",
-                "Inconsistent or unsupported token counts",
-            ));
-        };
-
         // A 30-minute write replaces ordinary input at 1.25x its rate.
         // Keep quarter cents exact until the final conversion to microdollars.
         let input = (4 * u128::from(ordinary) + 5 * u128::from(usage.cache_write))

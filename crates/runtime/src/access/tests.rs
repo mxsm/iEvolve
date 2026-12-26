@@ -61,6 +61,7 @@ impl Credentials for FakeStore {
 }
 fn temporary(root: &Path, server: &MockServer, credentials: Arc<FakeStore>) -> CloudAccess {
     CloudAccess {
+        selection: None,
         folder: None,
         lease: None,
         consent: Arc::new(ConsentStore::new(root.join("state"))),
@@ -391,6 +392,7 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
     let replay = Replay::new(data)?;
     crate::question::replay_interactive(
         &replay,
+        Default::default(),
         &project,
         "What is in input.txt? [REDACTED]",
         false,
@@ -789,3 +791,4 @@ mod gate;
 mod interface;
 mod kills;
 mod recovery;
+mod switching;

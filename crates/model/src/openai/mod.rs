@@ -1,10 +1,12 @@
 mod errors;
+mod ollama;
 mod pricing;
 mod sse;
 mod stream;
 mod transport;
 
 pub use errors::guidance;
+pub use ollama::{LOCAL_EFFORT, LOCAL_MODEL, local_body};
 pub use pricing::{PriceTable, Rates};
 pub use transport::response_body;
 
@@ -45,12 +47,19 @@ pub struct Authorized {
 }
 
 type Authorize = dyn Fn(Option<ModelRequest>) -> Result<Authorized, ModelError> + Send + Sync;
+type Before = dyn Fn(&ModelRequest) -> Result<ModelRequest, ModelError> + Send + Sync;
+
+#[derive(Clone)]
+enum Access {
+    Cloud(Arc<Authorize>),
+    Ollama(Arc<Before>),
+}
 
 #[derive(Clone)]
 pub struct OpenAi {
     client: Client,
     base: Url,
-    authorize: Arc<Authorize>,
+    access: Access,
     prices: Arc<PriceTable>,
     report: Arc<dyn Fn(Report) + Send + Sync>,
 }
@@ -64,6 +73,7 @@ impl ModelProvider for OpenAi {
         request: &'a ModelRequest,
     ) -> BoxFut<'a, Result<Box<dyn ModelStream>, ModelError>> {
         Box::pin(async move {
+            self.access.validate(request)?;
             self.prices.estimate(&request.model, &Usage::default())?;
             Ok(stream::start(self.clone(), request.clone()))
         })

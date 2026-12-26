@@ -1,6 +1,6 @@
 use ievolve_core::{Check, RunError};
 use ievolve_runtime::{
-    Action, CloudAccess, DEFAULT_LIMITS, PermissionMode, SessionOptions, Update,
+    Action, CloudAccess, DEFAULT_LIMITS, PermissionMode, Selection, SessionOptions, Update,
 };
 use std::{
     env,
@@ -133,16 +133,67 @@ fn check_field(value: &str, limit: usize) -> bool {
     value.len() <= limit && !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
-fn parse<'a>(
-    id: Option<&'a str>,
-    args: &'a [OsString],
-) -> Result<(&'a str, SessionOptions<'a>), Box<dyn Error>> {
+#[derive(Default)]
+struct ModelFlags<'a> {
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+}
+
+impl<'a> ModelFlags<'a> {
+    fn set(&mut self, flag: &str, value: &'a OsStr) -> Result<(), Box<dyn Error>> {
+        let slot = match flag {
+            "--model" if self.model.is_none() => &mut self.model,
+            "--effort" if self.effort.is_none() => &mut self.effort,
+            _ => return Err(super::USAGE.into()),
+        };
+        *slot = Some(
+            value
+                .to_str()
+                .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                .ok_or(super::USAGE)?,
+        );
+        Ok(())
+    }
+
+    fn resolve(
+        self,
+        current: impl FnOnce() -> Result<Selection, RunError>,
+    ) -> Result<Option<Selection>, RunError> {
+        match (self.model, self.effort) {
+            (None, None) => Ok(None),
+            (Some(model), effort) => ievolve_runtime::select(model, effort).map(Some),
+            (None, effort) => ievolve_runtime::select(&current()?.model, effort).map(Some),
+        }
+    }
+
+    fn selection(
+        self,
+        client: &CloudAccess,
+        project: &Path,
+        id: Option<&str>,
+    ) -> Result<Option<Selection>, RunError> {
+        self.resolve(|| match id {
+            Some(id) => client.session_model(project, id),
+            None => Ok(Selection::default()),
+        })
+        .inspect_err(|e| {
+            if let Some(hint) = ievolve_runtime::model_hint(&e.code) {
+                eprintln!("{hint}");
+            }
+        })
+    }
+}
+
+type Parsed<'a> = (&'a str, SessionOptions<'a>, ModelFlags<'a>);
+
+fn parse<'a>(id: Option<&'a str>, args: &'a [OsString]) -> Result<Parsed<'a>, Box<dyn Error>> {
     let (goal, flags) = args.split_last().ok_or(super::USAGE)?;
     let goal = goal
         .to_str()
         .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
         .ok_or(super::USAGE)?;
     let mut flags = flags.iter();
+    let mut model = ModelFlags::default();
     let mut limits = DEFAULT_LIMITS;
     let mut record = None;
     let mut dollars = false;
@@ -158,6 +209,9 @@ fn parse<'a>(
     let mut denied = vec![];
     while let Some(flag) = flags.next() {
         match flag.to_str() {
+            Some(name @ ("--model" | "--effort")) => {
+                model.set(name, flags.next().ok_or(super::USAGE)?)?;
+            }
             Some("--mode") if mode.is_none() => {
                 mode = Some(parse_mode(flags.next().ok_or(super::USAGE)?)?);
             }
@@ -261,6 +315,7 @@ fn parse<'a>(
             approve_plan,
             user: super::interactive::user(),
         },
+        model,
     ))
 }
 
@@ -278,9 +333,19 @@ fn project_client(
 
 pub(super) fn tui(root: Option<&Path>, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (project, client) = project_client(root)?;
+    let (mut options, model) = parse_tui(project, args)?;
+    options.selection = model.selection(&client, &options.project, options.id.as_deref())?;
+    ievolve_tui::open(client, options)
+}
+
+fn parse_tui(
+    project: std::path::PathBuf,
+    args: &[OsString],
+) -> Result<(ievolve_tui::Options, ModelFlags<'_>), Box<dyn Error>> {
     let mut options = ievolve_tui::Options {
         project,
         id: None,
+        selection: None,
         mode: PermissionMode::ReadOnly,
         limits: DEFAULT_LIMITS,
         record: None,
@@ -290,10 +355,12 @@ pub(super) fn tui(root: Option<&Path>, args: &[OsString]) -> Result<(), Box<dyn 
         return Err(super::USAGE.into());
     }
     let mut mode = false;
+    let mut model = ModelFlags::default();
     let mut dollars = false;
     for pair in flags {
         let value = &pair[1];
         match pair[0].to_str() {
+            Some(name @ ("--model" | "--effort")) => model.set(name, value)?,
             Some("--session") if options.id.is_none() => {
                 options.id = Some(SessionId::parse(value)?.0.into())
             }
@@ -316,7 +383,7 @@ pub(super) fn tui(root: Option<&Path>, args: &[OsString]) -> Result<(), Box<dyn 
             _ => return Err(super::USAGE.into()),
         }
     }
-    ievolve_tui::open(client, options)
+    Ok((options, model))
 }
 
 fn parse_mode(value: &OsStr) -> Result<PermissionMode, Box<dyn Error>> {
@@ -347,8 +414,11 @@ pub(super) async fn run(
     id: Option<SessionId<'_>>,
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
-    let (goal, options) = parse(id.map(|id| id.0), args)?;
-    let (project, client) = project_client(root)?;
+    let (goal, options, model) = parse(id.map(|id| id.0), args)?;
+    let (project, mut client) = project_client(root)?;
+    if let Some(selection) = model.selection(&client, &project, options.id)? {
+        client = client.with_model(selection);
+    }
     if let Some(output) = options.record {
         validate_record(output, &project)?;
     }
@@ -357,10 +427,12 @@ pub(super) async fn run(
             write_update(io::stdout().lock(), &update, Output::Event)
         })
         .await;
-    if let Err(err) = &result
-        && err.code == "project_consent_required"
-    {
-        eprintln!("Run ievolve egress allow openai in the project first.");
+    if let Err(err) = &result {
+        if err.code == "project_consent_required" {
+            eprintln!("Run ievolve egress allow openai in the project first.");
+        } else if let Some(hint) = ievolve_runtime::model_hint(&err.code) {
+            eprintln!("{hint}");
+        }
     }
     Ok(result?)
 }
@@ -368,6 +440,79 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_options_apply_equally_to_new_resumed_and_interactive_runs()
+    -> Result<(), Box<dyn Error>> {
+        for (flags, expected) in [
+            (&[][..], None),
+            (&["--model", "qwen3:1.7b"], Some(("qwen3:1.7b", "none"))),
+            (
+                &["--effort", "max", "--model", "gpt-6.2-sol"],
+                Some(("gpt-6.2-sol", "max")),
+            ),
+            (&["--effort", "low"], Some(("gpt-6-luna", "low"))),
+        ] {
+            let args = flags.iter().map(OsString::from).collect::<Vec<_>>();
+            let run = flags
+                .iter()
+                .copied()
+                .chain(["goal"])
+                .map(OsString::from)
+                .collect::<Vec<_>>();
+            for selection in [
+                parse(None, &run)?.2,
+                parse(Some("session"), &run)?.2,
+                parse_tui("project".into(), &args)?.1,
+            ] {
+                let value = selection.resolve(|| ievolve_runtime::select("gpt-6-luna", None))?;
+                assert_eq!(
+                    value
+                        .as_ref()
+                        .map(|s| (s.model.as_str(), s.effort.as_str())),
+                    expected
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_model_options_are_rejected_without_rerouting() -> Result<(), Box<dyn Error>> {
+        for flags in [
+            &["--model"][..],
+            &["--effort"],
+            &["--model", ""],
+            &["--model", "qwen3:1.7b", "--model", "gpt-6-luna"],
+            &["--effort", "low", "--effort", "high"],
+            &["--model", "--effort"],
+        ] {
+            let args = flags.iter().map(OsString::from).collect::<Vec<_>>();
+            let run = flags
+                .iter()
+                .copied()
+                .chain(["goal"])
+                .map(OsString::from)
+                .collect::<Vec<_>>();
+            assert!(parse_tui("project".into(), &args).is_err());
+            assert!(parse(None, &run).is_err());
+        }
+        let args = ["--effort", "medium", "goal"].map(OsString::from);
+        let flags = parse(Some("session"), &args)?.2;
+        assert!(
+            flags
+                .resolve(|| ievolve_runtime::select("qwen3:1.7b", None))
+                .is_err_and(|e| e.code == "unsupported_effort")
+        );
+        let args = ["--model", "unknown", "goal"].map(OsString::from);
+        let flags = parse(None, &args)?.2;
+        assert!(
+            flags
+                .resolve(|| Ok(Selection::default()))
+                .is_err_and(|e| e.code == "unsupported_model")
+        );
+        Ok(())
+    }
 
     #[test]
     fn events_require_a_session_and_an_unsigned_exclusive_cursor() -> Result<(), Box<dyn Error>> {
@@ -452,7 +597,7 @@ mod tests {
                 "goal",
             ]
             .map(OsString::from);
-            let (goal, options) = parse(id, &args)?;
+            let (goal, options, _) = parse(id, &args)?;
             assert_eq!(goal, "goal");
             assert_eq!(options.mode, PermissionMode::Ask);
             let limits = options.limits;
@@ -528,7 +673,7 @@ mod tests {
                 .chain(["goal"])
                 .map(OsString::from)
                 .collect();
-            let (goal, opts) = parse(id, &args)?;
+            let (goal, opts, _) = parse(id, &args)?;
             assert_eq!(goal, "goal");
             assert_eq!(
                 (opts.mode, opts.plan, opts.approve_plan),

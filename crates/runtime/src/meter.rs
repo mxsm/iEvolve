@@ -1,7 +1,8 @@
 //! A run has one serial model stream. Reserve again on *every* transport attempt.
 use crate::Limits;
+use crate::switching::wire_body;
 use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError, Usage};
-use ievolve_model::openai::{PriceTable, Report, response_body};
+use ievolve_model::openai::{PriceTable, Report};
 use std::time::{Duration, Instant};
 
 pub(crate) struct Meter {
@@ -53,7 +54,7 @@ impl Meter {
             .map_err(|e| ModelError::NeedsUser { code: e.code })?;
         // Budget for one token per UTF-8 byte, envelope overhead, all input
         // written to cache, and the full output limit (including reasoning).
-        let input = (response_body(request)?.len() as u64).saturating_add(1024);
+        let input = (wire_body(request)?.len() as u64).saturating_add(1024);
         let maximum = prices.estimate(
             &request.model,
             &Usage {
@@ -191,7 +192,7 @@ mod tests {
         let prices = PriceTable::default();
         let request = request();
         let tokens =
-            response_body(&request)?.len() as u64 + 1024 + u64::from(request.max_output_tokens);
+            wire_body(&request)?.len() as u64 + 1024 + u64::from(request.max_output_tokens);
         let limits = Limits {
             tokens: tokens + 1,
             turns: 3,

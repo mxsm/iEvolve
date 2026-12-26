@@ -8,7 +8,7 @@ use crossterm::{
     execute,
 };
 use ievolve_core::AgentEvent;
-use ievolve_runtime::{CloudAccess, Limits, PermissionMode};
+use ievolve_runtime::{CloudAccess, Limits, PROFILES, PermissionMode, Selection, select};
 use input::{Editor, Intent};
 use std::{
     collections::VecDeque,
@@ -23,6 +23,7 @@ use worker::{Notice, Run, Worker};
 pub struct Options {
     pub project: PathBuf,
     pub id: Option<String>,
+    pub selection: Option<Selection>,
     pub mode: PermissionMode,
     pub limits: Limits,
     pub record: Option<PathBuf>,
@@ -72,10 +73,53 @@ impl App {
                 app.chat.apply(update.event);
             }
             if app.watch {
+                if app.options.selection.is_some() {
+                    return Err("session_busy".into());
+                }
                 app.worker = Some(Worker::watch(app.client.follow(project, id, after)));
             }
+            match app.options.selection.take() {
+                Some(selection) => app.change_model(selection)?,
+                None => app.refresh_model()?,
+            }
+        } else {
+            let selection = app.options.selection.get_or_insert_default();
+            app.client = app.client.with_model(selection.clone());
         }
         Ok(app)
+    }
+
+    fn refresh_model(&mut self) -> Result<(), String> {
+        let id = self.options.id.as_deref().ok_or("session_missing")?;
+        let selection = self
+            .client
+            .session_model(&self.options.project, id)
+            .map_err(|e| e.code)?;
+        if !self.watch {
+            self.client = self.client.clone().with_model(selection.clone());
+        }
+        self.options.selection = Some(selection);
+        Ok(())
+    }
+
+    fn change_model(&mut self, selection: Selection) -> Result<(), String> {
+        if self.watch || self.worker.is_some() {
+            return Err("session_busy".into());
+        }
+        let summary = self
+            .client
+            .switch_model(
+                &self.options.project,
+                self.options.id.as_deref(),
+                selection.clone(),
+                self.options.mode,
+            )
+            .map_err(|e| e.code)?;
+        self.options.selection = Some(selection);
+        if let Some(summary) = summary {
+            self.chat.apply(AgentEvent::Compacted { summary });
+        }
+        Ok(())
     }
 
     fn send(&mut self, goal: String) -> Result<(), String> {
@@ -108,12 +152,35 @@ impl App {
                 "Error  Import a credential with ievolve auth openai --from-file <path>.".into()
             }
             "interrupted" => "Stopped  Completed work was kept.".into(),
-            _ => format!("Error  {code}"),
+            _ => match ievolve_runtime::model_hint(code) {
+                Some(hint) => format!("Error  {code}  {hint}"),
+                None => format!("Error  {code}"),
+            },
         });
     }
 
     fn handle(&mut self, intent: Intent) -> Result<(), String> {
         match intent {
+            Intent::Models => {
+                self.chat
+                    .push("Model  Use /model <name> [effort] to switch.".into());
+                for p in PROFILES {
+                    self.chat.push(format!(
+                        "Model  {}  ·  {}  ·  {} tokens\n{}  ·  {}  ·  {}\nEffort  {}",
+                        p.name,
+                        p.destination,
+                        p.context,
+                        if p.tools { "tools" } else { "no tools" },
+                        if p.images { "images" } else { "no images" },
+                        p.edit_format,
+                        p.efforts.join(", ")
+                    ));
+                }
+            }
+            Intent::Model(name, effort) => {
+                let selection = select(&name, effort.as_deref()).map_err(|e| e.code)?;
+                self.change_model(selection)?;
+            }
             Intent::Quit | Intent::None => {}
             Intent::Scroll(n) => {
                 self.scroll = self.scroll.saturating_add_signed(n);
@@ -148,6 +215,7 @@ impl App {
                     .undo(&self.options.project, id, n)
                     .map_err(|e| e.code)?;
                 self.chat.apply(AgentEvent::Rewound { message: n });
+                self.refresh_model()?;
             }
             Intent::Compact => {
                 let id = self.options.id.as_deref().ok_or("session_missing")?;
@@ -171,14 +239,14 @@ impl App {
                 self.client = client;
                 self.options.id = Some(child);
                 self.options.project = path;
+                self.refresh_model()?;
                 self.chat = Transcript::default();
-                self.chat.push(
-                    "Fork  New project. Grant access separately before sending a message.".into(),
-                );
+                self.chat
+                    .push("Fork  New project. Cloud access requires separate permission.".into());
             }
             Intent::Invalid => self
                 .chat
-                .push("Use /compact, /undo N or /fork N [new-directory] when idle.".into()),
+                .push("Use /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
         }
         self.scroll = 0;
         Ok(())
@@ -192,29 +260,61 @@ impl App {
             self.input = prompt.saved;
         }
         self.chat.pending_goal = None;
-        if let Err(e) = result {
-            self.show_error(&e);
-        }
-        if self.watch || worker.control.cancelled() {
-            return;
-        }
-        // Enter may race the final provider reply. Preserve that message
-        // ahead of Tab submissions even if the run has just finished.
-        for pending in worker.control.take_pending().into_iter().rev() {
-            self.queue.push_front(pending);
-        }
+        let next = self.next_goal(&worker.control, result);
         drop(worker);
-        if let Some(goal) = self.queue.pop_front()
+        if let Some(goal) = next
             && let Err(code) = self.send(goal)
         {
             self.show_error(&code);
         }
     }
 
+    fn next_goal(
+        &mut self,
+        control: &ievolve_runtime::Control,
+        result: Result<(), String>,
+    ) -> Option<String> {
+        if let Err(e) = result {
+            self.show_error(&e);
+            if ievolve_runtime::model_hint(&e).is_some() {
+                let pending = control.take_pending().len() + self.queue.len();
+                self.queue.clear();
+                if pending > 0 {
+                    let noun = if pending == 1 { "message" } else { "messages" };
+                    self.chat
+                        .push(format!("Stopped  {pending} queued {noun} left unsent."));
+                }
+                return None;
+            }
+        }
+        if self.watch || control.cancelled() {
+            return None;
+        }
+        // Enter may race the final provider reply. Preserve that message
+        // ahead of Tab submissions even if the run has just finished.
+        for pending in control.take_pending().into_iter().rev() {
+            self.queue.push_front(pending);
+        }
+        self.queue.pop_front()
+    }
+
     fn drain(&mut self) {
         while let Some(worker) = &self.worker {
             match worker.rx.try_recv() {
-                Ok(Notice::Output(u)) => self.chat.apply(u.event),
+                Ok(Notice::Output(u)) => {
+                    if self.watch
+                        && matches!(
+                            u.event,
+                            AgentEvent::Session { .. }
+                                | AgentEvent::Rewound { .. }
+                                | AgentEvent::Compacted { .. }
+                        )
+                        && let Err(code) = self.refresh_model()
+                    {
+                        self.show_error(&code);
+                    }
+                    self.chat.apply(u.event);
+                }
                 Ok(Notice::Prompt { approval, reply }) => {
                     if !worker.control.cancelled() {
                         self.prompt = Some(Prompt {
@@ -263,11 +363,21 @@ impl App {
                 .unwrap_or_default();
             let path = self.options.project.to_string_lossy();
             let project = path.strip_prefix(r"\\?\").unwrap_or(&path);
+            let model = self
+                .options
+                .selection
+                .as_ref()
+                .map(|s| {
+                    let target = if s.local() { "local" } else { "OpenAI" };
+                    format!("{} · {} · {target}", s.model, s.effort)
+                })
+                .unwrap_or_default();
             terminal.draw(|frame| {
                 view::draw(
                     frame,
                     view::View {
                         project,
+                        model: &model,
                         session: self.options.id.as_deref(),
                         mode,
                         status: self.status(),
@@ -332,4 +442,68 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
     result?;
     disable?;
     Ok(restore?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> Result<App, Box<dyn std::error::Error>> {
+        Ok(App::open(
+            CloudAccess::system()?,
+            Options {
+                project: "project".into(),
+                id: None,
+                selection: None,
+                mode: PermissionMode::ReadOnly,
+                limits: ievolve_runtime::DEFAULT_LIMITS,
+                record: None,
+            },
+        )?)
+    }
+
+    #[test]
+    fn an_unavailable_model_stops_queued_and_in_flight_messages()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for code in ["model_unavailable", "ollama_unavailable", "model_not_found"] {
+            let mut app = app()?;
+            let control = ievolve_runtime::Control::default();
+            control.steer("follow up".into());
+            app.queue.push_back("queued".into());
+            assert_eq!(app.next_goal(&control, Err(code.into())), None);
+            assert!(app.queue.is_empty());
+            assert!(control.take_pending().is_empty());
+            assert!(app.chat.lines.join("").contains(code));
+            assert!(app.chat.lines.join("").contains("Stopped"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn model_listing_and_invalid_changes_never_replace_the_selected_model()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        assert_eq!(app.options.selection, Some(Selection::default()));
+        app.handle(Intent::Models)?;
+        let list = app.chat.lines.join("\n");
+        assert!(PROFILES.iter().all(|p| list.contains(p.name)));
+        assert!(list.contains("search_replace"));
+        assert!(list.contains("images"));
+        assert!(list.contains("tools"));
+        assert!(
+            app.handle(Intent::Model("qwen3:1.7b".into(), Some("medium".into())))
+                .is_err()
+        );
+        assert_eq!(app.options.selection, Some(Selection::default()));
+        app.watch = true;
+        assert!(
+            app.handle(Intent::Model("qwen3:1.7b".into(), None))
+                .is_err()
+        );
+        assert_eq!(app.options.selection, Some(Selection::default()));
+        app.watch = false;
+        app.handle(Intent::Model("qwen3:1.7b".into(), None))?;
+        assert_eq!(app.options.selection, Some(select("qwen3:1.7b", None)?));
+        Ok(())
+    }
 }

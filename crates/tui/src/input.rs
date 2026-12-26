@@ -13,6 +13,8 @@ pub enum Intent {
     Quit,
     Stop,
     Compact,
+    Models,
+    Model(String, Option<String>),
     Scroll(isize),
     Send(String),
     Steer(String),
@@ -99,6 +101,14 @@ fn command(text: &str) -> Intent {
     if text == "/compact" {
         return Intent::Compact;
     }
+    let mut words = text.split_whitespace();
+    if words.next() == Some("/model") {
+        return match (words.next(), words.next(), words.next()) {
+            (None, _, _) => Intent::Models,
+            (Some(model), effort, None) => Intent::Model(model.into(), effort.map(str::to_owned)),
+            _ => Intent::Invalid,
+        };
+    }
     let mut fields = text.splitn(3, ' ');
     let name = fields.next();
     let Some(n) = fields
@@ -148,6 +158,30 @@ mod tests {
         );
         assert_eq!(press("draft", Esc, true, false, false), Intent::Stop);
         assert_eq!(press("yes", Esc, true, true, false), Intent::Stop);
+    }
+
+    #[test]
+    fn only_the_idle_controller_can_list_and_change_models() {
+        assert_eq!(press("/model", Enter, false, false, false), Intent::Models);
+        assert_eq!(
+            press("/model qwen3:1.7b", Enter, false, false, false),
+            Intent::Model("qwen3:1.7b".into(), None)
+        );
+        let change = "/model  gpt-6.2-sol  high";
+        assert_eq!(
+            press(change, Enter, false, false, false),
+            Intent::Model("gpt-6.2-sol".into(), Some("high".into()))
+        );
+        assert_eq!(
+            press("/model a b c", Enter, false, false, false),
+            Intent::Invalid
+        );
+        assert_eq!(press(change, Enter, true, false, false), Intent::Invalid);
+        assert_eq!(press(change, Enter, true, false, true), Intent::None);
+        assert_eq!(
+            press(change, Enter, true, true, false),
+            Intent::Answer(change.into())
+        );
     }
 
     #[test]

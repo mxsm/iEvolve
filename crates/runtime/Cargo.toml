@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+live = []
+
 [dependencies]
 getrandom.workspace = true
 hex.workspace = true

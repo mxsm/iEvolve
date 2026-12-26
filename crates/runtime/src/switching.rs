@@ -1,0 +1,124 @@
+//! Provider choice is explicit. A resumed session defaults to its current segment.
+use crate::{CloudAccess, PermissionMode, Selection, select};
+use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError};
+use ievolve_model::openai::{local_body, response_body};
+use ievolve_store::credentials::{CredentialError, Credentials};
+use ievolve_supervisor::Session;
+use secrecy::SecretString;
+use std::{path::Path, sync::Arc};
+
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+
+pub(crate) fn wire_body(request: &ModelRequest) -> Result<Vec<u8>, ModelError> {
+    if request.model == crate::LOCAL_MODEL {
+        local_body(request)
+    } else {
+        response_body(request)
+    }
+}
+
+// Only used by local redactors. An empty extra pattern leaves token masking
+// enabled without ever looking up or passing a cloud credential to Ollama.
+struct TokenPatterns;
+
+impl Credentials for TokenPatterns {
+    fn get(&self, name: &str) -> Result<SecretString, CredentialError> {
+        if name == crate::access::NAME {
+            Ok("".into())
+        } else {
+            Err(CredentialError::Missing)
+        }
+    }
+    fn save(&self, _: &str, _: &SecretString) -> Result<(), CredentialError> {
+        Err(CredentialError::Unavailable)
+    }
+}
+
+impl CloudAccess {
+    pub fn with_model(mut self, selection: Selection) -> Self {
+        self.selection = Some(selection);
+        self
+    }
+
+    pub fn session_model(&self, project: &Path, id: &str) -> Result<Selection, RunError> {
+        let root = self
+            .consent
+            .state_root(project, false)
+            .map_err(|_| error("session_missing"))?;
+        match Session::selected(&root, &*self.credentials, id)? {
+            Some((model, effort)) => select(&model, Some(&effort)),
+            None => Ok(self.selection.clone().unwrap_or_default()),
+        }
+    }
+
+    pub(crate) fn authorize_model(
+        &self,
+        project: &Path,
+        selection: &Selection,
+    ) -> Result<(), RunError> {
+        select(&selection.model, Some(&selection.effort))?;
+        if !selection.local() && !self.check_consent(project) {
+            return Err(error("project_consent_required"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn redaction(&self, selection: &Selection) -> Arc<dyn Credentials> {
+        if selection.local() {
+            Arc::new(TokenPatterns)
+        } else {
+            self.credentials.clone()
+        }
+    }
+
+    pub fn switch_model(
+        &mut self,
+        project: &Path,
+        id: Option<&str>,
+        selection: Selection,
+        mode: PermissionMode,
+    ) -> Result<Option<String>, RunError> {
+        self.authorize_model(project, &selection)?;
+        let mut result = None;
+        if let Some(id) = id {
+            let state = self
+                .consent
+                .state_root(project, false)
+                .map_err(|_| error("session_missing"))?;
+            let _lease = self.control_for(&state, id)?;
+            let mut session = Session::open(&state, &*self.credentials, Some(id))?;
+            if let Some(summary) = transition(&mut session, &selection, mode)? {
+                session.record_event(&AgentEvent::Compacted {
+                    summary: summary.clone(),
+                })?;
+                result = Some(summary);
+            }
+        }
+        self.selection = Some(selection);
+        Ok(result)
+    }
+}
+
+pub(crate) fn transition(
+    session: &mut Session,
+    selection: &Selection,
+    mode: PermissionMode,
+) -> Result<Option<String>, RunError> {
+    let Some(prior) = session.history()? else {
+        session.select_model(&selection.model, &selection.effort)?;
+        return Ok(None);
+    };
+    if prior.model == selection.model && prior.effort == selection.effort {
+        session.select_model(&selection.model, &selection.effort)?;
+        return Ok(None);
+    }
+    let carry = crate::context::carry(session, mode, vec![]);
+    let (mut next, summary) =
+        ievolve_kernel::context::compact(ievolve_model::encode, &prior, &carry)?;
+    next.model.clone_from(&selection.model);
+    next.effort.clone_from(&selection.effort);
+    session.start_segment(&next, &summary)?;
+    Ok(Some(summary))
+}

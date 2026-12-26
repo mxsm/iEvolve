@@ -1,6 +1,6 @@
 # Ask a question about a project
 
-Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. Import an OpenAI credential once, then authorize each project from an interactive terminal.
+Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. For cloud models, import an OpenAI credential once, then authorize each project from an interactive terminal.
 
 ```sh
 ievolve auth openai --from-file <key-file>
@@ -8,6 +8,30 @@ ievolve egress allow openai
 ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject empty input?"
 ievolve egress revoke openai
 ```
+
+## Choose a model
+
+For local work, install [Ollama](https://docs.ollama.com/api/openai-compatibility), download [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) in advance and use an Ollama server you trust. Set `OLLAMA_NO_CLOUD=1` and `OLLAMA_CONTEXT_LENGTH=8192` for the server. The model must already be installed when you disconnect.
+
+```sh
+ollama pull qwen3:1.7b
+ievolve run --json --model qwen3:1.7b "Where is the parser defined?"
+ievolve tui --model qwen3:1.7b
+```
+
+Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and redirects disabled. They require no cloud permission or API key. The local encrypted journal still uses the system credential store. The [local trial](experiments/local.md) describes the model's limitations.
+
+| Model | Destination | Context in tokens | Efforts | Image support |
+| --- | --- | ---: | --- | --- |
+| `gpt-6.3-astra` | OpenAI | 1,050,000 | low, medium, high, xhigh, max | Yes |
+| `gpt-6.2-sol` | OpenAI | 1,050,000 | low, medium, high, xhigh, max | Yes |
+| `gpt-6.1-terra` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
+| `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
+| `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
+
+All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal currently accepts text. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with `run`, `resume` or `tui`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
+
+Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.
 
 ## Interactive terminal
 
@@ -18,6 +42,7 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | Enter | Send a message. During a run the agent receives it after the current batch of tool calls. |
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
+| `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
@@ -36,7 +61,7 @@ Start in the project directory or name an ancestor explicitly. For example, afte
 
 On the first request iEvolve reads `AGENTS.md` at each level from the root through the current directory. Only a missing file enables the `CLAUDE.md` fallback at that level. Ignored files, links, unreadable or non-text content and more than 1 MiB of combined instructions block loading. Project instructions cannot grant permissions. They stay fixed during the session.
 
-Before each model turn the runtime compares the last reported input count, including cached tokens, plus a conservative estimate for new items against 200,000 tokens. It budgets one token per new encoded byte, so it can compact early. Without a receipt it estimates the whole request. If essential content alone exceeds the limit, it stops with `context_limit`.
+Before each turn the runtime compares the last reported input count, including cache reads, plus a conservative estimate for new items against 200,000 tokens or the profile's remaining input window, whichever is smaller. It reserves the requested output and budgets one token per new encoded byte, so it can compact early. For the initial local estimate it reserves 3,072 tokens for built-in guidance and schemas, then counts all variable bytes. Configure the Ollama server for at least the stated window. If essential content alone exceeds the limit, the run stops with `context_limit`.
 
 Automatic boundaries and `/compact` start a new segment with a readable summary. The goal, follow-up instructions, checks, current permissions, changed paths and outstanding work are carried forward. Recent activity is shortened locally. No model is called to summarize. The original text remains in the encrypted journal and earlier outbound requests are still available through `watch`. Compaction never resets budgets or grants permissions.
 

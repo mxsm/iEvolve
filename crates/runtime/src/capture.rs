@@ -3,7 +3,7 @@ use ievolve_core::{
     BoxFut, Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, ModelStream,
     NewInput, RunError,
 };
-use ievolve_model::{Recording, Turn, openai::response_body};
+use ievolve_model::{Recording, Turn};
 use ievolve_store::credentials::Credentials;
 use ievolve_supervisor::Session;
 use serde_json::{Value, value::to_raw_value};
@@ -119,7 +119,7 @@ fn failed() -> ModelError {
 impl RunLog {
     /// Called in the blocking authorization worker, after credential masking.
     pub fn sent(&self, request: &ModelRequest) -> Result<(), ModelError> {
-        let bytes = response_body(request)?;
+        let bytes = crate::switching::wire_body(request)?;
         self.session
             .lock()
             .map_err(|_| failed())?

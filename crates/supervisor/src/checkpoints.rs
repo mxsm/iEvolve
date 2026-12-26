@@ -12,6 +12,8 @@ use crate::{History, Plan, Record, Session, checks::Checks, failed, segments::Pr
 pub(super) struct Seed {
     request: Option<ModelRequest>,
     #[serde(default)]
+    selection: Option<(String, String)>,
+    #[serde(default)]
     progress: Progress,
     plan: Plan,
     checks: Checks,
@@ -71,6 +73,7 @@ impl History {
 
     pub(super) fn inherit(&mut self, seed: Seed) {
         self.request = seed.request;
+        self.selection = seed.selection;
         self.progress = seed.progress;
         self.plan = seed.plan;
         self.checks = seed.checks;
@@ -157,6 +160,7 @@ impl Session {
         };
         let seed = Seed {
             request: point.request.clone(),
+            selection: self.history.selection.clone(),
             progress: point.progress.clone(),
             plan,
             checks: self.history.checks.clone(),
