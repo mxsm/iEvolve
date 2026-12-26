@@ -10,11 +10,11 @@ use std::{
     sync::Arc,
 };
 
-const NAME: &str = "openai";
+pub(crate) const NAME: &str = "openai";
 
 pub struct CloudAccess {
-    consent: Arc<ConsentStore>,
-    credentials: Arc<dyn Credentials>,
+    pub(crate) consent: Arc<ConsentStore>,
+    pub(crate) credentials: Arc<dyn Credentials>,
     endpoint: String,
 }
 

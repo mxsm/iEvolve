@@ -96,6 +96,18 @@ fn scrub_json(mut text: &str, key: &SecretString, layers: u8) -> Result<String, 
     Ok(safe)
 }
 
+pub fn sanitize_items(items: &[Item], key: &SecretString) -> Result<Vec<Item>, ModelError> {
+    items
+        .iter()
+        .map(|item| {
+            let text = scrub_json(item.raw.get(), key, MAX_JSON_LAYERS)?;
+            Ok(Item {
+                raw: RawValue::from_string(text).map_err(|_| ModelError::InvalidItem)?,
+            })
+        })
+        .collect()
+}
+
 /// Return the sanitized copy to use for both transmission and recording.
 pub fn sanitize_request(
     request: &ModelRequest,
@@ -105,12 +117,7 @@ pub fn sanitize_request(
         RawValue::from_string(scrub_json(raw.get(), key, MAX_JSON_LAYERS)?)
             .map_err(|_| ModelError::InvalidItem)
     };
-    let mut items = Vec::with_capacity(request.items.len());
-    for item in &request.items {
-        items.push(Item {
-            raw: clean(&item.raw)?,
-        });
-    }
+    let items = sanitize_items(&request.items, key)?;
     let mut tools = Vec::with_capacity(request.tools.len());
     for tool in request.tools.iter() {
         tools.push(clean(tool)?);

@@ -3,10 +3,37 @@ use ievolve_runtime::{CloudAccess, DEFAULT_LIMITS};
 use std::{
     env,
     error::Error,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
     path::Path,
 };
+
+pub(super) struct SessionId<'a>(&'a str);
+
+impl<'a> SessionId<'a> {
+    pub(super) fn parse(value: &'a OsStr) -> Result<Self, Box<dyn Error>> {
+        let id = value.to_str().ok_or("Invalid session ID")?;
+        if id.len() != 32 || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err("Invalid session ID".into());
+        }
+        Ok(Self(id))
+    }
+}
+
+// Replay the exact outgoing JSON, including whitespace and number spellings.
+fn write_requests(mut out: impl Write, requests: &[Vec<u8>]) -> io::Result<()> {
+    for request in requests {
+        out.write_all(request)?;
+        out.write_all(b"\n")?;
+    }
+    out.flush()
+}
+
+pub(super) fn watch(id: SessionId<'_>) -> Result<(), Box<dyn Error>> {
+    let project = env::current_dir()?.canonicalize()?;
+    let requests = CloudAccess::system()?.watch(&project, id.0)?;
+    Ok(write_requests(io::stdout().lock(), &requests)?)
+}
 
 fn micros(text: &str) -> Option<u64> {
     let (whole, fractional) = match text.split_once('.') {
@@ -31,7 +58,10 @@ fn micros(text: &str) -> Option<u64> {
         .filter(|n| *n > 0)
 }
 
-pub(super) async fn run(mut args: &[OsString]) -> Result<(), Box<dyn Error>> {
+pub(super) async fn run(
+    id: Option<SessionId<'_>>,
+    mut args: &[OsString],
+) -> Result<(), Box<dyn Error>> {
     let mut limits = DEFAULT_LIMITS;
     let mut record = None;
     let mut dollars = false;
@@ -78,7 +108,7 @@ pub(super) async fn run(mut args: &[OsString]) -> Result<(), Box<dyn Error>> {
         return Err("Use a new recording path outside the example project.".into());
     }
     let result = CloudAccess::system()?
-        .question(&project, goal, limits, record, |event| {
+        .run_session(&project, id.map(|id| id.0), goal, limits, record, |event| {
             let mut out = io::stdout().lock();
             let write = || RunError {
                 code: "output_failed".into(),
@@ -100,6 +130,16 @@ pub(super) async fn run(mut args: &[OsString]) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn watch_preserves_body_bytes_and_adds_only_a_line_separator() -> io::Result<()> {
+        let first = br#"{"n": 1.2300, "input":"a\nb"}"#.to_vec();
+        let second = r#"{"z":"文档","a":0}"#.as_bytes().to_vec();
+        let mut bytes = Vec::new();
+        write_requests(&mut bytes, &[first.clone(), second.clone()])?;
+        assert_eq!(bytes, [&first[..], b"\n", &second, b"\n"].concat());
+        Ok(())
+    }
+
     #[test]
     fn decimal_dollars_are_exact() {
         for (s, n) in [

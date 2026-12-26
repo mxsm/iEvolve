@@ -88,6 +88,7 @@ struct Tokens {
 // Never render untrusted text or reasoning on this terminal.
 #[derive(Deserialize)]
 enum Event {
+    Session { id: String },
     Discarded,
     Text(String),
     Thinking(IgnoredAny),
@@ -101,10 +102,20 @@ fn verify(events: &[u8], limit: u64) -> Result<()> {
     let (mut search, mut read) = (false, false);
     let mut answer = String::new();
     let mut requests = 0;
+    let mut session = false;
     let mut total = 0_u64;
     let mut missed = false;
     for line in std::str::from_utf8(events)?.lines() {
         match serde_json::from_str(line).map_err(|_| "invalid live event")? {
+            Event::Session { id } => {
+                if session
+                    || id.len() != 32
+                    || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    return Err("invalid live session ID".into());
+                }
+                session = true;
+            }
             Event::Text(text) => answer.push_str(&text),
             Event::Discarded => answer.clear(),
             Event::Thinking(_) => {}
@@ -140,6 +151,9 @@ fn verify(events: &[u8], limit: u64) -> Result<()> {
         }
     }
     println!("total USD {}.{:06}", total / 1_000_000, total % 1_000_000);
+    if !session {
+        return Err("missing live session ID".into());
+    }
     if requests < 2 || missed {
         return Err("expected a cache hit on every request after the first".into());
     }
@@ -271,7 +285,8 @@ pub(super) fn run(args: &[OsString]) -> Result<()> {
 mod tests {
     use super::*;
 
-    const SUCCESS: &str = r#"{"Thinking":"look up the definition"}
+    const SUCCESS: &str = r#"{"Session":{"id":"0123456789abcdef0123456789abcdef"}}
+{"Thinking":"look up the definition"}
 {"Usage":{"tokens":{"input":1000,"cached":0,"output":10},"usd_micros":70}}
 {"ToolStarted":{"id":"s","name":"search","effects":[]}}
 {"ToolFinished":{"id":"s","ok":true}}
@@ -317,7 +332,11 @@ mod tests {
     fn validates_tool_results_final_answer_and_per_request_cost_and_cache() -> Result<()> {
         verify(SUCCESS.as_bytes(), 100)?;
         assert!(verify(SUCCESS.as_bytes(), 99).is_err());
+        let (session, rest) = SUCCESS.split_once('\n').ok_or("missing session")?;
+        assert!(verify(rest.as_bytes(), 100).is_err());
+        assert!(verify(format!("{session}\n{SUCCESS}").as_bytes(), 100).is_err());
         for (from, to) in [
+            ("0123456789abcdef0123456789abcdef", "../outside"),
             ("search", "read"),
             ("\"ok\":true", "\"ok\":false"),
             ("nonblank", "all"),

@@ -1998,6 +1998,7 @@ dependencies = [
  "ievolve-kernel",
  "ievolve-model",
  "ievolve-store",
+ "ievolve-supervisor",
  "ievolve-tools",
  "secrecy",
  "serde_json",
@@ -2025,6 +2026,18 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "ievolve-supervisor"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+ "ievolve-store",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

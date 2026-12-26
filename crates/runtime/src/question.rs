@@ -1,10 +1,11 @@
 use crate::{
     CloudAccess,
-    capture::{Capture, RecordingProvider},
+    capture::{Capture, RecordingProvider, RunLog},
     meter::Meter,
 };
 use ievolve_core::{AgentEvent, ModelError, ModelProvider, ModelRequest, NewInput, RunError};
 use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL, PriceTable};
+use ievolve_supervisor::Session;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -21,10 +22,19 @@ fn error(code: &str) -> RunError {
 }
 
 impl CloudAccess {
-    /// Each run has its own consent checks, meter and optional example recording.
-    pub async fn question(
+    /// Read an authenticated snapshot without taking ownership or contacting the provider.
+    pub fn watch(&self, project: &Path, id: &str) -> Result<Vec<Vec<u8>>, RunError> {
+        let root = self
+            .consent
+            .state_root(project, false)
+            .map_err(|_| error("session_missing"))?;
+        Session::observe(&root, &*self.credentials, id)
+    }
+
+    pub async fn run_session(
         &self,
         project: &Path,
+        id: Option<&str>,
         goal: &str,
         limits: Limits,
         record: Option<&Path>,
@@ -36,12 +46,31 @@ impl CloudAccess {
         if !self.check_consent(&project) {
             return Err(error("project_consent_required"));
         }
+        let root = self
+            .consent
+            .state_root(&project, id.is_none())
+            .map_err(|_| error("session_missing"))?;
+        let vault = self.credentials.clone();
+        let id = id.map(str::to_owned);
+        let session =
+            tokio::task::spawn_blocking(move || Session::open(&root, &*vault, id.as_deref()))
+                .await
+                .map_err(|_| error("session_failed"))??;
+        let history = session.history()?;
+        emit(AgentEvent::Session {
+            id: session.id().into(),
+        })?;
         let meter = Arc::new(Mutex::new(Meter::new(limits.usd_micros)));
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
         let prices = PriceTable::default();
         let capture = record.map(|_| Capture::default());
-        let requests = capture.clone();
+        let log = RunLog {
+            session: Arc::new(Mutex::new(session)),
+            vault: self.credentials.clone(),
+            example: capture.clone(),
+        };
+        let requests = log.clone();
         let cloud = self
             .checked_provider(
                 project.clone(),
@@ -51,10 +80,7 @@ impl CloudAccess {
                         .lock()
                         .map_err(|_| ModelError::InvalidItem)?
                         .reserve(&prices, req)?;
-                    if let Some(c) = &requests {
-                        c.sent(req)?;
-                    }
-                    Ok(())
+                    requests.sent(req)
                 },
                 move |notice| {
                     if let Ok(mut m) = settle.lock() {
@@ -63,19 +89,14 @@ impl CloudAccess {
                 },
             )
             .map_err(|_| error("provider_unavailable"))?;
-        let recording = capture
-            .as_ref()
-            .map(|c| RecordingProvider(&cloud, c.clone()));
-        let provider = recording
-            .as_ref()
-            .map_or(&cloud as &dyn ModelProvider, |p| p);
+        let recording = RecordingProvider(&cloud, log);
         let receipts = || {
             meter
                 .lock()
                 .map(|mut m| m.receipts())
                 .map_err(|_| error("meter_unavailable"))
         };
-        let result = drive(provider, &project, goal, limits, |event| {
+        let result = drive(&recording, &project, history, goal, limits, |event| {
             if matches!(event, AgentEvent::Usage { .. }) {
                 // Include charged output-limit retries in the public usage stream.
                 for receipt in receipts()? {
@@ -101,6 +122,7 @@ impl CloudAccess {
 pub(crate) async fn drive(
     provider: &dyn ModelProvider,
     project: &Path,
+    history: Option<ModelRequest>,
     goal: &str,
     limits: Limits,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
@@ -108,24 +130,26 @@ pub(crate) async fn drive(
     let tools = ievolve_tools::read_only(project)?;
     let prices = PriceTable::default();
     let encode = |input| provider.encode(input).map_err(|_| error("invalid_input"));
-    let request = ModelRequest {
-        model: DEFAULT_MODEL.into(),
-        effort: DEFAULT_EFFORT.into(),
-        tools: ievolve_kernel::definitions(&tools)?,
-        items: vec![
-            encode(NewInput::Guidance(
+    let mut request = match history {
+        Some(previous) => previous,
+        None => ModelRequest {
+            model: DEFAULT_MODEL.into(),
+            effort: DEFAULT_EFFORT.into(),
+            tools: ievolve_kernel::definitions(&tools)?,
+            items: vec![encode(NewInput::Guidance(
                 include_str!("read-only.md").replace("\r\n", "\n"),
-            ))?,
-            encode(NewInput::User(goal.into()))?,
-        ],
-        max_output_tokens: 2048,
+            ))?],
+            max_output_tokens: 2048,
+        },
     };
+    let model = request.model.clone();
+    request.items.push(encode(NewInput::User(goal.into()))?);
     ievolve_kernel::run(
         provider,
         &tools,
         request,
         limits,
-        |tokens| prices.estimate(DEFAULT_MODEL, tokens),
+        |tokens| prices.estimate(&model, tokens),
         emit,
     )
     .await
@@ -149,7 +173,7 @@ mod tests {
         let recording = Recording::load(&base.join("replays/question.json"))?;
         let replay = Replay::new(recording)?;
         let mut events = Vec::new();
-        drive(&replay, project.path(),"Use search to find count_lines, then use read to inspect its implementation and tests. Which file defines it, what kind of lines does it count, and what number does the first assertion expect? Answer only as: path | kind | number. Use the single word nonblank or all for kind.",DEFAULT_LIMITS,|e|{events.push(e); Ok(())}).await?;
+        drive(&replay, project.path(),None,"Use search to find count_lines, then use read to inspect its implementation and tests. Which file defines it, what kind of lines does it count, and what number does the first assertion expect? Answer only as: path | kind | number. Use the single word nonblank or all for kind.",DEFAULT_LIMITS,|e|{events.push(e); Ok(())}).await?;
         assert_eq!(replay.remaining()?, 0);
         let mut calls = Vec::new();
         let mut answer = String::new();

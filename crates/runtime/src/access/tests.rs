@@ -21,10 +21,18 @@ const FAKE: &str = "synthetic-only-credential";
 #[derive(Default)]
 struct FakeStore {
     value: Mutex<Option<SecretString>>,
+    storage: Mutex<std::collections::HashMap<String, SecretString>>,
     reads: AtomicUsize,
 }
 impl Credentials for FakeStore {
     fn save(&self, name: &str, secret: &SecretString) -> std::result::Result<(), CredentialError> {
+        if name.starts_with("storage-") {
+            self.storage
+                .lock()
+                .map_err(|_| CredentialError::Unavailable)?
+                .insert(name.into(), secret.clone());
+            return Ok(());
+        }
         assert_eq!(name, NAME);
         *self
             .value
@@ -33,6 +41,15 @@ impl Credentials for FakeStore {
         Ok(())
     }
     fn get(&self, name: &str) -> std::result::Result<SecretString, CredentialError> {
+        if name.starts_with("storage-") {
+            return self
+                .storage
+                .lock()
+                .map_err(|_| CredentialError::Unavailable)?
+                .get(name)
+                .cloned()
+                .ok_or(CredentialError::Missing);
+        }
         assert_eq!(name, NAME);
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.value
@@ -221,7 +238,9 @@ async fn question_requires_consent_before_any_request() -> Result {
     let vault = Arc::new(FakeStore::default());
     let access = temporary(temp.path(), &server, vault.clone());
     let err = access
-        .question(&project, "Hello", crate::DEFAULT_LIMITS, None, |_| Ok(()))
+        .run_session(&project, None, "Hello", crate::DEFAULT_LIMITS, None, |_| {
+            Ok(())
+        })
         .await
         .err()
         .ok_or("unexpected success")?;
@@ -242,11 +261,11 @@ async fn budget_blocks_first_send_or_retry_before_spending() -> Result {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("repo");
     fs::create_dir(&project)?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
     for (usd_micros, expected) in [(1, 0usize), (35_000, 1)] {
         let server = MockServer::start().await;
-        let vault = Arc::new(FakeStore::default());
-        vault.save(NAME, &FAKE.into())?;
-        let access = temporary(temp.path(), &server, vault);
+        let access = temporary(temp.path(), &server, vault.clone());
         access.set(&project, true)?;
         // No terminal receipt. Keep the reservation when retrying.
         Mock::given(method("POST"))
@@ -259,7 +278,7 @@ async fn budget_blocks_first_send_or_retry_before_spending() -> Result {
             usd_micros,
         };
         let err = access
-            .question(&project, "Hello", limits, None, |_| Ok(()))
+            .run_session(&project, None, "Hello", limits, None, |_| Ok(()))
             .await
             .err()
             .ok_or("unexpected success")?;
@@ -307,8 +326,9 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
     let mut events = Vec::new();
     let goal = format!("What is in input.txt? {FAKE}");
     access
-        .question(
+        .run_session(
             &project,
+            None,
             &goal,
             crate::DEFAULT_LIMITS,
             Some(&record),
@@ -353,11 +373,176 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
     crate::question::drive(
         &replay,
         &project,
+        None,
         "What is in input.txt? [REDACTED]",
         crate::DEFAULT_LIMITS,
         |_| Ok(()),
     )
     .await?;
     assert_eq!(replay.remaining()?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn journal_precedes_transport_and_resumes_the_exact_redacted_conversation() -> Result {
+    use ievolve_core::AgentEvent;
+    use serde_json::{Value, json};
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("repo");
+    let other = dir.path().join("other");
+    fs::create_dir(&project)?;
+    fs::create_dir(&other)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = Arc::new(temporary(dir.path(), &server, vault.clone()));
+    access.set(&project, true)?;
+    let sid = Arc::new(Mutex::new(String::new()));
+    let owner = sid.clone();
+    let root = project.clone();
+    let reader = access.clone();
+    let observed = Arc::new(AtomicUsize::new(0));
+    let check = observed.clone();
+    Mock::given(method("POST")).and(path("/v1/responses")).respond_with(move|req:&wiremock::Request|{
+        let index=check.load(Ordering::SeqCst);
+        if let Ok(id)=owner.lock() && let Ok(saved)=reader.watch(&root,&id) && saved.get(index)==Some(&req.body){
+            check.fetch_add(1,Ordering::SeqCst);
+        }
+        let response=json!({"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":format!("Answer #1 {FAKE}")}]}],"usage":{"input_tokens":1200,"output_tokens":12}}});
+        ResponseTemplate::new(200).set_body_string(format!("data: {response}\n\n"))
+    }).mount(&server).await;
+    access
+        .run_session(
+            &project,
+            None,
+            &format!("Remember {FAKE}"),
+            crate::DEFAULT_LIMITS,
+            Some(&dir.path().join("capture.json")),
+            |event| {
+                if let AgentEvent::Session { id } = event {
+                    *sid.lock()
+                        .map_err(|_| ievolve_core::RunError { code: "id".into() })? = id;
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    assert_eq!(observed.load(Ordering::SeqCst), 1);
+    let id = sid.lock().map_err(|_| "id")?.clone();
+    let second = temporary(dir.path(), &server, vault);
+    second.set(&project, false)?;
+    assert_eq!(second.watch(&project, &id)?.len(), 1);
+    assert!(second.watch(&other, &id).is_err());
+    assert!(
+        second
+            .run_session(
+                &project,
+                Some(&id),
+                "retry",
+                crate::DEFAULT_LIMITS,
+                None,
+                |_| Ok(())
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(server.received_requests().await.ok_or("log")?.len(), 1);
+    second.set(&project, true)?;
+    second
+        .run_session(
+            &project,
+            Some(&id),
+            "Follow up",
+            crate::DEFAULT_LIMITS,
+            None,
+            |_| Ok(()),
+        )
+        .await?;
+    assert_eq!(observed.load(Ordering::SeqCst), 2);
+    let bodies = second.watch(&project, &id)?;
+    let received = server.received_requests().await.ok_or("log")?;
+    assert_eq!(
+        bodies,
+        received.into_iter().map(|r| r.body).collect::<Vec<_>>()
+    );
+    let first: Value = serde_json::from_slice(&bodies[0])?;
+    let last: Value = serde_json::from_slice(&bodies[1])?;
+    let input = last["input"].as_array().ok_or("input")?;
+    assert_eq!(&input[..2], first["input"].as_array().ok_or("first")?);
+    assert_eq!(input[1]["content"], "Remember [REDACTED]");
+    assert_eq!(input[2]["content"][0]["text"], "Answer #1 [REDACTED]");
+    assert_eq!(input[3]["content"], "Follow up");
+    assert_eq!(first["tools"], last["tools"]);
+    check_no_secret(dir.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_an_example_across_a_closed_and_reopened_journal() -> Result {
+    use ievolve_core::{AgentEvent, ModelEvent};
+    use ievolve_model::{Recording, Replay, openai::response_body};
+    use ievolve_supervisor::Session;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("project");
+    fs::create_dir(&project)?;
+    for file in ["cart.js", "cart.test.js", "package.json"] {
+        let source = fs::read_to_string(fixtures.join("fixtures/js-cart").join(file))?;
+        fs::write(project.join(file), source.replace("\r\n", "\n"))?;
+    }
+    let vault = FakeStore::default();
+    let root = dir.path().join("state");
+    let mut id = None;
+    let mut bodies = Vec::new();
+    for (part, goal, expected) in [
+        (
+            "first",
+            "Read cart.test.js. In the test with two products what is the expected total in cents? Remember the label violet for this session. Reply only with the number.",
+            "520",
+        ),
+        (
+            "second",
+            "Using our previous exchange, what label did I ask you to remember and what total did you find? Answer only as label | number.",
+            "violet | 520",
+        ),
+    ] {
+        let mut session = Session::open(&root, &vault, id.as_deref())?;
+        id = Some(session.id().to_owned());
+        let data = Recording::load(&fixtures.join(format!("replays/session-{part}.json")))?;
+        let replay = Replay::new(data.clone())?;
+        let mut answer = String::new();
+        crate::question::drive(
+            &replay,
+            &project,
+            session.history()?,
+            goal,
+            crate::DEFAULT_LIMITS,
+            |event| {
+                if let AgentEvent::Text(s) = event {
+                    answer.push_str(&s);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(answer, expected);
+        assert_eq!(replay.remaining()?, 0);
+        for turn in data.turns {
+            let body = response_body(&turn.request)?;
+            session.sent(&turn.request, &body)?;
+            bodies.push(body);
+            let items: Vec<_> = turn
+                .events
+                .into_iter()
+                .filter_map(|e| match e {
+                    ModelEvent::Item(item) => Some(item),
+                    _ => None,
+                })
+                .collect();
+            session.completed(&items)?;
+        }
+        assert_eq!(Session::observe(&root, &vault, session.id())?, bodies);
+    }
+    assert_eq!(bodies.len(), 4);
     Ok(())
 }
