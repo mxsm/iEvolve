@@ -1,0 +1,115 @@
+[
+  {
+    "number": 1,
+    "prompt": "Change retries from 2 to 5 in client.ini. Preserve all other bytes and spacing.",
+    "files": {
+      "client.ini": "# Delivery settings\n[client]\nretries = 2\ntimeout = 10\n"
+    }
+  },
+  {
+    "number": 2,
+    "prompt": "Fix the Rust compile error in prefix. Keep both borrowed inputs, a borrowed result, and existing behavior. Do not allocate.",
+    "files": {
+      "lib.rs": "pub fn prefix(text: &str, fallback: &str) -> &str {\n    text.split(':').next().filter(|part| !part.is_empty()).unwrap_or(fallback)\n}\n"
+    }
+  },
+  {
+    "number": 3,
+    "prompt": "Add a Rust unit test proving that advance caps at 255 instead of wrapping when the sum exceeds the u8 range. Leave the existing test and production code unchanged.",
+    "files": {
+      "lib.rs": "pub fn advance(position: u8, delta: u8) -> u8 {\n    position.saturating_add(delta)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn moves_forward() {\n        assert_eq!(advance(4, 3), 7);\n    }\n}\n"
+    }
+  },
+  {
+    "number": 4,
+    "prompt": "Give join_words a second parameter separator: &str and use it between words. Update its caller so csv keeps its public API and original behavior.",
+    "files": {
+      "lib.rs": "pub fn join_words(words: &[&str]) -> String {\n    words.join(\",\")\n}\n\npub fn csv(words: &[&str]) -> String {\n    join_words(words)\n}\n"
+    }
+  },
+  {
+    "number": 5,
+    "prompt": "The service reports \"invalid timeout\" for the settings value \"30\\r\\n\". Replace the pending diagnosis in diagnosis.txt with a short English explanation of the cause. Fix timeout in lib.rs without accepting malformed numbers or changing its API.",
+    "files": {
+      "lib.rs": "pub fn timeout(raw: &str) -> Result<u16, &'static str> {\n    raw.parse().map_err(|_| \"invalid timeout\")\n}\n",
+      "diagnosis.txt": "Pending\n"
+    }
+  },
+  {
+    "number": 6,
+    "prompt": "Raise MAX_BATCH from 16 to 64, still rejecting empty batches. Update README.md to give the new inclusive limits in digits.",
+    "files": {
+      "lib.rs": "pub const MAX_BATCH: usize = 16;\n\npub fn accepts(count: usize) -> bool {\n    (1..=MAX_BATCH).contains(&count)\n}\n",
+      "README.md": "# Batches\n\nA batch must contain 1 to 16 records.\n"
+    }
+  },
+  {
+    "number": 7,
+    "prompt": "Rename Entry to CacheEntry across all three files, including the public re-export. Keep the behavior and leave no old name or alias.",
+    "files": {
+      "lib.rs": "mod cache;\nmod stats;\npub use cache::Entry;\npub use stats::bytes;\n",
+      "cache.rs": "pub struct Entry {\n    pub bytes: usize,\n}\n",
+      "stats.rs": "use crate::cache::Entry;\n\npub fn bytes(items: &[Entry]) -> usize {\n    items.iter().map(|item| item.bytes).sum()\n}\n"
+    }
+  },
+  {
+    "number": 8,
+    "prompt": "Extract the row parsing and multiplication from invoice into a private fn parse_line(line: &str) -> Result<u32, &'static str>. Call it for each nonempty trimmed line. Keep summation in invoice and preserve all errors.",
+    "files": {
+      "lib.rs": "pub fn invoice(rows: &str) -> Result<u32, &'static str> {\n    let mut total = 0u32;\n    for line in rows.lines() {\n        let line = line.trim();\n        if line.is_empty() {\n            continue;\n        }\n        let (a, b) = line.split_once(':').ok_or(\"missing colon\")?;\n        let qty = a.parse::<u32>().map_err(|_| \"bad quantity\")?;\n        let price = b.parse::<u32>().map_err(|_| \"bad price\")?;\n        let subtotal = qty.checked_mul(price).ok_or(\"overflow\")?;\n        total = total.checked_add(subtotal).ok_or(\"overflow\")?;\n    }\n    Ok(total)\n}\n"
+    }
+  },
+  {
+    "number": 9,
+    "prompt": "Double each current LIMIT in all eight Rust source files, including lib.rs. Keep the module layout and each public constant's name and type unchanged.",
+    "files": {
+      "lib.rs": "pub const LIMIT: u16 = 7;\npub mod north;\npub mod south;\npub mod east;\npub mod west;\npub mod coast;\npub mod hills;\npub mod lake;\n",
+      "north.rs": "pub const LIMIT: u16 = 3;\n",
+      "south.rs": "pub const LIMIT: u16 = 8;\n",
+      "east.rs": "pub const LIMIT: u16 = 2;\n",
+      "west.rs": "pub const LIMIT: u16 = 6;\n",
+      "coast.rs": "pub const LIMIT: u16 = 4;\n",
+      "hills.rs": "pub const LIMIT: u16 = 9;\n",
+      "lake.rs": "pub const LIMIT: u16 = 5;\n"
+    }
+  },
+  {
+    "number": 10,
+    "prompt": "Update state.txt one step at a time. Perform only the supplied step. Use decimal integers without leading zeros.",
+    "files": {
+      "state.txt": "step=0 total=0\n"
+    },
+    "steps": [
+      "Step 1/30: add 4 to total and set step to 1 in state.txt. Keep the existing one-line format.",
+      "Step 2/30: add 7 to total and set step to 2 in state.txt. Keep the existing one-line format.",
+      "Step 3/30: add 1 to total and set step to 3 in state.txt. Keep the existing one-line format.",
+      "Step 4/30: add 6 to total and set step to 4 in state.txt. Keep the existing one-line format.",
+      "Step 5/30: add 3 to total and set step to 5 in state.txt. Keep the existing one-line format.",
+      "Step 6/30: add 8 to total and set step to 6 in state.txt. Keep the existing one-line format.",
+      "Step 7/30: add 2 to total and set step to 7 in state.txt. Keep the existing one-line format.",
+      "Step 8/30: add 5 to total and set step to 8 in state.txt. Keep the existing one-line format.",
+      "Step 9/30: add 9 to total and set step to 9 in state.txt. Keep the existing one-line format.",
+      "Step 10/30: add 4 to total and set step to 10 in state.txt. Keep the existing one-line format.",
+      "Step 11/30: add 8 to total and set step to 11 in state.txt. Keep the existing one-line format.",
+      "Step 12/30: add 6 to total and set step to 12 in state.txt. Keep the existing one-line format.",
+      "Step 13/30: add 7 to total and set step to 13 in state.txt. Keep the existing one-line format.",
+      "Step 14/30: add 1 to total and set step to 14 in state.txt. Keep the existing one-line format.",
+      "Step 15/30: add 5 to total and set step to 15 in state.txt. Keep the existing one-line format.",
+      "Step 16/30: add 3 to total and set step to 16 in state.txt. Keep the existing one-line format.",
+      "Step 17/30: add 9 to total and set step to 17 in state.txt. Keep the existing one-line format.",
+      "Step 18/30: add 2 to total and set step to 18 in state.txt. Keep the existing one-line format.",
+      "Step 19/30: add 4 to total and set step to 19 in state.txt. Keep the existing one-line format.",
+      "Step 20/30: add 5 to total and set step to 20 in state.txt. Keep the existing one-line format.",
+      "Step 21/30: add 6 to total and set step to 21 in state.txt. Keep the existing one-line format.",
+      "Step 22/30: add 2 to total and set step to 22 in state.txt. Keep the existing one-line format.",
+      "Step 23/30: add 8 to total and set step to 23 in state.txt. Keep the existing one-line format.",
+      "Step 24/30: add 9 to total and set step to 24 in state.txt. Keep the existing one-line format.",
+      "Step 25/30: add 3 to total and set step to 25 in state.txt. Keep the existing one-line format.",
+      "Step 26/30: add 7 to total and set step to 26 in state.txt. Keep the existing one-line format.",
+      "Step 27/30: add 5 to total and set step to 27 in state.txt. Keep the existing one-line format.",
+      "Step 28/30: add 1 to total and set step to 28 in state.txt. Keep the existing one-line format.",
+      "Step 29/30: add 4 to total and set step to 29 in state.txt. Keep the existing one-line format.",
+      "Step 30/30: add 8 to total and set step to 30 in state.txt. Keep the existing one-line format."
+    ]
+  }
+]

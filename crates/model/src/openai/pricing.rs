@@ -39,6 +39,12 @@ impl Default for PriceTable {
     }
 }
 
+pub(super) fn ordinary_input(usage: &Usage) -> Option<u64> {
+    usage
+        .input
+        .checked_sub(usage.cached.checked_add(usage.cache_write)?)
+}
+
 impl PriceTable {
     /// Estimated USD millionths for a single request, rounded up.
     pub fn estimate(&self, model: &str, usage: &Usage) -> Result<u64, ModelError> {
@@ -57,25 +63,27 @@ impl PriceTable {
         {
             return Err(reject("unknown_price", "Missing pricing date or rates"));
         }
-        if usage.cached > usage.input || usage.reasoning > usage.output || usage.cache_write != 0 {
+        let Some(ordinary) = ordinary_input(usage).filter(|_| usage.reasoning <= usage.output)
+        else {
             return Err(reject(
                 "invalid_usage",
                 "Inconsistent or unsupported token counts",
             ));
-        }
-
-        // Reasoning is included in output. OpenAI does not bill cache writes separately.
-        let input = u128::from(usage.input - usage.cached) * u128::from(rates.input_cents)
-            + u128::from(usage.cached) * u128::from(rates.cached_cents);
-        let output = u128::from(usage.output) * u128::from(rates.output_cents);
-        // Keep half-cent rates exact through the 1.5x output surcharge. A u64 count
-        // times a u32 rate fits in u128 even after including both multipliers.
-        let total = if usage.input > 272_000 {
-            4 * input + 3 * output
-        } else {
-            2 * (input + output)
         };
-        u64::try_from(total.div_ceil(200)).map_err(|_| {
+
+        // A 30-minute write replaces ordinary input at 1.25x its rate.
+        // Keep quarter cents exact until the final conversion to microdollars.
+        let input = (4 * u128::from(ordinary) + 5 * u128::from(usage.cache_write))
+            * u128::from(rates.input_cents)
+            + 4 * u128::from(usage.cached) * u128::from(rates.cached_cents);
+        // Output includes reasoning. The long-context surcharge applies to all tokens.
+        let output = 4 * u128::from(usage.output) * u128::from(rates.output_cents);
+        let total = if usage.input > 272_000 {
+            2 * input + 3 * output / 2
+        } else {
+            input + output
+        };
+        u64::try_from(total.div_ceil(400)).map_err(|_| {
             reject(
                 "price_overflow",
                 "Estimated cost exceeds the supported range",
@@ -108,6 +116,49 @@ mod tests {
             ("gpt-6-luna", 1_600),
         ] {
             assert_eq!(prices.estimate(model, &usage), Ok(micros), "{model}");
+        }
+    }
+
+    #[test]
+    fn cache_writes_replace_ordinary_input_at_the_default_retention_rate() {
+        let prices = PriceTable::default();
+        let usage = Usage {
+            input: 12_000,
+            cached: 4_000,
+            cache_write: 7_000,
+            output: 1,
+            reasoning: 1,
+        };
+        // 1,000 ordinary inputs, 4,000 reads, 7,000 writes, one output.
+        assert_eq!(prices.estimate(SOL, &usage), Ok(19_910));
+        let long = Usage {
+            input: 272_001,
+            cached: 1_000,
+            cache_write: 3,
+            output: 2,
+            ..Usage::default()
+        };
+        assert_eq!(prices.estimate(SOL, &long), Ok(1_084_237));
+    }
+
+    #[test]
+    fn cache_write_fraction_is_preserved_until_final_rounding() {
+        let mut prices = PriceTable::default();
+        prices.models.insert(
+            SOL.into(),
+            Rates {
+                input_cents: 1,
+                cached_cents: 1,
+                output_cents: 1,
+            },
+        );
+        for (count, micros) in [(80, 1), (81, 2)] {
+            let usage = Usage {
+                input: count,
+                cache_write: count,
+                ..Usage::default()
+            };
+            assert_eq!(prices.estimate(SOL, &usage), Ok(micros));
         }
     }
 
@@ -176,6 +227,18 @@ mod tests {
                 ..Usage::default()
             },
             Usage {
+                cache_write: 1,
+                ..Usage::default()
+            },
+            Usage {
+                input: 10,
+                cached: 9,
+                cache_write: 2,
+                ..Usage::default()
+            },
+            Usage {
+                input: u64::MAX,
+                cached: u64::MAX,
                 cache_write: 1,
                 ..Usage::default()
             },
