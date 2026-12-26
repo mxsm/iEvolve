@@ -14,6 +14,12 @@ Create a `CloudAccess::system()` client and keep the canonical project path with
 
 The controller combines consecutive text or thinking deltas for about 30 ms, up to 32 KiB per update. Other events flush pending text first. A failure returns `Refusal { code, details }`. For example, `project_consent_required` carries `action` and `provider`. Undo includes the message number and a cursor error includes the requested offset. Localize by code and treat all text as untrusted.
 
+## Session evidence
+
+Use `collecting(project)` and `set_collection(project, enabled)` for the project setting. Show `EVIDENCE_NOTICE` and require an explicit opt-in before enabling it. A trusted interactive controller implements `User::interactive` to request the one-time prompt and `User::pasted` to identify pasted goals. Pass the original answer, including a reason after `no`, to the runtime. Only an exact `yes` grants approval. Call `record_steering` before delivering a steering message.
+
+`evidence(project, None)` returns the redacted export in collection order. Pass `Some(query)` for ranked matches. Each entry includes its session, sequence, collection time in Unix seconds, source, kind, importance and original redacted text. Render all fields as untrusted data.
+
 ## Desktop contract coverage
 
 The tables cover all 16 keys in `Views` and all 43 action variants, counting each distinct `type` and `op` pair once. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. No row implies that a desktop command or permission has been added.

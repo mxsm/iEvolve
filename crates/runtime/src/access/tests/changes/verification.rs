@@ -44,6 +44,7 @@ async fn replay_verification_and_repair() -> Result {
     vault.save(NAME, &FAKE.into())?;
     let access = temporary(temp.path(), &server, vault);
     access.set(&root, true)?;
+    access.set_collection(&root, true)?;
     let mut events = vec![];
     let goal = "Read cart.js. Change the totalCents function parameter to accept an omitted cart. For the first attempt, use edit to replace totalCents(cart) with totalCents(cart = null), then stop so the harness can verify the signature. If the independent acceptance check fails, correct the default to an empty array using read and edit, then stop again. Do not run commands. Reply with just the signature on each attempt.";
     let command =
@@ -72,6 +73,31 @@ async fn replay_verification_and_repair() -> Result {
             })
             .collect::<Vec<_>>(),
         [Verdict::Failed, Verdict::Passed]
+    );
+    let evidence = access.evidence(&root, None)?;
+    let repair = evidence
+        .iter()
+        .find(|e| e.kind == ievolve_store::evidence::Kind::Repair)
+        .ok_or("missing repair evidence")?;
+    assert!(repair.important && repair.source == "verifier");
+    assert!(matches!(
+        events.get(usize::try_from(repair.sequence)? - 1),
+        Some(AgentEvent::Checked(result)) if result.verdict == Verdict::Passed
+    ));
+    let pair: [ievolve_core::CheckResult; 2] = serde_json::from_str(&repair.text)?;
+    assert_eq!(pair[0].verdict, Verdict::Failed);
+    assert_eq!(pair[1].verdict, Verdict::Passed);
+    assert!(pair[0].output.contains("missing_empty_array"));
+    assert_eq!(pair[0].check, pair[1].check);
+    assert!(
+        evidence
+            .iter()
+            .any(|e| e.source == "user" && e.text == "Empty cart default")
+    );
+    assert!(
+        !evidence
+            .iter()
+            .any(|e| e.source == "user" && e.text.contains("missing_empty_array"))
     );
     assert!(matches!(
         events.last(),

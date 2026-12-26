@@ -9,6 +9,25 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
+## Keep session evidence
+
+The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.
+
+```sh
+ievolve evidence status
+ievolve evidence on
+ievolve evidence search "消息格式"
+ievolve evidence search "parseHTTPReply"
+ievolve evidence export
+ievolve evidence off
+```
+
+Run these commands at the project root. Enabling requires confirmation at a terminal. Turning it off stops new writes immediately and leaves existing evidence available until expiry. Search and export print one JSON object per line. Protect any redirected output yourself.
+
+Evidence includes original goals, requirements, corrections, denied requests and verification results. At an approval prompt, type `no` followed by an optional reason. Only `yes` approves. Prefix a correction with `Correction:` or `更正`. Corrections and a passing check after a failure are marked important. Bracketed terminal pastes keep their outside origin even when edited or queued. A shell argument has no clipboard metadata. Treat multiline input and messages of 1,024 characters or more as outside content too.
+
+The store masks the configured provider key and recognized token patterns before indexing or saving. Detection can miss other secrets. Original excerpts up to 4,000 characters and search terms are readable in private project storage outside the repository. Longer originals use encrypted files. The next store opening removes evidence at least 30 days old unless a memory still depends on it.
+
 ## Control project connections
 
 Run these commands at the project root. The runtime keeps the settings and connection history in user storage outside the project. Repository files, environment settings inside a command and model output cannot grant access. A new project starts at **local only**. An existing OpenAI grant is read as **selected** with just that provider.

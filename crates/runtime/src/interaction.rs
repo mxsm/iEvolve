@@ -6,6 +6,13 @@ use tokio::sync::{mpsc, oneshot};
 
 /// Return None if a person is not present. Only "yes" approves an action.
 pub trait User: Send + Sync {
+    /// Only real controllers with a trusted prompt should opt into setup.
+    fn interactive(&self) -> bool {
+        false
+    }
+    fn pasted(&self) -> bool {
+        false
+    }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError>;
 }
 

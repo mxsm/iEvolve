@@ -145,17 +145,40 @@ impl CloudAccess {
         }
         let mut first = crate::interface::Feed::new("".into());
         let id = session.id().into();
-        send(first.record(&mut session, AgentEvent::Session { id })?)?;
+        let started = first.record(&mut session, AgentEvent::Session { id })?;
+        let sequence = started.sequence;
+        send(started)?;
         if !selection.local() {
             self.approve_provider(&project, &mut session, options.user, |s, e| {
                 send(first.record(s, e)?)
             })?;
             session.select_model(&selection.model, &selection.effort)?;
         }
+
         let redaction = self.redaction(&selection);
         let key = redaction
             .get(crate::access::NAME)
             .map_err(|_| error("credential_unavailable"))?;
+        let collector = crate::evidence::Collector {
+            access: self,
+            project: &project,
+            session: session.id().into(),
+            key: key.clone(),
+            user: options.user,
+            sequence: sequence.into(),
+        };
+        let observe = |update: crate::Update| {
+            collector
+                .sequence
+                .store(update.sequence, std::sync::atomic::Ordering::Relaxed);
+            send(update)
+        };
+        let mut send = observe;
+        collector.setup(&mut |e| send(first.record(&mut session, e)?))?;
+        let options = SessionOptions {
+            user: options.user.map(|_| &collector as &dyn crate::User),
+            ..options
+        };
         let mut feed = crate::interface::Feed::new(key.clone());
         let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
         crate::recovery::recover(
@@ -171,6 +194,18 @@ impl CloudAccess {
             early(&mut session, AgentEvent::Compacted { summary })?;
         }
         let history = session.history()?;
+        collector.input(
+            goal,
+            if history.is_some() {
+                crate::evidence::Kind::Requirement
+            } else {
+                crate::evidence::Kind::Goal
+            },
+        )?;
+        for check in &options.checks {
+            collector.input(&check.requirement, crate::evidence::Kind::Requirement)?;
+        }
+
         let instructions = if history.is_none() {
             crate::context::instructions(&project, self.folder.as_deref())?
         } else {
@@ -296,11 +331,18 @@ impl CloudAccess {
                 .map_err(|_| error("meter_unavailable"))
         };
         let mut proposal = crate::interaction::Proposal::default();
+        let mut failed_checks = vec![];
         let mut emit = |event| {
             let update = {
                 let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
                 feed.record(&mut session, event)?
             };
+            if let AgentEvent::Checked(result) = &update.event {
+                collector
+                    .sequence
+                    .store(update.sequence, std::sync::atomic::Ordering::Relaxed);
+                collector.check(result, &mut failed_checks)?;
+            }
             send(update)
         };
         let result = {

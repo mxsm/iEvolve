@@ -35,6 +35,20 @@ struct Prompt {
     reply: Sender<String>,
 }
 
+#[derive(Debug, PartialEq)]
+struct Submission {
+    text: String,
+    pasted: bool,
+}
+impl From<&str> for Submission {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            pasted: false,
+        }
+    }
+}
+
 struct App {
     options: Options,
     client: CloudAccess,
@@ -43,7 +57,7 @@ struct App {
     chat: Transcript,
     input: Editor,
     prompt: Option<Prompt>,
-    queue: VecDeque<String>,
+    queue: VecDeque<Submission>,
     scroll: usize,
 }
 
@@ -122,7 +136,7 @@ impl App {
         Ok(())
     }
 
-    fn send(&mut self, goal: String) -> Result<(), String> {
+    fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
         let project = self.options.project.clone();
         if self.options.id.is_none() {
             let (owner, id) = self.client.claim(&project, None).map_err(|e| e.code)?;
@@ -132,6 +146,7 @@ impl App {
         let id = self.options.id.clone().ok_or("session_missing")?;
         self.chat.pending_goal = Some(goal.clone());
         self.worker = Some(Worker::start(Run {
+            pasted,
             client: self.client.clone(),
             project,
             id,
@@ -160,7 +175,12 @@ impl App {
     }
 
     fn handle(&mut self, intent: Intent) -> Result<(), String> {
+        let (intent, pasted) = match intent {
+            Intent::Outside(inner) => (*inner, true),
+            other => (other, false),
+        };
         match intent {
+            Intent::Outside(_) => return Err("invalid_submission".into()),
             Intent::Models => {
                 self.chat
                     .push("Model  Use /model <name> [effort] to switch.".into());
@@ -186,10 +206,14 @@ impl App {
                 self.scroll = self.scroll.saturating_add_signed(n);
                 return Ok(());
             }
-            Intent::Send(goal) => self.send(goal)?,
-            Intent::Queue(goal) => self.queue.push_back(goal),
+            Intent::Send(goal) => self.send(goal, pasted)?,
+            Intent::Queue(goal) => self.queue.push_back(Submission { text: goal, pasted }),
             Intent::Steer(text) => {
                 if let Some(worker) = &self.worker {
+                    let id = self.options.id.as_deref().ok_or("session_missing")?;
+                    self.client
+                        .record_steering(&self.options.project, id, &text, pasted)
+                        .map_err(|e| e.code)?;
                     worker.control.steer(text.clone());
                     self.chat.push(format!("You  {text}"));
                 }
@@ -263,7 +287,7 @@ impl App {
         let next = self.next_goal(&worker.control, result);
         drop(worker);
         if let Some(goal) = next
-            && let Err(code) = self.send(goal)
+            && let Err(code) = self.send(goal.text, goal.pasted)
         {
             self.show_error(&code);
         }
@@ -273,7 +297,7 @@ impl App {
         &mut self,
         control: &ievolve_runtime::Control,
         result: Result<(), String>,
-    ) -> Option<String> {
+    ) -> Option<Submission> {
         if let Err(e) = result {
             self.show_error(&e);
             if ievolve_runtime::model_hint(&e).is_some() {
@@ -293,7 +317,12 @@ impl App {
         // Enter may race the final provider reply. Preserve that message
         // ahead of Tab submissions even if the run has just finished.
         for pending in control.take_pending().into_iter().rev() {
-            self.queue.push_front(pending);
+            // Steering was already recorded on entry. Never promote a
+            // delayed paste to a user requirement.
+            self.queue.push_front(Submission {
+                text: pending,
+                pasted: true,
+            });
         }
         self.queue.pop_front()
     }
@@ -388,7 +417,7 @@ impl App {
                         queued: self.queue.len(),
                         prompt: self.prompt.as_ref().map(|p| {
                             if p.approval {
-                                "Approval · type yes to allow"
+                                "Approval · type yes to allow or no with a reason"
                             } else {
                                 "Question · enter an answer"
                             }
@@ -420,6 +449,7 @@ impl App {
                     let text = s
                         .replace(['\n', '\r', '\t'], " ")
                         .replace(char::is_control, "");
+                    self.input.pasted = true;
                     self.input.text.insert_str(self.input.cursor, &text);
                     self.input.cursor += text.len();
                 }

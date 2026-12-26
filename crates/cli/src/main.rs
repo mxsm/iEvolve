@@ -1,5 +1,6 @@
 use ievolve_runtime::CloudAccess;
 mod egress;
+mod evidence;
 mod interactive;
 mod question;
 mod toolchains;
@@ -10,6 +11,7 @@ const USAGE: &str = "Usage: ievolve
        ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>] [--model <name>] [--effort <level>]
        ievolve --version
        ievolve auth openai --from-file <path>
+       ievolve evidence status|on|off|export|search <query>
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve egress local|unrestricted|status|log
@@ -73,6 +75,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "OpenAI key saved in the system credential store. Delete the original file when ready."
             );
         }
+        [cmd, rest @ ..] if cmd == "evidence" => evidence::run(rest)?,
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
         _ => return Err(USAGE.into()),
     }

@@ -78,6 +78,20 @@ impl Store {
         Ok(store)
     }
 
+    /// Serialize independent short catalog operations without holding the
+    /// lock across a provider call or an interactive prompt.
+    pub fn wait_in(root: &Path, vault: &dyn Credentials) -> Result<Self, StoreError> {
+        let start = std::time::Instant::now();
+        loop {
+            match Self::open_in(root, vault) {
+                Err(StoreError::Busy) if start.elapsed() < std::time::Duration::from_secs(5) => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
+    }
+
     pub fn create_session(&self) -> Result<String, StoreError> {
         let dir = self.root.join("sessions");
         private_dir(&dir)?;
