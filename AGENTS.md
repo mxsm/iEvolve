@@ -6,7 +6,9 @@ This file provides guidance to coding agents when working with code in this repo
 
 iEvolve is a local-first agent harness, the same kind of tool as Claude Code or Codex. It is meant to run tasks with its own execution kernel or hand them to Codex, Claude Code, Pi, or DSH, and to verify the result itself either way.
 
-The READMEs describe intended behavior. #42 tracks the execution kernel and terminal interface under `crates/`. #37 tracks the experiments in `spikes/`, outside the Cargo workspace.
+The first stage of the execution kernel works. The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands, and verify changes. `docs/cli.md` describes the current behavior and limits, so update it with every behavior change. #42 tracks this work.
+
+Handing tasks to other agents, memory, and learning are not built yet. The READMEs describe them as intended behavior. `docs/experiments` holds the results of the trials tracked in #37.
 
 The desktop app in `ievolve-app` uses sample data (#5). `ievolve-app/README.md` is the setup guide.
 
@@ -23,6 +25,9 @@ cargo xtask check-deps
 cargo deny check
 cargo run -p ievolve-cli -- --version
 
+cargo build -p ievolve-process   # needed by the next command
+cargo test -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --skip offline_cart_question --skip selected_registry --skip docker
+
 npm ci --prefix ievolve-app/ui
 npm --prefix ievolve-app/ui run typecheck
 npm --prefix ievolve-app/ui test
@@ -33,9 +38,10 @@ npm --prefix ievolve-app/ui exec -- tauri build
 ```
 
 - The Rust commands do not need the UI to be built first.
+- The last Rust command runs the tests that start the real sandbox. Use it after changing `sandbox`, `process` or `runtime`. It needs Bubblewrap, GCC and Python 3 on Linux or in the default WSL2 distribution. Set `IEVOLVE_TEST_RUST_TOOLCHAIN` to the Linux path of an installed Rust toolchain. The skipped tests need Ollama, the npm registry or a Docker image.
 - Start the Tauri CLI with `exec` as shown. `npm run tauri` runs inside `ui/` and cannot find `tauri.conf.json` in the parent folder.
 - Install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`. Rustup reads the toolchain pin from `rust-toolchain.toml`.
-- CI (`.github/workflows/ci.yml`) runs these checks on Windows and builds the app without the installer. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.
+- CI (`.github/workflows/ci.yml`) runs these checks on Windows and Linux. The Windows job also builds the app without the installer, and the Linux job runs the sandbox tests. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.
 
 ## Desktop app architecture
 
