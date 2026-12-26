@@ -1,0 +1,314 @@
+use super::*;
+use crate::{PermissionMode, SessionOptions, Writes};
+use ievolve_core::AgentEvent;
+use serde_json::{Value, json};
+
+const CONFIG: &str = r#"{"mcpServers":{"cart":{"command":"python3","args":["-I","server.py"],"env":["CART_FLAG"]}}}"#;
+
+fn options(user: &dyn crate::User) -> SessionOptions<'_> {
+    SessionOptions {
+        id: None,
+        limits: crate::DEFAULT_LIMITS,
+        record: None,
+        mode: PermissionMode::Auto,
+        writes: Writes::Disabled,
+        checks: vec![],
+        remove_checks: vec![],
+        plan: false,
+        approve_plan: false,
+        user: Some(user),
+    }
+}
+
+struct Prompt(Mutex<Vec<String>>);
+impl crate::User for Prompt {
+    fn answer(
+        &self,
+        event: &AgentEvent,
+    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        if let AgentEvent::ApprovalRequested { request, .. } = event {
+            if let Ok(mut log) = self.0.lock() {
+                log.push(request.clone());
+            }
+            return Ok(Some("yes".into()));
+        }
+        Ok(None)
+    }
+}
+async fn answer(server: &MockServer, items: Value) {
+    Mock::given(method("POST"))
+        .and(path("/v1/responses"))
+        .respond_with(answer_with_calls(items))
+        .up_to_n_times(1)
+        .mount(server)
+        .await;
+}
+async fn done(server: &MockServer) {
+    answer(server,json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ok"}]}])).await;
+}
+
+#[tokio::test]
+async fn server_grants_are_scoped_and_change_with_settings() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let p = temp.path().join("repo");
+    let b = temp.path().join("other");
+    for path in [&p, &b] {
+        fs::create_dir(path)?;
+        fs::write(path.join(".mcp.json"), CONFIG)?;
+    }
+    let grant = access.mcp_plan(&p, "cart", &["CART_FLAG".into()])?;
+    assert!(grant.notice().contains("server.py"));
+    assert!(access.mcp_plan(&p, "cart", &["PATH".into()]).is_err());
+    assert!(
+        access
+            .mcp_status(&p)?
+            .join("")
+            .contains("approval required")
+    );
+    access.mcp_approve(&p, &grant)?;
+    access.mcp_rule(&p, "cart", "total", "read", 12)?;
+    assert!(access.mcp_status(&p)?.join("").contains("total"));
+    assert!(
+        access
+            .mcp_status(&b)?
+            .join("")
+            .contains("approval required")
+    );
+    assert!(access.mcp_approve(&b, &grant).is_err());
+    for replacement in [
+        CONFIG.replace("server.py", "other.py"),
+        CONFIG.replace("CART_FLAG", "HOME"),
+    ] {
+        fs::write(p.join(".mcp.json"), replacement)?;
+        assert!(access.mcp_approve(&p, &grant).is_err());
+        assert!(
+            access
+                .mcp_status(&p)?
+                .join("")
+                .contains("approval required")
+        );
+        assert!(access.mcp_rule(&p, "cart", "total", "read", 10).is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn local_only_blocks_remote_mcp_before_resolution() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    for url in [
+        "http://127.0.0.1/mcp",
+        "https://localhost/mcp",
+        "https://user:password@sample.org/mcp",
+        "https://169.254.169.254/path",
+        "https://tools.example.org/mcp",
+    ] {
+        fs::write(
+            p.join(".mcp.json"),
+            json!({"mcpServers":{"test":{"url":url}}}).to_string(),
+        )?;
+        assert!(access.mcp_plan(&p, "test", &[]).is_err());
+    }
+    access.configure_egress(
+        &p,
+        &crate::Settings {
+            level: crate::Level::Selected,
+            openai: false,
+            domains: ["tools.example.org".into()].into(),
+        },
+    )?;
+    let approved = access.mcp_plan(&p, "test", &[])?;
+    access.mcp_approve(&p, &approved)?;
+    access.configure_egress(&p, &crate::Settings::default())?;
+    assert!(access.mcp_tools(&p, "test").await.is_err());
+    let audit = access.connections(&p)?;
+    assert!(
+        audit
+            .iter()
+            .any(|c| c.kind == "mcp" && c.domain == "tools.example.org")
+    );
+    assert!(audit.iter().all(|c| c.outcome == "blocked"));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires the real MCP sandbox"]
+async fn unknown_effect_prompts_on_every_call_and_adds_schemas_lazily() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    fs::write(p.join(".mcp.json"), CONFIG)?;
+    fs::write(p.join("server.py"), crate::mcp::tests::SERVER)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&p, true)?;
+    let user = Prompt(Mutex::new(vec![]));
+    assert!(access.mcp_tools(&p, "cart").await.is_err());
+    let grant = access.mcp_plan(&p, "cart", &[])?;
+    access.mcp_approve(&p, &grant)?;
+    let call = |id: &str, args: &str| json!({"type":"function_call","name":"mcp_call","call_id":id,"arguments":json!({"server":"cart","tool":"total","arguments":args}).to_string()});
+    answer(&server, json!([call("d", "")])).await;
+    answer(
+        &server,
+        json!([
+            call("a", r#"{"cart":"first"}"#),
+            call("b", r#"{"cart":"second"}"#)
+        ]),
+    )
+    .await;
+    done(&server).await;
+    access.run(&p, "cart", options(&user), |_| Ok(())).await?;
+    let log = server.received_requests().await.ok_or("log")?;
+    let bodies = log
+        .iter()
+        .map(|r| serde_json::from_slice::<Value>(&r.body))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let first = bodies[0]["input"].to_string();
+    assert!(first.contains("Identify the cart total") && !first.contains("inputSchema"));
+    assert!(bodies[1]["input"].to_string().contains("inputSchema"));
+    assert_eq!(bodies[0]["tools"], bodies[2]["tools"]);
+    let last = bodies[2]["input"].to_string();
+    assert!(
+        last.contains("outside content")
+            && last.contains("first:missing")
+            && last.contains("second:missing")
+    );
+    assert_eq!(user.0.lock().map_err(|_| "lock")?.len(), 2);
+    access.mcp_rule(&p, "cart", "total", "read", 15)?;
+    answer(&server, json!([call("c", r#"{"cart":"third"}"#)])).await;
+    done(&server).await;
+    access.run(&p, "cart", options(&user), |_| Ok(())).await?;
+    assert_eq!(user.0.lock().map_err(|_| "lock")?.len(), 2);
+    access.mcp_revoke(&p, "cart")?;
+    assert!(access.mcp_tools(&p, "cart").await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "replays a model conversation with a real sandboxed MCP server"]
+async fn replay_approved_cart_call_and_check_all_requests() -> Result {
+    use ievolve_model::{Recording, openai::response_body};
+    let recording = Recording::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/mcp.json"),
+    )?;
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("cart");
+    fs::create_dir(&p)?;
+    fs::write(p.join(".mcp.json"), CONFIG)?;
+    fs::write(p.join("server.py"), crate::mcp::tests::SERVER)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let mut access = temporary(temp.path(), &server, vault);
+    access.bundled_skills = crate::skills::BUNDLED;
+    access.set(&p, true)?;
+    let grant = access.mcp_plan(&p, "cart", &[])?;
+    access.mcp_approve(&p, &grant)?;
+    super::interface::replay_responses(&server, &recording).await;
+    let goal = "Use mcp_call on server cart with tool total. First inspect its schema using an empty arguments string, then call it with cart set to demo. Reply with only the returned text. Do not use other tools.";
+    let user = Prompt(Mutex::new(vec![]));
+    let mut answer = String::new();
+    access
+        .run(&p, goal, options(&user), |event| {
+            if let AgentEvent::Text(text) = event {
+                answer.push_str(&text);
+            }
+            Ok(())
+        })
+        .await?;
+    assert_eq!(answer, "demo:missing");
+    let approvals = user.0.lock().map_err(|_| "lock")?.clone();
+    assert_eq!(approvals.len(), 1);
+    assert!(approvals[0].contains("Unknown"));
+    let requests = server.received_requests().await.ok_or("log")?;
+    assert_eq!(requests.len(), recording.turns.len());
+    for (sent, turn) in requests.iter().zip(&recording.turns) {
+        assert!(sent.body == response_body(&turn.request)?);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_launch_settings_require_another_interactive_answer() -> Result {
+    struct Owner;
+    impl crate::User for Owner {
+        fn interactive(&self) -> bool {
+            true
+        }
+        fn answer(
+            &self,
+            _: &AgentEvent,
+        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            Ok(Some("yes".into()))
+        }
+    }
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("cart");
+    fs::create_dir(&p)?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let mut log = vec![];
+    for name in ["a.py", "b.py"] {
+        fs::write(p.join(".mcp.json"), CONFIG.replace("server.py", name))?;
+        assert!(access.mcp_setup(&p, None, |_| Ok(()))?.is_empty());
+        for _ in 0..2 {
+            assert_eq!(
+                access
+                    .mcp_setup(&p, Some(&Owner), |e| {
+                        log.push(e);
+                        Ok(())
+                    })?
+                    .len(),
+                1
+            );
+        }
+    }
+    assert_eq!(log.len(), 2);
+    for (event, file) in log.iter().zip(["a.py", "b.py"]) {
+        assert!(
+            matches!(event,AgentEvent::ApprovalRequested{request,..} if request.contains(file)&&request.contains("Selected environment names {}"))
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "exercises an MCP deadline inside the sandbox"]
+async fn per_tool_timeout_stops_a_stalled_call() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("cart");
+    fs::create_dir(&p)?;
+    fs::write(p.join(".mcp.json"), CONFIG)?;
+    fs::write(
+        p.join("server.py"),
+        crate::mcp::tests::SERVER.replace(
+            "assert msg",
+            "import time; time.sleep(15)\n        assert msg",
+        ),
+    )?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&p, true)?;
+    let grant = access.mcp_plan(&p, "cart", &[])?;
+    access.mcp_approve(&p, &grant)?;
+    access.mcp_rule(&p, "cart", "total", "read", 1)?;
+    answer(&server,json!([{"type":"function_call","name":"mcp_call","call_id":"slow","arguments":json!({"server":"cart","tool":"total","arguments":"{}"}).to_string()}])).await;
+    done(&server).await;
+    let started = std::time::Instant::now();
+    access
+        .run(&p, "cart", options(&Prompt(Mutex::new(vec![]))), |_| Ok(()))
+        .await?;
+    let requests = server.received_requests().await.ok_or("log")?;
+    assert!(started.elapsed() < Duration::from_secs(13));
+    assert!(String::from_utf8_lossy(&requests[1].body).contains("MCP operation stopped"));
+    Ok(())
+}

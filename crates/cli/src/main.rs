@@ -2,6 +2,7 @@ use ievolve_runtime::CloudAccess;
 mod egress;
 mod evidence;
 mod interactive;
+mod mcp;
 mod memory;
 mod question;
 mod toolchains;
@@ -15,6 +16,8 @@ const USAGE: &str = "Usage: ievolve
        ievolve evidence status|on|off|export|search <query>
        ievolve remember <entry>
        ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|correct|delete] ...
+       ievolve mcp status|tools SERVER|approve SERVER [ENV ...]|revoke SERVER
+       ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve egress local|unrestricted|status|log
@@ -81,6 +84,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, ..] if cmd == "remember" || cmd == "memory" => memory::run(args)?,
         [cmd, rest @ ..] if cmd == "evidence" => evidence::run(rest)?,
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
+        [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
         _ => return Err(USAGE.into()),
     }
     Ok(())

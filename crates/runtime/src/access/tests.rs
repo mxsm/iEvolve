@@ -1,5 +1,6 @@
 use super::*;
 mod evidence;
+mod mcp;
 mod memory;
 mod skills;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};

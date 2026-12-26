@@ -241,6 +241,13 @@ impl CloudAccess {
         } else {
             vec![]
         };
+        let plans = if mode != crate::PermissionMode::ReadOnly
+            && !session.refusals().contains(&ievolve_core::Effect::Unknown)
+        {
+            self.mcp_setup(&project, options.user, |event| early(&mut session, event))?
+        } else {
+            vec![]
+        };
         let meter = Arc::new(Mutex::new(initial));
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
@@ -319,12 +326,20 @@ impl CloudAccess {
             meter: meter.clone(),
         };
         let mut extensions = memory.tools()?;
-        let extra_context = self.skill_context(
+        let mut extra_context = self.skill_context(
             &project,
             history.as_ref(),
             if pasted { "" } else { goal },
             &mut extensions,
         )?;
+        self.mcp_context(
+            plans,
+            changes.clone(),
+            history.as_ref(),
+            &mut extensions,
+            &mut extra_context,
+        )
+        .await?;
         let mut services = Services {
             selection,
             extensions,

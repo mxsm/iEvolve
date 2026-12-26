@@ -84,7 +84,7 @@ curl -fsS http://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz | sha512sum
 
 The command has no external route. Programs ignoring the proxy cannot connect. The adapter accepts up to eight HTTP GET requests per command with a target of at most 4 KiB. It rejects CONNECT, user information, IP literals, custom ports, bodies and methods other than GET. It passes no caller headers to the recipient. The host checks the domain before resolving it, rejects non-public answers and pins a public address on port 443. It uses the configured system proxy when applicable and verifies the original server name with TLS. Only a 200 response of at most 1 MiB is returned. Redirects are never followed. Upstream requests time out after 15 seconds.
 
-Each log line has a Unix timestamp, kind (`openai`, `ollama` or `command`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. The log omits paths, query strings, headers, keys and bodies. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
+Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command` or `mcp`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. The log omits paths, query strings, headers, keys and bodies. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
 
 ## Choose a model
 
@@ -134,6 +134,39 @@ Type exactly `yes` to approve a displayed request. Other submitted answers decli
 Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
+
+## Connect an MCP server
+
+Use a project-root `.mcp.json`. Keep credentials out of the file. Each entry is an executable and argument vector or an HTTPS URL. The environment field lists requested **names**. Supplying a name here never grants it.
+
+```json
+{
+  "mcpServers": {
+    "cart": { "command": "python3", "args": ["-I", "server.py"], "env": ["CART_FLAG"] },
+    "issues": { "url": "https://tools.example.org/mcp" }
+  }
+}
+```
+
+```sh
+ievolve mcp status
+ievolve mcp approve cart CART_FLAG
+ievolve mcp tools cart
+ievolve mcp rule cart total read 15
+ievolve mcp revoke cart
+```
+
+Review the command, arguments and tool folders before typing yes. Omit variable names after the server to send none. Only explicitly selected names and their current values are passed to the program. The server can disclose these values through its results. Never grant a secret to a server you do not trust. Approval belongs to one project and one configuration. Changing the launch settings or local tool folders requires fresh approval and clears tool rules on reapproval. Changes to the code behind an unchanged command do not change the grant.
+
+In ask or auto mode (including `--sandbox`), an interactive controller can approve a repository server without forwarding any variables. Other unapproved servers stay off. Read-only sessions do not start MCP. Use `mcp tools` to start approved discovery explicitly. An unreachable approved server can block discovery. Revoke it to continue without it.
+
+The [official Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) starts a fresh connection for each discovery or tool call. Local programs run in the read-only sandbox using system programs or approved `ievolve sandbox tools` folders. They have no direct network or inherited shell environment. The command proxy supports only HTTP GET and is unavailable to these servers. A server that requires other requests cannot use it.
+
+For Streamable HTTP, enable the exact server domain with `egress selected` and then approve the URL. The client accepts public HTTPS endpoints on port 443 without credentials, query strings or redirects. A private address or local-only policy blocks access. The connection log records the destination for resolution and each transport request. Remote services see tool arguments and control their own retention.
+
+Set a rule with an effect (`read`, `write`, `send` or `unknown`) and a timeout of 1–300 seconds. The default is unknown with a 30-second timeout. Missing effects require approval on every call, even if the server claims read-only access. Only a recorded local read can run automatically. Ask mode always prompts for execution. Plan mode restricts calls to recorded reads. Server descriptions and results are outside content and may be sent to the chosen model.
+
+The model gets a directory of names and purposes. A single `mcp_call` tool takes the server and tool names and an arguments string. An empty string retrieves the definition. A JSON object encoded as text calls the tool. Discovery is limited to eight pages and 512 tools per server. Definitions and results are limited to 64 KiB each.
 
 ## Use a skill
 

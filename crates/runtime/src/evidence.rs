@@ -181,6 +181,10 @@ impl Collector<'_> {
 }
 
 impl User for Collector<'_> {
+    fn interactive(&self) -> bool {
+        self.user.is_some_and(User::interactive)
+    }
+
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         let Some(user) = self.user else {
             return Ok(None);

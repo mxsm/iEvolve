@@ -35,6 +35,7 @@ pub struct Connection {
 }
 
 mod audit;
+mod mcp;
 #[cfg(test)]
 mod policy_tests;
 mod tools;

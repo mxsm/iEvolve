@@ -229,6 +229,7 @@ pub const OPENAI_NOTICE: &str =
     "OpenAI (api.openai.com) will receive the conversation, files the model reads,
 command output and instructions from AGENTS.md or CLAUDE.md.
 Skill names, descriptions and requested skill text can be sent too.
+Approved MCP tool descriptions and results may be sent to the model.
 New project memory can be sent to OpenAI. Older memory needs separate
 approval. Entries marked local-only are excluded. Revoke to stop future sends.
 Unread files and recognized keys are excluded. Files ignored by .gitignore
