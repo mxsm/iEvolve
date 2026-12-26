@@ -7,6 +7,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 
 
 PRIVATE = frozenset((
@@ -131,14 +132,17 @@ def drain(pipe, output):
         pipe.close()
 
 
-def supervise(child, output=None, proxy=None):
+def supervise(child, output=None, proxy=None, limit=None):
     # The Windows job or native owner holds the other end of stdin. Even if
     # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
     pending = bytearray()
+    deadline = None if limit is None else time.monotonic() + limit
     if child.stdin:
         os.set_blocking(child.stdin.fileno(), False)
     try:
         while child.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError()
             # A full snapshot can place the child pipes above FD_SETSIZE.
             poll = select.poll()
             poll.register(0, select.POLLIN)
@@ -176,7 +180,7 @@ def supervise(child, output=None, proxy=None):
 
 
 def run():
-    command, background, files = json.loads(sys.stdin.buffer.readline())
+    command, background, files, limit = json.loads(sys.stdin.buffer.readline())
     # Check again at every launch. A folder that became unsafe or vanished is
     # left out, so the command reports a missing program.
     argv = base([path for path in sys.argv[2:] if usable(path)])
@@ -185,8 +189,10 @@ def run():
     if write:
         # The synthetic /dev is itself a writable tmpfs by default.
         argv.extend(["--remount-ro", "/dev"])
+        # A check can build the whole project, and its files are discarded.
+        size = 1 << (26 if mode == "collect" else 30)
         for mount in ("/workspace", "/tmp"):
-            argv.extend(["--size", "67108864", "--tmpfs", mount])
+            argv.extend(["--size", str(size), "--tmpfs", mount])
     handles = []
     with contextlib.ExitStack() as stack:
         for name, text in files:
@@ -200,7 +206,8 @@ def run():
             handles.append(fd)
             argv.extend(["--file" if write else "--ro-bind-data", str(fd), "/workspace/" + name])
         if write:
-            return writable(argv, handles, command, files, mode == "collect", mode != sys.argv[1])
+            return writable(argv, handles, command, files, mode == "collect",
+                            mode != sys.argv[1], limit)
         child = subprocess.Popen(
             argv + inside(START, command), pass_fds=handles,
             stdin=subprocess.PIPE if background else subprocess.DEVNULL,

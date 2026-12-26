@@ -271,6 +271,7 @@ for message in (
             vec![],
             FETCH,
             false,
+            None,
             &|| false,
         )?;
         let start = Instant::now();

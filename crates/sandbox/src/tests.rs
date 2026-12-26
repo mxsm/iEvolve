@@ -415,7 +415,12 @@ if os.fork() == 0:
         print("ready", flush=True)
 time.sleep(30)
 '"#;
-    let mut bytes = serde_json::to_vec(&(command, mode == "run", Vec::<(String, String)>::new()))?;
+    let mut bytes = serde_json::to_vec(&(
+        command,
+        mode == "run",
+        Vec::<(String, String)>::new(),
+        None::<u64>,
+    ))?;
     bytes.push(b'\n');
     process.send(&bytes)?;
     let start = Instant::now();

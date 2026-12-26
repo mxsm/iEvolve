@@ -179,7 +179,7 @@ fn launch(
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<Job> {
     started(
-        start_process(spec, files, command, background, cancelled)?,
+        start_process(spec, files, command, background, None, cancelled)?,
         background,
         0,
         cancelled,
@@ -191,13 +191,15 @@ fn start_process(
     files: Vec<(String, String)>,
     command: &str,
     background: bool,
+    limit: Option<u64>,
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<Process> {
     if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     snapshot::validate(&files)?;
-    let mut input = serde_json::to_vec(&(command, background, files)).map_err(|_| unavailable())?;
+    let mut input =
+        serde_json::to_vec(&(command, background, files, limit)).map_err(|_| unavailable())?;
     input.push(b'\n');
     check(cancelled)?;
     let process = Process::spawn(spec).map_err(|_| unavailable())?;
@@ -319,10 +321,14 @@ impl Job {
             Outcome::Cancelled => 130,
             Outcome::Signalled => 137,
         });
-        let output = self.output(
+        let mut output = self.output(
             &report.output[self.offset..],
             report.total > report.output.len() as u64,
         );
+        const STOPPED: &str = "\n[Stopped at the time limit.]";
+        if report.outcome == Outcome::TimedOut && self.remaining >= Some(STOPPED.len()) {
+            output.push_str(STOPPED);
+        }
         Ok(Update {
             output,
             status: self.status,
