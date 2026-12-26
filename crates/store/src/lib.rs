@@ -1,3 +1,162 @@
+use cipher::Cipher;
+use credentials::{Credentials, SystemCredentials};
+use rusqlite::Connection;
+use std::{
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+};
+
+pub mod blob;
+mod cipher;
 pub mod consent;
 pub mod credentials;
+pub mod database;
+pub mod journal;
 pub mod redact;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("storage I/O failed")]
+    Io(#[from] std::io::Error),
+    #[error("database operation failed")]
+    Sql(#[from] rusqlite::Error),
+    #[error("store data is corrupted or unauthenticated")]
+    Corrupt,
+    #[error("storage credential unavailable")]
+    Credential,
+    #[error("store already open")]
+    Busy,
+}
+
+pub struct Store {
+    root: PathBuf,
+    db: Connection,
+    cipher: Cipher,
+    _lock: File,
+}
+
+impl Store {
+    pub fn open(root: &Path) -> Result<Self, StoreError> {
+        Self::open_in(root, &SystemCredentials)
+    }
+
+    /// Use only a dedicated, user-owned project state directory outside the workspace.
+    pub fn open_in(root: &Path, vault: &dyn Credentials) -> Result<Self, StoreError> {
+        private_dir(root)?;
+        let lock_path = root.join("store.lock");
+        check_file(&lock_path)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(lock_path)?;
+        lock.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => StoreError::Busy,
+            std::fs::TryLockError::Error(err) => StoreError::Io(err),
+        })?;
+        let sessions = root.join("sessions");
+        let blobs = root.join("blobs");
+        private_dir(&sessions)?;
+        private_dir(&blobs)?;
+        let path = root.join("state.db");
+        check_file(&path)?;
+        let db = database::open(&path)?;
+        // Do not run garbage collection against a lost or empty catalog.
+        if !db.prepare("SELECT 1 FROM store_key")?.exists([])?
+            && (fs::read_dir(&sessions)?.next().is_some() || fs::read_dir(&blobs)?.next().is_some())
+        {
+            return Err(StoreError::Corrupt);
+        }
+        let cipher = Cipher::load(&db, vault)?;
+        blob::cleanup(&blobs, &db)?;
+        cleanup_journals(&sessions, &db)?;
+        Ok(Self {
+            root: root.into(),
+            db,
+            cipher,
+            _lock: lock,
+        })
+    }
+
+    pub fn create_session(&self) -> Result<String, StoreError> {
+        let dir = self.root.join("sessions");
+        private_dir(&dir)?;
+        let id = cipher::random_id()?;
+        let file = tempfile::Builder::new()
+            .prefix(".journal-")
+            .rand_bytes(16)
+            .tempfile_in(&dir)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(dir.join(format!("{id}.log")))
+            .map_err(|e| e.error)?;
+        #[cfg(unix)]
+        File::open(&dir)?.sync_all()?;
+        self.db
+            .execute("INSERT INTO session(id) VALUES(?1)", [&id])?;
+        Ok(id)
+    }
+
+    /// A mutable borrow prevents concurrent writers from forking the record chain.
+    pub fn journal(&mut self, id: &str) -> Result<journal::Journal<'_>, StoreError> {
+        if !cipher::valid_id(id)
+            || !self
+                .db
+                .prepare("SELECT 1 FROM session WHERE id=?1")?
+                .exists([id])?
+        {
+            return Err(StoreError::Corrupt);
+        }
+        let dir = self.root.join("sessions");
+        private_dir(&dir)?;
+        let path = dir.join(format!("{id}.log"));
+        check_file(&path)?;
+        let file = OpenOptions::new().read(true).write(true).open(path)?;
+        journal::Journal::load(file, &self.cipher, id)
+    }
+}
+
+fn check_file(path: &Path) -> Result<(), StoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && !consent::is_link(&m) => Ok(()),
+        Ok(_) => Err(StoreError::Corrupt),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn private_dir(path: &Path) -> Result<(), StoreError> {
+    fs::create_dir_all(path)?;
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || consent::is_link(&meta) {
+        return Err(StoreError::Corrupt);
+    }
+    Ok(())
+}
+
+fn cleanup_journals(dir: &Path, db: &Connection) -> Result<(), StoreError> {
+    let mut known = db.prepare("SELECT 1 FROM session WHERE id=?1")?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let meta = fs::symlink_metadata(entry.path())?;
+        if !meta.is_file() || consent::is_link(&meta) {
+            continue;
+        }
+        if let Some(id) = name.strip_suffix(".log") {
+            if cipher::valid_id(id) && !known.exists([id])? {
+                fs::remove_file(entry.path())?;
+            }
+        } else if name
+            .strip_prefix(".journal-")
+            .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
