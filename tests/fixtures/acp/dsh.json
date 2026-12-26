@@ -1,0 +1,404 @@
+{
+  "date": "2026-12-26",
+  "package": "@deepseek-ai/dsh@0.3.0-rc.4",
+  "model": "qwen3:1.7b",
+  "transport": "stdio",
+  "proxy": [
+    {
+      "method": "POST",
+      "host": "127.0.0.1:8080",
+      "path": "/v1/chat/completions"
+    },
+    {
+      "method": "POST",
+      "host": "127.0.0.1:8080",
+      "path": "/v1/chat/completions"
+    },
+    {
+      "method": "POST",
+      "host": "127.0.0.1:8080",
+      "path": "/v1/chat/completions"
+    }
+  ],
+  "outcome": {
+    "changedAsRequested": true,
+    "cancelled": true,
+    "streamClosed": true,
+    "cancelReplyMs": 6
+  },
+  "messages": [
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "initialize",
+        "params": {
+          "protocolVersion": 1,
+          "clientCapabilities": {},
+          "clientInfo": {
+            "name": "fixture",
+            "version": "1"
+          }
+        },
+        "id": 1
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "deepseek-harness-acp",
+            "version": "0.0.1"
+          },
+          "agentCapabilities": {
+            "mcpCapabilities": {
+              "http": true
+            },
+            "promptCapabilities": {
+              "image": false,
+              "audio": false,
+              "embeddedContext": false
+            },
+            "sessionCapabilities": {
+              "close": {},
+              "list": {},
+              "resume": {}
+            }
+          },
+          "authMethods": []
+        }
+      }
+    },
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/new",
+        "params": {
+          "cwd": "/workspace",
+          "mcpServers": []
+        },
+        "id": 2
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "sessionId": "session1",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "[\"fixture\",\"qwen3:1.7b\"]",
+              "options": [
+                {
+                  "group": "fixture",
+                  "name": "fixture",
+                  "options": [
+                    {
+                      "value": "[\"fixture\",\"qwen3:1.7b\"]",
+                      "name": "qwen3:1.7b"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "session1",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Change retries from 2 to 5 in client.ini. Preserve all other bytes and spacing. Only edit this one file, no commands. Current client.ini:\n# Delivery settings\n[client]\nretries = 2\ntimeout = 10\nFirst read /workspace/client.ini using read. Then use edit to update the retries line in /workspace/client.ini."
+            }
+          ]
+        },
+        "id": 3
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "message1",
+            "content": {
+              "type": "text",
+              "text": "[redacted]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1254,
+            "size": 16384
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolCall1",
+            "title": "read",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+              "file_path": "/workspace/client.ini",
+              "limit": 2000,
+              "offset": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolCall1",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "<path>/workspace/client.ini</path>\n<type>file</type>\n<content>\n1: # Delivery settings\n2: [client]\n3: retries = 2\n4: timeout = 10\n\n(End of file - total 4 lines)\n</content>"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolCall2",
+            "title": "edit",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+              "file_path": "/workspace/client.ini",
+              "old_string": "retries = 2",
+              "new_string": "retries = 5",
+              "replace_all": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolCall2",
+            "status": "completed",
+            "content": [
+              {
+                "type": "content",
+                "content": {
+                  "type": "text",
+                  "text": "The file /workspace/client.ini has been updated. All occurrences were successfully replaced."
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "agent_thought_chunk",
+            "messageId": "message2",
+            "content": {
+              "type": "text",
+              "text": "[redacted]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "message2",
+            "content": {
+              "type": "text",
+              "text": "The file `/workspace/client.ini` has been successfully updated. The line `retries = 2` has been replaced with `retries = 5`, preserving all other content and spacing. The operation completed without errors. \n\n**Final Answer:**  \nThe value in `client.ini` has been updated from `2` to `5` as requested."
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "session1",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1568,
+            "size": 16384
+          }
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+          "stopReason": "end_turn"
+        }
+      }
+    },
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/new",
+        "params": {
+          "cwd": "/workspace",
+          "mcpServers": []
+        },
+        "id": 4
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "sessionId": "session2",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "[\"fixture\",\"qwen3:1.7b\"]",
+              "options": [
+                {
+                  "group": "fixture",
+                  "name": "fixture",
+                  "options": [
+                    {
+                      "value": "[\"fixture\",\"qwen3:1.7b\"]",
+                      "name": "qwen3:1.7b"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/prompt",
+        "params": {
+          "sessionId": "session2",
+          "prompt": [
+            {
+              "type": "text",
+              "text": "Explain the timeout setting in client.ini. Do not edit or run commands."
+            }
+          ]
+        },
+        "id": 5
+      }
+    },
+    {
+      "from": "client",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {
+          "sessionId": "session2"
+        }
+      }
+    },
+    {
+      "from": "agent",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "stopReason": "cancelled"
+        }
+      }
+    }
+  ]
+}
