@@ -1560,6 +1560,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "ievolve-cli"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+ "ievolve-runtime",
+]
+
+[[package]]
+name = "ievolve-core"
+version = "0.1.0"
+
+[[package]]
+name = "ievolve-runtime"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+]
+
+[[package]]
+name = "ievolve-testkit"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4176,6 +4202,15 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

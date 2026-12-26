@@ -1,0 +1,131 @@
+use std::{collections::BTreeSet, env, error::Error, process::Command};
+
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    name: String,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    name: String,
+    kind: Option<String>,
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    if !env::args().skip(1).eq(["check-deps"]) {
+        return Err("usage: cargo xtask check-deps".into());
+    }
+
+    // --no-deps lists workspace members and their declared dependencies,
+    // including inactive targets and optional features. Cargo reports the
+    // original package name even when a dependency is renamed.
+    let output = Command::new(env!("CARGO"))
+        .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let metadata: Metadata = serde_json::from_slice(&output.stdout)?;
+    let members: BTreeSet<_> = metadata.packages.iter().map(|p| &p.name).collect();
+    let mut violations = BTreeSet::new();
+    for package in &metadata.packages {
+        for dep in &package.dependencies {
+            if members.contains(&dep.name)
+                && !allowed(
+                    short_name(&package.name),
+                    short_name(&dep.name),
+                    dep.kind.as_deref() == Some("dev"),
+                )
+            {
+                violations.insert(format!("{} -> {}", package.name, dep.name));
+            }
+        }
+    }
+    if !violations.is_empty() {
+        for edge in violations {
+            eprintln!("forbidden workspace dependency: {edge}");
+        }
+        return Err("workspace dependency check failed".into());
+    }
+    Ok(())
+}
+
+fn short_name(name: &str) -> &str {
+    name.strip_prefix("ievolve-").unwrap_or(name)
+}
+
+fn allowed(from: &str, to: &str, dev: bool) -> bool {
+    if dev && to == "testkit" {
+        return !matches!(from, "core" | "xtask" | "testkit");
+    }
+
+    match from {
+        "authz" | "kernel" | "model" | "netproxy" | "process" | "store" | "testkit" | "tools" => {
+            to == "core"
+        }
+        "sandbox" => matches!(to, "core" | "process" | "netproxy"),
+        "workspace" => matches!(to, "core" | "process"),
+        "supervisor" => matches!(to, "core" | "authz" | "store" | "workspace"),
+        "runtime" => matches!(
+            to,
+            "core"
+                | "kernel"
+                | "model"
+                | "tools"
+                | "process"
+                | "netproxy"
+                | "sandbox"
+                | "store"
+                | "authz"
+                | "workspace"
+                | "supervisor"
+        ),
+        "app" | "tui" => matches!(to, "core" | "runtime"),
+        "cli" => matches!(to, "core" | "runtime" | "tui"),
+        // core, xtask and new crates have no implicit workspace dependencies.
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn testkit_is_for_tests_only() {
+        assert!(allowed("kernel", "testkit", true));
+        assert!(!allowed("kernel", "testkit", false));
+        assert!(!allowed("core", "testkit", true));
+        assert!(!allowed("xtask", "testkit", true));
+    }
+
+    #[test]
+    fn boundaries_also_apply_to_dev_dependencies() {
+        for dev in [false, true] {
+            assert!(!allowed("core", "runtime", dev));
+            for client in ["kernel", "tools", "model"] {
+                assert!(allowed(client, "core", dev));
+                assert!(!allowed(client, "store", dev));
+            }
+            for ui in ["app", "tui", "cli"] {
+                assert!(allowed(ui, "runtime", dev));
+                assert!(!allowed(ui, "kernel", dev));
+            }
+            assert!(allowed("cli", "tui", dev));
+            assert!(!allowed("app", "tui", dev));
+            assert!(!allowed("runtime", "cli", dev));
+        }
+    }
+}

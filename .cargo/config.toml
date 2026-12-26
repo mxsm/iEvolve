@@ -1,0 +1,5 @@
+[alias]
+xtask = "run --quiet --locked -p xtask --"
+
+[env]
+MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
