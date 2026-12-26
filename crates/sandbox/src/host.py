@@ -81,6 +81,17 @@ os.write(1, b'IEVOLVE-START\\n')
 os.execv('/bin/sh', ['/bin/sh', '-c', sys.argv[1]])
 """
 
+# Receive the selected values on the private pipe, never via argv. The
+# controller waits for START before sending the first protocol frame.
+STDIO = """import json, os, shutil, sys
+args, env = json.loads(sys.stdin.buffer.readline(65536))
+program = shutil.which(args[0])
+if not program:
+    sys.exit(127)
+os.write(1, b'IEVOLVE-START\\n')
+os.execve(program, args, env)
+"""
+
 CHECK = """import errno, pathlib, socket, sys
 fixture = pathlib.Path(sys.argv[1])
 try:
@@ -132,10 +143,10 @@ def drain(pipe, output):
         pipe.close()
 
 
-def supervise(child, output=None, proxy=None, limit=None):
+def supervise(child, output=None, proxy=None, limit=None, initial=b""):
     # The Windows job or native owner holds the other end of stdin. Even if
     # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
-    pending = bytearray()
+    pending = bytearray(initial)
     deadline = None if limit is None else time.monotonic() + limit
     if child.stdin:
         os.set_blocking(child.stdin.fileno(), False)
@@ -208,10 +219,13 @@ def run():
         if write:
             return writable(argv, handles, command, files, mode == "collect",
                             mode != sys.argv[1], limit)
+        stdio = mode == "stdio"
         child = subprocess.Popen(
-            argv + inside(START, command), pass_fds=handles,
+            argv + (inside(STDIO, "") if stdio else inside(START, command)), pass_fds=handles,
             stdin=subprocess.PIPE if background else subprocess.DEVNULL,
         )
+    if stdio:
+        return supervise(child, initial=command.encode() + b"\n")
     return supervise(child)
 
 

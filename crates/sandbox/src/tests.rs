@@ -415,9 +415,19 @@ if os.fork() == 0:
         print("ready", flush=True)
 time.sleep(30)
 '"#;
+    let wire;
+    let command = if mode == "stdio" {
+        wire = serde_json::to_string(&(
+            ["/bin/sh", "-c", command],
+            std::collections::BTreeMap::<String, String>::new(),
+        ))?;
+        &wire
+    } else {
+        command
+    };
     let mut bytes = serde_json::to_vec(&(
         command,
-        mode == "run",
+        matches!(mode, "run" | "stdio"),
         Vec::<(String, String)>::new(),
         None::<u64>,
     ))?;
@@ -546,5 +556,21 @@ fn killing_the_owner_reaps_detached_descendants() -> io::Result<()> {
     owner.kill()?;
     assert!(!owner.wait()?.success());
     assert_eq!(watcher?.wait()?.outcome, Outcome::Exited(0));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap and Linux pidfds"]
+fn dropping_stdio_bridge_reaps_server_and_detached_descendants() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let token = dir
+        .path()
+        .file_name()
+        .ok_or_else(unavailable)?
+        .to_string_lossy();
+    let (process, pid) = tree_bridge(&token, "stdio")?;
+    let watcher = monitor(&pid, &token)?;
+    drop(process);
+    assert_eq!(watcher.wait()?.outcome, Outcome::Exited(0));
     Ok(())
 }
