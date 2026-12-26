@@ -1,12 +1,65 @@
-//! Per-project OpenAI consent. The state directory must come from the user environment.
+//! Per-project egress policy and connection metadata in user-owned storage.
 
 use std::{
+    collections::BTreeSet,
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Component, Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Level {
+    #[default]
+    Local,
+    Selected,
+    Unrestricted,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub level: Level,
+    pub openai: bool,
+    pub domains: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Connection {
+    pub kind: String,
+    pub domain: String,
+    pub outcome: String,
+    pub timestamp: i64,
+}
+
+mod audit;
+#[cfg(test)]
+mod policy_tests;
+
+fn domain(value: &str) -> bool {
+    value.len() <= 253
+        && value.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
+
+impl Settings {
+    fn validate(&self) -> Result<(), ConsentError> {
+        if self.level == Level::Local && (self.openai || !self.domains.is_empty())
+            || !self.domains.iter().all(|d| domain(d))
+        {
+            return Err(ConsentError::Invalid);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ConsentStore {
@@ -28,7 +81,18 @@ pub enum ConsentError {
 struct Record {
     project: String,
     openai: bool,
+    level: Level,
+    domains: BTreeSet<String>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Legacy {
+    project: String,
+    openai: bool,
+}
+
+const MAX_SETTINGS: u64 = 256 * 1024;
 
 impl From<io::Error> for ConsentError {
     fn from(_: io::Error) -> Self {
@@ -37,6 +101,40 @@ impl From<io::Error> for ConsentError {
 }
 
 impl ConsentStore {
+    pub fn settings(&self, project: &Path) -> Result<Settings, ConsentError> {
+        let (file, id) = self.location(project, false)?;
+        read(&file, &id)
+    }
+
+    pub fn configure(&self, project: &Path, settings: &Settings) -> Result<(), ConsentError> {
+        settings.validate()?;
+        self.update(project, |current| {
+            current.clone_from(settings);
+            Ok(())
+        })
+    }
+
+    /// A first-use approval cannot promote a project after a concurrent downgrade.
+    pub fn approve_domain(&self, project: &Path, domain: &str) -> Result<(), ConsentError> {
+        self.update(project, |current| {
+            if current.level != Level::Unrestricted {
+                return Err(ConsentError::Invalid);
+            }
+            current.domains.insert(domain.to_owned());
+            Ok(())
+        })
+    }
+
+    pub fn approve_openai(&self, project: &Path) -> Result<(), ConsentError> {
+        self.update(project, |current| {
+            if current.level != Level::Unrestricted {
+                return Err(ConsentError::Invalid);
+            }
+            current.openai = true;
+            Ok(())
+        })
+    }
+
     /// Preflight a new copy after validating the source project's state root.
     /// A removed directory may still have live consent bound to its old path.
     pub fn unused_project(&self, destination: &Path) -> Result<bool, ConsentError> {
@@ -52,6 +150,7 @@ impl ConsentStore {
         for path in [
             target,
             self.home.join("consent").join(format!("{id}.json")),
+            self.home.join(format!("{id}.connections")),
             self.home.join("projects").join(&id),
         ] {
             match fs::symlink_metadata(path) {
@@ -71,19 +170,7 @@ impl ConsentStore {
         let root = projects.join(id);
         for path in [&self.home, &projects, &root] {
             if create {
-                let builder = std::fs::DirBuilder::new();
-                #[cfg(unix)]
-                let builder = {
-                    use std::os::unix::fs::DirBuilderExt;
-                    let mut builder = builder;
-                    builder.mode(0o700);
-                    builder
-                };
-                match builder.create(path) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(e.into()),
-                }
+                create_directory(path)?;
             }
             let meta = fs::symlink_metadata(path)?;
             if !meta.is_dir() || is_link(&meta) {
@@ -99,32 +186,48 @@ impl ConsentStore {
     }
 
     pub fn allowed(&self, project: &Path) -> Result<bool, ConsentError> {
-        let (file, id) = self.location(project, false)?;
-        let mut bytes = Vec::new();
-        match fs::File::open(file) {
-            Ok(input) => input.take(257).read_to_end(&mut bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error.into()),
-        };
-        if bytes.len() > 256 {
-            return Err(ConsentError::Invalid);
-        }
-        let record: Record = serde_json::from_slice(&bytes).map_err(|_| ConsentError::Invalid)?;
-        if record.project != id {
-            return Err(ConsentError::Invalid);
-        }
-        Ok(record.openai)
+        Ok(self.settings(project)?.openai)
     }
 
     pub fn set(&self, project: &Path, allow: bool) -> Result<(), ConsentError> {
+        self.update(project, |current| {
+            current.openai = allow;
+            if allow && current.level == Level::Local {
+                current.level = Level::Selected;
+            } else if !allow && current.level == Level::Selected && current.domains.is_empty() {
+                current.level = Level::Local;
+            }
+            Ok(())
+        })
+    }
+
+    fn update(
+        &self,
+        project: &Path,
+        change: impl FnOnce(&mut Settings) -> Result<(), ConsentError>,
+    ) -> Result<(), ConsentError> {
         let (file, id) = self.location(project, true)?;
+        // Lock a stable companion file. The consent file itself is atomically
+        // replaced and would no longer serialize writers after the first rename.
+        let lock = checked_file(&self.home.join(format!("{id}.policy.lock")), true)?
+            .ok_or(ConsentError::Access)?;
+        lock.lock()?;
+        let mut current = read(&file, &id)?;
+        change(&mut current)?;
+        current.validate()?;
         let dir = file.parent().ok_or(ConsentError::UnsafePath)?;
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
         let record = Record {
             project: id,
-            openai: allow,
+            level: current.level,
+            openai: current.openai,
+            domains: current.domains,
         };
-        serde_json::to_writer(&mut temp, &record).map_err(|_| ConsentError::Access)?;
+        let data = serde_json::to_vec(&record).map_err(|_| ConsentError::Invalid)?;
+        if data.len() as u64 > MAX_SETTINGS {
+            return Err(ConsentError::Invalid);
+        }
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        temp.write_all(&data)?;
         temp.as_file().sync_all()?;
         // Clear the Windows temporary attribute before publishing. std's rename
         // also supports replacing a record while another reader has it open.
@@ -158,13 +261,7 @@ impl ConsentStore {
                     if !create {
                         break;
                     }
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::DirBuilderExt;
-                        fs::DirBuilder::new().mode(0o700).create(dir)?;
-                    }
-                    #[cfg(not(unix))]
-                    fs::create_dir(dir)?;
+                    create_directory(dir)?;
                     fs::symlink_metadata(dir)?
                 }
                 Err(error) => return Err(error.into()),
@@ -189,6 +286,101 @@ impl ConsentStore {
         }
         Ok((file, id))
     }
+}
+
+fn create_directory(path: &Path) -> io::Result<()> {
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
+        builder.mode(0o700);
+        builder
+    };
+    match builder.create(path) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
+    }
+}
+
+fn read(path: &Path, id: &str) -> Result<Settings, ConsentError> {
+    let Some(input) = checked_file(path, false)? else {
+        return Ok(Settings::default());
+    };
+    let mut bytes = Vec::new();
+    input.take(MAX_SETTINGS + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETTINGS {
+        return Err(ConsentError::Invalid);
+    }
+    // Recognize only the exact two-field historical format. Missing or
+    // malformed fields in a modern record must never imply authorization.
+    let record = match serde_json::from_slice::<Record>(&bytes) {
+        Ok(record) => record,
+        Err(_) => {
+            let old: Legacy = serde_json::from_slice(&bytes).map_err(|_| ConsentError::Invalid)?;
+            Record {
+                project: old.project,
+                openai: old.openai,
+                level: if old.openai {
+                    Level::Selected
+                } else {
+                    Level::Local
+                },
+                domains: BTreeSet::new(),
+            }
+        }
+    };
+    if record.project != id {
+        return Err(ConsentError::Invalid);
+    }
+    let settings = Settings {
+        level: record.level,
+        openai: record.openai,
+        domains: record.domains,
+    };
+    settings.validate()?;
+    Ok(settings)
+}
+
+/// Validate the opened file before reading, locking or writing through it.
+fn checked_file(path: &Path, create: bool) -> Result<Option<fs::File>, ConsentError> {
+    let mut options = fs::File::options();
+    options
+        .read(true)
+        .write(create)
+        .create(create)
+        .truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(OPEN_REPARSE_POINT);
+        if create {
+            options.share_mode(1 | 2);
+        }
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if !create && error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let meta = file.metadata()?;
+    #[cfg(windows)]
+    let links = winapi_util::file::information(&file)?.number_of_links();
+    #[cfg(unix)]
+    let links = std::os::unix::fs::MetadataExt::nlink(&meta);
+    if !meta.is_file() || is_link(&meta) || links != 1 {
+        return Err(ConsentError::UnsafePath);
+    }
+    Ok(Some(file))
 }
 
 pub(crate) fn is_link(meta: &fs::Metadata) -> bool {

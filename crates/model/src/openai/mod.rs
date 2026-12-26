@@ -48,6 +48,7 @@ pub struct Authorized {
 
 type Authorize = dyn Fn(Option<ModelRequest>) -> Result<Authorized, ModelError> + Send + Sync;
 type Before = dyn Fn(&ModelRequest) -> Result<ModelRequest, ModelError> + Send + Sync;
+type Audit = dyn Fn(&str) -> Result<(), ModelError> + Send + Sync;
 
 #[derive(Clone)]
 enum Access {
@@ -57,6 +58,7 @@ enum Access {
 
 #[derive(Clone)]
 pub struct OpenAi {
+    audit: Option<Arc<Audit>>,
     client: Client,
     base: Url,
     access: Access,

@@ -140,15 +140,24 @@ impl CloudAccess {
         })
         .await
         .map_err(|_| error("session_failed"))??;
+        if selection.local() {
+            session.select_model(&selection.model, &selection.effort)?;
+        }
+        let mut first = crate::interface::Feed::new("".into());
+        let id = session.id().into();
+        send(first.record(&mut session, AgentEvent::Session { id })?)?;
+        if !selection.local() {
+            self.approve_provider(&project, &mut session, options.user, |s, e| {
+                send(first.record(s, e)?)
+            })?;
+            session.select_model(&selection.model, &selection.effort)?;
+        }
         let redaction = self.redaction(&selection);
         let key = redaction
             .get(crate::access::NAME)
             .map_err(|_| error("credential_unavailable"))?;
         let mut feed = crate::interface::Feed::new(key.clone());
         let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
-        session.select_model(&selection.model, &selection.effort)?;
-        let id = session.id().into();
-        early(&mut session, AgentEvent::Session { id })?;
         crate::recovery::recover(
             &project,
             &files,
@@ -216,6 +225,7 @@ impl CloudAccess {
                 report,
             )
             .map_err(|_| error("ollama_unavailable"))?
+            .with_audit(self.model_audit(project.clone(), true))
         } else {
             self.checked_provider(project.clone(), prices, before, report)
                 .map_err(|_| error("provider_unavailable"))?
@@ -239,9 +249,10 @@ impl CloudAccess {
             &options.writes
         };
         let allow = matches!(writes, crate::Writes::Project { .. });
-        let changes = Arc::new(crate::changes::Changes::new(
-            gate, &project, files, writes, deadline,
-        )?);
+        let changes = Arc::new(
+            crate::changes::Changes::new(gate, &project, files, writes, deadline)?
+                .with_egress(self.consent.clone()),
+        );
         let verification = crate::verification::Verification {
             changes: changes.clone(),
             required,
@@ -250,6 +261,11 @@ impl CloudAccess {
         };
         let mut services = Services {
             selection,
+            proxy: allow
+                && !plan
+                && self
+                    .egress(&project)
+                    .is_ok_and(|s| s.level == crate::Level::Unrestricted || !s.domains.is_empty()),
             control: crate::context::automatic(
                 control.clone(),
                 log.clone(),
@@ -452,6 +468,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    proxy: bool,
     selection: crate::Selection,
     instructions: Option<Arc<str>>,
     control: crate::Control,
@@ -472,6 +489,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            proxy: false,
             selection: Default::default(),
             instructions: None,
             control: Default::default(),
@@ -522,6 +540,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        proxy: false,
         selection,
         instructions: None,
         control: Default::default(),
@@ -665,8 +684,13 @@ async fn drive_with_tools(
         } else {
             " Workspace edits disabled."
         };
+        let proxy = if services.proxy {
+            " Foreground commands can request approved downloads through the configured HTTP proxy. Use an http:// URL for a GET. The host handles HTTPS. Direct network access and CONNECT are blocked. Do not retry a refusal."
+        } else {
+            ""
+        };
         request.items.push(encode(NewInput::Guidance(format!(
-            "Current permissions for this turn. {mode} {phase}{scope}"
+            "Current permissions for this turn. {mode} {phase}{scope}{proxy}"
         )))?);
     }
     let model = request.model.clone();
@@ -740,6 +764,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            proxy: false,
             selection: Default::default(),
             instructions: None,
             control: Default::default(),

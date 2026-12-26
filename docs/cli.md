@@ -9,6 +9,36 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
+## Control project connections
+
+Run these commands at the project root. The runtime keeps the settings and connection history in user storage outside the project. Repository files, environment settings inside a command and model output cannot grant access. A new project starts at **local only**. An existing OpenAI grant is read as **selected** with just that provider.
+
+| Command | Effect |
+| --- | --- |
+| `ievolve egress status` | Print the current level, OpenAI permission and exact command domains as JSON. |
+| `ievolve egress local` | Clear external permissions. Ollama remains available. |
+| `ievolve egress selected openai registry.npmjs.org` | Replace the list after interactive confirmation. Omit `openai` for a local model with approved downloads. |
+| `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. |
+| `ievolve egress allow openai` | Authorize OpenAI while keeping other domain choices. |
+| `ievolve egress revoke openai` | Withdraw the provider grant. Use `local` to withdraw every grant. |
+| `ievolve egress log` | Print connection metadata as JSON lines for this project. |
+
+The OpenAI provider grant covers only model requests. A command needs its own domain grant, even for the same host. Domain grants match one ASCII name. A command sending a path or query can disclose project text. Confirm only commands and destinations you trust. Revocation applies to new requests. Already dispatched requests can still finish.
+
+### Download through the sandbox proxy
+
+Use `--mode ask` or `--mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
+
+For example, with `registry.npmjs.org` allowed, the following **sandbox command** asks the private HTTP adapter for a public archive. Run this only inside the sandbox. The host downloads the archive over HTTPS.
+
+```sh
+curl -fsS http://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz | sha512sum
+```
+
+The command has no external route. Programs ignoring the proxy cannot connect. The adapter accepts up to eight HTTP GET requests per command with a target of at most 4 KiB. It rejects CONNECT, user information, IP literals, custom ports, bodies and methods other than GET. It passes no caller headers to the recipient. The host checks the domain before resolving it, rejects non-public answers and pins a public address on port 443. It uses the configured system proxy when applicable and verifies the original server name with TLS. Only a 200 response of at most 1 MiB is returned. Redirects are never followed. Upstream requests time out after 15 seconds.
+
+Each log line has a Unix timestamp, kind (`openai`, `ollama` or `command`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. The log omits paths, query strings, headers, keys and bodies. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
+
 ## Choose a model
 
 For local work, install [Ollama](https://docs.ollama.com/api/openai-compatibility), download [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) in advance and use an Ollama server you trust. Set `OLLAMA_NO_CLOUD=1` and `OLLAMA_CONTEXT_LENGTH=8192` for the server. The model must already be installed when you disconnect.
@@ -157,7 +187,7 @@ ievolve undo <session-id> 1
 
 Choose `--mode ask` to review commands and the complete before and after text of each write. Use `--mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
 
-Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. Background processes stay read-only. Checks and plan-mode commands always discard their temporary writes. The writable copy and temporary directory each have a 64 MiB limit. Git metadata remains unavailable and the network stays blocked even when a command is approved.
+Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. Background processes stay read-only. Checks and plan-mode commands always discard their temporary writes. The writable copy and temporary directory each have a 64 MiB limit. Git metadata and direct network access remain unavailable. Approved downloads use the project proxy described above.
 
 The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Older sessions keep their original tool set.
 

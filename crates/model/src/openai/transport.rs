@@ -66,6 +66,27 @@ pub(super) enum Operation<'a> {
 }
 
 impl OpenAi {
+    /// Called after constructing a valid request, immediately before dispatch.
+    /// Only expose the destination host. A failed audit prevents transmission.
+    pub fn with_audit(
+        mut self,
+        audit: impl Fn(&str) -> Result<(), ModelError> + Send + Sync + 'static,
+    ) -> Self {
+        self.audit = Some(std::sync::Arc::new(audit));
+        self
+    }
+
+    pub(super) fn audit(&self) -> Result<(), (Option<u16>, ModelError)> {
+        if let Some(check) = &self.audit {
+            let host = self
+                .base
+                .host_str()
+                .ok_or((None, ModelError::InvalidItem))?;
+            check(host).map_err(|e| (None, e))?;
+        }
+        Ok(())
+    }
+
     /// Accept only an origin or its v1 root. Plain HTTP is limited to numeric loopback.
     pub fn new(
         base: &str,
@@ -117,6 +138,7 @@ impl OpenAi {
         }
         let client = builder.build().map_err(|_| reject("invalid_transport"))?;
         Ok(Self {
+            audit: None,
             client,
             base,
             access,
@@ -220,6 +242,7 @@ impl OpenAi {
         };
         let header = bearer(&key).map_err(|e| (None, e))?;
         drop(key);
+        self.audit()?;
         let response = request
             .header(AUTHORIZATION, header)
             .send()

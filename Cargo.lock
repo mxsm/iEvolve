@@ -2112,6 +2112,7 @@ dependencies = [
  "ievolve-core",
  "ievolve-kernel",
  "ievolve-model",
+ "ievolve-netproxy",
  "ievolve-sandbox",
  "ievolve-store",
  "ievolve-supervisor",
@@ -2150,12 +2151,14 @@ dependencies = [
  "keyring",
  "regex",
  "rusqlite",
+ "rustix",
  "secrecy",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.24",
+ "winapi-util",
 ]
 
 [[package]]

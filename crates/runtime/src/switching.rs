@@ -59,7 +59,12 @@ impl CloudAccess {
         selection: &Selection,
     ) -> Result<(), RunError> {
         select(&selection.model, Some(&selection.effort))?;
-        if !selection.local() && !self.check_consent(project) {
+        if !selection.local()
+            && !self.check_consent(project)
+            && !self
+                .egress(project)
+                .is_ok_and(|s| s.level == crate::Level::Unrestricted)
+        {
             return Err(error("project_consent_required"));
         }
         Ok(())
