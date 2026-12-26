@@ -1,5 +1,8 @@
-//! Each command gets a fresh Bubblewrap namespace and a read-only snapshot.
+//! Each command gets a fresh Bubblewrap namespace and private project snapshot.
 mod snapshot;
+mod writable;
+
+pub use writable::run_writable;
 
 use ievolve_process::{Outcome, Process, ProcessSpec};
 use std::{
@@ -10,7 +13,7 @@ use std::{
 };
 
 const START: &[u8] = b"IEVOLVE-START\n";
-const HOST: &str = include_str!("host.py");
+const HOST: &str = concat!(include_str!("writable.py"), "\n", include_str!("host.py"));
 const MAX_OUTPUT: usize = 64 * 1024;
 const TRUNCATED: &str = "\n[truncated]\n";
 const POLL: Duration = Duration::from_millis(10);
@@ -91,6 +94,19 @@ fn launch(
     command: &str,
     background: bool,
 ) -> io::Result<Job> {
+    started(
+        start_process(spec, files, command, background)?,
+        background,
+        0,
+    )
+}
+
+fn start_process(
+    spec: ProcessSpec,
+    files: Vec<(String, String)>,
+    command: &str,
+    background: bool,
+) -> io::Result<Process> {
     if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -99,7 +115,7 @@ fn launch(
     input.push(b'\n');
     let process = Process::spawn(spec).map_err(|_| unavailable())?;
     process.send(&input).map_err(|_| unavailable())?;
-    started(process, background, 0)
+    Ok(process)
 }
 
 fn started(process: Process, background: bool, offset: usize) -> io::Result<Job> {

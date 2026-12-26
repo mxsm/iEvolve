@@ -377,7 +377,10 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
                 "shell",
                 "process",
                 "ask_user",
-                "update_plan"
+                "update_plan",
+                "edit",
+                "write",
+                "run_check"
             ]
         );
         assert!(tools.iter().all(|t| t["strict"] == true));
@@ -696,6 +699,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
                 limits: crate::DEFAULT_LIMITS,
                 record: None,
                 mode: Auto,
+                writes: crate::Writes::Disabled,
                 plan: true,
                 approve_plan: false,
                 user: None,
@@ -729,6 +733,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
         limits: crate::DEFAULT_LIMITS,
         record: None,
         mode: Ask,
+        writes: crate::Writes::Disabled,
         plan: false,
         approve_plan: true,
         user,
@@ -756,7 +761,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
         .collect::<serde_json::Result<Vec<_>>>()?;
     assert_eq!(requests.len(), 3);
     assert!(requests.iter().all(|r| r["tools"] == requests[0]["tools"]));
-    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 6);
+    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 9);
     assert!(
         requests[1]["input"]
             .to_string()
@@ -770,4 +775,5 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
     Ok(())
 }
 
+mod changes;
 mod gate;

@@ -225,8 +225,8 @@ fn monitor(pid: &str, token: &str) -> io::Result<Process> {
     Ok(watcher)
 }
 
-fn tree(token: &str) -> io::Result<(Job, String)> {
-    let mut spec = launcher("run")?;
+fn tree_bridge(token: &str, mode: &str) -> io::Result<(Process, String)> {
+    let mut spec = launcher(mode)?;
     let source = spec.args.len() - 2;
     // The diagnostic PID goes only to the test parent, never to the command.
     spec.args[source] = format!("import os\nprint(os.getpid())\n{HOST}").into();
@@ -240,7 +240,7 @@ if os.fork() == 0:
         print("ready", flush=True)
 time.sleep(30)
 '"#;
-    let mut bytes = serde_json::to_vec(&(command, true, Vec::<(String, String)>::new()))?;
+    let mut bytes = serde_json::to_vec(&(command, mode == "run", Vec::<(String, String)>::new()))?;
     bytes.push(b'\n');
     process.send(&bytes)?;
     let start = Instant::now();
@@ -248,15 +248,38 @@ time.sleep(30)
         let bytes = process.output_since(0)?;
         if let Some(index) = bytes.iter().position(|b| *b == b'\n') {
             let pid = String::from_utf8_lossy(&bytes[..index]).into_owned();
-            let mut job = started(process, true, index + 1)?;
-            ready(&mut job)?;
-            return Ok((job, pid));
+            return Ok((process, pid));
         }
         if start.elapsed() > Duration::from_secs(10) {
             return Err(unavailable());
         }
         thread::sleep(POLL);
     }
+}
+
+fn tree(token: &str) -> io::Result<(Job, String)> {
+    let (process, pid) = tree_bridge(token, "run")?;
+    let mut job = started(process, true, pid.len() + 1)?;
+    ready(&mut job)?;
+    Ok((job, pid))
+}
+
+#[test]
+#[ignore = "requires Bubblewrap, Python and Linux pidfds"]
+fn dropping_writable_bridge_reaps_detached_descendants() -> io::Result<()> {
+    for mode in ["collect", "discard"] {
+        let dir = tempfile::tempdir()?;
+        let token = dir
+            .path()
+            .file_name()
+            .ok_or_else(unavailable)?
+            .to_string_lossy();
+        let (process, pid) = tree_bridge(&token, mode)?;
+        let watcher = monitor(&pid, &token)?;
+        drop(process);
+        assert_eq!(watcher.wait()?.outcome, Outcome::Exited(0));
+    }
+    Ok(())
 }
 
 #[test]

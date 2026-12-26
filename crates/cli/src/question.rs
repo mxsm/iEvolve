@@ -35,6 +35,17 @@ pub(super) fn watch(id: SessionId<'_>) -> Result<(), Box<dyn Error>> {
     Ok(write_requests(io::stdout().lock(), &requests)?)
 }
 
+pub(super) fn undo(id: SessionId<'_>, value: &OsStr) -> Result<(), Box<dyn Error>> {
+    let message = value
+        .to_str()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .ok_or("Invalid message number")?;
+    CloudAccess::system()?.undo(&env::current_dir()?.canonicalize()?, id.0, message)?;
+    println!("Restored the project and conversation to before message {message}.");
+    Ok(())
+}
+
 fn micros(text: &str) -> Option<u64> {
     let (whole, fractional) = match text.split_once('.') {
         Some((_, "")) => return None,
@@ -75,6 +86,8 @@ fn parse<'a>(
     let mut mode = None;
     let mut plan = false;
     let mut approve_plan = false;
+    let mut legacy = false;
+    let mut denied = vec![];
     while let Some(flag) = flags.next() {
         match flag.to_str() {
             Some("--mode") if mode.is_none() => {
@@ -85,7 +98,25 @@ fn parse<'a>(
                     _ => return Err(super::USAGE.into()),
                 });
             }
-            Some("--sandbox") if mode.is_none() => mode = Some(PermissionMode::Auto),
+            Some("--sandbox") if mode.is_none() => {
+                legacy = true;
+                mode = Some(PermissionMode::Auto);
+            }
+            Some("--deny-write") => {
+                let path = Path::new(flags.next().ok_or(super::USAGE)?);
+                if path.as_os_str().is_empty()
+                    || path.to_str().is_none_or(|s| s.starts_with("--"))
+                    || !path.components().all(|c| {
+                        matches!(
+                            c,
+                            std::path::Component::Normal(_) | std::path::Component::CurDir
+                        )
+                    })
+                {
+                    return Err(super::USAGE.into());
+                }
+                denied.push(path.to_owned());
+            }
             Some("--plan") if !plan && !approve_plan => plan = true,
             Some("--approve-plan") if id.is_some() && !plan && !approve_plan => approve_plan = true,
             Some("--max-usd") if !dollars => {
@@ -121,10 +152,18 @@ fn parse<'a>(
     if approve_plan && mode == PermissionMode::ReadOnly {
         return Err(super::USAGE.into());
     }
+    let writes = if !legacy && mode != PermissionMode::ReadOnly {
+        ievolve_runtime::Writes::Project { denied }
+    } else if denied.is_empty() {
+        ievolve_runtime::Writes::Disabled
+    } else {
+        return Err(super::USAGE.into());
+    };
     Ok((
         goal,
         SessionOptions {
             id,
+            writes,
             limits,
             record,
             mode,
@@ -216,6 +255,28 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn project_writes_require_an_explicit_mode() -> Result<(), Box<dyn Error>> {
+        for flags in [vec![], vec!["--sandbox"], vec!["--mode", "read-only"]] {
+            let args: Vec<_> = flags
+                .into_iter()
+                .chain(["goal"])
+                .map(OsString::from)
+                .collect();
+            assert!(matches!(
+                parse(None, &args)?.1.writes,
+                ievolve_runtime::Writes::Disabled
+            ));
+        }
+        let args: Vec<_> = ["--mode", "auto", "--deny-write", "deploy", "goal"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        assert!(
+            matches!(parse(None,&args)?.1.writes,ievolve_runtime::Writes::Project{denied} if denied==[Path::new("deploy")])
+        );
+        Ok(())
+    }
     #[test]
     fn ambiguous_permissions_are_rejected() {
         for flags in [

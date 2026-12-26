@@ -68,6 +68,9 @@ pub enum AgentEvent {
     Session {
         id: String,
     },
+    Checkpoint {
+        message: usize,
+    },
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

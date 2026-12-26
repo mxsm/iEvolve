@@ -16,7 +16,9 @@ const USAGE: &str = "Usage: ievolve --version
        ievolve sandbox check
        ievolve run --json [--mode read-only|ask|auto | --sandbox] [--plan] [--max-usd <amount>] [--max-turns <count>] <question>
        ievolve resume --json <session-id> [--mode read-only|ask|auto | --sandbox] [--plan | --approve-plan] [--max-usd <amount>] [--max-turns <count>] <follow-up>
-       ievolve watch --json <session-id>";
+       ievolve watch --json <session-id>
+       ievolve undo <session-id> <message-number>
+       Use --deny-write <relative-path> with --mode ask or auto to keep a path read-only.";
 
 fn confirm(project: &str) -> Result<(), Box<dyn Error>> {
     eprintln!(
@@ -59,6 +61,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         [cmd, json, id] if cmd == "watch" && json == "--json" => {
             question::watch(question::SessionId::parse(id)?)?
+        }
+        [cmd, id, message] if cmd == "undo" => {
+            question::undo(question::SessionId::parse(id)?, message)?
         }
         [version] if version == "--version" => println!("ievolve {}", env!("CARGO_PKG_VERSION")),
         [auth, name, flag, path] if auth == "auth" && name == "openai" && flag == "--from-file" => {

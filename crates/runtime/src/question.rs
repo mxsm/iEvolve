@@ -22,6 +22,7 @@ pub struct SessionOptions<'a> {
     pub limits: Limits,
     pub record: Option<&'a Path>,
     pub mode: crate::PermissionMode,
+    pub writes: crate::Writes,
     pub plan: bool,
     pub approve_plan: bool,
     pub user: Option<&'a dyn crate::User>,
@@ -58,6 +59,7 @@ impl CloudAccess {
                 limits,
                 record,
                 mode: crate::PermissionMode::ReadOnly,
+                writes: crate::Writes::Disabled,
                 plan: false,
                 approve_plan: false,
                 user: None,
@@ -94,15 +96,21 @@ impl CloudAccess {
             .map_err(|_| error("session_missing"))?;
         let vault = self.credentials.clone();
         let id = id.map(str::to_owned);
-        let mut session =
-            tokio::task::spawn_blocking(move || Session::open(&root, &*vault, id.as_deref()))
-                .await
-                .map_err(|_| error("session_failed"))??;
+        let working = project.clone();
+        let (mut session, mut files) = tokio::task::spawn_blocking(move || {
+            let session = Session::open(&root, &*vault, id.as_deref())?;
+            let files = crate::changes::Files::open(&working, &root)?;
+            Ok::<_, RunError>((session, files))
+        })
+        .await
+        .map_err(|_| error("session_failed"))??;
         let history = session.history()?;
         emit(AgentEvent::Session {
             id: session.id().into(),
         })?;
         let plan = crate::interaction::begin(&mut session, &options, &mut emit)?;
+        let message = files.start(&mut session, &options.writes)?;
+        emit(AgentEvent::Checkpoint { message })?;
         let meter = Arc::new(Mutex::new(Meter::new(limits.usd_micros)));
         let reserve = Arc::clone(&meter);
         let settle = Arc::clone(&meter);
@@ -141,8 +149,18 @@ impl CloudAccess {
             channel: channel.clone(),
             available: Default::default(),
         };
+        let writes = if history.as_ref().is_some_and(|r| r.tools.len() <= 6) {
+            &crate::Writes::Disabled
+        } else {
+            &options.writes
+        };
+        let allow = matches!(writes, crate::Writes::Project { .. });
+        let changes = Arc::new(crate::changes::Changes::new(gate, &project, files, writes)?);
         let services = Services {
-            terminal: Some(Arc::new(gate)),
+            terminal: Some(changes.clone()),
+            observer: Some(changes.observer()),
+            editor: Some(changes),
+            allow,
             discussion: Some(Arc::new(channel)),
             mode,
             plan,
@@ -237,6 +255,9 @@ pub(crate) async fn drive(
 }
 
 struct Services {
+    editor: Option<Arc<dyn ievolve_tools::Editor>>,
+    observer: Option<ievolve_tools::Observer>,
+    allow: bool,
     terminal: Option<Arc<dyn ievolve_tools::Terminal>>,
     discussion: Option<Arc<dyn ievolve_tools::Discussion>>,
     mode: crate::PermissionMode,
@@ -249,6 +270,9 @@ impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
             terminal,
+            editor: None,
+            observer: None,
+            allow: false,
             discussion: None,
             mode: crate::PermissionMode::ReadOnly,
             plan: false,
@@ -276,10 +300,26 @@ pub(crate) async fn replay_interactive(
             Err(error("unexpected_command"))
         }
     }
+    impl ievolve_tools::Editor for NoCommands {
+        fn perform(
+            &self,
+            _: &ievolve_core::ToolCall,
+            _: ievolve_tools::Change,
+        ) -> Result<ievolve_core::ToolOutput, RunError> {
+            Err(error("unexpected_change"))
+        }
+    }
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
         terminal: Some(Arc::new(NoCommands)),
+        editor: if plan || approved {
+            None
+        } else {
+            Some(Arc::new(NoCommands))
+        },
+        observer: None,
+        allow: false,
         discussion: Some(Arc::new(channel)),
         mode: if plan {
             crate::PermissionMode::Auto
@@ -323,10 +363,19 @@ async fn drive_with_tools(
     services: Services,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
 ) -> Result<(), RunError> {
-    let mut tools = ievolve_tools::read_only(project)?;
+    let editing = services.editor.is_some() && history.as_ref().is_none_or(|r| r.tools.len() > 6);
+    let mut tools = match services.observer {
+        Some(observer) => ievolve_tools::read_tracked(project, observer)?,
+        None => ievolve_tools::read_only(project)?,
+    };
     let introduction = if let Some(service) = services.terminal {
-        tools.extend(ievolve_tools::terminal(service)?);
-        include_str!("sandbox.md")
+        if editing {
+            tools.extend(ievolve_tools::writable_terminal(service)?);
+            include_str!("editing.md")
+        } else {
+            tools.extend(ievolve_tools::terminal(service)?);
+            include_str!("sandbox.md")
+        }
     } else {
         include_str!("read-only.md")
     };
@@ -336,6 +385,11 @@ async fn drive_with_tools(
     } else {
         ""
     };
+    if let Some(service) = services.editor
+        && editing
+    {
+        tools.extend(ievolve_tools::editing(service)?);
+    }
     // Restored requests retain their original definitions. The kernel still
     // checks each schema byte before dispatching anything.
     if let Some(previous) = &history
@@ -370,15 +424,24 @@ async fn drive_with_tools(
             || services.mode != crate::PermissionMode::ReadOnly
             || request.items.len() > 1)
     {
-        let phase = if services.plan {
+        let phase = if editing && services.plan {
+            "Plan mode. Inspect only. Use update_plan and present a plan for approval. Temporary command writes are discarded. Do not edit the workspace."
+        } else if services.plan {
             "Plan mode. Inspect only. Commands have a read-only workspace. Use update_plan and present a plan for approval. Do not begin implementation."
         } else if services.approved {
             "The user approved the proposed plan. Begin the work."
         } else {
             ""
         };
+        let scope = if !editing || services.plan {
+            ""
+        } else if services.allow {
+            " Workspace edits enabled within user limits."
+        } else {
+            " Workspace edits disabled."
+        };
         request.items.push(encode(NewInput::Guidance(format!(
-            "Current permissions for this turn. {mode} {phase}"
+            "Current permissions for this turn. {mode} {phase}{scope}"
         )))?);
     }
     let model = request.model.clone();
@@ -398,6 +461,88 @@ async fn drive_with_tools(
 mod tests {
     use super::*;
     use ievolve_model::{Recording, Replay};
+
+    #[tokio::test]
+    async fn replay_edit_then_check_the_modified_cart() -> Result<(), Box<dyn std::error::Error>> {
+        use ievolve_core::{ToolCall, ToolOutput};
+        use ievolve_tools::{Change, Editor, Terminal, TerminalAction};
+        use std::fs;
+        struct Example(std::path::PathBuf);
+        impl Terminal for Example {
+            fn perform(&self, _: &ToolCall, _: TerminalAction) -> Result<ToolOutput, RunError> {
+                Err(error("unexpected_command"))
+            }
+        }
+        impl Editor for Example {
+            fn perform(&self, _: &ToolCall, action: Change) -> Result<ToolOutput, RunError> {
+                let bytes = fs::read(&self.0).map_err(|_| error("fixture"))?;
+                match &action {
+                    Change::Edit { path, .. } if path == "cart.js" => {
+                        let edited = action.replacement(Some(&bytes))?;
+                        fs::write(&self.0, edited).map_err(|_| error("fixture"))?;
+                        Ok(ToolOutput {
+                            ok: true,
+                            output: "File updated.".into(),
+                        })
+                    }
+                    Change::Check { command } => {
+                        assert_eq!(command, "grep -Fq 'totalCents(cart = [])' cart.js");
+                        assert!(String::from_utf8_lossy(&bytes).contains("totalCents(cart = [])"));
+                        Ok(crate::terminal::update(
+                            ievolve_sandbox::Update {
+                                output: String::new(),
+                                status: Some(0),
+                            },
+                            false,
+                        ))
+                    }
+                    _ => Err(error("unexpected_change")),
+                }
+            }
+        }
+        let project = tempfile::tempdir()?;
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let file = project.path().join("cart.js");
+        let text = fs::read_to_string(base.join("fixtures/js-cart/cart.js"))?.replace("\r\n", "\n");
+        fs::write(&file, &text)?;
+        let service = Arc::new(Example(file.clone()));
+        let (channel, _inbox) = crate::interaction::Channel::new();
+        let services = Services {
+            terminal: Some(service.clone()),
+            editor: Some(service),
+            observer: None,
+            discussion: Some(Arc::new(channel)),
+            allow: true,
+            plan: false,
+            approved: false,
+            mode: crate::PermissionMode::Auto,
+        };
+        let replay = Replay::new(Recording::load(&base.join("replays/edit.json"))?)?;
+        let mut answer = String::new();
+        let goal = "Read cart.js. Use edit to change just the function parameter so that totalCents() defaults to an empty cart. Use run_check with the exact command grep -Fq 'totalCents(cart = [])' cart.js to verify the signature. Do not run any other command. Reply only with the new signature.";
+        drive_with_tools(
+            &replay,
+            project.path(),
+            None,
+            goal,
+            DEFAULT_LIMITS,
+            services,
+            |event| {
+                if let AgentEvent::Text(t) = event {
+                    answer.push_str(&t);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(replay.remaining()?, 0);
+        assert_eq!(answer, "totalCents(cart = [])");
+        assert_eq!(
+            fs::read_to_string(&file)?,
+            text.replace("totalCents(cart)", "totalCents(cart = [])")
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn recorded_plan_and_approved_follow_up() -> Result<(), Box<dyn std::error::Error>> {

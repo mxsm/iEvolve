@@ -95,6 +95,9 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
     )?;
     // A valid local lookup neither prompts for egress nor creates a session.
     rejected(&["watch", "--json", SESSION], "session_missing")?;
+    rejected(&["undo", SESSION, "1"], "session_missing")?;
+    rejected(&["undo", SESSION, "0"], "Invalid message")?;
+    rejected(&["undo", "../../other", "1"], "Invalid session ID")?;
     #[cfg(not(feature = "live"))]
     rejected(
         &["resume", "--json", SESSION, "--record", "out", "question"],

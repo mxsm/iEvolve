@@ -56,8 +56,21 @@ ievolve run --json --sandbox "Use wc to count the lines in cart.js"
 
 The self-check uses synthetic files. It tries to write outside the project, read a private file, connect to an external address and edit a dedicated writable test project. The first three probes must be blocked. The last must succeed.
 
-`--sandbox` is an alias for `--mode auto`. Each command gets an isolated Linux process tree, a clean environment, no network and its own read-only view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated Linux process tree, a clean environment, no network and its own view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
 
 Commands have a 60-second timeout and a 64 KiB output budget. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
 
 For local verification build the process helper first and run `cargo test -p ievolve-sandbox -p ievolve-runtime -- --include-ignored`. The default offline suite marks the live sandbox cases ignored on hosts that may lack namespace support.
+
+## Edit files, run checks and undo
+
+```sh
+ievolve run --json --mode ask --deny-write deploy "Fix the parser and check the result"
+ievolve undo <session-id> 1
+```
+
+Choose `--mode ask` to review commands and the complete before and after text of each write. Use `--mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
+
+Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. Background processes stay read-only. Checks and plan-mode commands always discard their temporary writes. The writable copy and temporary directory each have a 64 MiB limit. Git metadata remains unavailable and the network stays blocked even when a command is approved.
+
+The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Older sessions keep their original tool set.

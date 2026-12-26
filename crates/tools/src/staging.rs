@@ -6,6 +6,15 @@ use std::path::{Path, PathBuf};
 pub struct Project(super::files::Directory);
 
 impl Project {
+    /// Re-read a permitted target using the original project identity and
+    /// fresh ignore rules. Only the final component may be missing.
+    pub fn current(&self, path: &str) -> Result<Option<Vec<u8>>, RunError> {
+        let path = super::editing::target(path.to_owned())?;
+        super::scan::current(&self.0, &path).map_err(|_| RunError {
+            code: "project_file_unavailable".into(),
+        })
+    }
+
     pub fn open(project: &Path) -> Result<Self, RunError> {
         let invalid = || RunError {
             code: "invalid_project".into(),

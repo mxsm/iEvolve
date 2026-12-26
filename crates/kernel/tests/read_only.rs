@@ -59,6 +59,8 @@ impl Tool for Probe {
             code: "bad_path".into(),
         })?;
         Ok(match path.as_str() {
+            "file_change" => vec![Effect::Write(path.into())],
+            "wrong_target" => vec![Effect::Write("different".into())],
             "write" => vec![Effect::Read("a".into()), Effect::Write("b".into())],
             "unknown" => vec![Effect::Unknown],
             "none" => Vec::new(),
@@ -234,18 +236,24 @@ async fn reads_concurrently_and_keeps_the_exact_prefix_then_all_items_then_resul
 }
 
 #[tokio::test]
-async fn commands_separate_parallel_reads_and_run_one_at_a_time_in_call_order() -> Test {
+async fn commands_and_writes_separate_parallel_reads_and_run_one_at_a_time_in_call_order() -> Test {
     let read = Probe::new()?;
     let tools: Vec<Arc<dyn Tool>> = vec![
         read.clone(),
         Probe::named("shell", RetrySafety::CheckFirst)?,
         Probe::named("process", RetrySafety::CheckFirst)?,
+        Probe::named("edit", RetrySafety::CheckFirst)?,
+        Probe::named("write", RetrySafety::CheckFirst)?,
+        Probe::named("run_check", RetrySafety::CheckFirst)?,
     ];
     let items = [
         call("a", "a")?,
         call("b", "b")?,
         named_call("c", "shell", "unknown")?,
         named_call("d", "process", "unknown")?,
+        named_call("g", "write", "file_change")?,
+        named_call("h", "edit", "file_change")?,
+        named_call("i", "run_check", "unknown")?,
         call("e", "e")?,
         call("f", "f")?,
     ];
@@ -283,13 +291,14 @@ async fn commands_separate_parallel_reads_and_run_one_at_a_time_in_call_order() 
     assert_eq!(
         events,
         [
-            "+a", "+b", "-a", "-b", "+c", "-c", "+d", "-d", "+e", "+f", "-e", "-f"
+            "+a", "+b", "-a", "-b", "+c", "-c", "+d", "-d", "+g", "-g", "+h", "-h", "+i", "-i",
+            "+e", "+f", "-e", "-f"
         ]
     );
     assert_eq!(read.peak.load(SeqCst), 2);
     let mut expected = initial.items;
     expected.extend(items);
-    for id in ["a", "b", "c", "d", "e", "f"] {
+    for id in ["a", "b", "c", "d", "g", "h", "i", "e", "f"] {
         expected.push(model.encode(NewInput::ToolResult {
             call_id: id.into(),
             output: format!("result {id}"),
@@ -391,6 +400,16 @@ async fn only_repeatable_interactions_can_have_no_effects_and_they_must_have_non
 #[tokio::test]
 async fn commands_cannot_claim_read_access_or_opt_into_automatic_retries() -> Test {
     for (name, retry, path) in [
+        ("edit", RetrySafety::Repeatable, "file_change"),
+        ("write", RetrySafety::Repeatable, "file_change"),
+        ("edit", RetrySafety::CheckFirst, "a"),
+        ("write", RetrySafety::CheckFirst, "write"),
+        ("edit", RetrySafety::CheckFirst, "unknown"),
+        ("write", RetrySafety::CheckFirst, "wrong_target"),
+        ("run_check", RetrySafety::Repeatable, "unknown"),
+        ("run_check", RetrySafety::CheckFirst, "a"),
+        ("run_check", RetrySafety::CheckFirst, "file_change"),
+        ("other", RetrySafety::CheckFirst, "file_change"),
         ("shell", RetrySafety::Repeatable, "unknown"),
         ("shell", RetrySafety::CheckFirst, "a"),
         ("process", RetrySafety::CheckFirst, "write"),

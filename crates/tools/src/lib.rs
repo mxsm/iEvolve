@@ -1,13 +1,15 @@
 //! Project tools. The same validated arguments drive authorization and execution.
 mod discussion;
+mod editing;
 mod files;
 mod scan;
 mod staging;
 mod terminal;
 
 pub use discussion::{Discussion, discussion};
+pub use editing::{Change, Editor, editing};
 pub use staging::Project;
-pub use terminal::{Terminal, TerminalAction, terminal};
+pub use terminal::{Terminal, TerminalAction, terminal, writable_terminal};
 
 use files::Directory;
 use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOutput, ToolSpec};
@@ -17,9 +19,12 @@ use std::{path::Path, sync::Arc};
 
 const MAX_OUTPUT: usize = 4096;
 
+pub type Observer = Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
+
 struct ProjectTool {
     spec: ToolSpec,
     root: Arc<Directory>,
+    observe: Option<Observer>,
 }
 
 enum Request {
@@ -53,15 +58,7 @@ impl ProjectTool {
         match call.name.as_str() {
             "read" => {
                 let Read { path } = serde_json::from_str(raw).map_err(|_| invalid())?;
-                #[cfg(windows)]
-                let path = path.replace('\\', "/");
-                if path.len() > scan::MAX_PATH
-                    || path.split('/').count() > scan::MAX_DEPTH
-                    || !path.split('/').all(scan::allowed_name)
-                {
-                    return Err(invalid());
-                }
-                Ok(Request::Read(path))
+                Ok(Request::Read(scan::relative(path)?))
             }
             "search" => {
                 let Search { query } = serde_json::from_str(raw).map_err(|_| invalid())?;
@@ -92,7 +89,8 @@ impl Tool for ProjectTool {
         Box::pin(async move {
             let request = self.parse(call)?;
             let root = Arc::clone(&self.root);
-            let scan = move || scan::run(&root, &request);
+            let observe = self.observe.clone();
+            let scan = move || scan::run(&root, &request, observe.as_ref());
             let result = if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn_blocking(scan).await.map_err(|_| RunError {
                     code: "tool_worker_failed".into(),
@@ -112,6 +110,16 @@ impl Tool for ProjectTool {
 }
 
 pub fn read_only(project: &Path) -> Result<Vec<Arc<dyn Tool>>, RunError> {
+    readers(project, None)
+}
+
+/// Observe complete bytes from the same read as the numbered, bounded output.
+/// Searches and failed requests do not establish a version for editing.
+pub fn read_tracked(project: &Path, observe: Observer) -> Result<Vec<Arc<dyn Tool>>, RunError> {
+    readers(project, Some(observe))
+}
+
+fn readers(project: &Path, observe: Option<Observer>) -> Result<Vec<Arc<dyn Tool>>, RunError> {
     let root = Arc::new(Directory::project(project).map_err(|_| RunError {
         code: "invalid_project".into(),
     })?);
@@ -125,6 +133,7 @@ pub fn read_only(project: &Path) -> Result<Vec<Arc<dyn Tool>>, RunError> {
         .map_err(|_| invalid())?;
         Ok(Arc::new(ProjectTool {
             root: Arc::clone(&root),
+            observe: observe.clone(),
             spec: ToolSpec {
                 name: name.into(),
                 description: description.into(),

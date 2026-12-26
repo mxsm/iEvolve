@@ -1,5 +1,5 @@
 use super::{
-    MAX_OUTPUT, Request,
+    MAX_OUTPUT, Observer, Request,
     files::{Directory, denied},
 };
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -12,7 +12,7 @@ use std::{
 
 pub(super) const MAX_PATH: usize = 1024;
 pub(super) const MAX_DEPTH: usize = 32;
-const MAX_FILE: usize = 1024 * 1024;
+pub(super) const MAX_FILE: usize = 1024 * 1024;
 const MAX_RULES: usize = 64 * 1024;
 const MAX_BYTES: usize = 32 * MAX_FILE;
 const MAX_ENTRIES: usize = 20_000;
@@ -24,6 +24,18 @@ fn invalid_character(c: char) -> bool {
         || matches!(c,
             '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
             | '\u{2066}'..='\u{206f}' | '\u{feff}')
+}
+
+pub(super) fn relative(path: String) -> Result<String, ievolve_core::RunError> {
+    #[cfg(windows)]
+    let path = path.replace('\\', "/");
+    if path.len() > MAX_PATH
+        || path.split('/').count() > MAX_DEPTH
+        || !path.split('/').all(allowed_name)
+    {
+        return Err(super::invalid());
+    }
+    Ok(path)
 }
 
 /// Apply one portable policy to both discovered names and supplied paths.
@@ -56,7 +68,8 @@ pub(super) fn allowed_name(name: &str) -> bool {
 }
 
 enum Mode<'a> {
-    Read,
+    Read(Option<&'a Observer>),
+    Current(&'a mut Option<Vec<u8>>),
     Search(&'a str),
     Stage {
         include: &'a dyn Fn(&Path) -> bool,
@@ -74,10 +87,14 @@ struct Scan<'a> {
     truncated: bool,
 }
 
-pub(super) fn run(root: &Directory, request: &Request) -> io::Result<String> {
+pub(super) fn run(
+    root: &Directory,
+    request: &Request,
+    observe: Option<&Observer>,
+) -> io::Result<String> {
     let root = &root.pin_project()?;
     let (path, mode) = match request {
-        Request::Read(path) => (Some(path.as_str()), Mode::Read),
+        Request::Read(path) => (Some(path.as_str()), Mode::Read(observe)),
         Request::Search(query) => (None, Mode::Search(query)),
     };
     let mut scan = Scan::new(mode);
@@ -89,6 +106,17 @@ pub(super) fn run(root: &Directory, request: &Request) -> io::Result<String> {
         scan.output.push_str(NOTE);
     }
     Ok(scan.output)
+}
+
+pub(super) fn current(project: &Directory, path: &str) -> io::Result<Option<Vec<u8>>> {
+    let root = project.pin_project()?;
+    let mut bytes = None;
+    let mut scan = Scan::new(Mode::Current(&mut bytes));
+    scan.visit(&root, "", Some(path), 0)?;
+    if scan.full() {
+        return Err(denied());
+    }
+    Ok(bytes)
 }
 
 pub(super) fn stage(
@@ -236,9 +264,19 @@ impl<'a> Scan<'a> {
         depth: usize,
     ) -> io::Result<()> {
         let path = format!("{prefix}{name}");
-        let browse = !matches!(self.mode, Mode::Read);
+        let browse = matches!(self.mode, Mode::Search(_) | Mode::Stage { .. });
         let directory = match dir.is_dir(name) {
             Ok(value) if !self.ignored(&path, value) => value,
+            // Only a missing final component may be created. Never translate
+            // an ignored or inaccessible existing file into an absent one.
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    && matches!(self.mode, Mode::Current(_))
+                    && tail.is_none()
+                    && !self.ignored(&path, false) =>
+            {
+                return Ok(());
+            }
             _ if browse => return Ok(()),
             _ => return Err(denied()),
         };
@@ -262,11 +300,22 @@ impl<'a> Scan<'a> {
             Err(_) if browse => return Ok(()),
             Err(e) => return Err(e),
         };
-        if let Mode::Stage { files, .. } = &mut self.mode {
-            if !super::staging::sensitive(&text) {
-                files.push((path.into(), text.into_bytes()));
+        match &mut self.mode {
+            Mode::Stage { files, .. } => {
+                if !super::staging::sensitive(&text) {
+                    files.push((path.into(), text.into_bytes()));
+                }
+                return Ok(());
             }
-            return Ok(());
+            Mode::Current(bytes) => {
+                if super::staging::sensitive(&text) {
+                    return Err(denied());
+                }
+                **bytes = Some(text.into_bytes());
+                return Ok(());
+            }
+            Mode::Read(Some(observe)) => observe(&path, text.as_bytes()),
+            _ => {}
         }
         for (index, line) in text.lines().enumerate() {
             if let Mode::Search(query) = self.mode {

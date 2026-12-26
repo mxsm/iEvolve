@@ -1,0 +1,115 @@
+"""Trusted collection from a disposable Bubblewrap mount."""
+
+import socket
+import stat
+import struct
+import unicodedata
+
+# The bootstrap gives the supervisor a handle to the private tmpfs, then
+# disconnects. No control socket or host path reaches the untrusted command.
+WRITABLE_START = """import os, socket, sys
+directory = os.open('/workspace', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+with socket.socket(fileno=os.dup(0)) as link:
+    socket.send_fds(link, [b'W'], [directory])
+    if link.recv(1):
+        raise RuntimeError()
+os.close(directory)
+null = os.open('/dev/null', os.O_RDONLY)
+os.dup2(null, 0)
+os.close(null)
+os.dup2(1, 2)
+os.execv('/bin/sh', ['/bin/sh', '-c', sys.argv[1]])
+"""
+
+
+def changes(root, files):
+    # Bubblewrap and its PID namespace have exited. Resolve one component
+    # at a time against pinned directories, never through shell output.
+    before = dict(files)
+    changed = []
+    seen = set()
+    count = names = size = 0
+    remaining_entries = 2048 * 32
+
+    def scan(directory, prefix, depth):
+        nonlocal count, names, size, remaining_entries
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                name = entry.name
+                if depth == 0 and name == ".git":
+                    continue
+                path = prefix + name
+                key = path.casefold()
+                remaining_entries -= 1
+                if (depth >= 32 or remaining_entries < 0 or len(path.encode()) > 1024
+                        or key in seen or name.casefold() == ".git"
+                        or any(unicodedata.category(c) in ("Cc", "Cf") for c in name)):
+                    raise ValueError()
+                seen.add(key)
+                meta = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(meta.st_mode):
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
+                                 dir_fd=directory)
+                    try:
+                        scan(fd, path + "/", depth + 1)
+                    finally:
+                        os.close(fd)
+                    continue
+                count += 1
+                names += len(path.encode())
+                size += meta.st_size
+                if (not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1
+                        or count > 2048 or names > 262144 or size > 33554432):
+                    raise ValueError()
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             dir_fd=directory)
+                with os.fdopen(fd, "rb") as stream:
+                    data = stream.read(meta.st_size + 1)
+                if len(data) != meta.st_size or b"\0" in data:
+                    raise ValueError()
+                if before.pop(path, None) != data.decode("utf-8"):
+                    changed.append((path.encode(), data))
+
+    scan(root, "", 0)
+    if before:
+        raise ValueError()
+    return sorted(changed)
+
+
+def writable(argv, handles, command, files, collect):
+    # A separate empty, read-only mount reserves the repository metadata path.
+    argv += ["--size", "4096", "--tmpfs", "/workspace/.git",
+             "--remount-ro", "/workspace/.git"]
+    with contextlib.ExitStack() as stack:
+        supervisor, bootstrap = socket.socketpair()
+        stack.enter_context(supervisor)
+        stack.enter_context(bootstrap)
+        child = subprocess.Popen(
+            argv + inside(WRITABLE_START, command), pass_fds=handles,
+            stdin=bootstrap, stdout=subprocess.PIPE,
+        )
+        try:
+            bootstrap.close()
+            supervisor.settimeout(10)
+            marker, fds, _, _ = socket.recv_fds(supervisor, 1, 1)
+            for fd in fds:
+                stack.callback(os.close, fd)
+            if marker != b"W" or len(fds) != 1:
+                raise RuntimeError()
+            supervisor.close()
+            output = bytearray()
+            code = supervise(child, output)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+        proposed = changes(fds[0], files) if collect else []
+        wire = sys.stdout.buffer
+        wire.write(b"IW1" + struct.pack("<BI", code, len(output)) + output)
+        wire.write(struct.pack("<I", len(proposed)))
+        for name, data in proposed:
+            wire.write(name + b"\0")
+            wire.write(data)
+            wire.write(b"\0")
+    return 0

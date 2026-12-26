@@ -2,6 +2,8 @@
 mod access;
 pub use access::*;
 mod capture;
+mod changes;
+pub use changes::Writes;
 mod interaction;
 mod meter;
 mod question;

@@ -20,8 +20,18 @@ pub(crate) struct Gate {
     pub available: OnceLock<bool>,
 }
 
-impl Terminal for Gate {
-    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+impl Gate {
+    pub(crate) fn sandbox(&self) -> bool {
+        self.mode != PermissionMode::ReadOnly
+            && *self
+                .available
+                .get_or_init(|| ievolve_sandbox::self_check().is_ok())
+    }
+    pub(crate) fn authorize(
+        &self,
+        call: &ToolCall,
+        require_confirmation: bool,
+    ) -> Result<Option<ToolOutput>, RunError> {
         let session = || {
             self.commands
                 .log
@@ -30,20 +40,21 @@ impl Terminal for Gate {
                 .map_err(|_| error("session_failed"))
         };
         if session()?.refusals().contains(&Effect::Unknown) {
-            return Ok(failure(
+            return Ok(Some(failure(
                 "The user refused command execution for this session.",
-            ));
+            )));
         }
         let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
-        let sandbox = self.mode != PermissionMode::ReadOnly
-            && *self
-                .available
-                .get_or_init(|| ievolve_sandbox::self_check().is_ok());
-        match decide(self.mode, self.plan, sandbox, &evaluation) {
+        let mode = if require_confirmation && self.mode == PermissionMode::Auto {
+            PermissionMode::Ask
+        } else {
+            self.mode
+        };
+        match decide(mode, self.plan, self.sandbox(), &evaluation) {
             Decision::Deny => {
-                return Ok(failure(
+                return Ok(Some(failure(
                     "Only file reads are available. The command was not run.",
-                ));
+                )));
             }
             Decision::Ask => {
                 self.commands.checked_key(call)?;
@@ -60,22 +71,40 @@ impl Terminal for Gate {
                         session()?.refuse(effects)?;
                         self.commands.shutdown()?;
                     }
-                    return Ok(failure("Command not approved. Do not try another route."));
+                    return Ok(Some(failure(
+                        "Command not approved. Do not try another route.",
+                    )));
                 }
                 if !approval.matches(&describe(), effects, call.arguments.get().as_bytes()) {
-                    return Ok(failure("Action changed. Request a new approval."));
+                    return Ok(Some(failure("Action changed. Request a new approval.")));
                 }
             }
             Decision::Allow => {}
+        }
+        Ok(None)
+    }
+}
+pub(crate) fn needs_git_confirmation(command: &str) -> bool {
+    command
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "commit" | "push"))
+}
+
+impl Terminal for Gate {
+    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+        let explicit =
+            matches!(&action,TerminalAction::Shell{command,..} if needs_git_confirmation(command));
+        if let Some(blocked) = self.authorize(call, explicit)? {
+            return Ok(blocked);
         }
         self.commands.perform(call, action)
     }
 }
 
 pub(crate) struct Commands {
-    root: ievolve_tools::Project,
-    policy: Policy,
-    log: RunLog,
+    pub(crate) root: ievolve_tools::Project,
+    pub(crate) policy: Policy,
+    pub(crate) log: RunLog,
     jobs: Mutex<BTreeMap<String, Job>>,
 }
 
@@ -85,7 +114,7 @@ fn error(code: &str) -> RunError {
 fn unavailable<T>(_: T) -> RunError {
     error("sandbox_unavailable")
 }
-fn failure(reason: &str) -> ToolOutput {
+pub(crate) fn failure(reason: &str) -> ToolOutput {
     ToolOutput {
         ok: false,
         output: reason.into(),
@@ -101,7 +130,7 @@ fn policy(root: &Path) -> Result<Policy, RunError> {
     Policy::new(root, read_only.clone(), read_only.clone(), read_only).map_err(unavailable)
 }
 
-fn stage(
+pub(crate) fn stage(
     project: &ievolve_tools::Project,
     rules: &Policy,
     key: &SecretString,
@@ -225,7 +254,7 @@ impl Commands {
         self.jobs.lock().map_err(unavailable)?.clear();
         result
     }
-    fn checked_key(&self, call: &ToolCall) -> Result<SecretString, RunError> {
+    pub(crate) fn checked_key(&self, call: &ToolCall) -> Result<SecretString, RunError> {
         let key = self
             .log
             .vault

@@ -1,5 +1,6 @@
 //! Byte-preserving snapshots in a private repository outside the project.
 //! Ignored files are never copied and cannot be restored.
+mod change;
 mod copy;
 mod scan;
 use git2::{
@@ -26,6 +27,8 @@ pub enum Error {
     Missing,
     #[error("ignored files are not saved and cannot be restored")]
     Ignored,
+    #[error("workspace changed since it was read")]
+    Changed,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -59,6 +62,7 @@ pub struct Change {
 
 pub struct Workspace {
     project: PathBuf,
+    identity: fs::File,
     shadow: PathBuf,
     repo: Repository,
     cache: Option<(Oid, Index)>,
@@ -69,6 +73,7 @@ impl Workspace {
     /// project. Never discover a repository from a workspace or copied tree.
     pub fn open(project: &Path, shadow: &Path) -> Result<Self> {
         let project = directory(project)?;
+        let identity = change::open_root(&project)?;
         let shadow = destination(shadow)?;
         if overlaps(&project, &shadow) {
             return Err(Error::Invalid);
@@ -107,6 +112,7 @@ impl Workspace {
         }
         Ok(Self {
             project,
+            identity,
             shadow,
             repo,
             cache: None,
@@ -116,6 +122,7 @@ impl Workspace {
     /// Stop writers before capturing or restoring. Directory traversal is
     /// not an atomic filesystem snapshot and does not replace a sandbox.
     pub fn snapshot(&mut self) -> Result<Snapshot> {
+        self.check_root()?;
         self.capture(&self.project.clone())
     }
     /// Read only the copy's working files. Even if its config and hooks have
