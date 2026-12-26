@@ -34,6 +34,23 @@ fn snapshot(root: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
 }
 
 #[test]
+#[cfg(unix)]
+fn inherited_descriptor_cannot_extend_a_finished_catalog_lock() -> Test {
+    let root = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(root.path(), &vault)?;
+    let inherited = store._lock.0.try_clone()?;
+    assert!(matches!(
+        Store::open_in(root.path(), &vault),
+        Err(StoreError::Busy)
+    ));
+    drop(store);
+    let _next = Store::open_in(root.path(), &vault)?;
+    drop(inherited);
+    Ok(())
+}
+
+#[test]
 fn detaching_releases_only_the_store_lock() -> Test {
     fn owned<T: Send + 'static>(_: &T) {}
     let tmp = tempfile::tempdir()?;

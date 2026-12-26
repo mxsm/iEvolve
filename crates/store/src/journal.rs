@@ -21,7 +21,7 @@ pub struct Journal<'a> {
     records: Vec<Vec<u8>>,
     previous: [u8; TAG],
     failed: bool,
-    _lock: Option<File>,
+    _lock: Option<crate::Exclusive>,
 }
 
 pub(crate) enum Key<'a> {
@@ -56,7 +56,7 @@ impl<'a> Journal<'a> {
 
     pub(crate) fn writer(
         file: File,
-        lock: File,
+        lock: crate::Exclusive,
         cipher: Key<'a>,
         id: &str,
     ) -> Result<Self, StoreError> {

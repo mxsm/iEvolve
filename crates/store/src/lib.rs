@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod database;
 pub mod evidence;
 pub mod journal;
+pub mod memory;
 pub mod redact;
 mod search;
 mod watch;
@@ -31,6 +32,8 @@ pub enum StoreError {
     Busy,
     #[error("unknown session")]
     Missing,
+    #[error("invalid memory request or stale deletion preview")]
+    InvalidMemory,
 }
 
 /// An owned journal with an exclusive session lock, independent of the catalog.
@@ -40,7 +43,7 @@ pub struct Store {
     root: PathBuf,
     db: Connection,
     cipher: Cipher,
-    _lock: File,
+    _lock: Exclusive,
 }
 
 impl Store {
@@ -75,6 +78,7 @@ impl Store {
             _lock: lock,
         };
         store.expire_evidence()?;
+        store.cleanup_erased_journals()?;
         Ok(store)
     }
 
@@ -157,7 +161,17 @@ fn writer<'a>(
     Ok(journal)
 }
 
-fn exclusive(path: &Path) -> Result<File, StoreError> {
+struct Exclusive(File);
+
+impl Drop for Exclusive {
+    fn drop(&mut self) {
+        // An unrelated fork can hold a duplicate until exec. End ownership
+        // here instead of relying on the last descriptor being closed.
+        let _ = self.0.unlock();
+    }
+}
+
+fn exclusive(path: &Path) -> Result<Exclusive, StoreError> {
     check_file(path)?;
     let lock = File::options()
         .create(true)
@@ -169,7 +183,7 @@ fn exclusive(path: &Path) -> Result<File, StoreError> {
         std::fs::TryLockError::WouldBlock => StoreError::Busy,
         std::fs::TryLockError::Error(err) => StoreError::Io(err),
     })?;
-    Ok(lock)
+    Ok(Exclusive(lock))
 }
 
 fn check_file(path: &Path) -> Result<(), StoreError> {
