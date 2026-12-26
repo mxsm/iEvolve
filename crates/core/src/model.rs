@@ -47,10 +47,15 @@ pub struct ModelRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ModelEvent {
+    /// Clear provisional text and thinking from the previous attempt.
+    Discarded,
     Text(String),
     Thinking(String),
     Item(Item),
-    Finished { stop: Stop, usage: Usage },
+    Finished {
+        stop: Stop,
+        usage: Usage,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

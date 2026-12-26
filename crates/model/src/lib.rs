@@ -1,5 +1,6 @@
 use ievolve_core::{Item, ModelError, NewInput};
 mod file;
+pub mod openai;
 
 mod replay;
 pub use replay::*;

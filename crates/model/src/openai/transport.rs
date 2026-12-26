@@ -1,0 +1,261 @@
+use super::{OpenAi, PriceTable, Report, errors};
+use ievolve_core::{ModelError, ModelRequest};
+use reqwest::{
+    Client, Response, Url,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue},
+};
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
+use std::{net::IpAddr, time::Duration};
+
+fn reject(code: &str) -> ModelError {
+    ModelError::Rejected {
+        code: code.into(),
+        message: "Check the configured provider and request.".into(),
+    }
+}
+
+#[derive(Serialize)]
+struct Reasoning<'a> {
+    effort: &'a str,
+}
+
+#[derive(Serialize)]
+struct Input<'a> {
+    model: &'a str,
+    reasoning: Reasoning<'a>,
+    input: &'a [ievolve_core::Item],
+    tools: &'a [Box<serde_json::value::RawValue>],
+}
+
+impl<'a> From<&'a ModelRequest> for Input<'a> {
+    fn from(r: &'a ModelRequest) -> Self {
+        Self {
+            model: &r.model,
+            reasoning: Reasoning { effort: &r.effort },
+            input: &r.items,
+            tools: &r.tools,
+        }
+    }
+}
+
+pub fn response_body(request: &ModelRequest) -> Result<Vec<u8>, ModelError> {
+    #[derive(Serialize)]
+    struct Body<'a> {
+        #[serde(flatten)]
+        input: Input<'a>,
+        store: bool,
+        stream: bool,
+        include: [&'static str; 1],
+        max_output_tokens: u32,
+    }
+    serde_json::to_vec(&Body {
+        input: request.into(),
+        store: false,
+        stream: true,
+        include: ["reasoning.encrypted_content"],
+        max_output_tokens: request.max_output_tokens,
+    })
+    .map_err(|_| ModelError::InvalidItem)
+}
+
+pub(super) enum Operation<'a> {
+    List,
+    Count(&'a ModelRequest),
+    Create(&'a ModelRequest),
+}
+
+impl OpenAi {
+    /// Accept only an origin or its v1 root. Plain HTTP is limited to numeric loopback.
+    pub fn new(
+        base: &str,
+        key: &SecretString,
+        prices: PriceTable,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<Self, ModelError> {
+        let mut base = Url::parse(base).map_err(|_| reject("invalid_endpoint"))?;
+        let local = base
+            .host_str()
+            .and_then(|s| s.trim_matches(['[', ']']).parse::<IpAddr>().ok())
+            .is_some_and(|ip| ip.is_loopback());
+        if !(base.scheme() == "https" || local && base.scheme() == "http")
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.query().is_some()
+            || base.fragment().is_some()
+            || !matches!(base.path(), "/" | "/v1" | "/v1/")
+        {
+            return Err(reject("invalid_endpoint"));
+        }
+        base.set_path("/v1/");
+        // reqwest's system-proxy feature handles host proxy discovery. A local
+        // test or loopback provider must never travel through a proxy.
+        let mut builder = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(90));
+        if local {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build().map_err(|_| reject("invalid_transport"))?;
+        let secret = key.expose_secret();
+        if secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(reject("invalid_key"));
+        }
+        let bearer = SecretString::from(format!("Bearer {secret}"));
+        let mut authorization =
+            HeaderValue::from_str(bearer.expose_secret()).map_err(|_| reject("invalid_key"))?;
+        authorization.set_sensitive(true);
+        Ok(Self {
+            client,
+            base,
+            authorization,
+            prices: prices.into(),
+            report: std::sync::Arc::new(report),
+        })
+    }
+
+    pub async fn list_models(&self) -> Result<Vec<String>, ModelError> {
+        #[derive(Deserialize)]
+        struct Model {
+            id: String,
+        }
+        #[derive(Deserialize)]
+        struct List {
+            data: Vec<Model>,
+        }
+        let data = self.metadata(Operation::List).await?;
+        Ok(serde_json::from_slice::<List>(&data)
+            .map_err(|_| ModelError::InvalidItem)?
+            .data
+            .into_iter()
+            .map(|m| m.id)
+            .collect())
+    }
+
+    pub async fn count_tokens(&self, request: &ModelRequest) -> Result<u64, ModelError> {
+        #[derive(Deserialize)]
+        struct Count {
+            input_tokens: u64,
+        }
+        let data = self.metadata(Operation::Count(request)).await?;
+        Ok(serde_json::from_slice::<Count>(&data)
+            .map_err(|_| ModelError::InvalidItem)?
+            .input_tokens)
+    }
+
+    async fn metadata(&self, op: Operation<'_>) -> Result<Vec<u8>, ModelError> {
+        let mut retries = 0;
+        loop {
+            let result = match self.send(&op).await {
+                Ok(response) => read_body(response, 4 * 1024 * 1024)
+                    .await
+                    .map_err(|error| (None, error)),
+                Err(failure) => Err(failure),
+            };
+            match result {
+                Ok(data) => return Ok(data),
+                Err(failure) => self.retry(failure, &mut retries, false).await?,
+            }
+        }
+    }
+
+    pub(super) async fn send(
+        &self,
+        op: &Operation<'_>,
+    ) -> Result<Response, (Option<u16>, ModelError)> {
+        let mut url = self.base.clone();
+        let (path, body) = match op {
+            Operation::Create(r) => ("responses", Some(response_body(r).map_err(|e| (None, e))?)),
+            Operation::Count(r) => (
+                "responses/input_tokens",
+                Some(
+                    serde_json::to_vec(&Input::from(*r))
+                        .map_err(|_| (None, ModelError::InvalidItem))?,
+                ),
+            ),
+            Operation::List => ("models", None),
+        };
+        url.set_path(&format!("/v1/{path}"));
+        let request = match body {
+            Some(body) => self
+                .client
+                .post(url)
+                .header(CONTENT_TYPE, "application/json")
+                .body(body),
+            None => self.client.get(url),
+        };
+        let response = request
+            .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(|_| (None, ModelError::Interrupted))?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status().as_u16();
+        let headers = response.headers().clone();
+        #[derive(Deserialize)]
+        struct ProviderError {
+            code: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Envelope {
+            error: ProviderError,
+        }
+        let code = read_body(response, 64 * 1024)
+            .await
+            .ok()
+            .and_then(|body| serde_json::from_slice::<Envelope>(&body).ok())
+            .and_then(|env| env.error.code)
+            .unwrap_or_default();
+        Err((Some(status), errors::classify(status, &code, &headers)))
+    }
+
+    pub(super) async fn retry(
+        &self,
+        (status, error): (Option<u16>, ModelError),
+        retries: &mut u32,
+        stream: bool,
+    ) -> Result<(), ModelError> {
+        let discard = stream && matches!(status, None | Some(200));
+        (self.report)(Report::Failure {
+            status,
+            error: error.clone(),
+            may_have_been_billed: discard,
+        });
+        if *retries >= 2 {
+            return Err(error);
+        }
+        let wait = match error {
+            ModelError::Interrupted => None,
+            ModelError::Busy { retry_after } => retry_after,
+            _ => return Err(error),
+        };
+        let delay = errors::delay(wait, *retries);
+        *retries += 1;
+        (self.report)(Report::Retry {
+            reason: errors::guidance(&error),
+            delay,
+            discard,
+        });
+        tokio::time::sleep(delay).await;
+        Ok(())
+    }
+}
+
+async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, ModelError> {
+    let mut data = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| ModelError::Interrupted)?
+    {
+        if chunk.len() > limit - data.len() {
+            return Err(ModelError::InvalidItem);
+        }
+        data.extend_from_slice(&chunk);
+    }
+    Ok(data)
+}
