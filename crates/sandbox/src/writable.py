@@ -102,7 +102,7 @@ def changes(root, files):
 UNSUPPORTED = 0xFFFFFFFF
 
 
-def writable(argv, handles, command, files, collect, proxied):
+def writable(argv, handles, command, files, collect, proxied, limit):
     # A separate empty, read-only mount reserves the repository metadata path.
     argv += ["--size", "4096", "--tmpfs", "/workspace/.git",
              "--remount-ro", "/workspace/.git"]
@@ -131,7 +131,14 @@ def writable(argv, handles, command, files, collect, proxied):
                 stack.callback(proxy.close)
             supervisor.close()
             output = bytearray()
-            code = supervise(child, output, proxy)
+            try:
+                code = supervise(child, output, proxy, limit)
+            except TimeoutError:
+                # Keep what the command printed so far, but none of its files.
+                code, collect = 124, False
+                note = b"\n[Stopped at the time limit of %d seconds. No file changes were saved.]" % limit
+                del output[65536 - len(note):]
+                output.extend(note)
         finally:
             if child.poll() is None:
                 child.kill()

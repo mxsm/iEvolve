@@ -68,6 +68,12 @@ pub fn run_proxied(
     )
 }
 
+/// A command that changes the project should be short. Checks and plan-mode
+/// commands discard their files and may build and test the whole project.
+fn time_limit(collect_changes: bool, remaining: Duration) -> Duration {
+    Duration::from_secs(if collect_changes { 60 } else { 600 }).min(remaining)
+}
+
 fn run(
     files: Files,
     command: &str,
@@ -89,14 +95,18 @@ fn run(
         (false, false) => "discard",
     };
     let mut spec = launcher(mode, tools)?;
-    spec.timeout = spec.timeout.min(remaining);
+    // The bridge stops the command itself, so its output is kept. The process
+    // timeout is only a fallback for a bridge that does not respond.
+    let limit = time_limit(collect_changes, remaining);
+    let seconds = limit.as_millis().div_ceil(1000) as u64;
+    spec.timeout = limit + Duration::from_secs(5);
     // Magic, status, output length + bytes, count and two NULs per file.
     spec.output_limit =
         12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
     if broker.is_some() {
         spec.output_limit += proxy::MAX_PREFIX;
     }
-    let process = start_process(spec, files, command, false, &cancelled)?;
+    let process = start_process(spec, files, command, false, Some(seconds), &cancelled)?;
     let offset = if let Some(broker) = broker {
         proxy::service(&process, &cancelled, broker)?
     } else {
@@ -107,7 +117,7 @@ fn run(
     if report.outcome == Outcome::TimedOut {
         return Ok((
             Update {
-                output: String::new(),
+                output: "[Stopped at the time limit.]".into(),
                 status: Some(124),
                 unsupported: false,
             },
@@ -219,10 +229,33 @@ mod tests {
     #[ignore = "needs a live sandbox and helper"]
     fn a_check_uses_only_the_remaining_time() -> io::Result<()> {
         let start = Instant::now();
-        let (update, files) = run_bounded(sample(), "sleep 30", true, Duration::from_secs(2))?;
-        assert_eq!(update.status, Some(124));
-        assert!(files.is_empty());
-        assert!(start.elapsed() < Duration::from_secs(15));
+        for collect in [true, false] {
+            let command = "echo progress; echo new > file; sleep 30";
+            let (update, files) = run_bounded(sample(), command, collect, Duration::from_secs(2))?;
+            assert_eq!(update.status, Some(124));
+            assert!(update.output.starts_with("progress\n"), "{update:?}");
+            assert!(update.output.contains("time limit of 2 seconds"));
+            assert!(files.is_empty() && !update.unsupported);
+        }
+        assert!(start.elapsed() < Duration::from_secs(20));
+        Ok(())
+    }
+
+    #[test]
+    fn only_discarded_commands_get_time_for_a_whole_test_suite() {
+        let hour = Duration::from_secs(3600);
+        assert_eq!(time_limit(true, hour), Duration::from_secs(60));
+        assert_eq!(time_limit(false, hour), Duration::from_secs(600));
+        let left = Duration::from_millis(1500);
+        assert_eq!(time_limit(false, left), left);
+    }
+
+    #[test]
+    #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+    fn a_check_has_room_for_build_output() -> io::Result<()> {
+        let command = "head -c 100000000 /dev/zero > /tmp/a && head -c 100000000 /dev/zero > b";
+        assert_eq!(run_writable(vec![], command, false)?.0.status, Some(0));
+        assert_ne!(run_writable(vec![], command, true)?.0.status, Some(0));
         Ok(())
     }
 
