@@ -1,0 +1,300 @@
+//! Per-project OpenAI consent. The state directory must come from the user environment.
+
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Component, Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug)]
+pub struct ConsentStore {
+    home: PathBuf,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConsentError {
+    #[error("consent storage must be separate from the project and free of links")]
+    UnsafePath,
+    #[error("invalid project consent record")]
+    Invalid,
+    #[error("cannot access project consent")]
+    Access,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    project: String,
+    openai: bool,
+}
+
+impl From<io::Error> for ConsentError {
+    fn from(_: io::Error) -> Self {
+        Self::Access
+    }
+}
+
+impl ConsentStore {
+    /// Use a dedicated absolute state directory provided by the runtime.
+    pub fn new(home: PathBuf) -> Self {
+        Self { home }
+    }
+
+    pub fn allowed(&self, project: &Path) -> Result<bool, ConsentError> {
+        let (file, id) = self.location(project, false)?;
+        let mut bytes = Vec::new();
+        match fs::File::open(file) {
+            Ok(input) => input.take(257).read_to_end(&mut bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        if bytes.len() > 256 {
+            return Err(ConsentError::Invalid);
+        }
+        let record: Record = serde_json::from_slice(&bytes).map_err(|_| ConsentError::Invalid)?;
+        if record.project != id {
+            return Err(ConsentError::Invalid);
+        }
+        Ok(record.openai)
+    }
+
+    pub fn set(&self, project: &Path, allow: bool) -> Result<(), ConsentError> {
+        let (file, id) = self.location(project, true)?;
+        let dir = file.parent().ok_or(ConsentError::UnsafePath)?;
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        let record = Record {
+            project: id,
+            openai: allow,
+        };
+        serde_json::to_writer(&mut temp, &record).map_err(|_| ConsentError::Access)?;
+        temp.as_file().sync_all()?;
+        // Clear the Windows temporary attribute before publishing. std's rename
+        // also supports replacing a record while another reader has it open.
+        let path = temp
+            .into_temp_path()
+            .keep()
+            .map_err(|_| ConsentError::Access)?;
+        let mut staged = tempfile::TempPath::try_from_path(path)?;
+        fs::rename(&staged, &file)?;
+        staged.disable_cleanup(true);
+        #[cfg(unix)]
+        fs::File::open(dir)?.sync_all()?;
+        Ok(())
+    }
+
+    fn location(&self, project: &Path, create: bool) -> Result<(PathBuf, String), ConsentError> {
+        if !self.home.is_absolute() || self.home.components().any(|c| c == Component::ParentDir) {
+            return Err(ConsentError::UnsafePath);
+        }
+        let project = project.canonicalize()?;
+        if !project.is_dir() {
+            return Err(ConsentError::UnsafePath);
+        }
+        let folder = self.home.join("consent");
+        // Walk from the root, checking each existing component before creating
+        // the next. Never enter a repository-owned settings directory.
+        for dir in folder.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            let meta = match fs::symlink_metadata(dir) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    if !create {
+                        break;
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::DirBuilderExt;
+                        fs::DirBuilder::new().mode(0o700).create(dir)?;
+                    }
+                    #[cfg(not(unix))]
+                    fs::create_dir(dir)?;
+                    fs::symlink_metadata(dir)?
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if !meta.is_dir() || is_link(&meta) {
+                return Err(ConsentError::UnsafePath);
+            }
+            let real = dir.canonicalize()?;
+            if project == real || (dir == self.home && project.starts_with(&real)) {
+                return Err(ConsentError::UnsafePath);
+            }
+        }
+        let id = project_id(&project);
+        let file = folder.join(format!("{id}.json"));
+        match fs::symlink_metadata(&file) {
+            Ok(meta) if !meta.is_file() || is_link(&meta) => return Err(ConsentError::UnsafePath),
+            Ok(meta) if create && meta.permissions().readonly() => {
+                return Err(ConsentError::Access);
+            }
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        Ok((file, id))
+    }
+}
+
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
+// Hash the native path so distinct non-Unicode directory names never collapse.
+fn project_id(project: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    #[cfg(windows)]
+    let bytes = {
+        use std::os::windows::ffi::OsStrExt;
+        project
+            .as_os_str()
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>()
+    };
+    #[cfg(not(windows))]
+    let bytes = project.as_os_str().as_encoded_bytes();
+    const HEX: &[u8] = b"0123456789abcdef";
+    Sha256::digest(bytes)
+        .iter()
+        .flat_map(|b| {
+            [
+                HEX[(b >> 4) as usize] as char,
+                HEX[(b & 15) as usize] as char,
+            ]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    fn only_file(folder: &Path) -> Result<PathBuf> {
+        let mut entries = fs::read_dir(folder)?;
+        let first = entries.next().ok_or("no record")??;
+        assert!(entries.next().is_none());
+        Ok(first.path())
+    }
+
+    #[test]
+    fn grants_are_local_to_a_project_and_survive_reopening() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().join("state");
+        let a = temp.path().join("a/repo");
+        let b = temp.path().join("b/repo");
+        let fake = a.join(".ievolve/consent");
+        fs::create_dir_all(&fake)?;
+        fs::create_dir_all(&b)?;
+        fs::write(fake.join("config.json"), br#"{"openai":true}"#)?;
+        let store = ConsentStore::new(home.clone());
+        assert!(!store.allowed(&a)?);
+        assert!(!home.exists());
+        store.set(&a, true)?;
+        let reopened = ConsentStore::new(home.clone());
+        assert!(reopened.allowed(&a.join(".ievolve/.."))?);
+        assert!(!store.allowed(&b)?);
+        reopened.set(&a, false)?;
+        assert!(!store.allowed(&a)?);
+        store.set(&b, true)?;
+        assert!(!store.allowed(&a)?);
+        assert!(reopened.allowed(&b)?);
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_or_misplaced_records_fail_closed() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().join("state");
+        let a = temp.path().join("a");
+        let b = temp.path().join("b");
+        fs::create_dir(&a)?;
+        fs::create_dir(&b)?;
+        let store = ConsentStore::new(home.clone());
+        store.set(&a, true)?;
+        let record = only_file(&home.join("consent"))?;
+        let grant = fs::read(&record)?;
+        fs::write(&record, "private-malformed-payload")?;
+        let Err(error) = store.allowed(&a) else {
+            panic!("accepted a corrupt grant")
+        };
+        assert!(!format!("{error:?}").contains("private-malformed-payload"));
+        store.set(&b, false)?;
+        let other = fs::read_dir(home.join("consent"))?
+            .filter_map(|entry| entry.ok())
+            .find(|e| e.path() != record)
+            .ok_or("missing second record")?;
+        fs::write(other.path(), grant)?;
+        assert!(store.allowed(&b).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn refuse_repository_owned_storage_before_creating_anything() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("project");
+        fs::create_dir(&project)?;
+        let nested = project.join("state");
+        for home in [nested.clone(), PathBuf::from(".ievolve")] {
+            let store = ConsentStore::new(home);
+            assert!(store.allowed(&project).is_err());
+            assert!(store.set(&project, true).is_err());
+        }
+        assert!(!nested.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn project_aliases_are_canonical_but_storage_links_are_never_followed() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("project");
+        fs::create_dir(&project)?;
+        let alias = temp.path().join("alias");
+        #[cfg(windows)]
+        {
+            // Directory junctions need no elevation or developer mode.
+            let output = std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J", "alias", "project"])
+                .current_dir(temp.path())
+                .output()?;
+            assert!(output.status.success());
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&project, &alias)?;
+        let trusted = ConsentStore::new(temp.path().join("state"));
+        trusted.set(&project, true)?;
+        assert!(trusted.allowed(&alias)?);
+        let other = temp.path().join("other");
+        fs::create_dir(&other)?;
+        let redirected = ConsentStore::new(alias.join("sub"));
+        assert!(redirected.allowed(&other).is_err());
+        assert!(redirected.set(&other, true).is_err());
+        assert!(!project.join("sub").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn an_update_replaces_the_record_without_editing_its_old_inode() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let project = temp.path().join("project");
+        fs::create_dir(&project)?;
+        let home = temp.path().join("state");
+        let store = ConsentStore::new(home.clone());
+        store.set(&project, true)?;
+        let file = only_file(&home.join("consent"))?;
+        let old = fs::File::open(file)?;
+        store.set(&project, false)?;
+        assert!(!store.allowed(&project)?);
+        assert!(serde_json::from_reader::<_, Record>(old)?.openai);
+        only_file(&home.join("consent"))?;
+        Ok(())
+    }
+}

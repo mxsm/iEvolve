@@ -84,6 +84,10 @@ pub fn guidance(error: &ModelError) -> &'static str {
         }
         ModelError::Interrupted => "The partial reply was discarded. OpenAI may have billed it.",
         ModelError::NeedsUser { code } => match code.as_str() {
+            "project_consent_required" => "Run ievolve egress allow openai in the project first.",
+            "credential_unavailable" => {
+                "Check the system credential store or import the key again."
+            }
             "invalid_api_key" => "The API key is invalid. Check the key and import it again.",
             "unsupported_country_region_territory" => {
                 "Access was denied. Check whether OpenAI supports your region."

@@ -1,12 +1,88 @@
-use std::process::ExitCode;
+use ievolve_runtime::CloudAccess;
+use std::{
+    env,
+    error::Error,
+    io::{self, IsTerminal, Write},
+    path::Path,
+    process::ExitCode,
+};
 
-fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some("--version".as_ref()) && args.next().is_none() {
-        println!("ievolve {}", env!("CARGO_PKG_VERSION"));
-        ExitCode::SUCCESS
-    } else {
-        eprintln!("Usage: ievolve --version");
-        ExitCode::from(2)
+const USAGE: &str = "Usage: ievolve --version
+       ievolve auth openai --from-file <path>
+       ievolve egress allow openai
+       ievolve egress revoke openai";
+
+fn confirm(project: &str) -> Result<(), Box<dyn Error>> {
+    eprintln!(
+        "Project {project}
+OpenAI (api.openai.com) will receive the conversation, files the model reads,
+command output and AGENTS.md.
+Unread files and recognized keys are excluded. Files ignored by .gitignore
+require separate permission. Key detection cannot recognize every secret.
+By default, OpenAI does not use API data for training. Abuse monitoring logs
+may be kept for up to 30 days, with exceptions for legal and safety needs.
+Withdraw permission with 'ievolve egress revoke openai'."
+    );
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err("An interactive terminal is required to grant permission.".into());
+    }
+    eprint!("Allow OpenAI for this project? Type yes to confirm [no] ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if answer.trim() != "yes" {
+        return Err("Permission unchanged.".into());
+    }
+    Ok(())
+}
+
+async fn run() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [version] if version == "--version" => println!("ievolve {}", env!("CARGO_PKG_VERSION")),
+        [auth, name, flag, path] if auth == "auth" && name == "openai" && flag == "--from-file" => {
+            CloudAccess::system()?.import(Path::new(path)).await?;
+            println!(
+                "OpenAI key saved in the system credential store. Delete the original file when ready."
+            );
+        }
+        [egress, action, name]
+            if egress == "egress"
+                && name == "openai"
+                && (action == "allow" || action == "revoke") =>
+        {
+            let project = env::current_dir()?.canonicalize()?;
+            let display = project.to_string_lossy();
+            let mut label = String::new();
+            for c in display.strip_prefix(r"\\?\").unwrap_or(&display).chars() {
+                if c.is_control() {
+                    label.extend(c.escape_default());
+                } else {
+                    label.push(c);
+                }
+            }
+            let allow = action == "allow";
+            if allow {
+                confirm(&label)?;
+            }
+            CloudAccess::system()?.set(&project, allow)?;
+            println!(
+                "OpenAI access {} for {label}.",
+                if allow { "allowed" } else { "revoked" }
+            );
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
     }
 }
