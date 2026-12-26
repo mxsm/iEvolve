@@ -218,6 +218,6 @@ Each `Checked` event includes the requirement and command in `check`, the start 
 | --- | --- |
 | `passed` | All required checks passed. |
 | `failed` | A required check failed. Repeated failure on the same revision returns `verification_failed`. |
-| `not_verified` | Verification was incomplete or no checks were configured. An empty check list returns `not_verified`. |
+| `not_verified` | Verification was incomplete or no checks were configured. A check that exits with 126 or 127 could not start a program and counts as incomplete. An empty check list returns `not_verified`. |
 
 Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, the error identifies that limit. Review the saved changes before resuming.

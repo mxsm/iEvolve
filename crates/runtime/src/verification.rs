@@ -78,15 +78,22 @@ impl Verification {
             let status = data.as_ref().and_then(|v| v["exit"].as_i64());
             let verdict = match status {
                 Some(0) if out.ok => Verdict::Passed,
+                // The shell reserves these for a program it cannot find or
+                // execute. The project was not tested, so nothing needs repair.
+                Some(126 | 127) => Verdict::NotVerified,
                 Some(_) => Verdict::Failed,
                 None => Verdict::NotVerified,
             };
+            let mut output = out.output;
+            if matches!(status, Some(126 | 127)) {
+                output.push_str("\nThe check could not start a program it needs. Install it where the sandbox can use it, or change the check.");
+            }
             Ok(CheckResult {
                 check,
                 started_ms,
                 duration_ms: start.elapsed().as_millis() as u64,
                 verdict,
-                output: out.output,
+                output,
             })
         })
         .await
