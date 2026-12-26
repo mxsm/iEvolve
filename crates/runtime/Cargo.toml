@@ -19,6 +19,7 @@ ievolve-kernel.workspace = true
 ievolve-model.workspace = true
 ievolve-netproxy.workspace = true
 ievolve-sandbox.workspace = true
+ievolve-skills.workspace = true
 ievolve-store.workspace = true
 ievolve-supervisor.workspace = true
 ievolve-tools.workspace = true

@@ -190,6 +190,7 @@ impl CloudAccess {
         };
         let mut send = observe;
         collector.setup(&mut |e| send(first.record(&mut session, e)?))?;
+        let pasted = options.user.is_some_and(crate::User::pasted);
         let options = SessionOptions {
             user: options.user.map(|_| &collector as &dyn crate::User),
             ..options
@@ -317,9 +318,17 @@ impl CloudAccess {
             log: log.clone(),
             meter: meter.clone(),
         };
+        let mut extensions = memory.tools()?;
+        let extra_context = self.skill_context(
+            &project,
+            history.as_ref(),
+            if pasted { "" } else { goal },
+            &mut extensions,
+        )?;
         let mut services = Services {
             selection,
-            extensions: memory.tools()?,
+            extensions,
+            extra_context,
             proxy: allow
                 && !plan
                 && self
@@ -416,6 +425,7 @@ impl CloudAccess {
                     )
                     .await;
                     services.recovery.clear();
+                    services.extra_context.clear();
                     let (revision, _) = verification.changes.changed()?;
                     if revision == 0 {
                         return result;
@@ -538,6 +548,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    extra_context: Vec<String>,
     extensions: Vec<Arc<dyn ievolve_core::Tool>>,
     proxy: bool,
     selection: crate::Selection,
@@ -560,6 +571,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            extra_context: vec![],
             extensions: vec![],
             proxy: false,
             selection: Default::default(),
@@ -612,6 +624,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let services = Services {
+        extra_context: vec![],
         extensions: vec![],
         proxy: false,
         selection,
@@ -774,6 +787,9 @@ async fn drive_with_tools(
             .items
             .push(encode(NewInput::User(services.recovery))?);
     }
+    for text in services.extra_context {
+        request.items.push(encode(NewInput::Guidance(text))?);
+    }
     request.items.push(encode(NewInput::User(goal.into()))?);
     ievolve_kernel::run_controlled(
         provider,
@@ -839,6 +855,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            extra_context: vec![],
             extensions: vec![],
             proxy: false,
             selection: Default::default(),

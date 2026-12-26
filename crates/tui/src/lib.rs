@@ -210,6 +210,11 @@ impl App {
             other => (other, false),
         };
         match intent {
+            Intent::Skills=>{
+                for line in self.client.skills(&self.options.project){
+                    self.chat.push(line);
+                }
+            },
             Intent::Memory(command)=>self.memory(&command)?,
             Intent::Outside(_) => return Err("invalid_submission".into()),
             Intent::Models => {
@@ -301,7 +306,7 @@ impl App {
             }
             Intent::Invalid => self
                 .chat
-                .push("Use /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
+                .push("Use /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
         }
         self.scroll = 0;
         Ok(())
@@ -462,11 +467,12 @@ impl App {
             }
             match event::read()? {
                 Event::Key(key) => {
-                    let intent = self.input.key(
+                    let intent = self.input.key_with_skills(
                         key,
                         self.worker.is_some(),
                         self.prompt.is_some(),
                         self.watch,
+                        |name| self.client.is_skill(&self.options.project, name),
                     );
                     if intent == Intent::Quit {
                         return Ok(());

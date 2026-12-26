@@ -10,6 +10,7 @@ pub struct Editor {
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    Skills,
     Memory(String),
     Outside(Box<Intent>),
     None,
@@ -29,7 +30,19 @@ pub enum Intent {
 }
 
 impl Editor {
-    pub fn key(&mut self, key: KeyEvent, running: bool, prompt: bool, watch: bool) -> Intent {
+    #[cfg(test)]
+    fn key(&mut self, key: KeyEvent, running: bool, prompt: bool, watch: bool) -> Intent {
+        self.key_with_skills(key, running, prompt, watch, |_| false)
+    }
+
+    pub fn key_with_skills(
+        &mut self,
+        key: KeyEvent,
+        running: bool,
+        prompt: bool,
+        watch: bool,
+        known: impl FnOnce(&str) -> bool,
+    ) -> Intent {
         use KeyCode::*;
         if key.kind == KeyEventKind::Release {
             return Intent::None;
@@ -61,7 +74,18 @@ impl Editor {
                     return if running || key.code == Tab {
                         Intent::Invalid
                     } else {
-                        command(trimmed)
+                        let intent = command(trimmed);
+                        if intent == Intent::Invalid
+                            && trimmed
+                                .split_whitespace()
+                                .next()
+                                .and_then(|s| s.strip_prefix('/'))
+                                .is_some_and(known)
+                        {
+                            Intent::Send(trimmed.into())
+                        } else {
+                            intent
+                        }
                     };
                 }
                 let intent = if !running {
@@ -113,6 +137,9 @@ fn command(text: &str) -> Intent {
         Some("/remember" | "/memory")
     ) {
         return Intent::Memory(text.into());
+    }
+    if text == "/skills" || text == "/" {
+        return Intent::Skills;
     }
     if text == "/compact" {
         return Intent::Compact;
@@ -302,5 +329,39 @@ mod tests {
         }
         assert_eq!(editor.text, "好🦀");
         assert_eq!(editor.cursor, editor.text.len());
+    }
+}
+#[test]
+fn list_commands_without_turning_paste_into_a_skill() {
+    let mut e = Editor {
+        text: "/skills".into(),
+        ..Default::default()
+    };
+    let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(e.key(key, false, false, false), Intent::Skills);
+    let mut e = Editor {
+        text: "/skills".into(),
+        pasted: true,
+        ..Default::default()
+    };
+    assert_eq!(e.key(key, false, false, false), Intent::Invalid);
+}
+#[test]
+fn skill_invocation_is_an_idle_typed_request_only() {
+    let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    for (pasted, running, expected) in [
+        (true, false, Intent::Invalid),
+        (false, true, Intent::Invalid),
+        (false, false, Intent::Send("/demo cart".into())),
+    ] {
+        let mut editor = Editor {
+            text: "/demo cart".into(),
+            pasted,
+            cursor: 10,
+        };
+        assert_eq!(
+            editor.key_with_skills(key, running, false, false, |s| s == "demo"),
+            expected
+        );
     }
 }

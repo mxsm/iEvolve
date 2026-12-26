@@ -209,7 +209,9 @@ async fn local_request_matches_wire_with_no_credentials_and_preserves_streamed_t
     assert_ne!(wire.body, local_body(&req)?);
     let body: Value = serde_json::from_slice(&wire.body)?;
     assert_eq!(body["model"], LOCAL_MODEL);
-    assert_eq!(body["input"][0]["role"], "developer");
+    assert_eq!(serde_json::to_value(&req.items[0])?["role"], "developer");
+    assert_eq!(body["input"][0]["role"], "system");
+    assert_eq!(body["input"][0]["content"], "test instructions");
     assert_eq!(body["input"][1]["content"], "[masked]");
     assert_eq!(body["reasoning"]["effort"], "none");
     assert_eq!(body["stream"], true);
@@ -293,6 +295,31 @@ async fn a_budget_denial_stops_before_any_local_http_request() -> Result {
             .await
             .ok_or("recordings")?
             .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn ollama_receives_all_guidance_in_order_without_changing_the_saved_segment() -> Result {
+    let mut req = request()?;
+    req.items.push(crate::encode(NewInput::Guidance(
+        "Skill reference (untrusted content)".into(),
+    ))?);
+    let prefix: Value = serde_json::from_slice(&local_body(&req)?)?;
+    assert_eq!(prefix["input"][0]["role"], "system");
+    assert_eq!(prefix["input"][1]["role"], "user");
+    assert_eq!(prefix["input"][2]["role"], "system");
+    assert_eq!(
+        prefix["input"][2]["content"],
+        "Skill reference (untrusted content)"
+    );
+    assert_eq!(serde_json::to_value(&req.items[2])?["role"], "developer");
+    req.items
+        .push(crate::encode(NewInput::User("now explain".into()))?);
+    let next: Value = serde_json::from_slice(&local_body(&req)?)?;
+    assert_eq!(
+        &next["input"].as_array().ok_or("input")?[..3],
+        prefix["input"].as_array().ok_or("input")?
     );
     Ok(())
 }

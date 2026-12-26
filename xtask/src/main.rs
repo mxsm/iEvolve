@@ -81,9 +81,8 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
     }
 
     match from {
-        "authz" | "kernel" | "model" | "netproxy" | "process" | "store" | "testkit" | "tools" => {
-            to == "core"
-        }
+        "authz" | "kernel" | "model" | "netproxy" | "process" | "skills" | "store" | "testkit"
+        | "tools" => to == "core",
         "sandbox" => matches!(to, "core" | "process" | "netproxy"),
         "workspace" => matches!(to, "core" | "process"),
         "supervisor" => matches!(to, "core" | "authz" | "store" | "workspace"),
@@ -92,6 +91,7 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
             "core"
                 | "kernel"
                 | "model"
+                | "skills"
                 | "tools"
                 | "process"
                 | "netproxy"

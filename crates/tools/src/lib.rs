@@ -4,7 +4,9 @@ mod editing;
 mod files;
 mod instructions;
 mod scan;
+mod skills;
 mod staging;
+pub use skills::SkillFile;
 mod terminal;
 
 pub use discussion::{Discussion, discussion};
