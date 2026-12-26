@@ -1,4 +1,5 @@
 use ievolve_runtime::CloudAccess;
+mod interactive;
 mod question;
 use std::{
     env,
@@ -13,8 +14,8 @@ const USAGE: &str = "Usage: ievolve --version
        ievolve egress allow openai
        ievolve egress revoke openai
        ievolve sandbox check
-       ievolve run --json [--sandbox] [--max-usd <amount>] [--max-turns <count>] <question>
-       ievolve resume --json <session-id> [--sandbox] [--max-usd <amount>] [--max-turns <count>] <follow-up>
+       ievolve run --json [--mode read-only|ask|auto | --sandbox] [--plan] [--max-usd <amount>] [--max-turns <count>] <question>
+       ievolve resume --json <session-id> [--mode read-only|ask|auto | --sandbox] [--plan | --approve-plan] [--max-usd <amount>] [--max-turns <count>] <follow-up>
        ievolve watch --json <session-id>";
 
 fn confirm(project: &str) -> Result<(), Box<dyn Error>> {

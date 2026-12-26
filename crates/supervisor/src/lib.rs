@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, path::Path};
 
-use ievolve_core::{Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput};
+use ievolve_core::{Effect, Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput};
 use ievolve_store::{Controller, Store, StoreError, credentials::Credentials};
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,27 @@ enum Record {
     Completed { items: Vec<Item> },
     CommandStarted { call: ToolCall },
     CommandFinished { id: String, result: ToolOutput },
+    PlanStarted,
+    PlanProposed { content: String },
+    PlanApproved { seen: String },
+    Refused { effects: Vec<Effect> },
+}
+
+#[derive(Default)]
+enum Plan {
+    #[default]
+    Inactive,
+    Drafting,
+    Proposed(String),
+}
+
+impl Plan {
+    fn pending(&self) -> Option<&str> {
+        match self {
+            Self::Proposed(content) => Some(content),
+            Self::Inactive | Self::Drafting => None,
+        }
+    }
 }
 
 pub struct Session {
@@ -29,6 +50,8 @@ struct History {
     awaiting_reply: bool,
     commands: HashSet<String>,
     pending: Option<ToolCall>,
+    plan: Plan,
+    refusals: Vec<Effect>,
 }
 
 fn failed() -> RunError {
@@ -70,45 +93,79 @@ impl History {
         Ok(state)
     }
 
+    fn validate(&self, record: &Record) -> Result<(), RunError> {
+        if !matches!(record, Record::CommandFinished { .. }) {
+            self.require_checked()?;
+        }
+        match record {
+            Record::Refused { effects } if effects.is_empty() => Err(failed()),
+            Record::PlanProposed { content }
+                if matches!(self.plan, Plan::Inactive) || content.trim().is_empty() =>
+            {
+                Err(RunError {
+                    code: "invalid_plan".into(),
+                })
+            }
+            Record::PlanApproved { seen } if self.plan.pending() != Some(seen.as_str()) => {
+                Err(RunError {
+                    code: "plan_changed".into(),
+                })
+            }
+            Record::CommandStarted { call }
+                if !matches!(call.name.as_str(), "shell" | "process")
+                    || call.call_id.trim().is_empty()
+                    || !call.arguments.get().trim_start().starts_with('{')
+                    || self.commands.contains(&call.call_id) =>
+            {
+                Err(failed())
+            }
+            Record::CommandFinished { id, .. }
+                if self.pending.as_ref().map(|c| &c.call_id) != Some(id) =>
+            {
+                Err(failed())
+            }
+            _ => Ok(()),
+        }
+    }
+
     // Live updates and recovery follow the same transitions. A failed
     // validation or journal sync must leave the in-memory history unchanged.
     fn apply(
         &mut self,
-        record: Record,
+        mut record: Record,
         writer: Option<&mut Controller>,
     ) -> Result<Option<String>, RunError> {
-        if !matches!(&record, Record::CommandFinished { .. }) {
-            self.require_checked()?;
-        }
-        let extend = match &record {
-            Record::Sent { .. } => false,
+        self.validate(&record)?;
+        let extend = match &mut record {
             Record::Completed { items } => self.can_extend(items)?,
-            Record::CommandStarted { call } => {
-                if !matches!(call.name.as_str(), "shell" | "process")
-                    || call.call_id.trim().is_empty()
-                    || !call.arguments.get().trim_start().starts_with('{')
-                    || self.commands.contains(&call.call_id)
-                {
-                    return Err(failed());
+            Record::Refused { effects } => {
+                let mut new = Vec::new();
+                for effect in effects.drain(..) {
+                    if !self.refusals.contains(&effect) && !new.contains(&effect) {
+                        new.push(effect);
+                    }
                 }
+                if new.is_empty() {
+                    return Ok(None);
+                }
+                *effects = new;
                 false
             }
-            Record::CommandFinished { id, .. } => {
-                if self.pending.as_ref().map(|c| &c.call_id) != Some(id) {
-                    return Err(failed());
-                }
-                false
-            }
+            _ => false,
         };
         if let Some(writer) = writer {
             let bytes = serde_json::to_vec(&record).map_err(|_| failed())?;
             writer.append(&bytes).map_err(storage_error)?;
         }
         match record {
+            Record::Refused { effects } => self.refusals.extend(effects),
+            Record::PlanStarted => self.plan = Plan::Drafting,
+            Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
+            Record::PlanApproved { .. } => self.plan = Plan::Inactive,
             Record::Sent { request, body } => {
                 self.request = Some(request);
                 self.awaiting_reply = true;
-                Ok(Some(body))
+                return Ok(Some(body));
             }
             Record::Completed { items } => {
                 if extend {
@@ -119,18 +176,14 @@ impl History {
                         .extend(items);
                 }
                 self.awaiting_reply = false;
-                Ok(None)
             }
             Record::CommandStarted { call } => {
                 self.commands.insert(call.call_id.clone());
                 self.pending = Some(call);
-                Ok(None)
             }
-            Record::CommandFinished { .. } => {
-                self.pending = None;
-                Ok(None)
-            }
+            Record::CommandFinished { .. } => self.pending = None,
         }
+        Ok(None)
     }
 
     // If interrupted between a call and its results, fall back to the last
@@ -206,6 +259,44 @@ impl Session {
     pub fn history(&self) -> Result<Option<ModelRequest>, RunError> {
         self.history.require_checked()?;
         Ok(self.history.request.clone())
+    }
+
+    /// Record only a user's explicit refusal. A missing answer or a policy
+    /// denial is not a user decision and must not call this method.
+    pub fn refuse(&mut self, effects: &[Effect]) -> Result<(), RunError> {
+        self.append(Record::Refused {
+            effects: effects.to_vec(),
+        })
+    }
+
+    pub fn refusals(&self) -> &[Effect] {
+        &self.history.refusals
+    }
+
+    /// Enter read-only planning before sending a request. Starting a revision
+    /// invalidates the old proposal even if the new request is interrupted.
+    pub fn start_plan(&mut self) -> Result<(), RunError> {
+        self.append(Record::PlanStarted)
+    }
+
+    pub fn in_plan(&self) -> bool {
+        !matches!(self.history.plan, Plan::Inactive)
+    }
+
+    /// Store the exact sanitized text presented for approval.
+    pub fn propose_plan(&mut self, content: &str) -> Result<(), RunError> {
+        self.append(Record::PlanProposed {
+            content: content.into(),
+        })
+    }
+
+    pub fn pending_plan(&self) -> Option<&str> {
+        self.history.plan.pending()
+    }
+
+    /// Consume the current proposal once, without normalizing the displayed text.
+    pub fn approve_plan(&mut self, seen: &str) -> Result<(), RunError> {
+        self.append(Record::PlanApproved { seen: seen.into() })
     }
 
     /// Commit the sanitized intent before dispatch. Do not execute on error.

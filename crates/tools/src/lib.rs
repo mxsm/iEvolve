@@ -1,9 +1,11 @@
 //! Project tools. The same validated arguments drive authorization and execution.
+mod discussion;
 mod files;
 mod scan;
 mod staging;
 mod terminal;
 
+pub use discussion::{Discussion, discussion};
 pub use staging::Project;
 pub use terminal::{Terminal, TerminalAction, terminal};
 

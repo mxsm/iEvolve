@@ -366,16 +366,29 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
         assert!(body.contains("[REDACTED]"));
         let v: serde_json::Value = serde_json::from_str(body)?;
         let tools = v["tools"].as_array().ok_or("tools")?;
-        assert_eq!(tools.len(), 2);
+        assert_eq!(
+            tools
+                .iter()
+                .filter_map(|t| t["name"].as_str())
+                .collect::<Vec<_>>(),
+            [
+                "read",
+                "search",
+                "shell",
+                "process",
+                "ask_user",
+                "update_plan"
+            ]
+        );
         assert!(tools.iter().all(|t| t["strict"] == true));
     }
     let replay = Replay::new(data)?;
-    crate::question::drive(
+    crate::question::replay_interactive(
         &replay,
         &project,
-        None,
         "What is in input.txt? [REDACTED]",
-        crate::DEFAULT_LIMITS,
+        false,
+        None,
         |_| Ok(()),
     )
     .await?;
@@ -471,7 +484,12 @@ async fn journal_precedes_transport_and_resumes_the_exact_redacted_conversation(
     assert_eq!(&input[..2], first["input"].as_array().ok_or("first")?);
     assert_eq!(input[1]["content"], "Remember [REDACTED]");
     assert_eq!(input[2]["content"][0]["text"], "Answer #1 [REDACTED]");
-    assert_eq!(input[3]["content"], "Follow up");
+    assert!(
+        input[3]["content"]
+            .as_str()
+            .is_some_and(|s| s.contains("Read-only mode"))
+    );
+    assert_eq!(input[4]["content"], "Follow up");
     assert_eq!(first["tools"], last["tools"]);
     check_no_secret(dir.path())?;
     Ok(())
@@ -636,3 +654,120 @@ async fn sandboxed_tools_stream_input_stop_and_reap_jobs() -> Result {
     );
     Ok(())
 }
+
+fn answer_with_calls(items: serde_json::Value) -> ResponseTemplate {
+    let body = serde_json::json!({"type":"response.completed","response":{"output":items,"usage":{"input_tokens":1200,"output_tokens":40}}});
+    ResponseTemplate::new(200).set_body_string(format!("data: {body}\n\n"))
+}
+
+#[tokio::test]
+async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
+    use crate::{PermissionMode::*, SessionOptions, User};
+    use ievolve_core::{AgentEvent, RunError};
+    use serde_json::json;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("work");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let answer = |s: &str| json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":s}]}]);
+    let calls = json!([
+        {"type":"function_call","call_id":"plan","name":"update_plan","arguments":r#"{"steps":["Inspect tests"]}"#},
+        {"type":"function_call","call_id":"ask","name":"ask_user","arguments":r#"{"question":"Which tests?","options":[]}"#}
+    ]);
+    for response in [calls, answer("Inspect tests first."), answer("Started.")] {
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(answer_with_calls(response))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+    }
+    let mut events = Vec::new();
+    access
+        .run(
+            &root,
+            "Plan the work",
+            SessionOptions {
+                id: None,
+                limits: crate::DEFAULT_LIMITS,
+                record: None,
+                mode: Auto,
+                plan: true,
+                approve_plan: false,
+                user: None,
+            },
+            |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
+        .await?;
+    let Some(AgentEvent::Session { id }) = events.first() else {
+        return Err("missing session".into());
+    };
+    assert!(events.contains(&AgentEvent::Plan(vec!["Inspect tests".into()])));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e,AgentEvent::Question{question,..} if question=="Which tests?"))
+    );
+    struct Confirm;
+    impl User for Confirm {
+        fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+            assert!(
+                matches!(event,AgentEvent::ApprovalRequested{request,..} if request.contains("Inspect tests first."))
+            );
+            Ok(Some("yes".into()))
+        }
+    }
+    let request = |user| SessionOptions {
+        id: Some(id.as_str()),
+        limits: crate::DEFAULT_LIMITS,
+        record: None,
+        mode: Ask,
+        plan: false,
+        approve_plan: true,
+        user,
+    };
+    assert!(
+        access
+            .run(&root, "start", request(None), |_| Ok(()))
+            .await
+            .is_err()
+    );
+    assert_eq!(access.watch(&root, id)?.len(), 2);
+    access
+        .run(&root, "start", request(Some(&Confirm)), |_| Ok(()))
+        .await?;
+    assert!(
+        access
+            .run(&root, "again", request(Some(&Confirm)), |_| Ok(()))
+            .await
+            .is_err()
+    );
+    let requests = access
+        .watch(&root, id)?
+        .into_iter()
+        .map(|b| serde_json::from_slice::<serde_json::Value>(&b))
+        .collect::<serde_json::Result<Vec<_>>>()?;
+    assert_eq!(requests.len(), 3);
+    assert!(requests.iter().all(|r| r["tools"] == requests[0]["tools"]));
+    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 6);
+    assert!(
+        requests[1]["input"]
+            .to_string()
+            .contains("No user is available")
+    );
+    assert!(
+        requests[2]["input"]
+            .to_string()
+            .contains("Inspect tests first.")
+    );
+    Ok(())
+}
+
+mod gate;

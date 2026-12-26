@@ -1,5 +1,8 @@
 //! Decisions over a tool's declared effects. Repository settings have project scope.
 mod path;
+mod permissions;
+
+pub use permissions::{Approval, PermissionMode, decide};
 
 use ievolve_core::{Effect, Tool, ToolCall};
 use std::{

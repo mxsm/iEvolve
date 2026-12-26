@@ -4,6 +4,7 @@ use ievolve_core::{Effect, RetrySafety, ToolCall, ToolOutput};
 use serde_json::{Value, json, value::to_raw_value};
 use std::fs;
 
+mod discussion;
 mod staging;
 mod terminal;
 

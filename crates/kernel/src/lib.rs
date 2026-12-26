@@ -1,4 +1,4 @@
-//! Conversation loop for read tools and sandboxed commands.
+//! Conversation loop for reads, sandboxed commands and user interaction.
 
 mod tools;
 

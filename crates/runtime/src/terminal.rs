@@ -1,12 +1,76 @@
 use crate::{access::NAME, capture::RunLog};
-use ievolve_authz::{Decision, Layer, Policy};
-use ievolve_core::{Effect, RunError, ToolCall, ToolOutput};
+use ievolve_authz::{Approval, Decision, Layer, PermissionMode, Policy, decide};
+use ievolve_core::{AgentEvent, Effect, RunError, ToolCall, ToolOutput};
 use ievolve_sandbox::{Job, Update};
 use ievolve_store::redact::redact;
 use ievolve_tools::{Terminal, TerminalAction};
 use secrecy::SecretString;
 use serde_json::json;
-use std::{collections::BTreeMap, path::Path, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+pub(crate) struct Gate {
+    pub commands: Arc<Commands>,
+    pub channel: crate::interaction::Channel,
+    pub mode: PermissionMode,
+    pub plan: bool,
+    pub available: OnceLock<bool>,
+}
+
+impl Terminal for Gate {
+    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+        let session = || {
+            self.commands
+                .log
+                .session
+                .lock()
+                .map_err(|_| error("session_failed"))
+        };
+        if session()?.refusals().contains(&Effect::Unknown) {
+            return Ok(failure(
+                "The user refused command execution for this session.",
+            ));
+        }
+        let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
+        let sandbox = self.mode != PermissionMode::ReadOnly
+            && *self
+                .available
+                .get_or_init(|| ievolve_sandbox::self_check().is_ok());
+        match decide(self.mode, self.plan, sandbox, &evaluation) {
+            Decision::Deny => {
+                return Ok(failure(
+                    "Only file reads are available. The command was not run.",
+                ));
+            }
+            Decision::Ask => {
+                self.commands.checked_key(call)?;
+                let describe = || format!("{} {}", call.name, call.arguments.get());
+                let effects = &evaluation.effects;
+                let request = describe();
+                let approval = Approval::new(&request, effects, call.arguments.get().as_bytes());
+                let response = self.channel.request(AgentEvent::ApprovalRequested {
+                    request,
+                    effects: effects.clone(),
+                })?;
+                if response.as_deref() != Some("yes") {
+                    if response.is_some() {
+                        session()?.refuse(effects)?;
+                        self.commands.shutdown()?;
+                    }
+                    return Ok(failure("Command not approved. Do not try another route."));
+                }
+                if !approval.matches(&describe(), effects, call.arguments.get().as_bytes()) {
+                    return Ok(failure("Action changed. Request a new approval."));
+                }
+            }
+            Decision::Allow => {}
+        }
+        self.commands.perform(call, action)
+    }
+}
 
 pub(crate) struct Commands {
     root: ievolve_tools::Project,
@@ -161,10 +225,7 @@ impl Commands {
         self.jobs.lock().map_err(unavailable)?.clear();
         result
     }
-}
-
-impl Terminal for Commands {
-    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+    fn checked_key(&self, call: &ToolCall) -> Result<SecretString, RunError> {
         let key = self
             .log
             .vault
@@ -175,6 +236,13 @@ impl Terminal for Commands {
         {
             return Err(error("sensitive_command"));
         }
+        Ok(key)
+    }
+}
+
+impl Terminal for Commands {
+    fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
+        let key = self.checked_key(call)?;
         let session = || self.log.session.lock().map_err(|_| error("session_failed"));
         session()?.command_started(call)?;
         let result = self.dispatch(action, &key);

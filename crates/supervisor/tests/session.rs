@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Mutex};
 
-use ievolve_core::{Item, ModelRequest, RunError, ToolCall, ToolOutput};
+use ievolve_core::{Effect, Item, ModelRequest, RunError, ToolCall, ToolOutput};
 use ievolve_store::{
     Store,
     credentials::{CredentialError, Credentials},
@@ -59,6 +59,137 @@ fn command(id: &str, name: &str) -> serde_json::Result<ToolCall> {
             r#"{ "action":"stop", "id":"job" }"#
         })?,
     })
+}
+
+#[test]
+fn explicit_refusals_are_unique_encrypted_and_scoped_to_the_session() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    let blocked = Effect::Write("refused-path".into());
+    assert!(session.refusals().is_empty());
+    assert!(session.refuse(&[]).is_err());
+    session.refuse(&[Effect::Unknown, Effect::Unknown])?;
+    session.refuse(&[blocked.clone(), Effect::Unknown, blocked.clone()])?;
+    session.refuse(std::slice::from_ref(&blocked))?;
+    assert_eq!(Store::observe(root, &vault, &id)?.len(), 2);
+    session.start_plan()?;
+    session.propose_plan("approved work")?;
+    session.approve_plan("approved work")?;
+    drop(session);
+
+    let mut resumed = Session::open(root, &vault, Some(&id))?;
+    assert_eq!(resumed.refusals(), [Effect::Unknown, blocked]);
+    resumed.refuse(&[Effect::Unknown])?;
+    assert_eq!(Store::observe(root, &vault, &id)?.len(), 5);
+    assert!(Session::observe(root, &vault, &id)?.is_empty());
+    let encrypted = std::fs::read(root.join("sessions").join(format!("{id}.log")))?;
+    let path = b"refused-path";
+    assert!(!encrypted.windows(path.len()).any(|chunk| chunk == path));
+    let other = Session::open(root, &vault, None)?;
+    assert!(other.refusals().is_empty());
+    Ok(())
+}
+
+#[test]
+fn planning_survives_interruptions_before_sending_or_presenting_a_plan() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    assert!(!session.in_plan());
+    assert!(session.propose_plan("early").is_err());
+    assert!(session.approve_plan("early").is_err());
+    session.start_plan()?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.in_plan());
+    assert!(session.pending_plan().is_none());
+    assert!(session.propose_plan(" \n\t").is_err());
+    assert!(session.approve_plan("").is_err());
+    session.sent(&request()?, BODY)?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.in_plan());
+    assert!(session.pending_plan().is_none());
+    session.completed(&[])?;
+    session.propose_plan("obsolete")?;
+    session.start_plan()?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.in_plan());
+    assert!(session.pending_plan().is_none());
+    assert!(session.approve_plan("obsolete").is_err());
+    assert_eq!(Session::observe(root, &vault, &id)?, [BODY]);
+    Ok(())
+}
+
+#[test]
+fn only_the_exact_latest_encrypted_plan_can_be_approved_once_in_its_session() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    let plan = "private-plan\n检查 café \n";
+    session.start_plan()?;
+    session.propose_plan("old")?;
+    session.propose_plan(plan)?;
+    drop(session);
+    let encrypted = std::fs::read(root.join("sessions").join(format!("{id}.log")))?;
+    assert!(!encrypted.windows(12).any(|chunk| chunk == b"private-plan"));
+    let mut other = Session::open(root, &vault, None)?;
+    assert!(!other.in_plan());
+    assert!(other.approve_plan(plan).is_err());
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.in_plan());
+    assert_eq!(session.pending_plan(), Some(plan));
+    for changed in [
+        "old",
+        plan.trim(),
+        &plan.replace('\n', "\r\n"),
+        &plan.replace('é', "e\u{301}"),
+    ] {
+        assert!(session.approve_plan(changed).is_err());
+        assert!(session.in_plan());
+        assert_eq!(session.pending_plan(), Some(plan));
+    }
+    session.approve_plan(plan)?;
+    assert!(!session.in_plan());
+    assert!(session.pending_plan().is_none());
+    assert!(session.approve_plan(plan).is_err());
+    drop(session);
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(!session.in_plan());
+    assert!(session.pending_plan().is_none());
+    assert!(session.approve_plan(plan).is_err());
+    assert!(Session::observe(root, &vault, &id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn replays_cannot_bypass_the_approval_content_check() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    session.start_plan()?;
+    session.propose_plan("current")?;
+    drop(session);
+    let mut store = Store::open_in(root, &vault)?;
+    store
+        .journal(&id)?
+        .append(br#"{"PlanApproved":{"seen":"old"}}"#)?;
+    drop(store);
+    assert!(Session::open(root, &vault, Some(&id)).is_err());
+    Ok(())
 }
 
 #[test]
