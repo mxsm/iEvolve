@@ -1,12 +1,16 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Access } from './Access';
 import { Skills } from './Skills';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLanguage('system');
+});
 
 function show(Page: typeof Access, scene?: string) {
   const backend = new SampleBackend();
@@ -77,4 +81,27 @@ test('both management views explain empty data', async () => {
   cleanup();
   show(Access, 'empty');
   await screen.findByText('还没有外发记录');
+  act(() => setLanguage('en'));
+  expect(screen.getByText('No outbound requests yet')).toBeTruthy();
+});
+
+test('the confirmation switches languages while preserving the host and requested change', async () => {
+  const { user, read } = show(Access);
+  const revoke = await screen.findByRole('button', { name: '收回 api.openai.com' });
+  await user.click(revoke);
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('button', { name: 'Revoke api.openai.com' })).toBe(revoke);
+  expect(document.activeElement).toBe(revoke);
+  expect(screen.getByText(/Codex will lose access to api.openai.com/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: /1,284 requests/ })).toBeTruthy();
+  expect((await read()).connections[0]?.status).toBe('granted');
+  await user.click(screen.getByRole('button', { name: 'Confirm revocation' }));
+  await screen.findByText('1 provider can receive code');
+  act(() => setLanguage('zh-CN'));
+  expect(screen.getByText('已更新示例授权，历史记录不变。')).toBeTruthy();
+  await user.click(screen.getByText('仅本机'));
+  act(() => setLanguage('en'));
+  expect(screen.getByText(/Switch to “This device only”/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect((await read()).policy).toBe('listed');
 });

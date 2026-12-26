@@ -17,9 +17,9 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false, skipOnVariables: true },
   react: { useSuspense: false },
 });
-document.documentElement.lang = getLocale();
+if (typeof document !== 'undefined') document.documentElement.lang = getLocale();
 const unsubscribe = subscribeLanguage(() => {
-  document.documentElement.lang = getLocale();
+  if (typeof document !== 'undefined') document.documentElement.lang = getLocale();
   if (i18n.language !== getLocale()) void i18n.changeLanguage(getLocale());
 });
 import.meta.hot?.dispose(unsubscribe);

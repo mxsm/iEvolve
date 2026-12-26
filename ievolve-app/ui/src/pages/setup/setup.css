@@ -1,6 +1,7 @@
 .setup { flex: 1; display: flex; padding: 24px 6vw; }
-.setup-body { width: min(100%, 1064px); margin: auto; display: grid; gap: 28px; }
-.setup h1 { font-size: 2.2em; line-height: 1.4; font-weight: 700; margin-bottom: 6px; }
+.setup-body { width: min(100%, 1064px); min-width: 0; margin: auto; display: grid; gap: 28px; overflow-wrap: anywhere; }
+.setup-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.setup h1 { font-size: 2.2em; line-height: 1.4; font-weight: 700; text-wrap: balance; }
 .setup header p { font-size: 1.08em; line-height: 1.6; }
 .setup-checks { overflow: hidden; border-radius: 16px; background: var(--panel); }
 .setup-checks li {
@@ -21,6 +22,7 @@
 .setup-preferences, .setup-alternatives { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
 .setup-alternatives { grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .setup section { display: flex; flex-direction: column; align-items: flex-start; min-height: 154px; }
+.setup section .btn { max-width: 100%; height: auto; min-height: 36px; white-space: normal; text-align: center; }
 .setup h2 { font-size: 1.13em; font-weight: 700; line-height: 1.6; margin-bottom: 7px; }
 .setup code { font-size: .95em; }
 .setup section .small { margin-top: 6px; padding-bottom: 12px; }
@@ -36,6 +38,7 @@
 .setup footer button { min-width: 100px; }
 @media (max-height: 770px), (max-width: 1100px) {
   .setup { padding: 16px 4vw; }
+  .setup h1:lang(en) { font-size: 1.75em; }
   .setup-body { gap: 18px; }
   .setup-checks li { min-height: 44px; }
   .setup-alternatives section { padding: 12px; }

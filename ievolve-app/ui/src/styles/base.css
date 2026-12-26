@@ -1,6 +1,7 @@
 /* Shared layout and controls. Page specific rules live next to the pages. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+:root:lang(en) { --sans: 'Segoe UI', 'Outfit Variable', 'Noto Sans SC', sans-serif; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/22px var(--sans); overflow: hidden; }
 h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote, pre { margin: 0; padding: 0; }
 ul, ol { list-style: none; }

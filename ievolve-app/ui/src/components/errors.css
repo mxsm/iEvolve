@@ -1,7 +1,8 @@
 .error-card[data-error] { flex: none; gap: 14px; overflow-wrap: anywhere; }
 .error-card .error-info { flex: 1; min-width: 0; }
 .error-info dt { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--mute); }
-.error-card[data-error] .actions { margin: 0; }
+.error-card[data-error] .actions { margin: 0; flex-wrap: wrap; }
+.error-card[data-error] .btn { white-space: normal; min-height: 30px; height: auto; padding-block: 5px; }
 .error-card [role='status'] { padding: 8px 10px; border-radius: 8px; background: var(--raise); }
 .error-card [role='status']:empty { display: none; }
 .error-card.compact {

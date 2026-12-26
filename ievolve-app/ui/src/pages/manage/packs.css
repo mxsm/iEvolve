@@ -1,10 +1,13 @@
 .packs { width: 100%; max-width: 1500px; margin-inline: auto; }
 .pack-grid { display: grid; grid-template-columns: minmax(300px, 38%) 1fr; gap: clamp(20px, 3vw, 54px); }
-.pack-grid > * { display: flex; flex-direction: column; gap: 14px; }
+.pack-grid > * { display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
 .pack-entry { display: flex; align-items: center; width: 100%; gap: 12px; padding: 15px; border: 2px solid var(--line); border-radius: 12px; }
 .pack-entry:hover { background: var(--hover); }
 .pack-entry[aria-pressed=true] { border-color: var(--sun); background: var(--sunwash); }
 .pack-entry .grow span { display: block; margin-top: 4px; }
+.pack-entry > .c-sun { max-width: 34%; text-align: right; }
+.packs:lang(en) .kv { grid-template-columns: max-content minmax(0, 1fr); }
+.pack-grid .table td { min-width: 86px; }
 .pack-grid section > h2 { margin-top: 14px; }
 .pack-trials { padding: 20px 24px 12px; }
 .pack-score { padding: 16px 0; gap: 18px; }

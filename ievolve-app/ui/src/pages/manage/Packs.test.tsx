@@ -1,11 +1,15 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { SampleBackend } from '../../backend/mock/sample';
+import { setLanguage } from '../../i18n';
 import { Packs } from './Packs';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLanguage('system');
+});
 
 test('shows both trial outcomes, unproven benefit and the effect before enabling', async () => {
   const backend = new SampleBackend();
@@ -39,4 +43,24 @@ test('pinned corrections stay within their project and deletion stops future rec
 test('empty pack view has its own explanation', async () => {
   render(<BackendContext value={new SampleBackend()}><Packs scene="empty"/></BackendContext>);
   await screen.findByText('还没有能力包');
+  act(() => setLanguage('en'));
+  expect(screen.getByText('No capability packs yet')).toBeTruthy();
+});
+
+test('the selected pack and trial evidence survive translation and activation', async () => {
+  const backend = new SampleBackend();
+  const user = userEvent.setup();
+  render(<BackendContext value={backend}><Packs/></BackendContext>);
+  const pack = await screen.findByRole('button', { name: /退款金额复核/ });
+  await user.click(pack);
+  act(() => setLanguage('en'));
+  expect(screen.getByRole('button', { pressed: true })).toBe(pack);
+  expect(document.activeElement).toBe(pack);
+  expect(screen.getByText('Without pack')).toBeTruthy();
+  expect(screen.getByText('With pack')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Enable pack' }));
+  await screen.findByText('Pack enabled for the next matching task.');
+  act(() => setLanguage('zh-CN'));
+  expect(screen.getByRole('status').textContent).toBe('已启用，下次匹配时会带上。');
+  expect((await backend.load('packs', {})).data[1]?.enabled).toBe(true);
 });

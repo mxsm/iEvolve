@@ -12,6 +12,20 @@ import monitorEn from './locales/en/monitor.json';
 import monitorZh from './locales/zh-CN/monitor.json';
 import panelEn from './locales/en/panel.json';
 import panelZh from './locales/zh-CN/panel.json';
+import memoryEn from './locales/en/memory.json';
+import memoryZh from './locales/zh-CN/memory.json';
+import packsEn from './locales/en/packs.json';
+import packsZh from './locales/zh-CN/packs.json';
+import accessEn from './locales/en/access.json';
+import accessZh from './locales/zh-CN/access.json';
+import toolsEn from './locales/en/tools.json';
+import toolsZh from './locales/zh-CN/tools.json';
+import settingsEn from './locales/en/settings.json';
+import settingsZh from './locales/zh-CN/settings.json';
+import setupEn from './locales/en/setup.json';
+import setupZh from './locales/zh-CN/setup.json';
+import errorsEn from './locales/en/errors.json';
+import errorsZh from './locales/zh-CN/errors.json';
 
 export const resources = {
   en: { translation: {
@@ -22,6 +36,13 @@ export const resources = {
     approval: approvalEn,
     monitor: monitorEn,
     panel: panelEn,
+    memory: memoryEn,
+    packs: packsEn,
+    access: accessEn,
+    tools: toolsEn,
+    settings: settingsEn,
+    setup: setupEn,
+    errors: errorsEn,
   } },
   'zh-CN': { translation: {
     nav: navZh,
@@ -31,6 +52,13 @@ export const resources = {
     approval: approvalZh,
     monitor: monitorZh,
     panel: panelZh,
+    memory: memoryZh,
+    packs: packsZh,
+    access: accessZh,
+    tools: toolsZh,
+    settings: settingsZh,
+    setup: setupZh,
+    errors: errorsZh,
   } },
 };
 
