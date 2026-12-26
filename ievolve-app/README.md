@@ -25,7 +25,7 @@ The first start compiles all Rust dependencies and takes a few minutes. UI chang
 
 ## Display language
 
-Use Settings > General to choose the system language, Simplified Chinese or English. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The choice controls the interface independently of the language used for user messages and code.
+Use the language switch on the first-run screen or go to Settings > General to choose the system language, Simplified Chinese or English. The switch is also available when sandbox checks fail. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt, tray and built-in examples use the selected language. User messages, edited content, code and logs keep their original text.
 
 Add related translation keys to both catalogs in `ui/src/i18n/locales/`. Use `useT()` in React components and keep stable IDs for routes and actions. Supply complete phrases with named placeholders and use `count` for plurals. The app bundles both catalogs and never fetches translations.
 
@@ -42,7 +42,7 @@ npm --prefix ievolve-app/ui test
 npm --prefix ievolve-app/ui run test:desktop
 ```
 
-The Edge run starts its own local Vite server. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
+The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 264 candidates and runs 456 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
 ## Build the packaged app
 
@@ -58,7 +58,7 @@ Close any running iEvolve instance, including the tray, and run this local Windo
 npm --prefix ievolve-app/ui run test:packaged
 ```
 
-The checker uses a temporary WebView2 profile and a loopback debugging port for that process only. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
+The checker uses a temporary WebView2 profile and a loopback debugging port scoped to the test processes. It relaunches the app with the same profile to verify language persistence. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
 
 For a side-by-side test while another instance is open, first archive the regular executable. Build a separate copy with a distinct Tauri identifier, for example by passing `--no-bundle --config <json-file>` with `{"identifier":"io.github.mxsm.ievolve.verification"}` to `tauri build`. Copy that separate executable to `target/release/ievolve-verification.exe` and set `IEVOLVE_ISOLATED_BUILD=1` for the test process only. Renaming the regular executable alone does not isolate the instance.
 

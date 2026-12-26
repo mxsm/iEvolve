@@ -11,7 +11,7 @@ const labels = {
   },
 };
 
-async function checkView(page, locale, choice) {
+export async function checkView(page, locale, choice) {
   const text = labels[locale];
   await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
   await page.getByRole('heading', { name: text.heading, level: 1, exact: true }).waitFor();

@@ -41,17 +41,70 @@ const additionalChecks = [
   ['long', '', '/#/session/order?scene=long', '.chat-log .chat-entry'],
 ];
 
-const sizes = [[1440, 900], [1024, 680]];
-const themes = ['dark', 'light'];
-const variants = themes.flatMap(theme => sizes.map(([width, height]) => ({
-  theme, width, height, key: theme + '-' + width + 'x' + height,
-})));
+const englishTitles = {
+  home: 'Home', confirm: 'Review before sending', develop: 'Development', waiting: 'Awaiting approval',
+  preview: 'Web preview', interrupted: 'Agent disconnected', recovery: 'Crash recovery',
+  monitor: 'Overview', delivery: 'Delivery', compare: 'Compare results', memory: 'Memory',
+  packs: 'Capability packs', executors: 'Executors', mcp: 'MCP services', skills: 'Skills',
+  access: 'Permissions and sharing', settings: 'Model settings', setup: 'First run',
+  sandbox: 'Sandbox unavailable', errors: 'Error cards', approval: 'Approval window', tray: 'Tray panel',
+};
+const englishMarkers = {
+  executors: 'main h1:has-text("ready,")',
+  mcp: 'main h1:has-text("One repository service needs approval")',
+  settings: '.settings-page h1:has-text("Using")',
+  setup: '.setup h1:has-text("All sandbox checks passed")',
+  sandbox: '.setup h1:has-text("Sandbox unavailable")',
+};
 
-async function openScreen(page, origin, [, , path, marker, panelWidth]) {
+const sizes = [[1024, 680], [1440, 900], [2560, 1392]];
+const themes = ['dark', 'light'];
+const languages = ['zh-CN', 'en'];
+// Preserve the original Chinese filenames and pair each with its English counterpart.
+const variants = sizes.flatMap(([width, height]) => themes.flatMap(theme => languages.map(language => ({
+  theme, language, width, height, key: (language === 'en' ? 'en-' : '') + theme + '-' + width + 'x' + height,
+}))));
+
+async function checkEnglish(page, label) {
+  const untranslated = await page.evaluate(() => {
+    const issues = [];
+    const han = /\p{Script=Han}/u;
+    function check(element, field, value) {
+      if (!value || !han.test(value)) return;
+      issues.push([element.tagName, element.className?.baseVal ?? element.className, field, value.slice(0, 160)]);
+    }
+    check(document.documentElement, 'title', document.title);
+    for (const element of document.body.querySelectorAll('*')) {
+      for (const name of ['aria-label', 'aria-description', 'aria-valuetext', 'title', 'placeholder', 'alt']) {
+        if (element.hasAttribute(name)) check(element, name, element.getAttribute(name));
+      }
+    }
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const element = walker.currentNode.parentElement;
+      let text = walker.currentNode.textContent.trim();
+      if (!han.test(text) || element.closest('script,style,[hidden]')) continue;
+      // User code and raw output are intentionally literal. Always check their UI attributes.
+      if (element.closest('.diff-line .t, .terminal-output, .panel-record .mono')) continue;
+      if (text === '简体中文' && element.closest('.language-options label[lang="zh-CN"]')) continue;
+      if (location.hash.includes('scene=unsafe')) text = text.replaceAll('测试按钮', '');
+      check(element, 'text', text);
+    }
+    return issues;
+  });
+  assert.deepEqual(untranslated, [], 'Untranslated English UI in ' + label);
+}
+
+async function openScreen(page, origin, [name, , path, marker, panelWidth], variant, label) {
+  const { theme, language, width, height } = variant;
+  if (page.viewportSize().width !== width || page.viewportSize().height !== height) {
+    await page.setViewportSize({ width, height });
+  }
   // A new document also resets the in-memory examples on hash-only routes.
   await page.goto('about:blank');
   await page.goto(origin + path);
-  await page.locator(marker).first().waitFor();
+  const selector = language === 'en' ? englishMarkers[name] ?? marker : marker;
+  await page.locator(selector).first().waitFor();
   if (panelWidth) {
     // Frame native-size windows on the review canvas without stretching their content.
     await page.addStyleTag({ content: `
@@ -64,21 +117,47 @@ async function openScreen(page, origin, [, , path, marker, panelWidth]) {
     await Promise.all([...document.images].map(image => image.decode()));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
+  assert.equal(await page.locator('html').getAttribute('data-theme'), theme, label);
+  assert.equal(await page.locator('html').getAttribute('lang'), language, label);
+  if (language === 'en') await checkEnglish(page, label);
 }
 
-async function capture(page, origin, screen, variant, output) {
-  const [name] = screen;
-  const { theme, width, height, key } = variant;
-  const file = name + '-' + key + '.png';
-  await openScreen(page, origin, screen);
-  assert.equal(await page.locator('html').getAttribute('data-theme'), theme, file);
+async function checkOverflow(page, file) {
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll('html,body,#root,.app,.main,.titlebar,.sidebar,main,.page,.panel-window')]
       .filter(node => node.scrollWidth > node.clientWidth + 1)
       .map(node => [node.className || node.tagName, node.clientWidth, node.scrollWidth]));
   assert.deepEqual(overflow, [], 'Horizontal overflow in ' + file);
+}
+
+async function capture(page, origin, screen, variant, output, file) {
+  const { width, height } = variant;
+  const panelWidth = screen[4];
+  await openScreen(page, origin, screen, variant, file);
+  await checkOverflow(page, file);
+  if (screen[0] === 'memory' && variant.language === 'en') {
+    const chart = await page.locator('.memory-plot svg').boundingBox();
+    const line = await page.locator('.memory-waterline rect').last().boundingBox();
+    assert.ok(chart && line && chart.height > 0, 'Missing English memory plot in ' + file);
+    assert.ok(Math.abs(line.y - chart.y - chart.height * 0.365) < 1, 'Misplaced memory waterline in ' + file);
+    assert.equal(line.width, chart.width, file);
+  }
+  if (panelWidth) {
+    assert.deepEqual(await page.locator('.panel-window').boundingBox(), {
+      x: (width - panelWidth) / 2, y: (height - 620) / 2, width: panelWidth, height: 620,
+    }, file);
+  }
   const png = await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], file);
+  if (panelWidth) {
+    // The screenshot uses a review canvas. Run axe with the actual panel viewport.
+    await page.setViewportSize({ width: panelWidth, height: 620 });
+    assert.deepEqual(await page.locator('.panel-window').boundingBox(), {
+      x: 0, y: 0, width: panelWidth, height: 620,
+    }, file);
+    await checkOverflow(page, file);
+    if (variant.language === 'en') await checkEnglish(page, file);
+  }
   return png;
 }
 
@@ -90,44 +169,119 @@ export async function screenshots(browser, origin) {
   const errors = [];
   const reports = {};
   assert.equal(new Set(screens.map(([name]) => name)).size, 22);
+  assert.equal(screens.length * variants.length, 264);
+  assert.equal((screens.length + additionalChecks.length) * variants.length, 456);
   await mkdir(output, { recursive: true });
-  for (const variant of variants) {
-    const { theme, width, height, key } = variant;
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height }, colorScheme: theme });
+  async function run(variant) {
+    const { theme, language, width, height, key } = variant;
+    // A separate context per variant isolates storage, permissions and BroadcastChannel traffic.
+    const page = await browser.newPage({
+      locale: language === 'en' ? 'en-GB' : 'zh-CN', viewport: { width, height }, colorScheme: theme,
+    });
     page.setDefaultTimeout(10000);
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => errors.push([key, page.url(), error.message]));
     console.log('Capturing', key);
-    for (const screen of screens) {
-      const file = screen[0] + '-' + key + '.png';
-      const png = await capture(page, origin, screen, variant, output);
-      if (compare && !png.equals(await readFile(join(baseline, file)))) differences.push(file);
-      reports[file] = await accessibility(page, file);
-    }
-    for (const extra of additionalChecks) {
-      await openScreen(page, origin, extra);
-      const label = 'extra-' + extra[0] + '-' + key;
-      reports[label] = await accessibility(page, label);
-    }
-    await page.close();
+    try {
+      for (const screen of screens) {
+        const file = screen[0] + '-' + key + '.png';
+        const png = await capture(page, origin, screen, variant, output, file);
+        if (compare && !png.equals(await readFile(join(baseline, file)))) differences.push(file);
+        reports[file] = await accessibility(page, file);
+      }
+      for (const extra of additionalChecks) {
+        const label = 'extra-' + extra[0] + '-' + key;
+        await openScreen(page, origin, extra, variant, label);
+        reports[label] = await accessibility(page, label);
+      }
+    } finally { await page.close(); }
   }
-  await writeFile('test-results/accessibility.json', JSON.stringify(reports, null, 2));
+  const queue = variants.values();
+  async function worker() {
+    for (const variant of queue) await run(variant);
+  }
+  const workers = await Promise.allSettled(Array.from({ length: 4 }, worker));
+  const failures = workers.filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length) throw new AggregateError(failures, 'Desktop review failed');
+  const labels = Object.keys(reports).sort();
+  assert.equal(labels.filter(label => label.endsWith('.png')).length, 264);
+  assert.equal(labels.length, 456);
+  const ordered = Object.fromEntries(labels.map(label => [label, reports[label]]));
+  await writeFile('test-results/accessibility.json', JSON.stringify(ordered, null, 2));
   await writeFile(join(output, 'index.html'), gallery());
   assert.deepEqual(errors, [], 'Uncaught page errors');
   assert.deepEqual(differences, [], 'Changed screenshots. Check test-results/screens before updating reviewed files.');
-  console.log('88 screenshots,', Object.keys(reports).length, 'axe scans.',
+  console.log('264 screenshots,', labels.length, 'axe scans.',
     compare ? 'Reviewed screenshots matched.' : 'First set pending maintainer review. No baseline comparison.');
 }
 
 function gallery() {
-  const rows = screens.map(([name, title]) => `<section><h2>${title}</h2>${variants.map(({key, theme, width, height}) => {
-    const src = name + '-' + key + '.png';
-    return `<a href="${src}"><img loading="lazy" src="${src}" width="${width}" height="${height}" alt="${title}">
-      ${theme === 'dark' ? '深色' : '浅色'} · ${width} × ${height}</a>`;
-  }).join('')}</section>`).join('');
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>iEvolve · 截图审阅</title>
-    <style>body{color:#ececec;background:#17181b;font:16px system-ui;margin:3%}
-    section{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin:40px 0}
-    h2{grid-column:1/-1;margin:0}a{color:inherit;text-decoration:none}img{display:block;width:100%;height:auto;margin-bottom:6px}
-    a:focus-visible,a:hover{outline:2px solid #ff8a44;outline-offset:4px}</style>
-    <h1>iEvolve · 截图审阅</h1><p>22 个画面 · 88 张截图 · 点击查看原图</p>${rows}</html>`;
+  const titles = screens.map(([id, zh]) => `<option value="${id}">${zh} · ${englishTitles[id]}</option>`).join('');
+  const dimensions = sizes.map(([w, h]) => `<option value="${w}">${w} × ${h}</option>`).join('');
+  const rows = screens.map(([name, title]) => {
+    const images = variants.map(({ key, theme, language, width, height }) => {
+      const src = name + '-' + key + '.png';
+      const dark = theme === 'dark';
+      const label = language === 'en' ? 'English · ' + (dark ? 'Dark' : 'Light') : '简体中文 · ' + (dark ? '深色' : '浅色');
+      return `<a href="${src}" data-screen="${name}" data-language="${language}" data-theme="${theme}" data-width="${width}"
+        lang="${language}" target="_blank" rel="noopener">
+        <img loading="lazy" src="${src}" width="${width}" height="${height}" alt="${language === 'en' ? englishTitles[name] : title}">
+        <span>${label}</span> <span>${width} × ${height} ↗</span>
+      </a>`;
+    }).join('');
+    return `<section><h2>${title} <span lang="en">${englishTitles[name]}</span></h2>${images}</section>`;
+  }).join('');
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>iEvolve · 截图审阅 · Screenshot review</title>
+    <style>
+      :root{color-scheme:dark;scroll-padding-top:140px}
+      body{color:#ececef;background:#17181b;font:15px/1.5 system-ui;margin:0 auto;padding:2% 4%;max-width:2100px}
+      h1{font-size:clamp(20px,3vw,32px);margin-bottom:4px}
+      h2{grid-column:1/-1;font-size:21px;margin:0}
+      h2 span,p,label,a span+span{color:#bfc3cc}
+      h2 span{font-weight:400;margin-left:6px}
+      form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;padding-block:14px;border-block:1px solid #42454b;
+        background:#17181b;position:sticky;top:0}
+      label{display:grid;gap:4px;font-size:13px;min-width:0}
+      button,select{font:inherit;font-size:14px;border-radius:7px;border:1px solid #686b74;color:#f6f6f8;background:#27292e;padding:8px;min-width:0}
+      select,button{cursor:pointer;min-height:40px}
+      output{margin-left:auto;align-self:center;color:#ffad73;font-variant-numeric:tabular-nums}
+      section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:36px 0 52px}
+      a{color:inherit;text-decoration:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+      img{display:block;width:100%;height:auto;background:#26282c}
+      :focus-visible,a:hover{outline:2px solid #ff8a44;outline-offset:4px}
+      [hidden]{display:none}
+      @media(max-width:980px){form{position:static}label{flex:1 1 40%}}
+      @media(max-width:720px){section{grid-template-columns:minmax(0,1fr)}label:first-child{flex-basis:100%}}
+    </style></head><body>
+    <header><h1>iEvolve · 截图审阅 <span lang="en">/ Screenshot review</span></h1>
+      <p>22 个画面，264 张候选截图。点击图片在新标签页查看原图。<br>
+      <span lang="en">22 screens, 264 candidates. Open an image in a new tab to review it at full size.</span></p></header>
+    <form>
+      <label>画面 · Screen<select name="screen"><option value="">全部画面 · All screens</option>${titles}</select></label>
+      <label>语言 · Language<select name="language"><option value="">全部 · Both</option>
+        <option value="zh-CN">简体中文</option><option value="en" lang="en">English</option></select></label>
+      <label>主题 · Theme<select name="theme"><option value="">全部 · Both</option>
+        <option value="dark">深色 · Dark</option><option value="light">浅色 · Light</option></select></label>
+      <label>尺寸 · Size<select name="width"><option value="">全部 · All</option>${dimensions}</select></label>
+      <button type="reset">重置 · Reset</button><output aria-label="显示数量 · Images shown">264 / 264</output>
+    </form>
+    <main>${rows}</main>
+    <script>
+      const form = document.querySelector('form');
+      const images = document.querySelectorAll('main a');
+      function filter() {
+        const selected = [...new FormData(form)].filter(([,value]) => value);
+        let visible = 0;
+        for (const image of images) {
+          image.hidden = selected.some(([key,value]) => image.dataset[key] !== value);
+          if (!image.hidden) visible++;
+        }
+        for (const row of document.querySelectorAll('section')) row.hidden = !row.querySelector('a:not([hidden])');
+        document.querySelector('output').textContent = visible + ' / ' + images.length;
+      }
+      form.addEventListener('change', filter);
+      form.addEventListener('reset', () => setTimeout(filter, 0));
+      filter();
+    </script></body></html>`;
 }
