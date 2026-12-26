@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-const MAX_LINE: u64 = 1024;
+const MAX_LINE: u64 = 12288;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,18 @@ impl Connection {
                 && value
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        }
+        if let Some(address) = &self.address {
+            let valid = matches!(self.kind.as_str(), "web_fetch" | "web_source")
+                && address.len() <= 8192
+                && address.bytes().all(|c| c.is_ascii_graphic())
+                && !address.contains(['?', '#', '\\', '"'])
+                && ["http", "https"]
+                    .iter()
+                    .any(|scheme| address.starts_with(&format!("{scheme}://{}/", self.domain)));
+            if !valid {
+                return Err(ConsentError::Invalid);
+            }
         }
         if !tag(&self.kind) || !tag(&self.outcome) || !domain(&self.domain) {
             return Err(ConsentError::Invalid);
@@ -42,7 +54,7 @@ fn parse(line: &[u8], id: &str) -> Result<Connection, ConsentError> {
 }
 
 impl ConsentStore {
-    /// Append only typed metadata, never URLs, headers, prompts or payloads.
+    /// Only web records may include a sanitized path. Never log queries, headers or bodies.
     pub fn log(&self, project: &Path, entry: &Connection) -> Result<(), ConsentError> {
         entry.validate()?;
         let (_, id) = self.location(project, true)?;

@@ -240,7 +240,16 @@ impl History {
             }
             Record::CommandStarted { call } => self.validate_call(
                 call,
-                &["shell", "process", "edit", "write", "run_check", "mcp_call"],
+                &[
+                    "shell",
+                    "process",
+                    "edit",
+                    "write",
+                    "run_check",
+                    "mcp_call",
+                    "web_fetch",
+                    "web_search",
+                ],
             ),
             Record::FileStarted { call, .. } => self.validate_call(call, &["edit", "write"]),
             Record::ReadStarted { call } => self.validate_call(call, &["read", "search"]),

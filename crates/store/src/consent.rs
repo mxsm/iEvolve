@@ -22,6 +22,10 @@ pub enum Level {
 pub struct Settings {
     pub level: Level,
     pub openai: bool,
+    #[serde(default)]
+    pub search: bool,
+    #[serde(default)]
+    pub fetch: bool,
     pub domains: BTreeSet<String>,
 }
 
@@ -30,6 +34,8 @@ pub struct Settings {
 pub struct Connection {
     pub kind: String,
     pub domain: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     pub outcome: String,
     pub timestamp: i64,
 }
@@ -54,7 +60,9 @@ fn domain(value: &str) -> bool {
 
 impl Settings {
     fn validate(&self) -> Result<(), ConsentError> {
-        if self.level == Level::Local && (self.openai || !self.domains.is_empty())
+        if (self.search && !self.openai)
+            || (self.fetch && self.domains.is_empty())
+            || self.level == Level::Local && (self.openai || !self.domains.is_empty())
             || !self.domains.iter().all(|d| domain(d))
         {
             return Err(ConsentError::Invalid);
@@ -84,6 +92,10 @@ struct Record {
     project: String,
     #[serde(default)]
     memory: bool,
+    #[serde(default)]
+    search: bool,
+    #[serde(default)]
+    fetch: bool,
     openai: bool,
     level: Level,
     domains: BTreeSet<String>,
@@ -206,6 +218,7 @@ impl ConsentStore {
     pub fn set(&self, project: &Path, allow: bool) -> Result<(), ConsentError> {
         self.update(project, true, |current| {
             current.openai = allow;
+            current.search &= allow;
             if allow && current.level == Level::Local {
                 current.level = Level::Selected;
             } else if !allow && current.level == Level::Selected && current.domains.is_empty() {
@@ -232,6 +245,8 @@ impl ConsentStore {
         current.validate()?;
         let record = Record {
             project: id,
+            search: current.search,
+            fetch: current.fetch,
             memory: current.openai && (previous || provider_notice),
             level: current.level,
             openai: current.openai,
@@ -341,6 +356,8 @@ fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
             let old: Legacy = serde_json::from_slice(&bytes).map_err(|_| ConsentError::Invalid)?;
             Record {
                 project: old.project,
+                search: false,
+                fetch: false,
                 memory: false,
                 openai: old.openai,
                 level: if old.openai {
@@ -357,6 +374,8 @@ fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
     }
     let settings = Settings {
         level: record.level,
+        search: record.search,
+        fetch: record.fetch,
         openai: record.openai,
         domains: record.domains,
     };

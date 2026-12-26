@@ -62,7 +62,7 @@ Run these commands at the project root. The runtime keeps the settings and conne
 
 | Command | Effect |
 | --- | --- |
-| `ievolve egress status` | Print the current level, OpenAI permission and exact command domains as JSON. |
+| `ievolve egress status` | Print the current level, OpenAI, search and fetch permissions and exact domains as JSON. |
 | `ievolve egress local` | Clear external permissions. Ollama remains available. |
 | `ievolve egress selected openai registry.npmjs.org` | Replace the list after interactive confirmation. Omit `openai` for a local model with approved downloads. |
 | `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. |
@@ -71,6 +71,13 @@ Run these commands at the project root. The runtime keeps the settings and conne
 | `ievolve egress log` | Print connection metadata as JSON lines for this project. |
 
 The OpenAI provider grant covers only model requests. A command needs its own domain grant, even for the same host. Domain grants match one ASCII name. A command sending a path or query can disclose project text. Confirm only commands and destinations you trust. Revocation applies to new requests. Already dispatched requests can still finish.
+
+### Search the web and fetch pages
+
+Run `ievolve egress selected openai search example.org`, review the disclosure and start a new session in ask or auto mode. Replace the domain with each exact destination you need. Each web call shows the proposed arguments for approval, even in auto mode. Queries and URLs can contain project data. Keep the session local to disable both tools. A read-only or planning turn cannot use them. Both require a working sandbox check. The host makes the request. The shell gets no new connectivity.
+
+- `search` separately authorizes `web_search` for sessions using OpenAI. Revoking OpenAI clears that grant. Only the approved query goes into a separate [hosted search](https://developers.openai.com/api/docs/guides/tools-web-search/) request with `store: false`, using the default cloud model. OpenAI may consult public sources outside the domain list. Each request uses a model turn and reserves space for search results and a tool fee. A missing receipt keeps the reservation. The tool does not retry.
+- Listing domains with `selected` enables `web_fetch` for those exact hosts, including with a local model. Reconfirm older command-only grants to enable it. Use an HTTPS URL with a path such as `https://example.org/`. The host uses the same DNS, TLS, redirect and size rules as the download broker below. The result includes the address and up to 12,000 characters of UTF-8 text. HTML is plain source text. Both tools label results as untrusted outside content.
 
 ### Download through the sandbox proxy
 
@@ -84,7 +91,7 @@ curl -fsS http://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz | sha512sum
 
 The command has no external route. Programs ignoring the proxy cannot connect. The adapter accepts up to eight HTTP GET requests per command with a target of at most 4 KiB. It rejects CONNECT, user information, IP literals, custom ports, bodies and methods other than GET. It passes no caller headers to the recipient. The host checks the domain before resolving it, rejects non-public answers and pins a public address on port 443. It uses the configured system proxy when applicable and verifies the original server name with TLS. Only a 200 response of at most 1 MiB is returned. Redirects are never followed. Upstream requests time out after 15 seconds.
 
-Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command` or `mcp`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. The log omits paths, query strings, headers, keys and bodies. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
+Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command`, `mcp`, `web_search`, `web_source` or `web_fetch`), host and outcome. An `attempt` is written before dispatch and includes retries and attempts that fail to connect. A `blocked` entry describes a rejected adapter request. Invalid targets use `invalid`. Only web fetches and reported search sources can include an address with a path. Treat these paths as private. Search terms, URL queries, fragments, headers and bodies are omitted. A reported source identifies an address returned by OpenAI. It records requests at the project boundary. A direct socket with no route, a model call stopped before dispatch and the separate account credential check produce no project connection. Failure to record an attempt prevents dispatch.
 
 ## Choose a model
 

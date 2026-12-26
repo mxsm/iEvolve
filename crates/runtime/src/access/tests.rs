@@ -3,6 +3,7 @@ mod evidence;
 mod mcp;
 mod memory;
 mod skills;
+mod web;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};
 use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL};
 use secrecy::{ExposeSecret, SecretString};
@@ -71,6 +72,7 @@ fn temporary(root: &Path, server: &MockServer, credentials: Arc<FakeStore>) -> C
         lease: None,
         consent: Arc::new(ConsentStore::new(root.join("state"))),
         credentials,
+        web_download: |_, _| (403, vec![]),
         endpoint: server.uri(),
     }
 }

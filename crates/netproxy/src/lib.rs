@@ -72,6 +72,12 @@ pub fn domain(name: &str) -> Option<String> {
     valid.then_some(name)
 }
 
+/// Use the download broker's exact parser before a web approval prompt.
+pub fn web_domain(url: &str) -> Option<String> {
+    url.strip_prefix("https://")?;
+    target(url)?.host().map(str::to_owned)
+}
+
 fn target(url: &str) -> Option<Uri> {
     if url.len() > 8192 || !url.bytes().all(|b| b.is_ascii_graphic()) || url.contains(['#', '\\']) {
         return None;

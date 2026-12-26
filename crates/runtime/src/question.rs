@@ -340,6 +340,15 @@ impl CloudAccess {
             &mut extra_context,
         )
         .await?;
+        crate::web::Web {
+            access: self.clone(),
+            project: project.clone(),
+            memory: memory.clone(),
+            changes: changes.clone(),
+            meter: meter.clone(),
+            local: selection.local(),
+        }
+        .install(history.as_ref(), &mut extensions)?;
         let mut services = Services {
             selection,
             extensions,
@@ -791,8 +800,24 @@ async fn drive_with_tools(
         } else {
             ""
         };
+        let web = tools
+            .iter()
+            .map(|t| t.spec().name.as_str())
+            .filter(|name| matches!(*name, "web_search" | "web_fetch"))
+            .collect::<Vec<_>>();
+        let web = if web.is_empty()
+            || services.plan
+            || services.mode == crate::PermissionMode::ReadOnly
+        {
+            String::new()
+        } else {
+            format!(
+                " The host can request approval for {} when needed. Use those tools directly. The sandbox still has no network. Never retry a refusal.",
+                web.join(", ")
+            )
+        };
         request.items.push(encode(NewInput::Guidance(format!(
-            "Current permissions for this turn. {mode} {phase}{scope}{proxy}"
+            "Current permissions for this turn. {mode} {phase}{scope}{proxy}{web}"
         )))?);
     }
     let model = request.model.clone();

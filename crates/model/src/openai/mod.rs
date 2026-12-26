@@ -1,9 +1,11 @@
 mod errors;
 mod ollama;
 mod pricing;
+mod search;
 mod sse;
 mod stream;
 mod transport;
+pub use search::{SEARCH_FEE, Search};
 
 pub use errors::guidance;
 pub use ollama::{LOCAL_EFFORT, LOCAL_MODEL, local_body};

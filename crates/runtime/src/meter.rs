@@ -47,6 +47,35 @@ impl Meter {
         prices: &PriceTable,
         request: &ModelRequest,
     ) -> Result<(), ModelError> {
+        let input = (wire_body(request)?.len() as u64).saturating_add(1024);
+        self.reserve_attempt(
+            prices,
+            &request.model,
+            input,
+            u64::from(request.max_output_tokens),
+            0,
+        )
+    }
+
+    pub fn reserve_search(&mut self) -> Result<(), ModelError> {
+        // Low-context hosted search with headroom for provider-added input.
+        self.reserve_attempt(
+            &PriceTable::default(),
+            ievolve_model::openai::DEFAULT_MODEL,
+            131072,
+            1024,
+            ievolve_model::openai::SEARCH_FEE,
+        )
+    }
+
+    fn reserve_attempt(
+        &mut self,
+        prices: &PriceTable,
+        model: &str,
+        input: u64,
+        output: u64,
+        fee: u64,
+    ) -> Result<(), ModelError> {
         // If a previous attempt ended without any notice, keep its charge.
         self.before_attempt = None;
         let available = self
@@ -54,13 +83,12 @@ impl Meter {
             .map_err(|e| ModelError::NeedsUser { code: e.code })?;
         // Budget for one token per UTF-8 byte, envelope overhead, all input
         // written to cache, and the full output limit (including reasoning).
-        let input = (wire_body(request)?.len() as u64).saturating_add(1024);
         let maximum = prices.estimate(
-            &request.model,
+            model,
             &Usage {
                 input,
                 cache_write: input,
-                output: u64::from(request.max_output_tokens),
+                output,
                 ..Usage::default()
             },
         )?;
@@ -68,11 +96,11 @@ impl Meter {
         let tokens = available
             .tokens
             .checked_sub(input)
-            .and_then(|left| left.checked_sub(u64::from(request.max_output_tokens)))
+            .and_then(|left| left.checked_sub(output))
             .ok_or_else(|| limit("token_limit"))?;
         let usd_micros = available
             .usd_micros
-            .checked_sub(maximum)
+            .checked_sub(maximum.saturating_add(fee))
             .ok_or_else(|| limit("cost_limit"))?;
         if Instant::now() >= self.deadline {
             return Err(limit("time_limit"));
@@ -156,6 +184,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reserve_hosted_search_including_the_call_fee_and_retrieved_context() -> Test {
+        let mut m = Meter::limited(Limits {
+            usd_micros: 10000,
+            ..crate::DEFAULT_LIMITS
+        });
+        assert_eq!(m.reserve_search(), Err(denied("cost_limit")));
+        let mut m = Meter::limited(crate::DEFAULT_LIMITS);
+        m.reserve_search()?;
+        assert!(m.remaining_limits()?.tokens < crate::DEFAULT_LIMITS.tokens - 100000);
+        m.report(Report::Usage {
+            usage: Usage {
+                input: 50,
+                output: 10,
+                ..Usage::default()
+            },
+            usd_micros: 10100,
+            stop: Stop::Complete,
+        });
+        assert_eq!(
+            m.remaining_limits()?.usd_micros,
+            crate::DEFAULT_LIMITS.usd_micros - 10100
+        );
+        Ok(())
+    }
     #[test]
     fn all_limits_are_checked_before_each_attempt() -> Test {
         for (turns, tokens, seconds, usd_micros, code) in [

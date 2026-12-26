@@ -124,6 +124,14 @@ pub(super) fn prepare(
                 }
                 Dispatch::Serial
             }
+            "web_search" | "web_fetch" => {
+                if !matches!(effects.as_slice(), [Effect::Connect { port: 443, .. }])
+                    || tool.spec().retry != RetrySafety::CheckFirst
+                {
+                    return Err(error("invalid_web_call"));
+                }
+                Dispatch::Serial
+            }
             "mcp_call" => {
                 if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
                     return Err(error("invalid_mcp_call"));

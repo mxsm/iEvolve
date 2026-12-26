@@ -119,6 +119,8 @@ async fn local_only_blocks_remote_mcp_before_resolution() -> Result {
         &crate::Settings {
             level: crate::Level::Selected,
             openai: false,
+            search: false,
+            fetch: false,
             domains: ["tools.example.org".into()].into(),
         },
     )?;
