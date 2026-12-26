@@ -1570,6 +1570,23 @@ dependencies = [
 [[package]]
 name = "ievolve-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
+name = "ievolve-model"
+version = "0.1.0"
+dependencies = [
+ "futures-executor",
+ "ievolve-core",
+ "ievolve-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "ievolve-runtime"
@@ -1582,7 +1599,9 @@ dependencies = [
 name = "ievolve-testkit"
 version = "0.1.0"
 dependencies = [
+ "futures-executor",
  "ievolve-core",
+ "serde_json",
 ]
 
 [[package]]
