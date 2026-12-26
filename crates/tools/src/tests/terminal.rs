@@ -33,6 +33,33 @@ impl Terminal for Mock {
     }
 }
 
+#[test]
+fn writable_shell_describes_the_policy_without_changing_legacy_definitions() -> Result {
+    let service = Arc::new(Mock::default());
+    let legacy = terminal(service.clone())?;
+    let current = writable_terminal(service)?;
+    assert_eq!(legacy.len(), current.len());
+    for (old, new) in legacy.iter().zip(&current) {
+        assert_eq!(old.spec().parameters.get(), new.spec().parameters.get());
+        assert_eq!(old.spec().name, new.spec().name);
+        assert_eq!(new.spec().retry, RetrySafety::CheckFirst);
+    }
+    assert!(legacy[0].spec().description.contains("read-only snapshot"));
+    let description = current[0].spec().description.to_lowercase();
+    for term in [
+        "isolated",
+        "policy",
+        "background",
+        "read-only",
+        "plan",
+        "discard",
+    ] {
+        assert!(description.contains(term));
+    }
+    assert_eq!(legacy[1].spec().description, current[1].spec().description);
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn strict_terminal_specs_only_dispatch_validated_actions() -> Result {
     let service = Arc::new(Mock::default());

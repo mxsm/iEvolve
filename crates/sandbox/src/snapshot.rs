@@ -7,9 +7,9 @@ use std::{
     path::Path,
 };
 
-const MAX_FILES: usize = 2048;
-const MAX_BYTES: usize = 32 * 1024 * 1024;
-const MAX_NAMES: usize = 256 * 1024;
+pub(super) const MAX_FILES: usize = 2048;
+pub(super) const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const MAX_NAMES: usize = 256 * 1024;
 
 pub(super) fn validate(files: &[(String, String)]) -> io::Result<()> {
     if files.len() > MAX_FILES {

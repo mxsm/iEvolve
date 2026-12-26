@@ -89,6 +89,7 @@ struct Tokens {
 #[derive(Deserialize)]
 enum Event {
     Session { id: String },
+    Checkpoint(IgnoredAny),
     Discarded,
     Text(String),
     Thinking(IgnoredAny),
@@ -122,6 +123,7 @@ fn verify(events: &[u8], limit: u64) -> Result<()> {
             Event::Text(text) => answer.push_str(&text),
             Event::Discarded => answer.clear(),
             Event::Thinking(_)
+            | Event::Checkpoint(_)
             | Event::Plan(_)
             | Event::Question(_)
             | Event::ApprovalRequested(_) => {}
@@ -295,6 +297,7 @@ mod tests {
     use super::*;
 
     const SUCCESS: &str = r#"{"Session":{"id":"0123456789abcdef0123456789abcdef"}}
+{"Checkpoint":{"message":1}}
 {"Plan":["Inspect"]}
 {"Question":{"question":"Which?","options":[]}}
 {"ApprovalRequested":{"request":"Approve?","effects":[]}}

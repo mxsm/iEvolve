@@ -157,6 +157,22 @@ async fn sensitive_arguments_never_reach_the_approval_channel() -> Result {
 }
 
 #[tokio::test]
+async fn explicit_git_mutations_need_their_own_approval_even_in_auto() -> Result {
+    let dir = tempfile::tempdir()?;
+    let mut terminal = Terminal::open(dir.path(), Arc::default(), None, Auto, false, Some(true))?;
+    for (id, command) in [
+        ("first", "git commit -m demo"),
+        ("second", "git push origin topic"),
+    ] {
+        let answer = terminal
+            .invoke(id, shell(command), Expected::Prompt(None))
+            .await?;
+        assert!(!answer.ok && answer.output.contains("not approved"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn missing_user_does_not_authorize_or_record_a_refusal() -> Result {
     let dir = tempfile::tempdir()?;
     let mut terminal = Terminal::open(dir.path(), Arc::default(), None, Ask, false, Some(true))?;

@@ -117,6 +117,20 @@ impl Tool for TerminalTool {
 
 /// Tool registration order and definitions stay fixed throughout the conversation.
 pub fn terminal(service: Arc<dyn Terminal>) -> Result<Vec<Arc<dyn Tool>>, RunError> {
+    register(
+        service,
+        "Run a sandboxed command (up to 4096 UTF-8 bytes) on a read-only snapshot of permitted project text. Set background to true to get an ID for process.",
+    )
+}
+
+pub fn writable_terminal(service: Arc<dyn Terminal>) -> Result<Vec<Arc<dyn Tool>>, RunError> {
+    register(
+        service,
+        "Run a sandboxed command (up to 4096 UTF-8 bytes). Foreground changes are staged in an isolated copy and applied subject to policy. Plan mode discards changes. Background commands are read-only and return an ID for process.",
+    )
+}
+
+fn register(service: Arc<dyn Terminal>, shell: &str) -> Result<Vec<Arc<dyn Tool>>, RunError> {
     let tool = |name: &str,
                 description: &str,
                 properties: Value,
@@ -142,7 +156,7 @@ pub fn terminal(service: Arc<dyn Terminal>) -> Result<Vec<Arc<dyn Tool>>, RunErr
     Ok(vec![
         tool(
             "shell",
-            "Run a sandboxed command (up to 4096 UTF-8 bytes) on a read-only snapshot of permitted project text. Set background to true to get an ID for process.",
+            shell,
             json!({"command":{"type":"string"},"background":{"type":"boolean"}}),
             &["command", "background"],
         )?,

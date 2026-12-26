@@ -1,5 +1,7 @@
 //! Durable, single-controller model sessions.
 
+mod checkpoints;
+
 use std::{collections::HashSet, path::Path};
 
 use ievolve_core::{Effect, Item, ItemKind, ModelRequest, RunError, ToolCall, ToolOutput};
@@ -19,9 +21,13 @@ enum Record {
     PlanProposed { content: String },
     PlanApproved { seen: String },
     Refused { effects: Vec<Effect> },
+    Checkpoint { snapshot: String },
+    SnapshotTaken { snapshot: String },
+    Diverged,
+    Rewind { message: usize },
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 enum Plan {
     #[default]
     Inactive,
@@ -52,6 +58,7 @@ struct History {
     pending: Option<ToolCall>,
     plan: Plan,
     refusals: Vec<Effect>,
+    timeline: checkpoints::Timeline,
 }
 
 fn failed() -> RunError {
@@ -94,10 +101,20 @@ impl History {
     }
 
     fn validate(&self, record: &Record) -> Result<(), RunError> {
-        if !matches!(record, Record::CommandFinished { .. }) {
+        if !matches!(
+            record,
+            Record::CommandFinished { .. }
+                | Record::SnapshotTaken { .. }
+                | Record::Diverged
+                | Record::Refused { .. }
+        ) {
             self.require_checked()?;
         }
         match record {
+            Record::SnapshotTaken { snapshot } | Record::Checkpoint { snapshot } => {
+                checkpoints::validate_id(snapshot)
+            }
+            Record::Rewind { message } => self.target(*message).map(|_| ()),
             Record::Refused { effects } if effects.is_empty() => Err(failed()),
             Record::PlanProposed { content }
                 if matches!(self.plan, Plan::Inactive) || content.trim().is_empty() =>
@@ -112,8 +129,10 @@ impl History {
                 })
             }
             Record::CommandStarted { call }
-                if !matches!(call.name.as_str(), "shell" | "process")
-                    || call.call_id.trim().is_empty()
+                if !matches!(
+                    call.name.as_str(),
+                    "shell" | "process" | "edit" | "write" | "run_check"
+                ) || call.call_id.trim().is_empty()
                     || !call.arguments.get().trim_start().starts_with('{')
                     || self.commands.contains(&call.call_id) =>
             {
@@ -159,6 +178,10 @@ impl History {
         }
         match record {
             Record::Refused { effects } => self.refusals.extend(effects),
+            Record::Checkpoint { snapshot } => self.checkpoint(snapshot),
+            Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),
+            Record::Diverged => self.diverged(),
+            Record::Rewind { message } => self.rewind(message)?,
             Record::PlanStarted => self.plan = Plan::Drafting,
             Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
             Record::PlanApproved { .. } => self.plan = Plan::Inactive,

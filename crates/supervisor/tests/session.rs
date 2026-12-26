@@ -49,6 +49,132 @@ fn code<T>(result: Result<T, RunError>) -> Option<String> {
     result.err().map(|err| err.code)
 }
 
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const C: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+#[test]
+fn rewind_restores_the_previous_conversation_and_plan_but_never_forgets_refusals_or_audit() -> Test
+{
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let root = dir.path();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    assert!(session.checkpoint("not a snapshot").is_err());
+    assert_eq!(session.checkpoint(A)?, 1);
+    session.start_plan()?;
+    let first = request()?;
+    session.sent(&first, BODY)?;
+    session.completed(&[])?;
+    session.propose_plan("before the second message")?;
+    session.snapshot_taken(B)?;
+    assert_eq!(session.checkpoint(B)?, 2);
+    session.approve_plan("before the second message")?;
+    let mut second = request()?;
+    second.items.push(serde_json::from_str(
+        r#"{"type":"message","role":"user","content":"new"}"#,
+    )?);
+    let body = serde_json::to_vec(&second)?;
+    session.sent(&second, &body)?;
+    session.completed(&[])?;
+    session.snapshot_taken(C)?;
+    session.refuse(&[Effect::Unknown])?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert_eq!(session.undo_target(1)?, (A.into(), C.into()));
+    assert_eq!(session.undo_target(2)?, (B.into(), C.into()));
+    assert!(session.undo_target(0).is_err());
+    assert!(session.rewind(3).is_err());
+    session.rewind(2)?;
+    drop(session);
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert_eq!(session.latest_snapshot(), Some(B));
+    assert_eq!(session.pending_plan(), Some("before the second message"));
+    assert_eq!(session.refusals(), [Effect::Unknown]);
+    assert_eq!(
+        session.history()?.ok_or("missing prior request")?.items,
+        first.items
+    );
+    assert!(session.rewind(2).is_err());
+    assert_eq!(Session::observe(root, &vault, &id)?, [BODY, &body]);
+    session.rewind(1)?;
+    assert_eq!(session.latest_snapshot(), Some(A));
+    assert!(!session.in_plan());
+    assert!(session.history()?.is_none());
+    assert_eq!(session.refusals(), [Effect::Unknown]);
+    assert_eq!(session.checkpoint(A)?, 1);
+    Ok(())
+}
+
+#[test]
+fn detected_divergence_blocks_older_undo_targets_across_restart() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let root = dir.path();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    assert_eq!(session.checkpoint(A)?, 1);
+    session.snapshot_taken(B)?;
+    assert_eq!(session.checkpoint(C)?, 2);
+    assert!(session.undo_target(1).is_err());
+    assert_eq!(session.undo_target(2)?, (C.into(), C.into()));
+    session.command_started(&command("one", "shell")?)?;
+    session.diverged()?;
+    session.refuse(&[Effect::Write("deploy".into())])?;
+    session.snapshot_taken(A)?;
+    session.command_finished(
+        "one",
+        &ToolOutput {
+            ok: false,
+            output: "blocked".into(),
+        },
+    )?;
+    drop(session);
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.rewind(1).is_err());
+    assert!(session.rewind(2).is_err());
+    assert_eq!(session.refusals(), [Effect::Write("deploy".into())]);
+    assert_eq!(session.checkpoint(A)?, 3);
+    assert_eq!(session.undo_target(3)?, (A.into(), A.into()));
+    Ok(())
+}
+
+#[test]
+fn snapshots_after_interrupted_edits_cannot_clear_check_first_or_allow_undo() -> Test {
+    for name in ["edit", "write", "run_check"] {
+        let dir = tempfile::tempdir()?;
+        let vault = Vault::default();
+        let root = dir.path();
+        let mut session = Session::open(root, &vault, None)?;
+        let id = session.id().to_owned();
+        session.checkpoint(A)?;
+        let call = command("unsafe", name)?;
+        session.command_started(&call)?;
+        session.snapshot_taken(B)?;
+        drop(session);
+        let mut session = Session::open(root, &vault, Some(&id))?;
+        assert_eq!(session.latest_snapshot(), Some(B));
+        assert!(session.undo_target(1).is_err());
+        assert!(session.rewind(1).is_err());
+        assert!(session.checkpoint(B).is_err());
+        assert!(session.command_started(&call).is_err());
+        assert!(session.history().is_err());
+        session.command_finished(
+            "unsafe",
+            &ToolOutput {
+                ok: true,
+                output: "checked".into(),
+            },
+        )?;
+        assert_eq!(session.undo_target(1)?, (A.into(), B.into()));
+        session.rewind(1)?;
+        assert!(session.command_started(&call).is_err());
+    }
+    Ok(())
+}
+
 fn command(id: &str, name: &str) -> serde_json::Result<ToolCall> {
     Ok(ToolCall {
         call_id: id.into(),

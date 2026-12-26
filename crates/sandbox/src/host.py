@@ -85,7 +85,15 @@ def check():
     print("IEVOLVE-CHECKED")
 
 
-def supervise(child):
+def drain(pipe, output):
+    block = os.read(pipe.fileno(), 65536)
+    if block:
+        output.extend(block[:65536 - len(output)])
+    else:
+        pipe.close()
+
+
+def supervise(child, output=None):
     # The Windows job or native owner holds the other end of stdin. Even if
     # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
     pending = bytearray()
@@ -93,15 +101,26 @@ def supervise(child):
         os.set_blocking(child.stdin.fileno(), False)
     try:
         while child.poll() is None:
-            writable = [child.stdin] if pending else []
-            inputs, outputs, _ = select.select([0], writable, [], 0.02)
-            if inputs:
+            # A full snapshot can place the child pipes above FD_SETSIZE.
+            poll = select.poll()
+            poll.register(0, select.POLLIN)
+            if pending:
+                poll.register(child.stdin, select.POLLOUT)
+            capture = child.stdout and not child.stdout.closed
+            if capture:
+                poll.register(child.stdout, select.POLLIN)
+            ready = dict(poll.poll(20))
+            if capture and child.stdout.fileno() in ready:
+                drain(child.stdout, output)
+            if 0 in ready:
                 data = os.read(0, 4096)
                 if not data or not child.stdin or len(pending) + len(data) > 65536:
                     return 130
                 pending.extend(data)
-            if outputs:
+            if pending and child.stdin.fileno() in ready:
                 del pending[:os.write(child.stdin.fileno(), pending)]
+        while child.stdout and not child.stdout.closed:
+            drain(child.stdout, output)
         return child.returncode if child.returncode >= 0 else 128 - child.returncode
     finally:
         if child.poll() is None:
@@ -112,6 +131,12 @@ def supervise(child):
 def run():
     command, background, files = json.loads(sys.stdin.buffer.readline())
     argv = base()
+    write = sys.argv[1] in ("collect", "discard")
+    if write:
+        # The synthetic /dev is itself a writable tmpfs by default.
+        argv.extend(["--remount-ro", "/dev"])
+        for mount in ("/workspace", "/tmp"):
+            argv.extend(["--size", "67108864", "--tmpfs", mount])
     handles = []
     with contextlib.ExitStack() as stack:
         for name, text in files:
@@ -123,7 +148,9 @@ def run():
                 output.write(text.encode())
             os.lseek(fd, 0, os.SEEK_SET)
             handles.append(fd)
-            argv.extend(["--ro-bind-data", str(fd), "/workspace/" + name])
+            argv.extend(["--file" if write else "--ro-bind-data", str(fd), "/workspace/" + name])
+        if write:
+            return writable(argv, handles, command, files, sys.argv[1] == "collect")
         child = subprocess.Popen(
             argv + inside(START, command), pass_fds=handles,
             stdin=subprocess.PIPE if background else subprocess.DEVNULL,

@@ -52,8 +52,7 @@ pub fn definitions(tools: &[Arc<dyn Tool>]) -> Result<Arc<[Box<RawValue>]>, RunE
 
 enum Dispatch {
     Read,
-    Command,
-    Interaction,
+    Serial,
 }
 
 pub(super) struct PreparedCall {
@@ -105,17 +104,31 @@ pub(super) fn prepare(
         let dispatch = match call.name.as_str() {
             // Only runtime can register the sandbox-backed command tools. A
             // command cannot claim to be a read or request automatic retries.
-            "shell" | "process" => {
+            "shell" | "process" | "run_check" => {
                 if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
                     return Err(error("invalid_command"));
                 }
-                Dispatch::Command
+                Dispatch::Serial
+            }
+            "edit" | "write" => {
+                #[derive(Deserialize)]
+                struct Target {
+                    path: std::path::PathBuf,
+                }
+                let target: Target =
+                    serde_json::from_str(call.arguments.get()).map_err(|_| invalid())?;
+                if effects != [Effect::Write(target.path)]
+                    || tool.spec().retry != RetrySafety::CheckFirst
+                {
+                    return Err(error("invalid_write"));
+                }
+                Dispatch::Serial
             }
             "ask_user" | "update_plan" => {
                 if !effects.is_empty() || tool.spec().retry != RetrySafety::Repeatable {
                     return Err(error("invalid_interaction"));
                 }
-                Dispatch::Interaction
+                Dispatch::Serial
             }
             _ if !effects.is_empty() && effects.iter().all(|e| matches!(e, Effect::Read(_))) => {
                 Dispatch::Read
@@ -138,8 +151,8 @@ pub(super) async fn execute(
     items: &mut Vec<Item>,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
-    // Only consecutive reads can share a group. Keep commands and user
-    // interactions in call order, each completing before the next group.
+    // Only consecutive reads can share a group. Each edit, command or user
+    // interaction finishes before the next call in model order starts.
     let groups = batch.chunk_by(|left, right| {
         matches!(left.dispatch, Dispatch::Read) && matches!(right.dispatch, Dispatch::Read)
     });
