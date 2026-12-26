@@ -29,21 +29,62 @@ pub fn run_cancellable(
     remaining: Duration,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<(Update, Files)> {
+    run(files, command, collect_changes, remaining, cancelled, None)
+}
+
+/// A single foreground command can request up to eight HTTP GETs. The host
+/// broker authorizes each absolute URL and owns its own network timeout.
+/// An empty URL is an audit notification for a rejected method or request.
+pub fn run_proxied(
+    files: Files,
+    command: &str,
+    collect_changes: bool,
+    remaining: Duration,
+    cancelled: impl Fn() -> bool,
+    broker: &dyn Fn(&str) -> (u16, Vec<u8>),
+) -> io::Result<(Update, Files)> {
+    run(
+        files,
+        command,
+        collect_changes,
+        remaining,
+        cancelled,
+        Some(broker),
+    )
+}
+
+fn run(
+    files: Files,
+    command: &str,
+    collect_changes: bool,
+    remaining: Duration,
+    cancelled: impl Fn() -> bool,
+    broker: Option<&proxy::Broker<'_>>,
+) -> io::Result<(Update, Files)> {
     check(&cancelled)?;
     if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
     validate(&files)?;
-    let mut spec = launcher(if collect_changes {
-        "collect"
-    } else {
-        "discard"
+    let mut spec = launcher(match (broker.is_some(), collect_changes) {
+        (true, true) => "proxy-collect",
+        (true, false) => "proxy-discard",
+        (false, true) => "collect",
+        (false, false) => "discard",
     })?;
     spec.timeout = spec.timeout.min(remaining);
     // Magic, status, output length + bytes, count and two NULs per file.
     spec.output_limit =
         12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
+    if broker.is_some() {
+        spec.output_limit += proxy::MAX_PREFIX;
+    }
     let process = start_process(spec, files, command, false, &cancelled)?;
+    let offset = if let Some(broker) = broker {
+        proxy::service(&process, &cancelled, broker)?
+    } else {
+        0
+    };
     wait_for(&process, &cancelled)?;
     let report = process.wait()?;
     if report.outcome == Outcome::TimedOut {
@@ -58,7 +99,7 @@ pub fn run_cancellable(
     if report.outcome != Outcome::Exited(0) || report.total != report.output.len() as u64 {
         return Err(unavailable());
     }
-    let result = decode(&report.output)?;
+    let result = decode(&report.output[offset..])?;
     check(&cancelled)?;
     if !collect_changes && !result.1.is_empty() {
         return Err(unavailable());

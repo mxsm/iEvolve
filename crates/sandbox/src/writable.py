@@ -10,7 +10,18 @@ import unicodedata
 WRITABLE_START = """import os, socket, sys
 directory = os.open('/workspace', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 with socket.socket(fileno=os.dup(0)) as link:
-    socket.send_fds(link, [b'W'], [directory])
+    fds = [directory]
+    if len(sys.argv) > 2:
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(8)
+        address = 'http://127.0.0.1:%d' % listener.getsockname()[1]
+        for name in ('http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'):
+            os.environ[name] = address
+        fds.append(listener.fileno())
+    socket.send_fds(link, [b'W'], fds)
+    if len(fds) > 1:
+        listener.close()
     if link.recv(1):
         raise RuntimeError()
 os.close(directory)
@@ -76,7 +87,7 @@ def changes(root, files):
     return sorted(changed)
 
 
-def writable(argv, handles, command, files, collect):
+def writable(argv, handles, command, files, collect, proxied):
     # A separate empty, read-only mount reserves the repository metadata path.
     argv += ["--size", "4096", "--tmpfs", "/workspace/.git",
              "--remount-ro", "/workspace/.git"]
@@ -85,20 +96,27 @@ def writable(argv, handles, command, files, collect):
         stack.enter_context(supervisor)
         stack.enter_context(bootstrap)
         child = subprocess.Popen(
-            argv + inside(WRITABLE_START, command), pass_fds=handles,
+            argv + inside(WRITABLE_START, command) + (["proxy"] if proxied else []), pass_fds=handles,
             stdin=bootstrap, stdout=subprocess.PIPE,
         )
         try:
             bootstrap.close()
             supervisor.settimeout(10)
-            marker, fds, _, _ = socket.recv_fds(supervisor, 1, 1)
-            for fd in fds:
-                stack.callback(os.close, fd)
-            if marker != b"W" or len(fds) != 1:
+            count = 2 if proxied else 1
+            marker, fds, flags, _ = socket.recv_fds(supervisor, 1, count)
+            if marker != b"W" or len(fds) != count or flags & socket.MSG_CTRUNC:
+                for fd in fds:
+                    os.close(fd)
                 raise RuntimeError()
+            stack.callback(os.close, fds[0])
+            proxy = None
+            if proxied:
+                listener = stack.enter_context(socket.socket(fileno=fds[1]))
+                proxy = Proxy(listener)
+                stack.callback(proxy.close)
             supervisor.close()
             output = bytearray()
-            code = supervise(child, output)
+            code = supervise(child, output, proxy)
         finally:
             if child.poll() is None:
                 child.kill()

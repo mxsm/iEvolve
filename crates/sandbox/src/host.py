@@ -93,7 +93,7 @@ def drain(pipe, output):
         pipe.close()
 
 
-def supervise(child, output=None):
+def supervise(child, output=None, proxy=None):
     # The Windows job or native owner holds the other end of stdin. Even if
     # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
     pending = bytearray()
@@ -109,16 +109,25 @@ def supervise(child, output=None):
             capture = child.stdout and not child.stdout.closed
             if capture:
                 poll.register(child.stdout, select.POLLIN)
+            if proxy:
+                proxy.register(poll)
             ready = dict(poll.poll(20))
             if capture and child.stdout.fileno() in ready:
                 drain(child.stdout, output)
             if 0 in ready:
-                data = os.read(0, 4096)
-                if not data or not child.stdin or len(pending) + len(data) > 65536:
+                data = os.read(0, 65536 if proxy else 4096)
+                if proxy:
+                    proxy.receive(data)
+                elif not data or not child.stdin or len(pending) + len(data) > 65536:
                     return 130
-                pending.extend(data)
+                else:
+                    pending.extend(data)
+            if proxy:
+                proxy.step(ready)
             if pending and child.stdin.fileno() in ready:
                 del pending[:os.write(child.stdin.fileno(), pending)]
+        if proxy and proxy.waiting:
+            raise RuntimeError()
         while child.stdout and not child.stdout.closed:
             drain(child.stdout, output)
         return child.returncode if child.returncode >= 0 else 128 - child.returncode
@@ -131,7 +140,8 @@ def supervise(child, output=None):
 def run():
     command, background, files = json.loads(sys.stdin.buffer.readline())
     argv = base()
-    write = sys.argv[1] in ("collect", "discard")
+    mode = sys.argv[1].removeprefix("proxy-")
+    write = mode in ("collect", "discard")
     if write:
         # The synthetic /dev is itself a writable tmpfs by default.
         argv.extend(["--remount-ro", "/dev"])
@@ -150,7 +160,7 @@ def run():
             handles.append(fd)
             argv.extend(["--file" if write else "--ro-bind-data", str(fd), "/workspace/" + name])
         if write:
-            return writable(argv, handles, command, files, sys.argv[1] == "collect")
+            return writable(argv, handles, command, files, mode == "collect", mode != sys.argv[1])
         child = subprocess.Popen(
             argv + inside(START, command), pass_fds=handles,
             stdin=subprocess.PIPE if background else subprocess.DEVNULL,
