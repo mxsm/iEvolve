@@ -63,6 +63,32 @@ pub enum Command {
     Cancel,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    pub requirement: String,
+    pub command: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Passed,
+    Failed,
+    NotVerified,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckResult {
+    pub check: Check,
+    /// Milliseconds since the Unix epoch.
+    pub started_ms: u64,
+    pub duration_ms: u64,
+    pub verdict: Verdict,
+    pub output: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
     Session {
@@ -76,6 +102,13 @@ pub enum AgentEvent {
     Text(String),
     Thinking(String),
     Plan(Vec<String>),
+    Acceptance(Vec<Check>),
+    Checked(CheckResult),
+    Summary {
+        changed: Vec<String>,
+        checks: Vec<CheckResult>,
+        verdict: Verdict,
+    },
     Question {
         question: String,
         options: Vec<String>,

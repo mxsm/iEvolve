@@ -2,19 +2,22 @@
 
 mod tools;
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use ievolve_core::{
     AgentEvent, Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, RunError,
     Stop, Tool, Usage,
 };
 use serde_json::Value;
+use tokio::time::{Instant, timeout_at};
 
 pub use tools::definitions;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub turns: u32,
+    pub tokens: u64,
+    pub seconds: u64,
     pub usd_micros: u64,
 }
 
@@ -29,6 +32,9 @@ fn model_error(err: ModelError) -> RunError {
             if matches!(
                 code.as_str(),
                 "cost_limit"
+                    | "turn_limit"
+                    | "token_limit"
+                    | "time_limit"
                     | "project_consent_required"
                     | "credential_unavailable"
                     | "session_failed"
@@ -50,15 +56,35 @@ fn model_error(err: ModelError) -> RunError {
 }
 
 impl Limits {
-    fn check(self) -> Result<(), RunError> {
+    fn deadline(self) -> Result<Instant, RunError> {
+        Instant::now()
+            .checked_add(Duration::from_secs(self.seconds))
+            .ok_or_else(|| error("time_limit"))
+    }
+
+    /// All four budgets must have capacity before another model request.
+    pub fn check(self) -> Result<(), RunError> {
+        if self.seconds == 0 {
+            return Err(error("time_limit"));
+        }
         if self.usd_micros == 0 {
             return Err(error("cost_limit"));
+        }
+        if self.tokens == 0 {
+            return Err(error("token_limit"));
         }
         if self.turns == 0 {
             return Err(error("turn_limit"));
         }
         Ok(())
     }
+}
+
+fn check_time(deadline: Instant) -> Result<(), RunError> {
+    if Instant::now() >= deadline {
+        return Err(error("time_limit"));
+    }
+    Ok(())
 }
 
 struct Reply {
@@ -71,12 +97,16 @@ struct Reply {
 async fn receive(
     provider: &dyn ModelProvider,
     request: &ModelRequest,
+    deadline: Instant,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<Reply, RunError> {
     let mut stream = provider.stream(request).await.map_err(model_error)?;
     let mut items = Vec::new();
     let mut has_text = false;
-    while let Some(event) = stream.next().await {
+    loop {
+        // An always-ready stream need never yield to the async timeout.
+        check_time(deadline)?;
+        let event = stream.next().await.ok_or_else(|| error("interrupted"))?;
         match event.map_err(model_error)? {
             ModelEvent::Discarded => {
                 items.clear();
@@ -99,7 +129,6 @@ async fn receive(
             }
         }
     }
-    Err(error("interrupted"))
 }
 
 // Some providers send only the final message, without text deltas.
@@ -141,12 +170,37 @@ fn answer(items: &[Item]) -> Result<String, RunError> {
 pub async fn run(
     provider: &dyn ModelProvider,
     tools: &[Arc<dyn Tool>],
+    request: ModelRequest,
+    limits: Limits,
+    price: impl Fn(&Usage) -> Result<u64, ModelError> + Send + Sync,
+    emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+) -> Result<(), RunError> {
+    run_until(
+        provider,
+        tools,
+        request,
+        limits,
+        price,
+        emit,
+        limits.deadline()?.into_std(),
+    )
+    .await
+}
+
+/// Continue a run without extending the original deadline as the remaining
+/// time is rounded to whole seconds for the next verification or repair pass.
+pub async fn run_until(
+    provider: &dyn ModelProvider,
+    tools: &[Arc<dyn Tool>],
     mut request: ModelRequest,
     mut limits: Limits,
     price: impl Fn(&Usage) -> Result<u64, ModelError> + Send + Sync,
     mut emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
+    deadline: std::time::Instant,
 ) -> Result<(), RunError> {
     limits.check()?;
+    let deadline = Instant::from_std(deadline).min(limits.deadline()?);
+    check_time(deadline)?;
     if definitions(tools)?
         .iter()
         .map(|d| d.get())
@@ -161,8 +215,14 @@ pub async fn run(
         }
     }
     loop {
+        limits.check()?;
+        check_time(deadline)?;
         limits.turns -= 1;
-        let reply = receive(provider, &request, &mut emit).await?;
+        // Only the provider stream is safe to cancel. Let any mutation
+        // already in progress settle and report its result.
+        let reply = timeout_at(deadline, receive(provider, &request, deadline, &mut emit))
+            .await
+            .map_err(|_| error("time_limit"))??;
         let cost = price(&reply.usage);
         emit(AgentEvent::Usage {
             tokens: reply.usage,
@@ -172,6 +232,13 @@ pub async fn run(
             .usd_micros
             .checked_sub(cost.map_err(model_error)?)
             .ok_or_else(|| error("cost_limit"))?;
+        // Cached input and reasoning are already part of the two totals.
+        limits.tokens = limits
+            .tokens
+            .checked_sub(reply.usage.input)
+            .and_then(|left| left.checked_sub(reply.usage.output))
+            .ok_or_else(|| error("token_limit"))?;
+        check_time(deadline)?;
         match reply.stop {
             Stop::Filtered => return Err(error("filtered")),
             Stop::OutputLimit => return Err(error("output_limit")),
@@ -186,6 +253,6 @@ pub async fn run(
         }
         limits.check()?;
         request.items.extend(reply.items);
-        tools::execute(provider, &batch, &mut request.items, &mut emit).await?;
+        tools::execute(provider, &batch, &mut request.items, deadline, &mut emit).await?;
     }
 }

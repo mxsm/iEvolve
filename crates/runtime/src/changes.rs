@@ -17,6 +17,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
 };
+use std::{collections::BTreeSet, time::Instant};
 
 type Result<T> = std::result::Result<T, RunError>;
 fn error(code: &str) -> RunError {
@@ -120,6 +121,8 @@ pub(crate) struct Changes {
     publish: bool,
     reads: Mutex<Reads>,
     files: Mutex<Files>,
+    pub deadline: Instant,
+    modified: Mutex<(usize, BTreeSet<String>)>,
 }
 
 #[derive(Default)]
@@ -183,7 +186,13 @@ impl Replacement {
 }
 
 impl Changes {
-    pub fn new(gate: Gate, project: &Path, files: Files, writes: &Writes) -> Result<Self> {
+    pub fn new(
+        gate: Gate,
+        project: &Path,
+        files: Files,
+        writes: &Writes,
+        deadline: Instant,
+    ) -> Result<Self> {
         let publish = matches!(writes, Writes::Project { .. }) && !gate.plan;
         let this = Self {
             gate,
@@ -191,9 +200,25 @@ impl Changes {
             publish,
             reads: Mutex::default(),
             files: Mutex::new(files),
+            deadline,
+            modified: Mutex::default(),
         };
         this.policy()?;
         Ok(this)
+    }
+
+    pub fn changed(&self) -> Result<(usize, Vec<String>)> {
+        let state = self.modified.lock().map_err(unavailable)?;
+        Ok((state.0, state.1.iter().cloned().collect()))
+    }
+
+    pub fn version(&self) -> Result<Snapshot> {
+        self.files
+            .lock()
+            .map_err(unavailable)?
+            .workspace()?
+            .snapshot()
+            .map_err(unavailable)
     }
 
     pub fn observer(self: &Arc<Self>) -> ievolve_tools::Observer {
@@ -222,7 +247,11 @@ impl Changes {
         Ok(policy)
     }
     fn allowed(&self, change: &Replacement) -> Result<Decision> {
-        if !self.publish {
+        if !self.publish
+            || change
+                .path
+                .eq_ignore_ascii_case(crate::verification::CONFIG)
+        {
             return Ok(Decision::Deny);
         }
         let policy = self.policy()?;
@@ -312,6 +341,9 @@ impl Changes {
         let files = self.files.lock().map_err(unavailable)?;
         let workspace = files.workspace()?;
         for change in changes {
+            if Instant::now() >= self.deadline {
+                return Ok(false);
+            }
             self.reads
                 .lock()
                 .map_err(unavailable)?
@@ -327,6 +359,11 @@ impl Changes {
             {
                 return Ok(false);
             }
+            if change.before.as_deref() != Some(change.after.as_slice()) {
+                let mut state = self.modified.lock().map_err(unavailable)?;
+                state.0 += 1;
+                state.1.insert(change.path.clone());
+            }
         }
         Ok(true)
     }
@@ -340,7 +377,7 @@ impl Changes {
         self.session()?.command_finished(&call.call_id, &output)?;
         Ok(output)
     }
-    fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
+    pub fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
         // The sandbox never receives real Git metadata or network access.
         // A direct Git mutation must also pass a fresh command approval.
         let explicit = crate::terminal::needs_git_confirmation(command);
@@ -353,7 +390,10 @@ impl Changes {
         let original = BTreeMap::from_iter(staged.iter().cloned());
         self.snapshot(&[])?;
         self.session()?.command_started(call)?;
-        let Ok((result, changes)) = ievolve_sandbox::run_writable(staged, command, collect) else {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        let Ok((result, changes)) =
+            ievolve_sandbox::run_bounded(staged, command, collect, remaining)
+        else {
             return self.finish(
                 call,
                 failure("Sandbox command failed or produced unsupported changes."),

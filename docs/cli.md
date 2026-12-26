@@ -9,7 +9,16 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
-The current directory is the project boundary. The default limits are 16 model turns and USD 3. Use a positive decimal amount with up to six fractional digits. Before each attempt the client reserves an estimate for the full request and maximum output, so it may stop early. A lost response can still incur costs and retains its reservation.
+The current directory is the project boundary. Each `run` or `resume` has four limits. Specify each at most once, before the goal.
+
+| Option | Default | Unit |
+| --- | ---: | --- |
+| `--max-seconds` | 1,200 | Elapsed seconds |
+| `--max-turns` | 16 | Model turns |
+| `--max-tokens` | 500,000 | Input and output tokens combined |
+| `--max-usd` | 3 | US dollars |
+
+Use positive integers for time, turns and tokens. Use a positive decimal dollar amount with up to six fractional digits. Before each request the client checks the remaining limits. The reservation for the full input and maximum output can stop a run early. A lost response can still incur costs and retains its reservation. Reaching a limit stops the run and leaves any changes in place for review.
 
 Each line on standard output is one JSON event. Join `Text` deltas for the answer. A `Discarded` event invalidates provisional output from the current attempt. `ToolStarted` and `ToolFinished` share an ID. Each `Usage` event gives the provider's token counts including cached input, and a per-response cost estimate in millionths of a dollar. Errors go to standard error and the process exits unsuccessfully.
 
@@ -26,7 +35,7 @@ ievolve resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 
 `watch` prints a point-in-time snapshot of the saved JSON request bodies in order. It can run while another terminal controls the session. Run it again to see newer requests. It does not require cloud access. Keep this output private. The bodies contain the conversation and any project data sent to the model, with recognized credentials masked. No HTTP headers are included.
 
-Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and appends a new question to the previous conversation. Each command has its own spending and turn limits. If the previous reply was interrupted, the last saved input is available. A tool call awaiting results is never replayed automatically.
+Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and appends a new question to the previous conversation. If the previous reply was interrupted, the last saved input is available. A tool call awaiting results is never replayed automatically.
 
 Only one controller can write to a session. A competing controller exits with `session_busy`. The operating system releases the lock when the owner exits, including on forced termination.
 
@@ -74,3 +83,34 @@ Choose `--mode ask` to review commands and the complete before and after text of
 Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. Background processes stay read-only. Checks and plan-mode commands always discard their temporary writes. The writable copy and temporary directory each have a 64 MiB limit. Git metadata remains unavailable and the network stays blocked even when a command is approved.
 
 The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Older sessions keep their original tool set.
+
+## Verify a change
+
+Define required checks in `ievolve-checks.json` at the project root. This file must be a regular, non-ignored UTF-8 file no larger than 128 KiB. For example, a Python project can require its test suite to pass.
+
+```json
+[
+  {"requirement":"Unit tests","command":"python3 -m unittest discover -s tests"}
+]
+```
+
+Use `--check` to require a specific command for a user request. Repeat it to add more checks. The first `=` separates the requirement from the command, so later equals signs are part of the command.
+
+```sh
+ievolve run --json --mode ask --max-seconds 300 --max-tokens 100000 --check 'Parser regression=python3 tests/test_parser.py' "Fix parsing of empty input"
+ievolve resume --json <session-id> --mode ask --remove-check 'Parser regression' --check 'Parser regression=python3 -m unittest tests.test_parser' "Fix the remaining failures"
+```
+
+A session keeps up to 64 checks. Give each a distinct name. Names and commands must contain nonblank text without control characters. The limits are 512 UTF-8 bytes per name and 4,096 per command. Use `--remove-check` with the exact name to remove a check from the session. Repeat the option to remove more. A project file cannot silently remove checks or reinstate a removed name. To replace a command, remove its name and add it back in the same invocation.
+
+The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification. After a change, iEvolve runs the checks independently in temporary sandbox copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
+
+Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. For a run that changed files, read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
+
+| JSON verdict | Meaning |
+| --- | --- |
+| `passed` | All required checks passed. |
+| `failed` | A required check failed. Repeated failure on the same revision returns `verification_failed`. |
+| `not_verified` | Verification was incomplete or no checks were configured. An empty check list returns `not_verified`. |
+
+Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, the error identifies that limit. Review the saved changes before resuming.

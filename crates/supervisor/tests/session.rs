@@ -8,6 +8,9 @@ use ievolve_store::{
 use ievolve_supervisor::Session;
 use secrecy::SecretString;
 
+#[path = "session/checks.rs"]
+mod checks;
+
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[derive(Default)]

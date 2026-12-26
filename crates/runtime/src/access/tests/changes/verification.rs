@@ -1,0 +1,291 @@
+use super::*;
+use ievolve_core::{Check, Verdict};
+use std::time::SystemTime;
+
+#[tokio::test]
+#[ignore = "replays the model offline and runs the acceptance check in a live sandbox"]
+async fn replay_verification_and_repair() -> Result {
+    use ievolve_core::ModelEvent;
+    use ievolve_model::{Recording, openai::response_body};
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let recording = Recording::load(&base.join("replays/verification.json"))?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("cart");
+    fs::create_dir(&root)?;
+    for file in ["cart.js", "cart.test.js", "package.json"] {
+        let text = fs::read_to_string(base.join("fixtures/js-cart").join(file))?;
+        fs::write(root.join(file), text.replace("\r\n", "\n"))?;
+    }
+    let server = MockServer::start().await;
+    for turn in &recording.turns {
+        let items = turn
+            .events
+            .iter()
+            .filter_map(|event| {
+                if let ModelEvent::Item(item) = event {
+                    Some(item.raw.get())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = format!(
+            r#"{{"type":"response.completed","response":{{"output":[{items}],"usage":{{"input_tokens":1200,"output_tokens":40}}}}}}"#
+        );
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!("data: {body}\n\n")))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+    }
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let mut events = vec![];
+    let goal = "Read cart.js. Change the totalCents function parameter to accept an omitted cart. For the first attempt, use edit to replace totalCents(cart) with totalCents(cart = null), then stop so the harness can verify the signature. If the independent acceptance check fails, correct the default to an empty array using read and edit, then stop again. Do not run commands. Reply with just the signature on each attempt.";
+    let command =
+        "grep -Fq 'totalCents(cart = [])' cart.js || { echo missing_empty_array; exit 7; }";
+    access
+        .run(
+            &root,
+            goal,
+            SessionOptions {
+                checks: vec![check("Empty cart default", command)],
+                ..options()
+            },
+            |e| {
+                events.push(e);
+                Ok(())
+            },
+        )
+        .await?;
+    assert_eq!(
+        events
+            .iter()
+            .filter_map(|e| if let AgentEvent::Checked(c) = e {
+                Some(c.verdict)
+            } else {
+                None
+            })
+            .collect::<Vec<_>>(),
+        [Verdict::Failed, Verdict::Passed]
+    );
+    assert!(matches!(
+        events.last(),
+        Some(AgentEvent::Summary {
+            verdict: Verdict::Passed,
+            ..
+        })
+    ));
+    let requests = server.received_requests().await.ok_or("missing log")?;
+    assert_eq!(requests.len(), recording.turns.len());
+    for (actual, turn) in requests.iter().zip(&recording.turns) {
+        let expected = response_body(&turn.request)?;
+        assert!(actual.body == expected, "recorded request mismatch");
+    }
+    Ok(())
+}
+
+fn check(requirement: &str, command: &str) -> Check {
+    Check {
+        requirement: requirement.into(),
+        command: command.into(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "uses live sandbox checks"]
+async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let project = check(
+        "Wording",
+        "grep -q correct code || { echo wrong_word; exit 2; }",
+    );
+    let user = check(
+        "No generated files",
+        "test ! -f generated && touch generated",
+    );
+    fs::write(
+        root.join("ievolve-checks.json"),
+        serde_json::to_vec(&[&project])?,
+    )?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    mock(
+        &server,
+        json!([call(
+            "bad",
+            "write",
+            json!({"path":"code","content":"broken"})
+        )]),
+    )
+    .await;
+    complete(&server).await;
+    mock(
+        &server,
+        json!([
+            call("inspect", "read", json!({"path":"code"})),
+            call(
+                "ok",
+                "edit",
+                json!({"path":"code","old_string":"broken","new_string":"correct"})
+            )
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let mut events = vec![];
+    let start = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_millis();
+    access
+        .run(
+            &root,
+            "implement this",
+            SessionOptions {
+                checks: vec![user.clone()],
+                ..options()
+            },
+            |event| {
+                if matches!(event, AgentEvent::Acceptance(_)) {
+                    assert!(!root.join("code").exists());
+                }
+                events.push(event);
+                Ok(())
+            },
+        )
+        .await?;
+    assert!(events.contains(&AgentEvent::Acceptance(vec![project.clone(), user])));
+    let receipts = events
+        .iter()
+        .filter_map(|event| {
+            if let AgentEvent::Checked(c) = event {
+                Some(c)
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(receipts.len(), 4);
+    assert_eq!(receipts[0].check, project);
+    assert_eq!(receipts[0].verdict, Verdict::Failed);
+    assert!(receipts[1..].iter().all(|r| r.verdict == Verdict::Passed));
+    assert!(receipts.iter().all(|r| u128::from(r.started_ms) >= start));
+    assert!(
+        matches!(events.last(),Some(AgentEvent::Summary{verdict:Verdict::Passed,checks,changed}) if checks.len()==2&&changed==&["code"])
+    );
+    let requests = server.received_requests().await.ok_or("mock")?;
+    assert_eq!(requests.len(), 4);
+    assert!(std::str::from_utf8(&requests[2].body)?.contains("wrong_word"));
+    assert_eq!(fs::read(root.join("code"))?, b"correct");
+    assert!(!root.join("generated").exists());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "uses live sandbox checks"]
+async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Result {
+    for (checks, turns, expected) in [
+        (vec![check("Tests", "exit 7")], 2, Verdict::Failed),
+        (vec![], 3, Verdict::NotVerified),
+        (vec![check("Tests", "true")], 2, Verdict::NotVerified),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        fs::create_dir(&root)?;
+        let server = MockServer::start().await;
+        let vault = Arc::new(FakeStore::default());
+        vault.save(NAME, &FAKE.into())?;
+        let access = temporary(temp.path(), &server, vault);
+        access.set(&root, true)?;
+        mock(
+            &server,
+            json!([call(
+                "first",
+                "write",
+                json!({"path":"code","content":"kept"})
+            )]),
+        )
+        .await;
+        if checks.first().is_some_and(|c| c.command == "true") {
+            mock(
+                &server,
+                json!([call(
+                    "extra",
+                    "write",
+                    json!({"path":"extra","content":"limit"})
+                )]),
+            )
+            .await;
+        } else {
+            complete(&server).await;
+        }
+        let mut events = vec![];
+        let result = access
+            .run(
+                &root,
+                "change",
+                SessionOptions {
+                    checks,
+                    limits: crate::Limits {
+                        turns,
+                        ..crate::DEFAULT_LIMITS
+                    },
+                    ..options()
+                },
+                |e| {
+                    events.push(e);
+                    Ok(())
+                },
+            )
+            .await;
+        assert!(result.is_err());
+        assert_eq!(server.received_requests().await.ok_or("log")?.len(), 2);
+        assert!(
+            matches!(events.last(),Some(AgentEvent::Summary{verdict,..}) if verdict==&expected),
+            "{events:?}"
+        );
+        assert_eq!(fs::read(root.join("code"))?, b"kept");
+        assert!(!root.join("extra").exists());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn question_never_launches_checks() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    complete(&server).await;
+    access
+        .run(
+            &root,
+            "question",
+            SessionOptions {
+                checks: vec![check("Fail", "exit 8")],
+                ..options()
+            },
+            |e| {
+                assert!(!matches!(
+                    e,
+                    AgentEvent::Summary { .. } | AgentEvent::Checked(_)
+                ));
+                Ok(())
+            },
+        )
+        .await?;
+    Ok(())
+}

@@ -8,6 +8,7 @@ mod interaction;
 mod meter;
 mod question;
 mod terminal;
+mod verification;
 pub use ievolve_authz::PermissionMode;
 pub use ievolve_sandbox::self_check;
 pub use interaction::User;

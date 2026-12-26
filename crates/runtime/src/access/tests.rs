@@ -276,6 +276,7 @@ async fn budget_blocks_first_send_or_retry_before_spending() -> Result {
         let limits = crate::Limits {
             turns: 2,
             usd_micros,
+            ..crate::DEFAULT_LIMITS
         };
         let err = access
             .run_session(&project, None, "Hello", limits, None, |_| Ok(()))
@@ -700,6 +701,8 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
                 record: None,
                 mode: Auto,
                 writes: crate::Writes::Disabled,
+                checks: vec![],
+                remove_checks: vec![],
                 plan: true,
                 approve_plan: false,
                 user: None,
@@ -734,6 +737,8 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
         record: None,
         mode: Ask,
         writes: crate::Writes::Disabled,
+        checks: vec![],
+        remove_checks: vec![],
         plan: false,
         approve_plan: true,
         user,

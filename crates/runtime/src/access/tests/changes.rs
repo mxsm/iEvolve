@@ -2,6 +2,7 @@ use super::*;
 use crate::{PermissionMode, SessionOptions, Writes};
 use ievolve_core::AgentEvent;
 use serde_json::{Value, json};
+mod verification;
 
 #[test]
 fn profile_nested_under_a_temporary_directory() -> Result {
@@ -43,6 +44,11 @@ fn options() -> SessionOptions<'static> {
         limits: crate::DEFAULT_LIMITS,
         record: None,
         mode: PermissionMode::Auto,
+        checks: vec![ievolve_core::Check {
+            requirement: "Code still present".into(),
+            command: "test -f code".into(),
+        }],
+        remove_checks: vec![],
         writes: Writes::Project {
             denied: vec!["deploy".into()],
         },

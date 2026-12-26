@@ -2,7 +2,7 @@
 mod snapshot;
 mod writable;
 
-pub use writable::run_writable;
+pub use writable::{run_bounded, run_writable};
 
 use ievolve_process::{Outcome, Process, ProcessSpec};
 use std::{
