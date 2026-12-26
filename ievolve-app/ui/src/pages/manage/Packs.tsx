@@ -29,7 +29,7 @@ export function Packs({ scene }: { scene?: string }) {
   async function change(pack: Pack) {
     setBusy(true);
     try {
-      const result = await backend.act({ type: 'pack', name: pack.name, enabled: !pack.enabled });
+      const result = await backend.act({ type: 'pack', name: pack.id, enabled: !pack.enabled });
       report(result.kind === 'done' ? (pack.enabled ? 'packs.disabled' : 'packs.enabled') :
         result.kind === 'refused' ? result : 'packs.stale');
     } catch {
@@ -42,7 +42,7 @@ export function Packs({ scene }: { scene?: string }) {
     })}</p></div>
     <div className="pack-grid">
       <section aria-label={t('packs.list')}>
-        {packs.map((entry, i) => <button className="pack-entry" key={entry.name} aria-pressed={i === index}
+        {packs.map((entry, i) => <button className="pack-entry" key={entry.id} aria-pressed={i === index}
           onClick={() => { select(i); report(undefined); }}>
           <Icon name="pack"/><span className="grow">{entry.name}
             <span className="small mute">{t('packs.usage', { version: entry.version, count: entry.used })}</span></span>

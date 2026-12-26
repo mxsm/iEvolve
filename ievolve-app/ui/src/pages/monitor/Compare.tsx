@@ -78,7 +78,7 @@ export function Compare() {
       </span>}
     </div>
     <section aria-label={t('monitor.differences')} className="candidates">
-      {comparison.candidates.map(candidate => <Option key={candidate.who} candidate={candidate}
+      {comparison.candidates.map((candidate, index) => <Option key={index} candidate={candidate}
         comparison={comparison} busy={busy} choose={() => void choose(candidate.who)}/>)}
     </section>
     <section className="common-results">

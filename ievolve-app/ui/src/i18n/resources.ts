@@ -26,6 +26,8 @@ import setupEn from './locales/en/setup.json';
 import setupZh from './locales/zh-CN/setup.json';
 import errorsEn from './locales/en/errors.json';
 import errorsZh from './locales/zh-CN/errors.json';
+import windowsEn from './locales/en/windows.json';
+import windowsZh from './locales/zh-CN/windows.json';
 
 export const resources = {
   en: { translation: {
@@ -43,6 +45,7 @@ export const resources = {
     settings: settingsEn,
     setup: setupEn,
     errors: errorsEn,
+    windows: windowsEn,
   } },
   'zh-CN': { translation: {
     nav: navZh,
@@ -59,6 +62,7 @@ export const resources = {
     settings: settingsZh,
     setup: setupZh,
     errors: errorsZh,
+    windows: windowsZh,
   } },
 };
 

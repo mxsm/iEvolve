@@ -29,7 +29,9 @@ function Proposal({ draft, project, change }: { draft: MemoryDraft; project: str
         <Button size="s" onClick={() => { set('read'); edit(undefined); }}>{t('memory.cancel')}</Button>
         {mode === 'dismiss'
           ? <Button size="s" variant="danger" onClick={() => change({ type: 'memory', project, op: 'dismiss', id }, 'memory.discarded')}>{t('memory.confirmDiscard')}</Button>
-          : <Button size="s" variant="primary" disabled={!text.trim()} onClick={() => change({ type: 'memory', project, op: 'remember', text, id }, 'memory.remembered')}>{t('memory.confirmRemember')}</Button>}
+          : <Button size="s" variant="primary" disabled={!text.trim()} onClick={() => change({
+            type: 'memory', project, op: 'remember', text, id, asSuggested: edited === undefined,
+          }, 'memory.remembered')}>{t('memory.confirmRemember')}</Button>}
       </>}
     </div>
   </article>;

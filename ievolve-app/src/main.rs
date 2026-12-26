@@ -15,6 +15,7 @@ use tauri::{AppHandle, Builder, Manager, Runtime, WindowEvent};
 fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builder<R> {
     builder
         .manage(startup::Startup::default())
+        .manage(tray::Language::default())
         .manage(commands::Exit(exit))
         .invoke_handler(tauri::generate_handler![
             commands::ui_ready,
@@ -67,7 +68,7 @@ fn main() -> Result<(), tauri::Error> {
 #[cfg(test)]
 mod tests {
     use tauri::{
-        WebviewWindow, WebviewWindowBuilder,
+        Manager, WebviewWindow, WebviewWindowBuilder,
         ipc::{CallbackFn, InvokeBody},
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
         webview::InvokeRequest,
@@ -77,18 +78,52 @@ mod tests {
 
     /// Calls a command the way the page does, through the real permission files.
     fn call(window: &WebviewWindow<MockRuntime>, cmd: &str, page: &str) -> Result<(), String> {
+        invoke(window, cmd, page, InvokeBody::default())
+    }
+
+    fn invoke(
+        window: &WebviewWindow<MockRuntime>,
+        cmd: &str,
+        page: &str,
+        body: InvokeBody,
+    ) -> Result<(), String> {
         let request = InvokeRequest {
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url: page.parse().map_err(|_| "bad test url")?,
-            body: InvokeBody::default(),
+            body,
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
         };
         get_ipc_response(window, request)
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn only_main_can_select_native_labels_before_the_tray_exists() -> Outcome {
+        let app = super::configure(mock_builder(), |_| {}).build(tauri::generate_context!())?;
+        let main = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
+        let tray = WebviewWindowBuilder::new(&app, "tray", Default::default()).build()?;
+        let language = app.state::<super::tray::Language>();
+        let select = |window: &WebviewWindow<MockRuntime>, locale: &str| {
+            let mut body = InvokeBody::default();
+            if let InvokeBody::Json(params) = &mut body {
+                params["locale"] = locale.into();
+            }
+            invoke(window, "ui_ready", "http://tauri.localhost", body)
+        };
+        assert_eq!(language.menu(), ("打开主窗口", "退出"));
+        select(&main, "en")?;
+        assert_eq!(language.menu(), ("Open main window", "Quit"));
+        assert!(select(&tray, "zh-CN").is_err());
+        select(&main, "unknown")?;
+        call(&main, "ui_ready", "http://tauri.localhost")?;
+        assert_eq!(language.menu(), ("Open main window", "Quit"));
+        select(&main, "zh-CN")?;
+        assert_eq!(language.menu(), ("打开主窗口", "退出"));
+        Ok(())
     }
 
     #[test]

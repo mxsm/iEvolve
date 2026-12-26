@@ -108,7 +108,7 @@ export function Delivery({ notice }: { notice?: import('react').ReactNode }) {
       <span className="end small"><Icon name="clock" size={16}/>{t('monitor.minutes', { count: minutes })}</span>
     </header>
     <div className="delivery-layout">
-      <div>{items.map(item => <Criterion key={item.name} item={item}/>)}</div>
+      <div>{items.map((item, index) => <Criterion key={index} item={item}/>)}</div>
       <ExtraChange extra={extra} decision={decision}/>
     </div>
   </main>;

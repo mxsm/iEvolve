@@ -16,6 +16,7 @@ export interface Skill {
 }
 
 export interface Connection {
+  agentId?: string;
   agent: string;
   destination: string;
   host: string;

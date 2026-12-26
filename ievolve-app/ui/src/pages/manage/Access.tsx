@@ -33,14 +33,16 @@ function Flow({ row, selected, pick, local }: { row: Connection; selected: boole
   </button>;
 }
 
-type Confirmation = { action: Extract<AccessAction, { op: 'policy' | 'permit' }>; payload?: string };
+type Confirmation = { action: Extract<AccessAction, { op: 'policy' | 'permit' }> };
 
-function ConfirmationText({ action, payload }: Confirmation) {
+function ConfirmationText({ action, connections }: Confirmation & { connections: Connection[] }) {
   const t = useT();
+  const row = action.op === 'permit' ? connections.find(c =>
+    (c.agentId ?? c.agent) === action.agent && c.host === action.host) : undefined;
   const effect = action.op === 'policy' ? t('access.changeEffect', {
     policy: t(`access.${action.policy}`), effect: t(`access.${action.policy}Effect`),
   }) : t(action.allow ? 'access.allowEffect' : 'access.revokeEffect', {
-    agent: action.agent, host: action.host, payload,
+    agent: row?.agent ?? action.agent, host: action.host, payload: row?.payload,
   });
   return <p className="grow" role="status">{effect} {t('access.sample')}</p>;
 }
@@ -75,8 +77,8 @@ export function Access({ scene }: { scene?: string }) {
     report(undefined);
     ask(value);
   }
-  function permit({ agent, host, status, payload }: Connection) {
-    prompt({ action: { type: 'access', op: 'permit', agent, host, allow: status === 'revoked' }, payload });
+  function permit({ agentId, agent, host, status }: Connection) {
+    prompt({ action: { type: 'access', op: 'permit', agent: agentId ?? agent, host, allow: status === 'revoked' } });
   }
   return <main className="page scroll access-page">
     <header className="page-head">
@@ -94,7 +96,7 @@ export function Access({ scene }: { scene?: string }) {
         </button>)}
     </div>
     {confirmation && <div className="card gold access-confirm" role="group" aria-label={t('access.confirmation')}>
-      <ConfirmationText {...confirmation}/>
+      <ConfirmationText {...confirmation} connections={connections}/>
       <Button size="s" disabled={busy} onClick={() => ask(undefined)}>{t('memory.cancel')}</Button>
       <Button size="s" disabled={busy} variant="primary" onClick={confirm}>
         {t(confirmation.action.op === 'policy' ? 'access.confirmChange' :
@@ -106,7 +108,7 @@ export function Access({ scene }: { scene?: string }) {
       <div className="access-axis small mute"><span>{t('access.device')}</span><span>{t('access.outside')}</span><span>{t('access.week')}</span></div>
       {connections.map(row => {
         const { agent, host, status, session, payload, blocked } = row;
-        const key = agent + host;
+        const key = (row.agentId ?? agent) + (blocked ? 'blocked' : host);
         const selected = expanded === key;
         const pick = () => expand(selected ? '' : key);
         const granted = status === 'granted';

@@ -28,7 +28,11 @@ test('comparison localizes meter descriptions and selection without changing cod
   render(<BackendContext value={backend}><Compare/></BackendContext>);
   const card = within(await screen.findByRole('article', { name: 'Codex' }));
   const code = card.getByRole('region', { name: 'Codex 的关键改动' }).textContent;
+  const native = within(screen.getByRole('article', { name: '原生内核' })).getByRole('button');
+  native.focus();
   act(() => setLanguage('en'));
+  expect(await screen.findByRole('button', { name: 'Choose Native kernel' })).toBe(native);
+  expect(document.activeElement).toBe(native);
   expect(card.getByRole('region', { name: 'Key changes by Codex' }).textContent).toBe(code);
   expect(card.getByRole('meter', { name: 'Peak memory' }).getAttribute('aria-valuetext')).toBe('1.6 GB, limit 2 GB');
   card.getByRole('button', { name: 'Choose Codex' }).focus();

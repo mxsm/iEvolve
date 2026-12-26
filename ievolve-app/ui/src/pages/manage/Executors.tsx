@@ -38,7 +38,7 @@ function Boundaries({ executor }: { executor: Executor }) {
       <dl className="executor-budget small">
         {resources.map((key, i) => <div key={key}>
           <dt className="mute">{t(`tools.executor.${key}`)}</dt>
-          <dd className={executor.budgets[i] === '它没说' ? 'c-sun' : undefined}>{executor.budgets[i]}</dd>
+          <dd className={executor.budgets[i]?.unknown ? 'c-sun' : undefined}>{executor.budgets[i]?.text}</dd>
         </div>)}
       </dl>
     </section>
@@ -60,7 +60,7 @@ export function Executors({ scene }: { scene?: string }) {
       const result = await backend.act(action);
       if (result.kind !== 'done') setProblem(result);
       else if (action.op === 'addExecutor' && snapshot?.data.availableExecutor) {
-        select(snapshot.data.availableExecutor.name);
+        select(snapshot.data.availableExecutor.id);
         setAdding(false);
       }
     } catch {
@@ -71,7 +71,7 @@ export function Executors({ scene }: { scene?: string }) {
   }
   if (!snapshot) return <main className="state-page" role="status">{error || t('tools.executor.loading')}</main>;
   const { executors, availableExecutor } = snapshot.data;
-  const current = executors.find(item => item.name === selected) ?? executors[0];
+  const current = executors.find(item => item.id === selected) ?? executors[0];
   if (!current) return <main className="state-page">
     <Icon name="agent" size={32}/><h1 className="h1">{t('tools.executor.empty')}</h1>
     <p>{t('tools.executor.emptyHint')}</p>
@@ -84,8 +84,8 @@ export function Executors({ scene }: { scene?: string }) {
     </header>
     <div className="executor-layout">
       <div aria-label={t('tools.executor.select')} role="group">
-        {executors.map(item => <button key={item.name} className="executor-row" aria-pressed={!adding && item === current}
-          onClick={() => { select(item.name); setAdding(false); setProblem(undefined); }}>
+        {executors.map(item => <button key={item.id} className="executor-row" aria-pressed={!adding && item === current}
+          onClick={() => { select(item.id); setAdding(false); setProblem(undefined); }}>
           <Mark kind={item.setup ? 'idle' : 'ok'} size={14}/>
           <span>{item.name}<span className="small mute">{item.status}</span></span>
         </button>)}
@@ -111,7 +111,7 @@ export function Executors({ scene }: { scene?: string }) {
           <p className="grow" role="status">{current.tested
             ? t('tools.executor.trialPassed', { version: current.update })
             : t('tools.executor.newVersion')}</p>
-          <Button disabled={busy} onClick={() => act({ type: 'tools', op: current.tested ? 'upgrade' : 'trial', name: current.name })}>
+          <Button disabled={busy} onClick={() => act({ type: 'tools', op: current.tested ? 'upgrade' : 'trial', name: current.id })}>
             {t(current.tested ? 'tools.executor.switch' : 'tools.executor.trial')}
           </Button>
         </div> : current.tested && <p className="c-ok" role="status">{t('tools.executor.switched', { version: current.version })}</p>}

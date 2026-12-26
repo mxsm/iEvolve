@@ -1,19 +1,74 @@
 //! Left click shows the reusable panel. Right click opens the native menu.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
 use crate::{
-    main_window::TRAY,
+    main_window::{APPROVAL, SPLASH, TRAY},
     startup::{self, Step},
 };
 
+#[derive(Default)]
+pub struct Language {
+    english: AtomicBool,
+}
+
+impl Language {
+    pub fn menu(&self) -> (&'static str, &'static str) {
+        if self.english.load(Ordering::Acquire) {
+            ("Open main window", "Quit")
+        } else {
+            ("打开主窗口", "退出")
+        }
+    }
+}
+
+struct Actions<R: Runtime> {
+    open: MenuItem<R>,
+    quit: MenuItem<R>,
+}
+
+pub fn set_language<R: Runtime>(app: &AppHandle<R>, locale: &str) {
+    let english = match locale {
+        "zh-CN" => false,
+        "en" => true,
+        _ => return,
+    };
+    app.state::<Language>()
+        .english
+        .store(english, Ordering::Release);
+    refresh(app);
+}
+
+fn refresh<R: Runtime>(app: &AppHandle<R>) {
+    // ui_ready can arrive before setup finishes. Creation replays the latest choice.
+    let Some(items) = app.try_state::<Actions<R>>() else {
+        return;
+    };
+    let language = app.state::<Language>();
+    let (open, quit) = language.menu();
+    let _ = items.open.set_text(open);
+    let _ = items.quit.set_text(quit);
+    let english = language.english.load(Ordering::Acquire);
+    for (label, en, zh) in [
+        (APPROVAL, "iEvolve · Approval request", "iEvolve · 请求审批"),
+        (TRAY, "iEvolve · Task progress", "iEvolve · 任务进度"),
+        (SPLASH, "iEvolve · Startup animation", "iEvolve · 开机动画"),
+    ] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_title(if english { en } else { zh });
+        }
+    }
+}
+
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let (open_label, quit_label) = app.state::<Language>().menu();
+    let open = MenuItem::with_id(app, "open", open_label, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("iEvolve")
@@ -39,6 +94,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
+    app.manage(Actions { open, quit });
+    refresh(app);
     Ok(())
 }
 

@@ -9,6 +9,7 @@ import { SampleBackend } from './backend/mock/sample';
 import { serveWindows } from './backend/windows';
 import { App } from './app/App';
 import { inShell, uiReady } from './platform/shell';
+import { getLocale, subscribeLanguage } from './i18n/language';
 
 /** Reports to the shell after the first page has been painted. */
 function Root() {
@@ -16,14 +17,20 @@ function Root() {
     // Hidden WebViews can suspend animation frames. Wait for real content and fonts instead.
     const observer = new MutationObserver(report);
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     function report() {
       if (!document.querySelector('main:not(.state-page)')) return;
       observer.disconnect();
-      void document.fonts.ready.then(() => { if (active) void uiReady(); });
+      void document.fonts.ready.then(() => {
+        if (!active || !inShell()) return;
+        const sync = () => { void uiReady(getLocale()); };
+        unsubscribe = subscribeLanguage(sync);
+        sync();
+      });
     }
     observer.observe(document.body, { childList: true, subtree: true });
     report();
-    return () => { active = false; observer.disconnect(); };
+    return () => { active = false; observer.disconnect(); unsubscribe?.(); };
   }, []);
   return <App />;
 }

@@ -3,9 +3,11 @@ export interface McpTool {
   description: string;
   claimed: string;
   registered?: string;
+  readOnly?: boolean;
 }
 
 export interface McpService {
+  id: string;
   name: string;
   location: string;
   tools: McpTool[];
@@ -21,6 +23,7 @@ export interface RepositoryService {
 }
 
 export interface Executor {
+  id: string;
   name: string;
   status: string;
   version: string;
@@ -30,7 +33,7 @@ export interface Executor {
   excluded: string[];
   note?: string;
   level: 1 | 2 | 3 | 4;
-  budgets: [string, string, string, string];
+  budgets: Array<{ text: string; unknown?: boolean }>;
   update?: string;
   tested?: boolean;
   setup?: string;

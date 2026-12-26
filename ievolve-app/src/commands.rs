@@ -7,11 +7,15 @@ use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 use crate::{
     main_window::{self, APPROVAL, SPLASH, TRAY},
     startup::{self, Step},
+    tray,
 };
 
-/// The UI has painted its first page.
+/// The first paint and later language changes share this main-only signal.
 #[tauri::command]
-pub fn ui_ready<R: Runtime>(app: AppHandle<R>) {
+pub fn ui_ready<R: Runtime>(app: AppHandle<R>, locale: Option<String>) {
+    if let Some(locale) = locale {
+        tray::set_language(&app, &locale);
+    }
     startup::advance(&app, Step::UiReady);
 }
 
