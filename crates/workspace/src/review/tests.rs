@@ -1,0 +1,199 @@
+use super::*;
+use git2::{Oid, Repository, RepositoryInitOptions, Signature};
+use std::{collections::BTreeMap, fs, path::PathBuf};
+
+fn fixture() -> crate::Result<(tempfile::TempDir, Repository)> {
+    let dir = tempfile::tempdir()?;
+    let repo = Repository::init_opts(
+        dir.path(),
+        RepositoryInitOptions::new()
+            .external_template(false)
+            .initial_head("main")?,
+    )?;
+    Ok((dir, repo))
+}
+
+fn commit(repo: &Repository, parents: &[Oid], files: &[(&str, &str)]) -> crate::Result<Oid> {
+    let author = Signature::now("Fixture", "fixture@example.invalid")?;
+    let mut tree = repo.treebuilder(None)?;
+    for (name, text) in files {
+        tree.insert(*name, repo.blob(text.as_bytes())?, 0o100644)?;
+    }
+    let previous = parents
+        .iter()
+        .map(|id| repo.find_commit(*id))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(repo.commit(
+        None,
+        &author,
+        &author,
+        "fixture",
+        &repo.find_tree(tree.write()?)?,
+        &previous.iter().collect::<Vec<_>>(),
+    )?)
+}
+
+// Include every byte in .git, including refs, logs, index, and objects.
+fn snapshot(root: &Path) -> crate::Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            files.extend(snapshot(&path)?);
+        } else {
+            files.insert(path.clone(), fs::read(path)?);
+        }
+    }
+    Ok(files)
+}
+
+fn traps(repo: &Repository) -> crate::Result<()> {
+    fs::create_dir_all(repo.path().join("hooks"))?;
+    fs::create_dir_all(repo.path().join("info"))?;
+    fs::write(
+        repo.path().join("info/attributes"),
+        "* diff=trap filter=trap\n",
+    )?;
+    let mut config = repo.config()?;
+    for key in ["diff.trap.textconv", "filter.trap.clean", "core.fsmonitor"] {
+        config.set_str(key, "echo ran > unexpected-command")?;
+    }
+    for hook in ["pre-commit", "post-checkout", "post-index-change"] {
+        let path = repo.path().join("hooks").join(hook);
+        fs::write(&path, "#!/bin/sh\necho ran > unexpected-hook\n")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    Ok(())
+}
+
+fn patch<'a>(diff: &'a ReviewDiff, name: &str) -> crate::Result<&'a str> {
+    diff.patches
+        .iter()
+        .find(|p| p.path == name)
+        .map(|p| p.text.as_str())
+        .ok_or(crate::Error::Missing)
+}
+
+#[test]
+fn working_review_compares_with_head_without_refreshing_the_index() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let head = commit(&repo, &[], &[("code", "old\n"), ("gone", "removed\n")])?;
+    repo.reference("refs/heads/main", head, false, "initial")?;
+    let mut index = repo.index()?;
+    index.read_tree(&repo.find_commit(head)?.tree()?)?;
+    fs::write(root.join("staged"), "new\n")?;
+    index.add_path(Path::new("staged"))?;
+    index.write()?;
+    fs::write(root.join("code"), "modified\n")?;
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/untracked"), "extra\n")?;
+    traps(&repo)?;
+    let before = snapshot(root)?;
+    let diff = read(root, Target::Working, |_, _| true)?;
+    assert_eq!(before, snapshot(root)?);
+    assert_eq!(diff.patches.len(), 4);
+    assert!(patch(&diff, "code")?.contains("@@"));
+    assert!(patch(&diff, "code")?.contains("-old\n+modified"));
+    assert!(patch(&diff, "staged")?.contains("+new"));
+    assert!(patch(&diff, "gone")?.contains("-removed"));
+    assert!(patch(&diff, "src/untracked")?.contains("+extra"));
+    Ok(())
+}
+
+#[test]
+fn branch_uses_merge_base_and_merge_commit_uses_first_parent() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let start = commit(&repo, &[], &[("code", "common\n")])?;
+    let main = commit(&repo, &[start], &[("code", "base only\n")])?;
+    let topic = commit(&repo, &[start], &[("code", "topic\n")])?;
+    let merge = commit(&repo, &[topic, main], &[("code", "merged\n")])?;
+    repo.reference("refs/heads/main", main, false, "base")?;
+    repo.reference("refs/heads/topic", topic, false, "branch")?;
+    fs::write(root.join("code"), "unrelated\n")?;
+    traps(&repo)?;
+    let before = snapshot(root)?;
+    let target = Target::Branch {
+        branch: "topic",
+        base: "main",
+    };
+    let branch = read(root, target, |_, _| true)?;
+    assert!(patch(&branch, "code")?.contains("-common\n+topic"));
+    let single = read(root, Target::Commit(&merge.to_string()), |_, _| true)?;
+    assert!(patch(&single, "code")?.contains("-topic\n+merged"));
+    assert_eq!(before, snapshot(root)?);
+    Ok(())
+}
+
+#[test]
+fn ignored_tracked_and_protected_text_never_appears_in_patches_or_omissions() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let rules = "ignored*\n";
+    let head = commit(
+        &repo,
+        &[],
+        &[
+            (".gitignore", rules),
+            ("ignored", "tracked"),
+            ("former", "protected"),
+        ],
+    )?;
+    repo.reference("refs/heads/main", head, false, "base")?;
+    fs::write(root.join(".gitignore"), rules)?;
+    fs::write(root.join("ignored"), "changed")?;
+    fs::write(root.join("ignored-new"), "extra")?;
+    fs::write(root.join("former"), "now safe")?;
+    fs::write(root.join("current"), "protected")?;
+    fs::write(root.join("private"), "hidden by path")?;
+    fs::write(root.join("binary"), b"a\0b")?;
+    fs::write(root.join("large"), vec![b'x'; 1024 * 1024 + 1])?;
+    let mut diff = read(root, Target::Working, |name, data| {
+        name != Path::new("private") && data != b"protected"
+    })?;
+    assert!(diff.patches.is_empty());
+    diff.omitted.sort();
+    assert_eq!(diff.omitted, ["binary", "large"]);
+    let next = commit(
+        &repo,
+        &[head],
+        &[
+            (".gitignore", rules),
+            ("ignored", "modified"),
+            ("current", "protected"),
+        ],
+    )?;
+    let historical = read(root, Target::Commit(&next.to_string()), |_, data| {
+        data != b"protected"
+    })?;
+    assert!(historical.patches.is_empty() && historical.omitted.is_empty());
+    Ok(())
+}
+
+#[test]
+fn packed_refs_and_short_ids_work_without_loading_repository_settings() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let id = commit(&repo, &[], &[("src", "review me\n")])?;
+    let root = dir.path();
+    fs::write(
+        repo.path().join("packed-refs"),
+        format!("{id} refs/heads/main\n"),
+    )?;
+    fs::create_dir_all(repo.path().join("objects/info/commit-graphs"))?;
+    fs::write(repo.path().join("config"), "invalid settings [")?;
+    let before = snapshot(root)?;
+    for name in ["HEAD", &id.to_string()[..10]] {
+        let diff = read(root, Target::Commit(name), |_, _| true)?;
+        assert!(patch(&diff, "src")?.contains("+review me"));
+    }
+    for name in ["-p", "HEAD:src", "../other", "HEAD^", "0123"] {
+        assert!(read(root, Target::Commit(name), |_, _| true).is_err());
+    }
+    assert_eq!(before, snapshot(root)?);
+    Ok(())
+}

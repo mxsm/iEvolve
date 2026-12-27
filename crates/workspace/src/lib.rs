@@ -2,6 +2,7 @@
 //! Ignored files are never copied and cannot be restored.
 mod change;
 mod copy;
+pub mod review;
 mod scan;
 use git2::{
     Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, RepositoryInitOptions, Signature,

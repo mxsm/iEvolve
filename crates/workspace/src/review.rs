@@ -1,0 +1,220 @@
+//! Read-only review of a Git working tree or committed changes.
+mod history;
+mod ignore;
+use crate::{Error, Result, directory, is_link, scan};
+use git2::{Oid, Repository, Tree};
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+const MAX_FILE: usize = 1024 * 1024;
+const MAX_PATCHES: usize = 96 * 1024;
+const MAX_ENTRIES: usize = 50_000;
+
+#[derive(Debug, Clone, Copy)]
+pub enum Target<'a> {
+    Working,
+    Branch { branch: &'a str, base: &'a str },
+    Commit(&'a str),
+}
+
+#[derive(Debug)]
+pub struct Patch {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Default)]
+pub struct ReviewDiff {
+    pub patches: Vec<Patch>,
+    pub omitted: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Blob(Oid),
+    Working,
+    Missing,
+    Unsupported,
+}
+
+type Files = BTreeMap<PathBuf, Source>;
+
+fn tracked(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<Files> {
+    let mut files = Files::new();
+    let Some(root) = tree else { return Ok(files) };
+    let mut stack = vec![(PathBuf::new(), root.id())];
+    let mut count = 0;
+    while let Some((dir, id)) = stack.pop() {
+        let tree = repo.find_tree(id)?;
+        for entry in &tree {
+            count += 1;
+            if count > MAX_ENTRIES {
+                return Err(Error::Invalid);
+            }
+            let name = entry.name()?;
+            if name.contains(['/', '\\']) || !scan::valid_path(Path::new(name)) {
+                continue;
+            }
+            let path = dir.join(name);
+            if path.as_os_str().len() > 4096 {
+                return Err(Error::Invalid);
+            }
+            let file = match entry.filemode_raw() {
+                0o040000 => {
+                    stack.push((path, entry.id()));
+                    continue;
+                }
+                0o100644 | 0o100755 => Source::Blob(entry.id()),
+                _ => Source::Unsupported,
+            };
+            if files.insert(path, file).is_some() {
+                return Err(Error::Invalid);
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn working(
+    project: &Path,
+    rules: &mut ignore::Exclusions<'_>,
+    permitted: &impl Fn(&Path, &[u8]) -> bool,
+) -> Result<Files> {
+    let mut files = Files::new();
+    let mut dirs = vec![PathBuf::new()];
+    let mut count = 0;
+    while let Some(dir) = dirs.pop() {
+        let absolute = project.join(&dir);
+        if is_link(&absolute.symlink_metadata()?) {
+            return Err(Error::Changed);
+        }
+        for entry in std::fs::read_dir(absolute)? {
+            count += 1;
+            if count > MAX_ENTRIES {
+                return Err(Error::Invalid);
+            }
+            let entry = entry?;
+            let path = dir.join(entry.file_name());
+            if !scan::valid_path(&path) || !permitted(&path, &[]) {
+                continue;
+            }
+            let meta = entry.metadata()?;
+            if is_link(&meta) || (!meta.is_dir() && !meta.is_file()) {
+                files.insert(path, Source::Unsupported);
+            } else if meta.is_dir() {
+                if !rules.ignored_directory(&path)? {
+                    dirs.push(path)
+                }
+            } else {
+                files.insert(path, Source::Working);
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn content(
+    source: Source,
+    path: &Path,
+    project: &Path,
+    repo: &Repository,
+) -> Result<Option<Vec<u8>>> {
+    let data = match source {
+        Source::Missing => Vec::new(),
+        Source::Unsupported => return Ok(None),
+        Source::Blob(oid) => {
+            if repo.odb()?.read_header(oid)?.0 > MAX_FILE {
+                return Ok(None);
+            }
+            repo.find_blob(oid)?.content().to_vec()
+        }
+        Source::Working => {
+            let mut data = Vec::new();
+            ignore::open(project, path)?
+                .take((MAX_FILE + 1) as u64)
+                .read_to_end(&mut data)?;
+            data
+        }
+    };
+    Ok(
+        (data.len() <= MAX_FILE && !data.contains(&0) && std::str::from_utf8(&data).is_ok())
+            .then_some(data),
+    )
+}
+
+/// Compare raw bytes, without checkout, filters or an index refresh. The host
+/// supplies the same sensitivity policy for names, deleted text and new text.
+pub fn read(
+    project: &Path,
+    target: Target<'_>,
+    permitted: impl Fn(&Path, &[u8]) -> bool,
+) -> Result<ReviewDiff> {
+    let project = directory(project)?;
+    let repo = history::objects(&project)?;
+    let (base, tip) = history::trees(&project, &repo, target)?;
+    let trees = base.iter().chain(&tip).collect::<Vec<_>>();
+    let mut exclusions = ignore::Exclusions::new(&project, &repo, &trees)?;
+    let before = tracked(&repo, base.as_ref())?;
+    let mut after = if matches!(target, Target::Working) {
+        working(&project, &mut exclusions, &permitted)?
+    } else {
+        tracked(&repo, tip.as_ref())?
+    };
+    for path in before.keys() {
+        after.entry(path.clone()).or_insert(Source::Missing);
+    }
+    if after.len() > MAX_ENTRIES {
+        return Err(Error::Invalid);
+    }
+    let mut result = ReviewDiff::default();
+    let mut remaining = MAX_PATCHES;
+    for (path, new) in after {
+        let old = before.get(&path).copied().unwrap_or(Source::Missing);
+        if old == new || !permitted(&path, &[]) || exclusions.ignored(&path)? {
+            continue;
+        }
+        let name = path.to_str().ok_or(Error::Invalid)?.replace('\\', "/");
+        let a = content(old, &path, &project, &repo)?;
+        let b = content(new, &path, &project, &repo)?;
+        if a.iter().chain(&b).any(|data| !permitted(&path, data)) {
+            continue;
+        }
+        let (Some(a), Some(b)) = (a, b) else {
+            result.omitted.push(name);
+            continue;
+        };
+        if a == b && old != Source::Missing && new != Source::Missing {
+            continue;
+        }
+        let label = Path::new(&name);
+        let mut diff = git2::Patch::from_buffers(&a, Some(label), &b, Some(label), None)?;
+        let data = diff.to_buf()?;
+        let text = match data.as_str() {
+            Ok("") if new == Source::Missing => "Deleted empty file",
+            Ok("") => "Added empty file",
+            Ok(text) => text,
+            Err(_) => {
+                result.omitted.push(name);
+                continue;
+            }
+        };
+        if let Some(left) = remaining.checked_sub(text.len() + name.len()) {
+            remaining = left;
+            result.patches.push(Patch {
+                path: name,
+                text: text.into(),
+            });
+        } else {
+            result.omitted.push(name);
+        }
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod limits;
+#[cfg(test)]
+mod tests;
