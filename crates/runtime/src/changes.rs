@@ -24,6 +24,7 @@ use std::{
 use std::{collections::BTreeSet, time::Instant};
 
 type Result<T> = std::result::Result<T, RunError>;
+type HookCopy = (Snapshot, Vec<(String, String)>);
 fn error(code: &str) -> RunError {
     RunError { code: code.into() }
 }
@@ -186,7 +187,7 @@ pub(crate) struct Changes {
     files: Mutex<Files>,
     pub deadline: Instant,
     /// The last copy made for a hook and the exact project version it shows.
-    hook_copy: Mutex<Option<(Snapshot, Vec<(String, String)>)>>,
+    hook_copy: Mutex<Option<HookCopy>>,
     modified: Mutex<(usize, BTreeSet<String>)>,
     delegated: Mutex<BTreeSet<String>>,
 }
