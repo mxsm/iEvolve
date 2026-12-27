@@ -94,7 +94,7 @@ pub(super) async fn undo(id: SessionId<'_>, value: &OsStr) -> Result<(), Box<dyn
     Ok(())
 }
 
-fn micros(text: &str) -> Option<u64> {
+pub(super) fn micros(text: &str) -> Option<u64> {
     let (whole, fractional) = match text.split_once('.') {
         Some((_, "")) => return None,
         Some(pair) => pair,
@@ -134,13 +134,13 @@ fn check_field(value: &str, limit: usize) -> bool {
 }
 
 #[derive(Default)]
-struct ModelFlags<'a> {
+pub(super) struct ModelFlags<'a> {
     model: Option<&'a str>,
     effort: Option<&'a str>,
 }
 
 impl<'a> ModelFlags<'a> {
-    fn set(&mut self, flag: &str, value: &'a OsStr) -> Result<(), Box<dyn Error>> {
+    pub(super) fn set(&mut self, flag: &str, value: &'a OsStr) -> Result<(), Box<dyn Error>> {
         let slot = match flag {
             "--model" if self.model.is_none() => &mut self.model,
             "--effort" if self.effort.is_none() => &mut self.effort,
@@ -155,7 +155,7 @@ impl<'a> ModelFlags<'a> {
         Ok(())
     }
 
-    fn resolve(
+    pub(super) fn resolve(
         self,
         current: impl FnOnce() -> Result<Selection, RunError>,
     ) -> Result<Option<Selection>, RunError> {

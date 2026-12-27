@@ -95,6 +95,16 @@ Call `evaluations(project)` or `show_evaluation(project, id)` for [metadata](cli
 
 Only the evaluator can construct a single-use native `Trial`. Its `Receipt` identifies the [arm](cli.md#what-each-comparison-runs), task and class. It records the observed outcome, trigger, number of completed checks, permission violations, budget status, token counts, metered cost and elapsed time. Receipts exclude goals, code, answers and command output. Preserve `Outcome::Missing` on transport, scope, sandbox or budget failures. Do not count a missing observation as a failed task.
 
+### Schedule and resume comparisons
+
+Call `CloudAccess::plan_evaluation(project, pack, request)` from the controller. `RunRequest::New` takes the ordered arms, model selection and a separate total budget in microdollars. `Resume(id)` and `Latest` reuse a saved comparison for the newest version. A plan holds project-private data. Display only `Plan::preview()`, including the version, benefit status, model, effort, pending count, per-run limit, remaining balance and upper bound for this invocation.
+
+Await `CloudAccess::run_evaluation(plan, consent)` with an interactive decision about that exact preview. Declining leaves holdout uses and funds untouched. No callback is needed when there is no work. Keep this decision separate from enabling a pack or granting a provider access to the project.
+
+The runtime saves an encrypted schedule, frozen references and reservations in the project. It checks project grants, sandbox folders, version, holdouts and the saved revision before spending. A crash after reservation retains the full limit and leaves that arm missing. A resume cannot repeat it. Other eligible missing observations may be retried only within 72 hours and the original budget. Removing a task withdraws its comparisons without resetting usage.
+
+`RunSummary` gives the ID, creation time in Unix seconds, native executor, model settings, pack version, benefit status, budget, remaining balance and receipts. The balance accounts for prior reservations as well as reported costs. A receipt with `charge_uncertain` keeps its entire reservation even if a later transport retry succeeded. A status of `complete` means every required outcome is known, including failures. Treat `insufficient_evidence` as inconclusive.
+
 ## Capability pack inspection
 
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.

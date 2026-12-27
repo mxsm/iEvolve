@@ -22,6 +22,12 @@ fn key() -> SecretString {
 
 /// Undo the schema changes after version 6.
 const DOWN: &str = "
+DROP TRIGGER evaluation_withdraw;
+DROP TABLE evaluation_run_task;
+DROP TABLE evaluation_run;
+DROP TABLE evaluation_usage;
+DROP TRIGGER evaluation_bind_family;
+DROP TABLE evaluation_family;
 DROP TRIGGER pack_evidence_split;
 DROP TRIGGER memory_evidence_split;
 DROP TRIGGER memory_origin_split;

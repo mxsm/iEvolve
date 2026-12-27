@@ -43,5 +43,8 @@ pub struct Receipt {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub usd_micros: u64,
+    /// At least one dispatched request may have incurred an unreported charge.
+    #[serde(default)]
+    pub charge_uncertain: bool,
     pub elapsed_ms: u64,
 }

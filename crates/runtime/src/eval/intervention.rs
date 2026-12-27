@@ -6,7 +6,7 @@ use crate::{
 use ievolve_core::RunError;
 use std::{
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
 /// The evaluation module alone can construct this. Cloned controls share a
@@ -14,6 +14,7 @@ use std::{
 pub(crate) struct Intervention {
     root: PathBuf,
     inputs: Mutex<Option<Inputs>>,
+    charge_uncertain: Arc<AtomicBool>,
 }
 
 pub(crate) struct Inputs {
@@ -22,6 +23,10 @@ pub(crate) struct Inputs {
 }
 
 impl Intervention {
+    pub(crate) fn charge_uncertain(&self) -> Arc<AtomicBool> {
+        self.charge_uncertain.clone()
+    }
+
     pub(crate) fn claim(
         &self,
         project: &Path,
@@ -85,6 +90,7 @@ pub(super) fn control(
     Ok(Control::evaluation(Intervention {
         root: root.to_owned(),
         inputs: Mutex::new(Some(Inputs { references, pins })),
+        charge_uncertain: Arc::new(AtomicBool::new(false)),
     }))
 }
 
@@ -101,7 +107,7 @@ mod tests {
     use ievolve_core::AgentEvent;
     use ievolve_store::credentials::Credentials;
     use serde_json::json;
-    use std::{fs, sync::Arc};
+    use std::fs;
     use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -183,6 +189,42 @@ text = 'Inspect the wire format.'
         reply(json!([
             {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}
         ]))
+    }
+
+    #[tokio::test]
+    async fn a_successful_retry_preserves_only_uncertain_trial_charges() -> Test {
+        for (status, uncertain) in [(200, true), (503, false)] {
+            let tmp = tempfile::tempdir()?;
+            let server = MockServer::start().await;
+            let access = client(tmp.path(), &server)?;
+            let work = tmp.path().join("work");
+            fs::create_dir(&work)?;
+            let work = work.canonicalize()?;
+            access.set(&work, true)?;
+            // A failure inside a successful stream can already have incurred a charge.
+            let error = json!({"type":"error","code":"server_error"});
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(status)
+                        .insert_header("retry-after-ms", "1")
+                        .set_body_string(format!("data: {error}\n\n")),
+                )
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            done().mount(&server).await;
+            let trial = control(&work, vec![], None)?;
+            let flag = trial
+                .intervention()
+                .ok_or("missing trial")?
+                .charge_uncertain();
+            access
+                .run_numbered(&work, "Inspect", options(), trial, |_| Ok(()))
+                .await?;
+            assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 2);
+            assert_eq!(flag.load(std::sync::atomic::Ordering::Acquire), uncertain);
+        }
+        Ok(())
     }
 
     #[tokio::test]

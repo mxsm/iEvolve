@@ -3,6 +3,8 @@ use crate::Limits;
 use crate::switching::wire_body;
 use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError, Usage};
 use ievolve_model::openai::{PriceTable, Report};
+#[cfg(feature = "learning")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -28,6 +30,14 @@ struct Ledger {
     remaining: Limits,
     children: Option<(Limits, Instant)>,
     receipts: Vec<AgentEvent>,
+    #[cfg(feature = "learning")]
+    trial: Option<TrialCharges>,
+}
+
+#[cfg(feature = "learning")]
+struct TrialCharges {
+    unsettled: u32,
+    uncertain: Arc<AtomicBool>,
 }
 
 fn error(code: &str) -> RunError {
@@ -54,6 +64,19 @@ impl Ledger {
     // Adjust by the difference, never restore a snapshot taken before other
     // streams reserved or settled their requests.
     fn adjust(&mut self, child: bool, reserved: Charge, actual: Charge) {
+        // A possibly billed failure never settles its reservation. A later
+        // successful retry can clear only its own outstanding charge.
+        #[cfg(feature = "learning")]
+        if let Some(trial) = &mut self.trial {
+            if reserved.usd_micros > 0 {
+                trial.unsettled -= 1;
+            } else if actual.usd_micros > 0 {
+                trial.unsettled += 1;
+            }
+            trial
+                .uncertain
+                .store(trial.unsettled != 0, Ordering::Release);
+        }
         let adjust = |balance: &mut Limits| {
             balance.turns = balance
                 .turns
@@ -83,6 +106,8 @@ impl Meter {
                 remaining: limits,
                 children: None,
                 receipts: Vec::new(),
+                #[cfg(feature = "learning")]
+                trial: None,
             })),
             pending: None,
             child_receipts: None,
@@ -94,6 +119,16 @@ impl Meter {
 
     pub fn deadline(&self) -> Instant {
         self.deadline
+    }
+
+    #[cfg(feature = "learning")]
+    pub fn track_trial_charges(&self, uncertain: Arc<AtomicBool>) -> Result<(), RunError> {
+        let mut ledger = self.ledger.lock().map_err(|_| error("meter_unavailable"))?;
+        ledger.trial = Some(TrialCharges {
+            unsettled: 0,
+            uncertain,
+        });
+        Ok(())
     }
 
     pub fn child(&mut self) -> Result<Self, RunError> {
@@ -480,6 +515,32 @@ mod tests {
         assert!(charged.usd_micros < restored.usd_micros);
         assert_eq!(meter.reserve(&prices, &request), Err(denied("token_limit")));
         assert!(meter.receipts().is_empty());
+        Ok(())
+    }
+
+    #[cfg(feature = "learning")]
+    #[test]
+    fn trial_charges_remain_uncertain_if_a_stream_ends_without_a_report() -> Test {
+        let mut meter = Meter::limited(crate::DEFAULT_LIMITS);
+        let uncertain = Arc::new(AtomicBool::new(false));
+        meter.track_trial_charges(uncertain.clone())?;
+        let prices = PriceTable::default();
+        let request = request();
+        meter.reserve(&prices, &request)?;
+        assert!(uncertain.load(Ordering::Acquire));
+        meter.report(failure(false));
+        assert!(!uncertain.load(Ordering::Acquire));
+
+        meter.reserve(&prices, &request)?;
+        // The first stream disappears without a failure or usage event.
+        meter.reserve(&prices, &request)?;
+        meter.report(Report::Usage {
+            usage: Usage::default(),
+            usd_micros: 12,
+            stop: Stop::Complete,
+        });
+        assert!(uncertain.load(Ordering::Acquire));
+        assert_eq!(meter.receipts().len(), 1);
         Ok(())
     }
 

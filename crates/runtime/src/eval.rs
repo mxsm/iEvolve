@@ -8,6 +8,8 @@ use std::path::Path;
 mod environment;
 pub(crate) mod intervention;
 mod memory;
+mod run;
+pub use run::{Plan, RunPreview, RunRequest, RunSummary};
 mod trial;
 pub use ievolve_evolve::trial::{Arm, Missing, Outcome, Receipt};
 pub use trial::{Comparison, Trial};
@@ -281,6 +283,12 @@ impl CloudAccess {
         })
     }
     pub fn remove_evaluation(&self, project: &Path, id: i64) -> Result<(), String> {
+        let root = self
+            .consent
+            .state_root(project, false)
+            .map_err(|_| MISSING)?;
+        let _lease=ievolve_store::eval::runs::lease(&root)
+            .map_err(|_| "Cannot remove tasks while an evaluation is in progress or its lock is unavailable.")?;
         self.project_store(project)
             .map_err(|_| MISSING)?
             .remove_evaluation(id)

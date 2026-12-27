@@ -25,6 +25,14 @@ const FORBIDDEN: [&str; 4] = [
 ];
 
 fn fixture(dir: &Path, server: &MockServer) -> Test<(CloudAccess, Comparison)> {
+    fixture_for(dir, server, Split::Practice)
+}
+
+pub(in crate::eval) fn fixture_for(
+    dir: &Path,
+    server: &MockServer,
+    split: Split,
+) -> Test<(CloudAccess, Comparison)> {
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &"synthetic-only-credential".into())?;
     let access = temporary(dir, server, vault);
@@ -108,12 +116,7 @@ on_missing = "report_unknown"
         source.join("reference/cart.py"),
         "def total_cents(items):\n    return sum(i['quantity'] * i['cents'] for i in items) # SEALED_REFERENCE_4D1\n",
     )?;
-    let task = access.add_evaluation(
-        &project,
-        Split::Practice,
-        Class::Positive,
-        Import::Folder(&source),
-    )?;
+    let task = access.add_evaluation(&project, split, Class::Positive, Import::Folder(&source))?;
     let plan = access.prepare_comparison(
         &project,
         task.id,
@@ -130,6 +133,7 @@ fn trial<'a>(owner: &'a CloudAccess, comparison: &'a Comparison, arm: Arm) -> Tr
         comparison,
         arm,
         limits: LIMITS,
+        created_at: None,
         recording: None,
     }
 }

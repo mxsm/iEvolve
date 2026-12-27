@@ -107,7 +107,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         #[cfg(feature = "learning")]
         [cmd, rest @ ..] if cmd == "pack" => println!("{}", pack::output(rest)?),
         #[cfg(feature = "learning")]
-        [cmd, rest @ ..] if cmd == "eval" => println!("{}", eval::output(rest)?),
+        [cmd, rest @ ..] if cmd == "eval" => println!("{}", eval::output(rest).await?),
         _ => return Err(USAGE.into()),
     }
     Ok(())

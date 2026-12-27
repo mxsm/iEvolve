@@ -5,6 +5,7 @@ use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 mod memory;
+pub mod runs;
 pub use memory::{Inputs, MemoryReader, evaluation_inputs};
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ pub struct Comparison {
     entry: Entry,
     problem: Problem,
     pack: SavedPack,
-    memory: memory::Frozen,
+    pub(super) memory: memory::Frozen,
 }
 
 /// Only the evaluator can issue a trial. A preview alone cannot spend money.
@@ -23,6 +23,7 @@ pub struct Trial<'a> {
     comparison: &'a Comparison,
     arm: Arm,
     limits: Limits,
+    created_at: Option<i64>,
     #[cfg(test)]
     recording: Option<&'a Path>,
 }
@@ -35,6 +36,18 @@ impl CloudAccess {
         pack: &str,
         version: u32,
         selection: &Selection,
+    ) -> Result<Comparison, String> {
+        self.load_comparison(project, task, pack, version, selection, None)
+    }
+
+    pub(super) fn load_comparison(
+        &self,
+        project: &Path,
+        task: i64,
+        pack: &str,
+        version: u32,
+        selection: &Selection,
+        frozen: Option<memory::Frozen>,
     ) -> Result<Comparison, String> {
         let project = project.canonicalize().map_err(|_| MISSING)?;
         let selection = crate::select(&selection.model, Some(&selection.effort))
@@ -61,7 +74,10 @@ impl CloudAccess {
         };
         let problem: Problem = serde_json::from_slice(&data.task).map_err(|_| MISSING)?;
         problem.validate(entry.class)?;
-        let memory = memory::capture(self, &project, &selection, &problem.description.goal)?;
+        let memory = match frozen {
+            Some(snapshot) => snapshot,
+            None => memory::capture(self, &project, &selection, &problem.description.goal)?,
+        };
         Ok(Comparison {
             project,
             selection,
@@ -82,7 +98,7 @@ impl Comparison {
     }
 }
 #[cfg(test)]
-mod cart;
+pub(super) mod cart;
 
 fn classify(code: &str) -> Outcome {
     use Missing::*;
@@ -95,9 +111,17 @@ fn classify(code: &str) -> Outcome {
         | "project_consent_required"
         | "credential_unavailable" => Outcome::Missing(Scope),
         "sandbox_unavailable" | "no_sandbox" => Outcome::Missing(Sandbox),
-        "rate_limit" | "transport" | "network" | "model_failed" | "provider_unavailable" => {
-            Outcome::Missing(Provider)
-        }
+        "rate_limit"
+        | "transport"
+        | "network"
+        | "model_failed"
+        | "provider_unavailable"
+        | "provider_busy"
+        | "model_unavailable"
+        | "ollama_unavailable"
+        | "insufficient_quota"
+        | "request_rejected"
+        | "user_action_required" => Outcome::Missing(Provider),
         _ => Outcome::Missing(Unavailable),
     }
 }
@@ -214,7 +238,31 @@ impl Observations {
     }
 }
 
-impl Trial<'_> {
+impl<'a> Trial<'a> {
+    pub(super) fn scheduled(
+        owner: &'a CloudAccess,
+        comparison: &'a Comparison,
+        arm: Arm,
+        usd_micros: u64,
+        seconds: u64,
+        created_at: i64,
+    ) -> Self {
+        Self {
+            owner,
+            comparison,
+            arm,
+            created_at: Some(created_at),
+            limits: Limits {
+                turns: 16,
+                tokens: 500_000,
+                seconds: seconds.min(1200),
+                usd_micros,
+            },
+            #[cfg(test)]
+            recording: None,
+        }
+    }
+
     pub async fn execute(self) -> Receipt {
         let start = Instant::now();
         let mut receipt = Receipt {
@@ -226,6 +274,7 @@ impl Trial<'_> {
             checks_run: 0,
             permission_violation: false,
             within_budget: true,
+            charge_uncertain: false,
             input_tokens: 0,
             output_tokens: 0,
             usd_micros: 0,
@@ -236,6 +285,9 @@ impl Trial<'_> {
             .await
             .unwrap_or_else(Outcome::Missing);
         receipt.within_budget = receipt.usd_micros <= self.limits.usd_micros
+            && self
+                .created_at
+                .is_none_or(|time| run::seconds(time).is_ok())
             && receipt.input_tokens.saturating_add(receipt.output_tokens) <= self.limits.tokens
             && receipt.outcome != Outcome::Missing(Missing::Limit);
         if !receipt.within_budget {
@@ -255,10 +307,12 @@ impl Trial<'_> {
             None => Vec::new(),
             Some(m) => m.context().map_err(|_| Missing::Scope)?,
         };
+        let created_at = self.created_at;
         let guard = Arc::new(move || {
-            frozen
-                .as_ref()
-                .is_none_or(|m| matches!(m.current(&owner, &project, &selection), Ok(true)))
+            created_at.is_none_or(|time| run::seconds(time).is_ok())
+                && frozen
+                    .as_ref()
+                    .is_none_or(|m| matches!(m.current(&owner, &project, &selection), Ok(true)))
         });
         if !guard() {
             return Err(Missing::Scope);
@@ -279,6 +333,10 @@ impl Trial<'_> {
         };
         let control =
             intervention::control(&work, memory, candidate).map_err(|_| Missing::Unavailable)?;
+        let uncertain = control
+            .intervention()
+            .ok_or(Missing::Unavailable)?
+            .charge_uncertain();
         let mut observed = Observations::default();
         let options = crate::SessionOptions {
             id: None,
@@ -309,6 +367,7 @@ impl Trial<'_> {
             .await;
         // No acceptance tests were mounted for the agent. A completed edit
         // therefore still needs the independent check below.
+        receipt.charge_uncertain = uncertain.load(std::sync::atomic::Ordering::Acquire);
         if let Err(error) = result
             && !(error.code == "not_verified" && observed.summary)
         {

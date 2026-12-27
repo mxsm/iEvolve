@@ -39,6 +39,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/012.sql"),
     include_str!("database/013.sql"),
     include_str!("database/014.sql"),
+    include_str!("database/015.sql"),
 ];
 
 /// An evaluation reads one consistent catalog without creating or upgrading it.
@@ -58,13 +59,21 @@ pub(crate) fn read_only(path: &Path) -> Result<Connection> {
 }
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
+    writable(path, true)
+}
+
+#[cfg(feature = "learning")]
+pub(crate) fn existing(path: &Path) -> Result<Connection> {
+    writable(path, false)
+}
+
+fn writable(path: &Path, create: bool) -> Result<Connection> {
     use rusqlite::{OpenFlags, TransactionBehavior};
-    let mut db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
+    let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    if create {
+        flags |= OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    let mut db = Connection::open_with_flags(path, flags)?;
     db.execute_batch(
         "
         PRAGMA trusted_schema = OFF;
@@ -76,6 +85,9 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     // Keep the version read, schema changes and version write under the same lock.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if !create && version == 0 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let pending = MIGRATIONS.get(version as usize..).ok_or_else(|| {
         rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_SCHEMA),
@@ -373,6 +385,38 @@ mod tests {
             "UPDATE session SET evaluation_split='holdout' WHERE id='unused'",
             [],
         )?;
+        Ok(())
+    }
+
+    #[test]
+    fn schedule_upgrade_binds_existing_holdouts_without_charging_them() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let old = Connection::open(&path)?;
+        for sql in &MIGRATIONS[..14] {
+            old.execute_batch(sql)?;
+        }
+        old.execute_batch(
+            "INSERT INTO evaluation_split(digest,split) VALUES
+                (printf('%064d',1),'holdout'),(printf('%064d',2),'holdout'),
+                (printf('%064d',3),'practice');
+             INSERT INTO evaluation(split,class,source_sha,change_sha,sealed) VALUES
+                ('holdout','positive',printf('%064d',1),printf('%064d',2),X'01'),
+                ('practice','negative',printf('%064d',3),printf('%064d',3),X'02');
+             PRAGMA user_version=14;",
+        )?;
+        drop(old);
+        for _ in 0..2 {
+            let db = writable(&path, false)?;
+            let members = db.query_row(
+                "SELECT count(*),count(DISTINCT family) FROM evaluation_family",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )?;
+            assert_eq!(members, (2, 1));
+            assert!(!db.prepare("SELECT 1 FROM evaluation_usage")?.exists([])?);
+            assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+        }
         Ok(())
     }
 

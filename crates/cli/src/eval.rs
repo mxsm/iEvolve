@@ -1,10 +1,15 @@
 use ievolve_runtime::{
     CloudAccess,
-    eval::{Class, Import, Split},
+    eval::{Class, Import, RunRequest, Split},
 };
 use std::{env, ffi::OsString, path::Path};
 
+mod run;
+
 const USAGE: &str = "Usage: ievolve eval list | show <id> | remove <id>
+       ievolve eval run <pack> [--arms B,D|A,B,C,D] [--model NAME] [--effort EFFORT] [--max-usd AMOUNT]
+       ievolve eval run <pack> --resume <run-id|latest>
+       The comparison budget defaults to USD 1. Use a positive amount up to USD 1000 with at most six decimal places.
        ievolve eval add <practice|holdout> <positive|negative|regression> <source>
        folder <directory>
        commit <id> --goal <text> --command <command> [--hide <test> ...]
@@ -17,6 +22,7 @@ enum Command<'a> {
     List,
     Show(i64),
     Remove(i64),
+    Run(&'a str, RunRequest),
 }
 
 #[derive(Debug, PartialEq)]
@@ -45,6 +51,14 @@ enum Source<'a> {
 fn value(arg: &OsString) -> Result<&str, &'static str> {
     arg.to_str()
         .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
+        .ok_or(USAGE)
+}
+
+fn number(arg: &OsString) -> Result<i64, &'static str> {
+    arg.to_str()
+        .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|text| text.parse::<i64>().ok())
+        .filter(|n| *n > 0)
         .ok_or(USAGE)
 }
 
@@ -157,14 +171,12 @@ impl<'a> Addition<'a> {
 fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
     match args {
         [cmd, rest @ ..] if cmd == "add" => Ok(Command::Add(Addition::parse(rest)?)),
+        [cmd, pack, rest @ ..] if cmd == "run" => {
+            Ok(Command::Run(value(pack)?, run::request(rest)?))
+        }
         [cmd] if cmd == "list" => Ok(Command::List),
         [cmd, id] if cmd == "show" || cmd == "remove" => {
-            let id = id
-                .to_str()
-                .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))
-                .and_then(|text| text.parse::<i64>().ok())
-                .filter(|n| *n > 0)
-                .ok_or(USAGE)?;
+            let id = number(id)?;
             if cmd == "show" {
                 Ok(Command::Show(id))
             } else {
@@ -175,13 +187,34 @@ fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
     }
 }
 
-pub(super) fn output(args: &[OsString]) -> Result<String, String> {
+pub(super) async fn output(args: &[OsString]) -> Result<String, String> {
     let command = parse(args)?;
+    if matches!(command, Command::Run(..)) && crate::interactive::user().is_none() {
+        return Err("An interactive terminal is required to start or resume an evaluation.".into());
+    }
     let project = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .map_err(|_| UNAVAILABLE)?;
     let access = CloudAccess::system().map_err(|_| UNAVAILABLE)?;
     let json = match command {
+        Command::Run(pack, request) => {
+            let plan = access.plan_evaluation(&project, pack, request)?;
+            let notice = run::notice(plan.preview());
+            eprintln!("{notice}");
+            let summary = access
+                .run_evaluation(plan, |preview| {
+                    notice == run::notice(preview)
+                        && matches!(
+                            crate::egress::ask(
+                                "Approval covers these model requests, sandbox commands and holdout uses.",
+                                "the current project"
+                            ),
+                            Ok(true)
+                        )
+                })
+                .await?;
+            serde_json::to_string(&summary)
+        }
         Command::Add(add) => serde_json::to_string(&access.add_evaluation(
             &project,
             add.split,
@@ -323,7 +356,7 @@ mod tests {
             &["remove"],
             &["show", "1", "--raw"],
             &["remove", "1", "2"],
-            &["run", "1"],
+            &["unknown", "1"],
         ] {
             let args = args.iter().map(OsString::from).collect::<Vec<_>>();
             assert_eq!(parse(&args), Err(USAGE));

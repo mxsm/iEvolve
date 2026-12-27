@@ -400,7 +400,7 @@ Undo keeps historical versions for sessions that already used them. It restores 
 
 ## Inspect evaluation tasks
 
-Build with `learning` and run these commands at the project root. They work offline, even when the background queue is off.
+Build with `learning` and run these commands at the project root. The catalog commands below work offline, even when the background queue is off.
 
 | Command | JSON result |
 | --- | --- |
@@ -434,6 +434,35 @@ Assignment is permanent for a source or equivalent change. The comparison uses p
 Pack history skips comparisons touching a reserved commit. Explicit Git reviews reject a reserved endpoint. Import never modifies your own checkout or removes files from Git. Existing user files remain available to ordinary work. Keep private examples outside the project and use a separate folder when a historical solution is already visible there.
 
 The [cart recording](../tests/replays/holdout-cart.json) captures a read-only run with a reserved task in the same project. Its two requests matched the existing run with packs skipped. Run `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_with_reserved_evidence` to compare the recorded requests and replay them locally.
+
+### Compare a pack on holdout tasks
+
+Use `ievolve eval run <pack>` in an interactive terminal at the project root with a CLI built with `learning`. A new comparison uses the newest [saved pack version](#check-a-capability-pack) and all current holdouts in this project, from 1 to 128 tasks. Practice tasks stay out of the comparison.
+
+| Command | What it requests |
+| --- | --- |
+| `ievolve eval run external-message-compat` | Compare frozen memory alone with the full candidate pack. The defaults are `--arms B,D`, Terra at medium effort and USD 1 for the whole comparison. |
+| `ievolve eval run external-message-compat --arms A,B,C,D --model gpt-6-luna --effort low --max-usd 2` | Start a new comparison of [all four arms](#what-each-comparison-runs) with a USD 2 cap. The only arm lists are `B,D` and `A,B,C,D`, in that order. |
+| `ievolve eval run external-message-compat --resume 7` | Continue run 7 with its original version, tasks, model, effort, arms and budget. |
+| `ievolve eval run external-message-compat --resume latest` | Continue the most recent run for the newest version. Use this if the process stopped before printing the run ID. |
+
+**Review the preview before typing `yes`.** It identifies the pack, model, requested attempts, spending limits and holdout use. The selected model can receive task goals, working files, command output, selected memory and pack instructions. OpenAI requires an existing project grant and can incur charges. For local inference use [Ollama](#choose-a-model) with `--model qwen3:1.7b`. The sandbox can run candidate checks and the independent tests. Piping `yes` cannot authorize a comparison.
+
+**Each pack ID can use a holdout at most three times across all versions.** Starting a comparison consumes one use per task before the first request, covering all arms. The use is permanent even if the comparison stops early. Equivalent tasks share the limit. Removing and reimporting a task cannot reset it.
+
+Use `--max-usd` to cap spending for the entire comparison. Enter a positive amount up to USD 1,000 with at most six decimal places. Budget at least USD 0.000001 per attempt. The evaluator divides the original budget by the number of task and arm combinations, rounds down to whole microdollars and caps each attempt at USD 0.25. Four holdouts with `B,D` and USD 1 give eight attempts at up to USD 0.125 each. When a charge is uncertain, the full attempt ceiling stays reserved.
+
+The preview and prompt go to standard error. Standard output returns JSON with the run `id`, `status` and per-arm `receipts` without task text or answers. A status of `complete` means every task and arm has a pass or fail, even if every check failed. A missing result leaves `insufficient_evidence`. Neither status proves a benefit, approves the pack or activates it.
+
+#### Resume an interrupted comparison
+
+The 72-hour window starts at creation and includes pauses. With `--resume <run-id>` or `--resume latest`, omit every other option. You cannot override the saved settings or extend the budget. Revoking access to selected memory or changing the configured sandbox toolchain folders prevents reuse.
+
+- Unstarted attempts go first under the original holdout allocation. Completed passes and failures stand.
+- For a recorded missing result of `provider`, `scope`, `sandbox` or `limit`, each explicit resume can retry that attempt once if the balance covers its original ceiling. The first retry for each affected task consumes one extra use before dispatch. At three uses, retries stop but unstarted arms can still finish.
+- Recorded `interrupted` and `unavailable` attempts stay missing. For example, if the process stopped during a request and its charge is unknown, resuming cannot repeat that request.
+
+Wait for the evaluation to stop before removing a holdout. Removal withdraws any comparison that used that task. An older comparison cannot take its place as the latest result.
 
 ### What each comparison runs
 

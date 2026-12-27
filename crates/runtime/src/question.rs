@@ -183,6 +183,10 @@ impl CloudAccess {
             self.authorize_model(&project, &explicit.clone().unwrap_or_default())?;
         }
         let initial = Meter::limited(limits);
+        #[cfg(feature = "learning")]
+        if let Some(intervention) = control.intervention() {
+            initial.track_trial_charges(intervention.charge_uncertain())?;
+        }
         let deadline = initial.deadline();
         let root = self
             .consent

@@ -4,6 +4,35 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[cfg(feature = "learning")]
+#[test]
+fn piping_yes_cannot_start_or_resume_an_evaluation() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    for args in [&["run", "cart"][..], &["run", "cart", "--resume", "1"]] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(&project)
+            .env("HOME", temp.path())
+            .env("USERPROFILE", temp.path())
+            .arg("eval")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut input) = child.stdin.take() {
+            let _ = input.write_all(b"yes\n");
+        }
+        let output = child.wait_with_output()?;
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("terminal"));
+        assert!(!temp.path().join(".ievolve").exists());
+    }
+    Ok(())
+}
+
 #[test]
 fn only_interactive_users_can_raise_a_level() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
