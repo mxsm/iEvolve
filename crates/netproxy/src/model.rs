@@ -106,6 +106,17 @@ fn responses(mut json: Value) -> Option<Vec<u8>> {
     serde_json::to_vec(&json).ok()
 }
 
+async fn interruptible(
+    request: impl Future<Output = Option<Reply>>,
+    cancelled: impl Fn() -> bool,
+) -> Option<Reply> {
+    tokio::select! {
+        biased;
+        ()=async{while !cancelled(){tokio::time::sleep(Duration::from_millis(40)).await}}=>None,
+        result=request=>result
+    }
+}
+
 impl Model<'_> {
     fn body(&self, raw: &[u8]) -> Option<Vec<u8>> {
         if raw.len() > LIMIT {
@@ -215,11 +226,7 @@ impl Model<'_> {
                         }
                     }
                 };
-                tokio::select! {
-                    biased;
-                    ()=async {while !cancelled(){tokio::time::sleep(Duration::from_millis(40)).await}}=>None,
-                    result=request=>result
-                }
+                interruptible(request, cancelled).await
             },
             limit.min(Duration::from_secs(180)),
         )

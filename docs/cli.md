@@ -449,6 +449,21 @@ The first command replaces the project's destination list. Review it before conf
 
 Set both options to use the account. Choose 1 to 8 model requests. Each allows up to 64 KiB of incoming JSON and 2,048 output tokens. The host enforces the request count and runtime. It observes turns and token usage when available. Billing is unknown. Use the provider's spending controls before approving a run.
 
+### Run Codex with an API key
+
+Place only the Linux x86-64 `codex` binary from `@openai/codex@0.137.0-linux-x64` in its own directory. The worker checks its digest and runs an ephemeral app-server thread in a new private home. It cannot use your usual Codex profile. Only the host uses the OpenAI key imported into the system credential store.
+
+```sh
+ievolve egress selected openai api.openai.com
+ievolve agent codex <linux-program-folder> --max-requests 5 --max-seconds 180 'Fix the failing unit test'
+```
+
+The first command replaces this project's egress selection. Both grants are required even for an unrestricted project. Review the launch prompt before paying for inference. Each run enforces its time limit and a cap of 1 to 8 requests to `gpt-5.4-mini`. Each request has a 96 KiB input limit and a 2,048 token output limit. The controller observes turns and reported tokens. Currency cost is unknown.
+
+The model receives the task, instructions, cloud-visible references, checks and the first 512 staged names. It can request original text by relative path with `read_original` (400 lines or 32 KiB per read). Project Codex settings are refused. Shell commands and hosted tools are disabled. Approving a patch allows only that proposal in the disposable copy. Review the independent checks and the exact changes before a separate decision to publish. The same rules for test changes, failed checks and recovery apply as for DSH.
+
+Press Ctrl+C to cancel an active turn. The host interrupts the turn, drops any pending model connection and stops the isolated process tree. If an approval prompt is waiting, decline it. See the [recorded example](../tests/fixtures/acp/codex-brief.json) and [sandbox experiment](experiments/agents.md#signed-follow-up-for-40).
+
 ### Recover a failed or interrupted agent run
 
 A run that fails verification or stops partway saves its supported edits, original goal, checks and remaining limits in the project's encrypted store. The account grant and agent conversation stay out of that record. The host checks storage before launch. Keep the run ID printed by the CLI.

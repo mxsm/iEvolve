@@ -47,7 +47,7 @@ fn recorded_app_server_edit_requires_a_single_approval_and_a_separate_cancel() -
 }
 
 #[cfg(feature = "live")]
-fn response(patch: &Value, edit: bool) -> Vec<u8> {
+pub(super) fn response(patch: &Value, edit: bool) -> Vec<u8> {
     let mut wire = String::new();
     if edit {
         let item = json!({"type":"custom_tool_call","name":"apply_patch","input":patch,"call_id":"call_example","id":"ctc_example","status":"completed"});

@@ -14,8 +14,15 @@ struct Options<'a> {
     task: Task<'a>,
     record: Option<&'a Path>,
     account: Option<Login<'a>>,
+    codex: Option<u32>,
 }
 fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
+    parse_for(args, false)
+}
+fn parse_codex<'a>(args: &[&'a str]) -> Result<Options<'a>> {
+    parse_for(args, true)
+}
+fn parse_for<'a>(args: &[&'a str], codex: bool) -> Result<Options<'a>> {
     let [installation, options @ .., goal] = args else {
         return Err(super::USAGE.into());
     };
@@ -61,7 +68,14 @@ fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
         }
     }
     Ok(Options {
+        codex: if codex {
+            Some(requests.ok_or(super::USAGE)?)
+        } else {
+            None
+        },
         account: match (home, requests) {
+            (None, Some(_)) if codex => None,
+            (Some(_), _) if codex => return Err(super::USAGE.into()),
             (None, None) => None,
             (Some(home), Some(requests)) => Some(Login { home, requests }),
             _ => return Err(super::USAGE.into()),
@@ -87,7 +101,11 @@ fn display_request(request: &Value) -> String {
     }
     display
 }
-struct Console;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+struct Console(Arc<AtomicBool>);
 impl Controller for Console {
     fn progress(&mut self, update: &Value) {
         let event = update["sessionUpdate"].as_str().unwrap_or("update");
@@ -99,6 +117,9 @@ impl Controller for Console {
             "agent_thought_chunk" => return,
             _ => &Value::Null,
         };
+        if detail.is_null() {
+            return;
+        }
         if let Some(text) = detail.as_str() {
             eprintln!("Agent {event:?} {text:?}");
         } else {
@@ -106,7 +127,7 @@ impl Controller for Console {
         }
     }
     fn cancelled(&self) -> bool {
-        false
+        self.0.load(Ordering::Acquire)
     }
     fn approve(&mut self, request: &Value) -> bool {
         super::egress::confirm(
@@ -118,7 +139,18 @@ impl Controller for Console {
 }
 
 pub(super) async fn run(args: Vec<OsString>) -> Result {
-    tokio::task::spawn_blocking(move || blocking(args).map_err(|e| e.to_string())).await??;
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut owner = Console(Arc::clone(&cancelled));
+    let mut job =
+        tokio::task::spawn_blocking(move || blocking(args, &mut owner).map_err(|e| e.to_string()));
+    tokio::select! {
+        result=&mut job=>result??,
+        _=tokio::signal::ctrl_c()=>{
+            cancelled.store(true,Ordering::Release);
+            eprintln!("Cancelling the isolated task. Decline any pending approval.");
+            job.await??;
+        }
+    }
     Ok(())
 }
 
@@ -131,7 +163,7 @@ fn show(results: &[CheckResult]) {
     }
 }
 
-fn blocking(args: Vec<OsString>) -> Result {
+fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
     let args = args
         .iter()
         .map(|s| s.to_str().ok_or(super::USAGE))
@@ -170,34 +202,50 @@ fn blocking(args: Vec<OsString>) -> Result {
         } else {
             Recovery::Restart
         };
-        let run = access.recover_agent(&project, id, mode, record, &mut Console)?;
-        return review(run, &access, &project);
+        let run = access.recover_agent(&project, id, mode, record, owner)?;
+        return review(run, &access, &project, owner);
     }
-    let ["dsh", rest @ ..] = args.as_slice() else {
+    let [kind @ ("dsh" | "codex"), rest @ ..] = args.as_slice() else {
         return Err(super::USAGE.into());
     };
     let Options {
         task,
         record,
         account,
-    } = parse(rest)?;
+        codex,
+    } = if *kind == "codex" {
+        parse_codex(rest)?
+    } else {
+        parse(rest)?
+    };
     if let Some(output) = record {
         super::question::validate_record(output, &project)?;
         super::egress::confirm(
             &format!(
-                "Write a private ACP trace with project text to {output:?}? Use only an example repository."
+                "Write a private agent trace with project text to {output:?}? Use only an example repository."
             ),
             "recording this run",
         )?;
     }
-    eprintln!("Project {project:?}\nDSH {DSH_VERSION}. Use a program folder without credentials.");
-    let run = if let Some(login) = account {
+    let version = if codex.is_some() {
+        ievolve_runtime::agents::codex::VERSION
+    } else {
+        DSH_VERSION
+    };
+    eprintln!("Project {project:?}\n{kind} {version}. Use a program folder without credentials.");
+    let run = if let Some(requests) = codex {
+        eprintln!(
+            "OpenAI API key. Time {}s and {requests} model requests enforced. Turns and tokens observed. Cost unknown. Up to 96 KiB input and 2048 output tokens per request.",
+            task.limit.as_secs()
+        );
+        access.codex(&project, task, owner, requests)?
+    } else if let Some(login) = account {
         eprintln!(
             "DeepSeek account. Time {}s and {} model requests enforced. Turns and tokens observed. Cost unknown. Up to 64 KiB input per request and 2048 output tokens per request.",
             task.limit.as_secs(),
             login.requests
         );
-        access.signed_dsh(&project, task, &mut Console, login)?
+        access.signed_dsh(&project, task, owner, login)?
     } else {
         eprintln!(
             "Local Ollama. Time {}s {:?}, turns {:?}, tokens {:?}, zero cloud cost {:?}.",
@@ -207,15 +255,18 @@ fn blocking(args: Vec<OsString>) -> Result {
             LOCAL_LIMITS.tokens,
             LOCAL_LIMITS.cost
         );
-        access.local_dsh(&project, task, &mut Console)?
+        access.local_dsh(&project, task, owner)?
     };
     if let Some(path) = record {
         serde_json::to_writer_pretty(std::fs::File::create_new(path)?, &run.attempt().trace)?;
     }
-    review(run, &access, &project)
+    if owner.cancelled() && run.verdict() == Verdict::Passed {
+        return Err("Cancelled before publication.".into());
+    }
+    review(run, &access, &project, owner)
 }
 
-fn review(run: Proposal, access: &CloudAccess, project: &Path) -> Result {
+fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) -> Result {
     let outcome = run.attempt();
     let tokens = run
         .usage
@@ -259,6 +310,9 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path) -> Result {
             "The checks fail with the original tests. They pass only with the tests changed by the agent. Apply the changes shown above, including those tests?",
             &format!("project {project:?}"),
         )?;
+        if owner.cancelled() {
+            return Err("Cancelled before publication.".into());
+        }
         run.accept_with_changed_tests(access)?;
         println!("Accepted with changed tests.");
         return Ok(());
@@ -271,6 +325,9 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path) -> Result {
             "Apply exactly the changes shown above?",
             &format!("project {project:?}"),
         )?;
+        if owner.cancelled() {
+            return Err("Cancelled before publication.".into());
+        }
         run.accept(access)?;
         println!("Accepted.");
     }
@@ -305,6 +362,27 @@ mod tests {
         let account = parsed.account.ok_or("missing account")?;
         assert_eq!(account.home, Path::new("dedicated"));
         assert_eq!(account.requests, 3);
+        Ok(())
+    }
+    #[test]
+    fn codex_requires_its_own_explicit_limit() -> Result {
+        let options = parse_codex(&["program", "--max-requests", "3", "goal"])?;
+        assert_eq!(options.codex, Some(3));
+        assert!(options.account.is_none());
+        for invalid in [
+            vec!["program", "task"],
+            vec![
+                "program",
+                "--dsh-home",
+                "profile",
+                "--max-requests",
+                "3",
+                "task",
+            ],
+            vec!["program", "--max-requests", "9", "task"],
+        ] {
+            assert!(parse_codex(&invalid).is_err());
+        }
         Ok(())
     }
     #[test]

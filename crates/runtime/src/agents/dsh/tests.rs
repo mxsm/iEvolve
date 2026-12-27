@@ -562,6 +562,7 @@ fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
         access: &access,
         project: &project,
         account: Some(account),
+        codex: false,
         max_requests: 1,
         deadline: Instant::now() + Duration::from_secs(2),
         brief: &brief,
@@ -579,5 +580,95 @@ fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
     assert_eq!(log.len(), 1);
     assert_eq!(log[0].domain, "api.deepseek.com");
     assert_eq!(log[0].outcome, "blocked");
+    Ok(())
+}
+
+#[test]
+fn codex_reports_usage_from_completed_responses_only() {
+    let mut usage = Usage::default();
+    usage.observe(b"data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"total_tokens\":2017}}}\n");
+    usage.observe(b"data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"total_tokens\":2062}}}\n");
+    assert_eq!(usage.total_tokens, Some(4079));
+    usage.observe(b"data: {\"type\":\"response.failed\"}\n");
+    assert_eq!(usage.total_tokens, None);
+}
+
+#[test]
+#[ignore = "replays the signed Codex exchange with the real verifier"]
+fn codex_replay_checks_the_copy_before_publication() -> Test {
+    let record: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/codex-brief.json"
+    ))?;
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("sample");
+    fs::create_dir(&project)?;
+    let before = "# Delivery settings\n[client]\nretries = 2\ntimeout = 10\n";
+    let path = project.join("client.ini");
+    fs::write(&path, before)?;
+    fs::write(project.join("AGENTS.md"), "Keep all spacing in client.ini.")?;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-local.json"
+    ))?;
+    fs::write(
+        project.join("ievolve-checks.json"),
+        serde_json::json!([fixture["check"]]).to_string(),
+    )?;
+    let access = isolated(tmp.path())?;
+    let checks = review::checks(&project, &[])?;
+    let files = review::snapshot(&project)?;
+    let goal = "Change retries from 2 to 5 in client.ini. Preserve all other bytes and spacing. Read client.ini first with read_original and use apply_patch.";
+    let prompt = Brief::prepare(&access, &project, goal, &checks, Audience::Cloud)?;
+    let script = r#"import json,pathlib
+for row in json.load(open('exchange.json')):
+    if 'client' in row:
+        msg=json.loads(input())
+        if msg.get('method')=='initialize':
+            msg['params']['clientInfo']['version']=row['client']['params']['clientInfo']['version']
+        assert msg==row['client']
+    else:
+        m=row['server']
+        item=m.get('params',{}).get('item',{})
+        if item.get('type')=='fileChange' and item.get('status')=='completed':
+            change,=item['changes']
+            f=pathlib.Path(change['path'])
+            assert str(f)=='/workspace/client.ini'
+            old,new=[s for s in change['diff'].splitlines() if s.startswith(('-','+'))]
+            text=f.read_text()
+            assert text.count(old[1:])==1
+            f.write_text(text.replace(old[1:],new[1:]))
+        print(json.dumps(m),flush=True)
+"#;
+    let mut copy = files.clone();
+    copy.push(("exchange.json".into(), record.to_string()));
+    let agent = Agent::open_responses(
+        copy,
+        &["python3", "-I", "-c", script].map(String::from),
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(25),
+    )?;
+    let mut owner = super::super::tests::Observer::default();
+    let attempt = super::super::codex::drive(agent, &prompt.prompt, &files, &mut owner)?;
+    assert_eq!(attempt.stop, "end_turn");
+    assert_eq!(serde_json::to_value(&attempt.trace)?, record);
+    let proposal = access
+        .evaluate_agent(
+            &project,
+            files,
+            attempt,
+            Usage::default(),
+            review::Checks {
+                required: &checks,
+                tools: &[],
+                deadline: Instant::now() + Duration::from_secs(15),
+            },
+        )?
+        .receipt(&access, "codex")?;
+    assert_eq!(proposal.verdict(), Verdict::Passed);
+    assert_eq!(fs::read_to_string(&path)?, before);
+    let id = proposal.id.clone();
+    proposal.accept(&access)?;
+    assert_eq!(fs::read_to_string(&path)?, before.replace(" = 2", " = 5"));
+    access.delete_agent_run(&project, &id)?;
     Ok(())
 }

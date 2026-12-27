@@ -181,3 +181,60 @@ fn codex_rejects_hosted_tools_and_state_and_caps_the_output()
     }
     Ok(())
 }
+
+#[test]
+fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let cancelled = AtomicBool::new(false);
+    std::thread::scope(|scope| -> Result<(), Box<dyn std::error::Error>> {
+        let peer=scope.spawn(||->std::io::Result<()>{
+            let (mut client,_)=listener.accept()?;
+            client.set_read_timeout(Some(Duration::from_secs(3)))?;
+            let mut buffer=Vec::new();
+            while !buffer.ends_with(b"\r\n\r\n{}"){
+                let mut b=[0;512];
+                let n=client.read(&mut b)?;
+                assert!(n>0&&buffer.len()<4096);
+                buffer.extend_from_slice(&b[..n]);
+            }
+            let request=String::from_utf8_lossy(&buffer);
+            assert!(request.starts_with("POST /v1/responses HTTP/1.1\r\n"));
+            assert!(request.contains("host: api.openai.com\r\n"));
+            assert!(request.contains("authorization: Bearer test-only\r\n"));
+            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: ")?;
+            cancelled.store(true,Ordering::Release);
+            match client.read(&mut [0;1]){
+                Ok(0)=>Ok(()),
+                Err(e) if e.kind()==std::io::ErrorKind::ConnectionReset=>Ok(()),
+                _=>Err(std::io::Error::other("model socket remained open"))
+            }
+        });
+        let key = SecretString::from("test-only");
+        let route = Model::Codex { key: &key };
+        let began = std::time::Instant::now();
+        let result = bounded(
+            interruptible(
+                async {
+                    Some(
+                        route
+                            .post(TcpStream::connect(addr).await.ok()?, b"{}".to_vec())
+                            .await,
+                    )
+                },
+                || cancelled.load(Ordering::Acquire),
+            ),
+            Duration::from_secs(6),
+        );
+        peer.join().map_err(|_| "peer failed")??;
+        assert!(began.elapsed() < Duration::from_secs(4));
+        assert_eq!(result, FAILED);
+        Ok(())
+    })
+}

@@ -5,8 +5,13 @@ import pathlib
 import sys
 
 binary = pathlib.Path(sys.argv[1], "codex")
+if binary.is_symlink() or not binary.is_file():
+    sys.exit(78)
 with binary.open("rb") as f:
-    if hashlib.file_digest(f, "sha256").hexdigest() != "3ac5e313f8700d02b43b3ed9cc29c5f3d57029f10d3d01b660b23584ba40392e":
+    digest = hashlib.sha256()
+    for block in iter(lambda: f.read(1024 * 1024), b""):
+        digest.update(block)
+    if digest.hexdigest() != "3ac5e313f8700d02b43b3ed9cc29c5f3d57029f10d3d01b660b23584ba40392e":
         sys.exit(78)
 home = pathlib.Path("/home/user/codex")
 home.mkdir(mode=0o700)

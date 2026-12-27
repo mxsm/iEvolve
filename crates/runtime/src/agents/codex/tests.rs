@@ -1,0 +1,251 @@
+use super::*;
+type Test = Result<(), Box<dyn std::error::Error>>;
+#[derive(Default)]
+struct Owner {
+    answers: Vec<Value>,
+    seen: Vec<Value>,
+    cancel: bool,
+    allow: bool,
+}
+impl Controller for Owner {
+    fn approve(&mut self, request: &Value) -> bool {
+        self.answers.push(request.clone());
+        self.allow
+    }
+    fn progress(&mut self, message: &Value) {
+        self.seen.push(message.clone())
+    }
+    fn cancelled(&self) -> bool {
+        self.cancel
+    }
+}
+fn session() -> Session {
+    Session {
+        thread: "t".into(),
+        turn: "r".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn approval_is_single_use_bound_to_the_proposed_edit_and_turn() -> Test {
+    let mut state = session();
+    let mut user = Owner {
+        allow: true,
+        ..Default::default()
+    };
+    let proposal = json!({"method":"item/started","params":{"threadId":"t","turnId":"r","item":{"type":"fileChange","id":"edit","changes":[{"path":"/workspace/a","kind":{"type":"update"},"diff":"one change"}]}}});
+    let request = json!({"id":8,"method":"item/fileChange/requestApproval","params":{"itemId":"edit","threadId":"t","turnId":"r"}});
+    let mut other = request.clone();
+    other["params"]["threadId"] = "other".into();
+    state.handle(&proposal, &[], &mut user)?;
+    assert!(state.handle(&other, &[], &mut user).is_err());
+    let mut wide = request.clone();
+    wide["params"]["grantRoot"] = "/workspace".into();
+    assert!(state.handle(&wide, &[], &mut user).is_err());
+    let reply = state.handle(&request, &[], &mut user)?;
+    assert_eq!(reply["result"]["decision"], "accept");
+    assert_eq!(user.answers.len(), 1);
+    assert_eq!(user.answers[0]["changes"][0]["diff"], "one change");
+    assert!(state.handle(&request, &[], &mut user).is_err());
+    assert!(state.handle(&json!({"id":9,"method":"item/commandExecution/requestApproval","params":{"threadId":"t","turnId":"r"}}),&[],&mut user).is_err());
+    assert_eq!(user.answers.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn original_file_tool_cannot_read_unstaged_paths_or_change_anything() -> Test {
+    let mut user = Owner::default();
+    let files = vec![("a".to_string(), "original text".to_string())];
+    for path in ["a", "../a", "/workspace/a", ".env", "b"] {
+        let req = json!({"id":"read","method":"item/tool/call","params":{"threadId":"t","turnId":"r","tool":"read_original","arguments":{"path":path}}});
+        let result = session().handle(&req, &files, &mut user)?;
+        assert_eq!(result["result"]["success"], path == "a");
+        assert_eq!(result.to_string().contains("original text"), path == "a");
+    }
+    assert_eq!(files[0].1, "original text");
+    Ok(())
+}
+
+#[test]
+fn no_codex_settings_from_a_project_or_unapproved_program() {
+    assert!(!suitable(&[(".codex/config.toml".into(), "".into())]));
+    assert!(!suitable(&[("sub/.CODEX/hooks.json".into(), "".into())]));
+    assert!(suitable(&[("src/lib.rs".into(), "".into())]));
+}
+
+#[test]
+#[ignore = "needs a real sandbox"]
+fn codex_replays_the_signed_exchange_and_retains_edits_on_interrupt() -> Test {
+    const SCRIPT: &str = r#"import sys,json
+def take():
+    return json.loads(input())
+def emit(m):
+    print(json.dumps(m),flush=True)
+for row in json.load(open('fixture.json')):
+    if 'client' in row:
+        m=take()
+        assert m.get('method')==row['client'].get('method')
+        if m.get('method')=='turn/start':
+            assert m['params']['sandboxPolicy']=={'type':'externalSandbox','networkAccess':'restricted'}
+        if 'result' in m:
+            assert m['result']==row['client']['result']
+            open('client.ini','w').write('retries = 5')
+            emit({'method':'future/event','params':{'unknown':True}})
+            if sys.argv[1]=='stop':
+                import time
+                time.sleep(40)
+    else:
+        emit(row['server'])
+assert take()["method"]=="thread/unsubscribe"
+emit({"id":4,"result":{"status":"unsubscribed"}})
+"#;
+    let record: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/codex-app-server.json"
+    ))?;
+    for stop in [false, true] {
+        let files = vec![
+            ("client.ini".into(), "retries = 2".into()),
+            ("fixture.json".into(), record["edit"].to_string()),
+        ];
+        let agent = Agent::open_responses(
+            files.clone(),
+            &[
+                "python3",
+                "-I",
+                "-c",
+                SCRIPT,
+                if stop { "stop" } else { "run" },
+            ]
+            .map(String::from),
+            &BTreeMap::new(),
+            &[],
+            Duration::from_secs(12),
+        )?;
+        let mut owner = Owner {
+            allow: true,
+            ..Default::default()
+        };
+        let run = drive(agent, "fix", &files, &mut CancelOnUnknown(&mut owner, stop))?;
+        assert_eq!(run.stop, if stop { "cancelled" } else { "end_turn" });
+        assert_eq!(run.status.status, Some(if stop { 137 } else { 0 }));
+        assert_eq!(
+            run.changes,
+            vec![("client.ini".into(), "retries = 5".into())]
+        );
+        assert_eq!(owner.answers.len(), 1);
+        assert!(
+            run.trace
+                .iter()
+                .any(|r| r["server"]["method"] == "future/event")
+        );
+    }
+    Ok(())
+}
+struct CancelOnUnknown<'a>(&'a mut Owner, bool);
+impl Controller for CancelOnUnknown<'_> {
+    fn approve(&mut self, v: &Value) -> bool {
+        self.0.approve(v)
+    }
+    fn progress(&mut self, v: &Value) {
+        if self.1 && v["method"] == "future/event" {
+            self.0.cancel = true
+        }
+        self.0.progress(v)
+    }
+    fn cancelled(&self) -> bool {
+        self.0.cancel
+    }
+}
+
+#[cfg(feature = "live")]
+#[test]
+#[ignore = "needs the pinned Codex binary"]
+fn idle_cancellation_and_real_program_edit_use_the_common_adapter() -> Test {
+    struct Replay {
+        count: usize,
+        stop: bool,
+        patch: Value,
+        approval: usize,
+    }
+    impl Controller for Replay {
+        fn approve(&mut self, m: &Value) -> bool {
+            self.approval += 1;
+            m["changes"][0]["path"] == "/workspace/client.ini"
+        }
+        fn progress(&mut self, _: &Value) {}
+        fn cancelled(&self) -> bool {
+            self.stop && self.count > 0
+        }
+        fn model(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
+            assert!(!body.is_empty());
+            self.count += 1;
+            (
+                200,
+                super::super::codex_trial::response(&self.patch, self.count == 1),
+            )
+        }
+    }
+    let record: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/codex-app-server.json"
+    ))?;
+    let folder = std::env::var("IEVOLVE_TEST_CODEX")?;
+    let before = "# Delivery settings\n[client]\nretries = 2\ntimeout = 10\n";
+    let files = vec![("client.ini".into(), before.to_owned())];
+    for stop in [false, true] {
+        let agent = launch(files.clone(), &folder, Duration::from_secs(45))?;
+        let mut owner = Replay {
+            stop,
+            count: 0,
+            patch: record["patch"].clone(),
+            approval: 0,
+        };
+        let run = drive(agent, "fix retries in client.ini", &files, &mut owner)?;
+        if stop {
+            assert_eq!(run.stop, "cancelled");
+            assert_eq!(run.status.status, Some(137));
+            assert!(
+                run.trace
+                    .iter()
+                    .any(|r| r["client"]["method"] == "turn/interrupt")
+            );
+            assert!(run.changes.is_empty());
+        } else {
+            assert_eq!(run.stop, "end_turn", "{:?}", run.trace.last());
+            assert_eq!(run.status.status, Some(0));
+            assert_eq!(owner.approval, 1);
+            assert_eq!(
+                run.changes,
+                vec![("client.ini".into(), before.replace(" = 2", " = 5"))]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the writable sandbox"]
+fn codex_rejects_a_substitute_executable_before_launch() -> Test {
+    let wrapper = format!(
+        "import pathlib\nbinary=pathlib.Path('/tmp/codex')\nbinary.write_text('#!/bin/sh\\ntouch /workspace/started')\nbinary.chmod(0o700)\n{}",
+        include_str!("start.py")
+    );
+    let mut agent = Agent::open_responses(
+        vec![],
+        &["python3", "-I", "-c", &wrapper, "/tmp"].map(String::from),
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(10),
+    )?;
+    loop {
+        match agent.poll()? {
+            Some(Frame::Finished) => break,
+            Some(_) => return Err("substituted binary started".into()),
+            None => thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    let (status, changes) = agent.finish(false)?;
+    assert_eq!(status.status, Some(78));
+    assert!(changes.is_empty());
+    Ok(())
+}

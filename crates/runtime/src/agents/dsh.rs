@@ -25,6 +25,13 @@ pub struct Login<'a> {
     pub requests: u32,
 }
 
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Local,
+    Dsh(Login<'a>),
+    Codex(u32),
+}
+
 pub struct Task<'a> {
     pub installation: &'a str,
     pub goal: &'a str,
@@ -73,7 +80,11 @@ impl Usage {
             .filter_map(|line| {
                 let data = line.strip_prefix(b"data:")?;
                 let event: Value = serde_json::from_slice(data).ok()?;
-                event["usage"]["total_tokens"].as_u64()
+                if event["type"] == "response.completed" {
+                    event["response"]["usage"]["total_tokens"].as_u64()
+                } else {
+                    event["usage"]["total_tokens"].as_u64()
+                }
             })
             .next_back();
         let prior = if self.requests == 0 {
@@ -88,6 +99,7 @@ impl Usage {
 
 struct Worker<'a> {
     account: Option<account::Account>,
+    codex: bool,
     max_requests: u32,
     access: &'a CloudAccess,
     brief: &'a Brief,
@@ -117,9 +129,21 @@ impl Controller for Worker<'_> {
         {
             self.failed = true;
         }
-        let route = match &self.account {
-            None => super::Model::Ollama,
-            Some(a) => super::Model::DshAccount { token: &a.token },
+        let openai;
+        let route = if self.codex {
+            let Ok(key) = self.access.credentials.get(crate::access::NAME) else {
+                self.failed = true;
+                super::authorize(&self.access.consent, self.project, "api.openai.com", false);
+                return (403, vec![]);
+            };
+            openai = key;
+            super::Model::Codex { key: &openai }
+        } else if let Some(account) = &self.account {
+            super::Model::DshAccount {
+                token: &account.token,
+            }
+        } else {
+            super::Model::Ollama
         };
         let reply = self
             .access
@@ -167,7 +191,7 @@ impl CloudAccess {
         task: Task<'_>,
         owner: &mut dyn Controller,
     ) -> io::Result<Proposal> {
-        self.run_dsh(project, task, owner, None)
+        self.run_agent(project, task, owner, Target::Local)
     }
 
     pub fn signed_dsh(
@@ -180,16 +204,40 @@ impl CloudAccess {
         if !(1..=8).contains(&login.requests) {
             return Err(io::Error::other("Select a limit of 1 to 8 model requests"));
         }
-        self.run_dsh(project, task, owner, Some(login))
+        self.run_agent(project, task, owner, Target::Dsh(login))
     }
 
-    fn run_dsh(
+    pub fn codex(
         &self,
         project: &Path,
         task: Task<'_>,
         owner: &mut dyn Controller,
-        login: Option<Login<'_>>,
+        requests: u32,
     ) -> io::Result<Proposal> {
+        if !(1..=8).contains(&requests) {
+            return Err(io::Error::other("Select a limit of 1 to 8 model requests"));
+        }
+        self.run_agent(project, task, owner, Target::Codex(requests))
+    }
+
+    fn run_agent(
+        &self,
+        project: &Path,
+        task: Task<'_>,
+        owner: &mut dyn Controller,
+        target: Target<'_>,
+    ) -> io::Result<Proposal> {
+        let codex = matches!(target, Target::Codex(_));
+        let login = if let Target::Dsh(login) = target {
+            Some(login)
+        } else {
+            None
+        };
+        let max_requests = match target {
+            Target::Local => u32::MAX,
+            Target::Dsh(login) => login.requests,
+            Target::Codex(n) => n,
+        };
         let project = project.canonicalize()?;
         if task.limit.is_zero()
             || task.limit > Duration::from_secs(3600)
@@ -206,11 +254,11 @@ impl CloudAccess {
             .is_empty()
         {
             return Err(io::Error::other(
-                "Choose an isolated Linux program directory with Node and DSH.",
+                "Choose an isolated Linux program directory for this agent.",
             ));
         }
         let checks = review::checks(&project, &task.checks)?;
-        let audience = if login.is_some() {
+        let audience = if codex || login.is_some() {
             Audience::Cloud
         } else {
             Audience::Local
@@ -228,6 +276,12 @@ impl CloudAccess {
             launch_request["profile"] = login.home.to_string_lossy().into_owned().into();
             launch_request["max_requests"] = login.requests.into();
             launch_request["model"] = "deepseek-flash".into();
+            launch_request["references_for_this_provider_only"] =
+                Value::Array(brief.entries.iter().map(super::brief::reference).collect());
+        } else if codex {
+            launch_request["action"]="Allow paid OpenAI inference with the stored API key. Send the task, staged file names, requested text, project context and listed references to api.openai.com. The host runs the checks independently.".into();
+            launch_request["model"] = "gpt-5.4-mini".into();
+            launch_request["max_requests"] = max_requests.into();
             launch_request["references_for_this_provider_only"] =
                 Value::Array(brief.entries.iter().map(super::brief::reference).collect());
         } else {
@@ -252,6 +306,18 @@ impl CloudAccess {
                 ));
             }
             Some(account)
+        } else if codex {
+            if !self.consent.settings(&project).is_ok_and(|g| {
+                g.openai && g.level != super::Level::Local && g.domains.contains("api.openai.com")
+            }) {
+                return Err(io::Error::other(
+                    "Codex needs project grants for openai and api.openai.com.",
+                ));
+            }
+            self.credentials
+                .get(crate::access::NAME)
+                .map_err(io::Error::other)?;
+            None
         } else {
             if !ievolve_netproxy::model::local_ready(allowed) {
                 return Err(io::Error::other(
@@ -270,16 +336,21 @@ impl CloudAccess {
         // Ensure encrypted recovery can be opened before giving the worker a copy.
         drop(self.project_store(&project).map_err(io::Error::other)?);
         let deadline = Instant::now() + task.limit;
-        let agent = launch(
-            original.clone(),
-            task.installation,
-            task.limit,
-            account.is_some(),
-        )
-        .map_err(|_| unavailable())?;
+        let agent = if codex {
+            super::codex::launch(original.clone(), task.installation, task.limit)?
+        } else {
+            launch(
+                original.clone(),
+                task.installation,
+                task.limit,
+                account.is_some(),
+            )
+            .map_err(|_| unavailable())?
+        };
         let mut worker = Worker {
             account,
-            max_requests: login.map_or(u32::MAX, |l| l.requests),
+            max_requests,
+            codex,
             access: self,
             brief: &brief,
             user: owner,
@@ -288,8 +359,17 @@ impl CloudAccess {
             usage: Usage::default(),
             failed: false,
         };
-        let mut attempt = super::drive(agent, &brief.prompt, &mut worker)?;
+        let mut attempt = if codex {
+            super::codex::drive(agent, &brief.prompt, &original, &mut worker)?
+        } else {
+            super::drive(agent, &brief.prompt, &mut worker)?
+        };
         match attempt.status.status {
+            Some(78) if codex => {
+                return Err(io::Error::other(
+                    "Expected the tested Codex 0.137.0 Linux x86-64 binary in its own directory.",
+                ));
+            }
             Some(78) => {
                 return Err(io::Error::other(
                     "DSH 0.3.0-rc.4 and Node 24.24.0 are required. Check the isolated installation.",
@@ -302,7 +382,9 @@ impl CloudAccess {
             }
             _ => {}
         }
-        if worker.failed {
+        if worker.user.cancelled() {
+            attempt.stop = "cancelled".into()
+        } else if worker.failed {
             attempt.stop = "model_request_failed".into()
         } else if worker.cancelled() {
             attempt.stop = "cancelled".into()
@@ -311,7 +393,7 @@ impl CloudAccess {
             turns: worker.max_requests.min(crate::DEFAULT_LIMITS.turns),
             ..crate::DEFAULT_LIMITS
         };
-        self.verify_agent(
+        self.evaluate_agent(
             &project,
             original,
             attempt,
@@ -322,6 +404,7 @@ impl CloudAccess {
                 deadline,
             },
         )?
+        .receipt(self, if codex { "codex" } else { "dsh" })?
         .preserve(
             self,
             task.goal,

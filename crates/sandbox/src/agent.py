@@ -50,7 +50,10 @@ def relay(child, channel, limit, proxy):
                 if frame == b'K':
                     return 137
                 if frame == b'Q':
-                    deadline = min(deadline, time.monotonic() + 3)
+                    # The app server drains its stdio driver after the last
+                    # unsubscribe. Never extend the original task deadline.
+                    drain = 10 if proxy and proxy.route == b"responses" else 3
+                    deadline = min(deadline, time.monotonic() + drain)
                     closing = True
                     break
                 if proxy and frame[:1] == b'R':

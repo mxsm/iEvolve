@@ -102,6 +102,7 @@ pub(super) struct Checks<'a> {
 }
 
 impl CloudAccess {
+    #[cfg(test)]
     pub(super) fn verify_agent(
         &self,
         project: &Path,
