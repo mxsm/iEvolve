@@ -1028,6 +1028,7 @@ fn retry_context(
     lines: &[Entry],
     decision: &crate::decision::Decision,
     l: crate::Language,
+    width: usize,
 ) -> Option<String> {
     use ievolve_core::Verdict;
     let check = match (&decision.file, &decision.command) {
@@ -1077,7 +1078,37 @@ fn retry_context(
     } else {
         cause
     };
-    Some(format!("{label}{count} · {}", safe(detail)))
+    let detail = safe(detail);
+    let heading = format!("{label}{count}");
+    let separator = if heading.width() + 3 + detail.width() <= width {
+        " · "
+    } else {
+        "\n"
+    };
+    Some(format!("{heading}{separator}{detail}"))
+}
+
+fn retry_rows(context: &str, width: usize, limit: usize) -> Vec<Line<'static>> {
+    let mut parts = context
+        .lines()
+        .flat_map(|line| wrap(line, width))
+        .peekable();
+    let mut rows = Vec::new();
+    while rows.len() < limit
+        && let Some(part) = parts.next()
+    {
+        let text = if rows.len() + 1 == limit && parts.peek().is_some() {
+            let prefix = wrap(part, width.saturating_sub(1))
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            format!("{prefix}…")
+        } else {
+            part.to_owned()
+        };
+        rows.push(Line::from(text).fg(AMBER).bold());
+    }
+    rows
 }
 
 fn approval(
@@ -1323,16 +1354,14 @@ fn approval(
         }
     }
     // Leave the decision and its complete scrollable payload accessible on short screens.
-    if split.saturating_sub(top) >= 5
-        && let Some(context) = retry_context(view.lines, decision, l)
+    let context_height = split.saturating_sub(top).saturating_sub(4).min(4);
+    if context_height > 0
+        && let Some(context) = retry_context(view.lines, decision, l, w)
     {
-        frame.render_widget(
-            Line::from(wrap(&context, w).into_iter().next().unwrap_or_default())
-                .fg(AMBER)
-                .bold(),
-            row(top, 1),
-        );
-        top += 1;
+        for line in retry_rows(&context, w, usize::from(context_height)) {
+            frame.render_widget(line, row(top, 1));
+            top += 1;
+        }
     }
     if command.is_some() && wide {
         top = top
@@ -2509,6 +2538,70 @@ mod tests {
     }
 
     #[test]
+    fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
+        use crate::decision::{Command, Decision};
+        use ievolve_core::{Check, CheckResult, Verdict};
+        let command = "node --test --test-reporter=./brief.mjs cart.test.js";
+        let error = "TypeError: Cannot read properties of null (reading 'reduce')";
+        let lines = [Entry::Checked(CheckResult {
+            check: Check { requirement: "Cart behavior".into(), command: command.into() },
+            started_ms: 0, duration_ms: 1, verdict: Verdict::Failed,
+            output: serde_json::json!({"exit":1,"output":format!("FAIL omitted | {error}\n2/3 passed\n")}).to_string(),
+        }, Default::default())];
+        let file = Decision::new(
+            Some(ievolve_runtime::ReplacementPreview {
+                path: "cart.js".into(),
+                before: Some("cart = null".into()),
+                after: "cart = []".into(),
+            }),
+            Default::default(),
+        );
+        let mut rerun = Decision::new(None, Default::default());
+        rerun.command = Some(Command {
+            check: true,
+            background: false,
+            proxy: false,
+            text: command.into(),
+        });
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            for decision in [&file, &rerun] {
+                let mut view = sample();
+                view.status = Status::Approval;
+                view.lines = &lines;
+                view.decision = Some(decision);
+                view.display.language = language;
+                let (text, backend) = screen(96, 26, view)?;
+                for item in [error, "2/3", "yes", "Enter", "F2"] {
+                    assert!(text.contains(item), "{text}");
+                }
+                assert!(backend.cursor_visible());
+                if decision.command.is_some() {
+                    assert!(text.contains(command));
+                    assert!(text.contains(language.text("attempt 2", "第 2 次")));
+                } else {
+                    assert!(text.contains("cart = null") && text.contains("cart = []"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retry_context_marks_clipping_without_splitting_wide_or_combining_text() {
+        let text = format!("第 2 次 · 2/3\n{}", "错误e\u{301}".repeat(40));
+        for limit in 1..=4 {
+            let rows = retry_rows(&text, 32, limit);
+            assert_eq!(rows.len(), limit);
+            assert!(rows.iter().all(|row| row.width() <= 32));
+            assert!(rows.last().is_some_and(|r| r.to_string().ends_with('…')));
+            for row in rows {
+                assert!(!row.to_string().trim_end_matches('…').ends_with('e'));
+            }
+        }
+        assert!(retry_rows(&text, 32, 0).is_empty());
+    }
+
+    #[test]
     fn retry_approval_is_bound_to_the_command_and_turn() {
         use crate::decision::{Command, Decision};
         use ievolve_core::{Check, CheckResult, Verdict};
@@ -2532,7 +2625,7 @@ mod tests {
                 }),
                 Default::default(),
             );
-            let reason = retry_context(&lines, &d, l).unwrap_or_default();
+            let reason = retry_context(&lines, &d, l, 90).unwrap_or_default();
             assert!(reason.contains("TypeError") && reason.contains(l.text("Repair", "修复")));
             let mut d = Decision::new(None, Default::default());
             d.command = Some(Command {
@@ -2542,7 +2635,7 @@ mod tests {
                 text: "node --test".into(),
             });
             assert!(
-                retry_context(&lines, &d, l)
+                retry_context(&lines, &d, l, 90)
                     .unwrap_or_default()
                     .contains(l.text("attempt 2", "第 2 次"))
             );
@@ -2550,12 +2643,12 @@ mod tests {
                 message: 2,
                 goal: None,
             });
-            assert!(retry_context(&lines, &d, l).is_none());
+            assert!(retry_context(&lines, &d, l, 90).is_none());
             lines.pop();
             if let Some(cmd) = d.command.as_mut() {
                 cmd.text = "node other.js".into();
             }
-            assert!(retry_context(&lines, &d, l).is_none());
+            assert!(retry_context(&lines, &d, l, 90).is_none());
         }
     }
 
