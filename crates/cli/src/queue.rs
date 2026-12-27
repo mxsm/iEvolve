@@ -66,7 +66,7 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         "on" => (
             Some(Control::Enable),
             Some(
-                "Enable local-first background work while iEvolve is open. This does not enable evidence collection or cloud access.",
+                "Enable local-first background work while iEvolve is open. Saved pack drafts retain their source evidence beyond 30 days. This does not enable evidence collection or cloud access.",
             ),
         ),
         "off" => (Some(Control::Disable), None),

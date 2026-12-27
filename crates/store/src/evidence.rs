@@ -191,8 +191,9 @@ impl Store {
         let tx = self.db.unchecked_transaction()?;
         tx.execute("DELETE FROM agent_file WHERE changed <= ?1", [cutoff])?;
         let count = tx.execute(
-            "DELETE FROM evidence WHERE collected_at <= ?1 AND NOT EXISTS
-            (SELECT 1 FROM evidence_link WHERE evidence_id=evidence.id)",
+            "DELETE FROM evidence WHERE collected_at <= ?1
+             AND NOT EXISTS (SELECT 1 FROM evidence_link WHERE evidence_id=evidence.id)
+             AND NOT EXISTS (SELECT 1 FROM pack_evidence WHERE evidence_id=evidence.id)",
             [cutoff],
         )?;
         if count > 0 {

@@ -36,6 +36,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/009.sql"),
     include_str!("database/010.sql"),
     include_str!("database/011.sql"),
+    include_str!("database/012.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -269,6 +270,95 @@ mod tests {
         }
         let broken = db.prepare("PRAGMA foreign_key_check")?.exists([])?;
         assert!(!broken);
+        Ok(())
+    }
+
+    #[test]
+    fn pack_versions_keep_their_content_parent_and_source() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let db = open(&dir.path().join("state.db"))?;
+        db.execute_batch(
+            "INSERT INTO blob VALUES(printf('%064d',1)),(printf('%064d',2));
+             INSERT INTO pack(id,title) VALUES('a','First'),('b','Second');
+             INSERT INTO pack_version(pack_id,version,title,content_sha,source)
+                VALUES('a',1,'Original',printf('%064d',1),'user');
+             INSERT INTO pack_version(pack_id,version,title,content_sha,parent_version,source,offer_id,review_id)
+                VALUES('a',2,'First',printf('%064d',2),1,'review',7,11);",
+        )?;
+        let insert = "INSERT INTO pack_version
+            (title,pack_id,version,content_sha,parent_version,source,offer_id,review_id)";
+        for values in [
+            "'a',0,printf('%064d',1),NULL,'user',NULL,NULL",
+            "'a',4294967296,printf('%064d',1),NULL,'user',NULL,NULL",
+            "'a',3,printf('%064d',3),2,'user',NULL,NULL",
+            "'a',3,printf('%064d',1),3,'user',NULL,NULL",
+            "'b',3,printf('%064d',1),2,'user',NULL,NULL",
+            "'a',3,printf('%064d',1),2,'review',NULL,11",
+            "'a',3,printf('%064d',1),2,'review',7,NULL",
+            "'a',3,printf('%064d',1),2,'user',7,11",
+            "'a',3,printf('%064d',1),2,'other',NULL,NULL",
+        ] {
+            let sql = format!("{insert} VALUES('Title',{values})");
+            assert!(db.prepare(&sql)?.execute([]).is_err(), "{values}");
+        }
+        for change in [
+            "version=3",
+            "title='Changed'",
+            "content_sha=printf('%064d',1)",
+            "parent_version=NULL",
+            "source='user',offer_id=NULL,review_id=NULL",
+            "review_id=12",
+            "offer_id=8",
+            "created_at=2",
+            "state='approved'",
+            "effect_claim='proven'",
+        ] {
+            let sql = format!("UPDATE pack_version SET {change} WHERE version=2");
+            assert!(db.prepare(&sql)?.execute([]).is_err(), "{change}");
+        }
+        assert!(
+            db.execute(
+                "INSERT OR REPLACE INTO pack_version(pack_id,version,title,content_sha,source)
+                 VALUES('a',2,'Changed',printf('%064d',1),'user')",
+                [],
+            )
+            .is_err()
+        );
+        db.execute(
+            "UPDATE pack_version SET state='practiced' WHERE version=2",
+            [],
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn active_version_and_approval_refer_to_the_exact_pack_version() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let mut db = open(&dir.path().join("state.db"))?;
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "INSERT INTO blob VALUES(printf('%064d',1)),(printf('%064d',2));
+             INSERT INTO pack(id,title,active_version) VALUES('a','First',4294967295),('b','Second',NULL);
+             INSERT INTO pack_version(pack_id,version,title,content_sha,source)
+                VALUES('a',4294967295,'First',printf('%064d',1),'user');",
+        )?;
+        tx.commit()?;
+        assert!(
+            db.execute("UPDATE pack SET active_version=4294967295 WHERE id='b'", [])
+                .is_err()
+        );
+        let decide =
+            "INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by)
+            VALUES(?1,'a',4294967295,printf('%064d',?2),'project',?3,?4)";
+        for decision in ["approve", "reject", "rollback"] {
+            assert!(db.execute(decide, ("rule", 1, decision, "rule")).is_err());
+        }
+        assert!(db.execute(decide, ("user", 2, "approve", "user")).is_err());
+        db.execute(decide, ("user", 1, "approve", "user"))?;
+        db.execute(decide, ("rule", 1, "suspend", "rule"))?;
+        db.execute("DELETE FROM pack WHERE id='a'", [])?;
+        assert!(!db.prepare("SELECT 1 FROM approval")?.exists([])?);
+        assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
         Ok(())
     }
 

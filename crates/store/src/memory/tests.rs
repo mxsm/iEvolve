@@ -21,7 +21,28 @@ fn key() -> SecretString {
 }
 
 /// Undo the schema changes after version 6.
-const DOWN: &str = "ALTER TABLE memory DROP COLUMN kind; ALTER TABLE memory DROP COLUMN exceptions; ALTER TABLE memory DROP COLUMN proof; ALTER TABLE memory DROP COLUMN until; ALTER TABLE memory DROP COLUMN due; ALTER TABLE memory DROP COLUMN place; ALTER TABLE memory DROP COLUMN reminded; ALTER TABLE memory DROP COLUMN confirmed_at; ALTER TABLE memory DROP COLUMN checked; ALTER TABLE memory DROP COLUMN doubt; DROP TRIGGER evidence_guard; DROP TABLE agent_file; ALTER TABLE evidence_consent DROP COLUMN edits; ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
+const DOWN: &str = "
+DROP TABLE pack_evidence;
+DROP TABLE approval;
+DROP TABLE pack_version;
+DROP TABLE pack;
+ALTER TABLE memory DROP COLUMN kind;
+ALTER TABLE memory DROP COLUMN exceptions;
+ALTER TABLE memory DROP COLUMN proof;
+ALTER TABLE memory DROP COLUMN until;
+ALTER TABLE memory DROP COLUMN due;
+ALTER TABLE memory DROP COLUMN place;
+ALTER TABLE memory DROP COLUMN reminded;
+ALTER TABLE memory DROP COLUMN confirmed_at;
+ALTER TABLE memory DROP COLUMN checked;
+ALTER TABLE memory DROP COLUMN doubt;
+DROP TRIGGER evidence_guard;
+DROP TABLE agent_file;
+ALTER TABLE evidence_consent DROP COLUMN edits;
+ALTER TABLE session DROP COLUMN erased;
+ALTER TABLE memory_use DROP COLUMN cited;
+DROP INDEX memory_next;
+ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }

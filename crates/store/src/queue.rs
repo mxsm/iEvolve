@@ -8,6 +8,7 @@ pub struct Settings {
     pub enabled: bool,
     pub paused: bool,
     pub cloud: bool,
+    pub pack_retention: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -128,19 +129,34 @@ impl Store {
                 retry_at INTEGER
             ) STRICT;",
         )?;
+        // Queue tables are optional. Older grants did not cover keeping a
+        // draft's sources beyond the evidence expiry date.
+        if !self
+            .db
+            .prepare(
+                "SELECT 1 FROM pragma_table_info('queue_settings') WHERE name='pack_retention'",
+            )?
+            .exists([])?
+        {
+            self.db.execute_batch(
+                "ALTER TABLE queue_settings ADD COLUMN pack_retention INTEGER NOT NULL
+                 DEFAULT 0 CHECK(pack_retention IN (0,1) AND pack_retention <= enabled);",
+            )?;
+        }
         Ok(())
     }
 
     pub fn queue_settings(&self) -> Result<Settings, StoreError> {
         self.init_queue()?;
         Ok(self.db.query_row(
-            "SELECT enabled,paused,cloud FROM queue_settings WHERE singleton = 1",
+            "SELECT enabled,paused,cloud,pack_retention FROM queue_settings WHERE singleton = 1",
             [],
             |row| {
                 Ok(Settings {
                     enabled: row.get(0)?,
                     paused: row.get(1)?,
                     cloud: row.get(2)?,
+                    pack_retention: row.get(3)?,
                 })
             },
         )?)
@@ -149,8 +165,10 @@ impl Store {
     pub fn queue_control(&self, control: Control) -> Result<(), StoreError> {
         self.init_queue()?;
         let sql = match control {
-            Control::Enable => "UPDATE queue_settings SET enabled=1",
-            Control::Disable => "UPDATE queue_settings SET enabled=0,paused=0,cloud=0",
+            Control::Enable => "UPDATE queue_settings SET enabled=1,pack_retention=1",
+            Control::Disable => {
+                "UPDATE queue_settings SET enabled=0,paused=0,cloud=0,pack_retention=0"
+            }
             Control::Pause => "UPDATE queue_settings SET paused=enabled",
             Control::Resume => "UPDATE queue_settings SET paused=0",
             Control::AllowCloud => "UPDATE queue_settings SET cloud=1 WHERE enabled=1",
@@ -308,6 +326,25 @@ mod tests {
     type Test = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
+    fn earlier_queue_consent_does_not_extend_evidence_retention() -> Test {
+        let dir = tempdir()?;
+        let store = Store::open_in(dir.path(), &Vault::default())?;
+        store.db.execute_batch(
+            "CREATE TABLE queue_settings(singleton INTEGER PRIMARY KEY, enabled INTEGER,
+                paused INTEGER, cloud INTEGER) STRICT;
+             INSERT INTO queue_settings VALUES(1,1,0,0);",
+        )?;
+        assert!(store.queue_settings()?.enabled);
+        assert!(!store.queue_settings()?.pack_retention);
+        store.queue_control(Control::Pause)?;
+        store.queue_control(Control::Resume)?;
+        assert!(!store.queue_settings()?.pack_retention);
+        store.queue_control(Control::Enable)?;
+        assert!(store.queue_settings()?.pack_retention);
+        Ok(())
+    }
+
+    #[test]
     fn queue_consent_and_in_flight_checkpoints_are_project_local() -> Test {
         let root = tempdir()?;
         let other = tempdir()?;
@@ -338,7 +375,8 @@ mod tests {
             Settings {
                 enabled: true,
                 paused: true,
-                cloud: true
+                cloud: true,
+                pack_retention: true,
             }
         );
         let separate = Store::open_in(other.path(), &vault)?;
@@ -350,6 +388,7 @@ mod tests {
             store.queue_settings()?,
             Settings {
                 enabled: true,
+                pack_retention: true,
                 ..Default::default()
             }
         );

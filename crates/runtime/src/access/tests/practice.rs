@@ -169,6 +169,29 @@ async fn wrong_answers_revise_the_wording_a_limited_number_of_times() -> Result 
     ] {
         assert!(!sent.contains(forbidden));
     }
+    // A new review starts with the first wording again, but keeps the pack's
+    // version history after the old offer has exhausted its three attempts.
+    stage(&access, &project, "cart.js still lacks coverage.", true)?;
+    assert!(access.pack_history(&project)?[0].attempts.is_empty());
+    let store = access.project_store(&project)?;
+    let versions = store.pack_versions()?;
+    assert_eq!(versions.len(), 4);
+    let latest = &versions[0];
+    assert_eq!((latest.version, latest.parent_version), (4, Some(3)));
+    assert_ne!(latest.review_id, versions[1].review_id);
+    let offer = crate::pack::offers::checked(&store)?.pop().ok_or("offer")?;
+    assert!(offer.proposal.source.policy.contains("version = 4\n"));
+    assert!(
+        offer
+            .proposal
+            .source
+            .policy
+            .contains("For cart.js, cite the regression test")
+    );
+    assert_eq!(
+        store.pack_content(&latest.id, 4)?,
+        serde_json::to_vec(&offer.proposal.source)?
+    );
     Ok(())
 }
 
@@ -203,10 +226,33 @@ async fn the_wording_that_passed_is_the_one_proposed() -> Result {
     let last = String::from_utf8_lossy(&sent.last().ok_or("last")?.body).into_owned();
     let rule = "Before finishing a change to cart.js, name one test";
     assert!(policy.contains(rule) && last.contains(rule));
+    let versions = access.project_store(&project)?.pack_versions()?;
+    let [second, first] = versions.as_slice() else {
+        return Err("expected two versions".into());
+    };
+    assert_eq!(second.parent_version, Some(first.version));
+    assert_ne!(first.content_sha, second.content_sha);
+    assert_eq!(second.state, "practiced");
+    assert_ne!(first.state, "practiced");
+    assert_eq!(
+        access
+            .project_store(&project)?
+            .pack_content(&second.id, 2)?,
+        serde_json::to_vec(&offer.proposal.source)?
+    );
     // Another project has neither the proposal nor its attempts.
     let other = tmp.path().join("elsewhere");
     fs::create_dir(&other)?;
     assert!(access.pack_history(&other)?.is_empty());
+    assert!(access.project_store(&other)?.pack_versions()?.is_empty());
+    let blob = access
+        .consent
+        .state_root(&project, false)?
+        .join("blobs")
+        .join(&second.content_sha);
+    fs::remove_file(&blob)?;
+    assert!(access.proposals(&project).is_err());
+    assert!(!blob.try_exists()?);
     Ok(())
 }
 

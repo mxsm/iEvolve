@@ -30,7 +30,7 @@ At the start of each run, iEvolve compares the files that the agent changed in t
 
 Projects that allowed evidence before it covered edits are asked once whether to include them. Until then, only the other kinds are saved.
 
-The store masks the configured provider key and recognized token patterns before indexing or saving. Detection can miss other secrets. Original excerpts up to 4,000 characters and search terms are readable in private project storage outside the repository. Longer originals use encrypted files. The next store opening removes evidence at least 30 days old unless a memory still depends on it.
+The store masks the configured provider key and recognized token patterns before indexing or saving. Detection can miss other secrets. Original excerpts up to 4,000 characters and search terms are readable in private project storage outside the repository. Longer originals use encrypted files. The next store opening removes evidence at least 30 days old unless a memory or a saved pack version still depends on it. Explicit deletion still removes that evidence.
 
 ## Manage project memory
 
@@ -298,7 +298,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | Command | Effect |
 | --- | --- |
 | `ievolve queue status` | Show settings, pending jobs and checkpoints, [failed jobs](#when-a-background-job-fails), foreground activity and today's background allowance and usage in millionths of a dollar. |
-| `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
+| `ievolve queue on` | Enable background work and allow pack drafts to retain their source evidence after interactive confirmation. Evidence collection has its own controls. |
 | `ievolve queue consolidate` | Run one round now, even with fewer than five new sessions. It can take several requests. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
@@ -344,7 +344,11 @@ History replay reads up to 20 commits from HEAD along the first parent, newest f
 
 The `reason` field explains why a proposal stopped. It needs at least one match that looks substantive. Missing history, reserved paths, no matches and exclusively suspicious matches all stop here. Results are recomputed locally, so they can change as the branch moves. This runs no hooks and sends no commits or code to a model.
 
-After history replay, the idle worker can try one proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
+If you enabled the queue before it covered pack retention, `ievolve queue status` shows `settings.pack_retention` as false. Your existing proposals stay readable. Run `ievolve queue on` again to consent to saving drafts and continuing practice. Resuming a paused queue alone cannot grant this permission.
+
+When evidence collection is on and the queue is running with retention enabled, successful history replay saves the skill, policy, named checks and examples together as an encrypted draft in this project. Each version has a content hash, its source review and a link to the previous version when one exists. Reading the bundle verifies the hash. Missing or damaged content blocks practice. The evidence assigned to the review stays available beyond 30 days, including when you reopen the project with learning disabled. Explicit deletion withdraws the affected review and proposal.
+
+The idle worker can try one proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
 
 Practice asks a model to follow the requirement in the pack for two recorded runs. One run has a result that meets it. The other has none, and the right answer is to cite nothing. Only the pack says which result counts, so an unclear requirement fails. The model needs both answers right.
 
@@ -354,7 +358,7 @@ Read `practice` in `ievolve queue history` for the latest result and `attempts` 
 
 | Result | Meaning | Next attempt |
 | --- | --- | --- |
-| `passed` | Both answers were right. | None. The proposal appears in the list. |
+| `passed` | Both answers were right. | None. The saved version becomes `practiced` and appears in the proposal list. Its benefit remains unproven. |
 | `evidence_mismatch` | An answer was wrong. | In the next idle round, with a clearer wording and a higher pack version. |
 | `interrupted` | A request was sent and gave no usable response. | After an hour, with the same wording. |
 | `unavailable` | The examples could not be prepared safely. | After an hour, with the same wording. |

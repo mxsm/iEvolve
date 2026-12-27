@@ -23,6 +23,8 @@ mod handoff;
 pub mod journal;
 pub mod memory;
 #[cfg(feature = "learning")]
+pub mod packs;
+#[cfg(feature = "learning")]
 pub mod practice;
 #[cfg(feature = "learning")]
 pub mod proposals;
@@ -53,6 +55,9 @@ pub enum StoreError {
     #[cfg(feature = "learning")]
     #[error("invalid queue operation")]
     InvalidQueue,
+    #[cfg(feature = "learning")]
+    #[error("invalid pack or conflicting version")]
+    InvalidPack,
 }
 
 /// An owned journal with an exclusive session lock, independent of the catalog.

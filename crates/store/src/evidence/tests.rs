@@ -170,3 +170,56 @@ fn expiry_removes_search_text_and_files_only_after_last_dependency() -> Test {
     assert_eq!(fs::read_dir(root.path().join("evidence"))?.count(), 0);
     Ok(())
 }
+
+#[test]
+fn a_saved_pack_blocks_expiry_but_allows_explicit_evidence_deletion() -> Test {
+    let root = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(root.path(), &vault)?;
+    let session = store.create_session()?;
+    store.set_collection(true)?;
+    let key = SecretString::from("");
+    let body = "Keep old readers working. ".repeat(180);
+    let id = store
+        .collect(&session, 1, Kind::Correction, &body, &key)?
+        .ok_or("missing correction")?;
+    store.collect(&session, 2, Kind::Goal, "unrelated", &key)?;
+    // A build without learning must still honor an earlier build's links.
+    let hash = store.put_blob(b"pack")?;
+    store
+        .db
+        .execute("INSERT INTO pack(id,title) VALUES('test','Test')", [])?;
+    store.db.execute(
+        "INSERT INTO pack_version(pack_id,version,title,content_sha,source,offer_id,review_id)
+         VALUES('test',1,'Test',?1,'review',3,4)",
+        [&hash],
+    )?;
+    store
+        .db
+        .execute("INSERT INTO pack_evidence VALUES('test',1,?1)", [id])?;
+    drop(store);
+
+    let store = Store::open_in(root.path(), &vault)?;
+    assert_eq!(store.expire_before(i64::MAX)?, 1);
+    assert_eq!(store.evidence(Some("readers"))?[0].text, body);
+    let draft = crate::memory::Draft {
+        topic: "Protocol".into(),
+        scope: "project".into(),
+        text: "Keep old readers working.".into(),
+        cues: vec![],
+    };
+    let memory = store.from_evidence(id, draft, &key)?;
+    let plan = store.deletion(memory)?;
+    assert_eq!(plan.evidence, [id]);
+    store.forget(&plan, false)?;
+    assert!(store.evidence(None)?.is_empty());
+    assert_eq!(fs::read_dir(root.path().join("evidence"))?.count(), 0);
+    assert!(
+        !store
+            .db
+            .prepare("SELECT 1 FROM pack_evidence")?
+            .exists([])?
+    );
+    assert!(store.db.prepare("SELECT 1 FROM pack_version")?.exists([])?);
+    Ok(())
+}

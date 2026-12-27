@@ -8,13 +8,13 @@
 
 **iEvolve** 是一个本地优先的 AI 智能体，拥有长期记忆、自我反思和持续学习能力，在每一次交互中不断进化。
 
-iEvolve 自己就是一个完整的 Agent Harness，和 Claude Code、Codex 是同一类工具。它自带执行内核，单独安装就能读代码、做计划、改代码和跑测试。你也可以把任务交给 DSH（DeepSeek Harness）或 Codex，由 iEvolve 验收，再由你决定是否接受改动。本阶段计划接入 Pi，Claude Code 暂缓。
+iEvolve 自己就是一个完整的 Agent Harness，和 Claude Code、Codex 是同一类工具。它自带执行内核，单独安装就能读代码、做计划、改代码和跑测试。你也可以把任务交给 DSH（DeepSeek Harness）、Codex 或 Pi，由 iEvolve 验收，再由你决定是否接受改动。Claude Code 暂缓。
 
 iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人 Sonny。
 
 **今天你提醒过它的事，明天它能主动做好吗？**
 
-> **项目阶段** · 执行内核和终端客户端已可从源码构建。桌面应用使用示例数据。下文介绍的是整体设计目标和预期使用场景。
+> **项目阶段** · 执行内核和终端客户端已可从源码构建。启用学习后，能力包草稿会分版本保存，并保留来源证据。练习通过后仍未启用，收益也未证实。桌面应用使用示例数据。下文介绍的是整体设计目标和预期使用场景。
 
 [安装执行内核，运行第一个任务](./docs/getting-started.md) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md)
 

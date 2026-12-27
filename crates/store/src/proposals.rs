@@ -1,4 +1,4 @@
-//! A proposal is a reference to a review. No pack is stored or activated.
+//! Offers link reviews to the versions saved after successful history replay.
 use crate::{Store, StoreError};
 use secrecy::SecretString;
 use serde::Serialize;
@@ -62,6 +62,14 @@ impl Store {
         }
         self.init_practice()?;
         let tx = self.db.unchecked_transaction()?;
+        // An exhausted offer may have been replaced. Its saved versions keep
+        // the review alive, but the review must never start a second offer.
+        if tx
+            .prepare("SELECT 1 FROM pack_version WHERE review_id=?1")?
+            .exists([review_id])?
+        {
+            return Ok(false);
+        }
         tx.execute(
             "DELETE FROM pack_offer WHERE digest=?2 AND review<?1
                 AND EXISTS(SELECT 1 FROM retrospective_review WHERE id=?1 AND guess=0
@@ -134,6 +142,11 @@ impl Store {
         tx.execute(
             "INSERT INTO pack_rejection(digest,reason) VALUES(?1,?2)",
             (key, sealed),
+        )?;
+        tx.execute(
+            "UPDATE pack_version SET state='rejected'
+             WHERE offer_id=?1 AND state IN ('draft','practiced')",
+            [id],
         )?;
         tx.commit()?;
         Ok(())

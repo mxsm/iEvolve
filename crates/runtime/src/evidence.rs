@@ -10,7 +10,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub const EVIDENCE_NOTICE: &str = "Save redacted goals, corrections, pasted content, refusals, checks and later edits to files that the agent changed locally for this project? Excerpts and search terms are readable in private storage. Key detection is incomplete. Retention is 30 days or while memory needs them. Use 'ievolve evidence off' to stop. Only yes opts in.";
+pub const EVIDENCE_NOTICE: &str = "Save redacted goals, corrections, pasted content, refusals, checks and later edits to files that the agent changed locally for this project? Excerpts and search terms are readable in private storage. Key detection is incomplete. Retention is 30 days or while memory or a saved pack version needs them. Use 'ievolve evidence off' to stop. Only yes opts in.";
 
 const EDITS_NOTICE: &str = "This project saves evidence. It can now also save later edits to files that the agent changed, with recognized keys removed. The same storage and retention apply. Include these edits? Only yes includes them.";
 

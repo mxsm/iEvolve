@@ -18,6 +18,9 @@ impl Pack {
     pub fn id(&self) -> &str {
         &self.policy.id
     }
+    pub fn title(&self) -> &str {
+        &self.policy.title
+    }
     pub fn version(&self) -> u32 {
         self.policy.version
     }

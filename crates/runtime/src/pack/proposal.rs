@@ -21,7 +21,9 @@ pub(crate) struct Proposal {
     pub path: String,
     pub source: Source,
     #[serde(skip)]
-    revision: usize,
+    revision: u32,
+    #[serde(skip)]
+    version: u32,
 }
 
 const INVALID: &str = "A proposal needs one unambiguous source path in verified evidence";
@@ -119,9 +121,9 @@ fn key(path: &str) -> String {
 
 /// Each wording is clearer than the one before. Practice moves to the next
 /// one after a wrong answer.
-pub(crate) const REVISIONS: usize = 3;
+pub(crate) const REVISIONS: u32 = 3;
 
-fn wording(review: i64, path: &str, revision: usize) -> String {
+fn wording(review: i64, path: &str, revision: u32) -> String {
     match revision {
         1 => format!(
             "For {path}, cite the regression test covering the behavior missed in review #{review}. Name the test and show its failure before the fix and its passing result afterward."
@@ -135,8 +137,12 @@ fn wording(review: i64, path: &str, revision: usize) -> String {
     }
 }
 
-fn source(review: i64, path: &str, key: &str, revision: usize) -> Source {
-    let id = format!("regression-{}", &key[..32]);
+pub(crate) fn pack_id(key: &str) -> String {
+    format!("regression-{key:.32}")
+}
+
+fn source(review: i64, path: &str, key: &str, revision: u32, version: u32) -> Source {
+    let id = pack_id(key);
     let prompt = wording(review, path, revision);
     Source {
         skill: format!(
@@ -145,7 +151,7 @@ fn source(review: i64, path: &str, key: &str, revision: usize) -> Source {
         policy: format!(
             r#"schema = 1
 id = "{id}"
-version = {revision}
+version = {version}
 title = "Require regression test evidence"
 
 [match]
@@ -169,6 +175,16 @@ prompt = "{prompt}"
 /// The caller resolves the review from the current project's verified store.
 /// Only the numeric reference and literal path cross into the fixed template.
 pub(crate) fn build(review: &Review) -> Result<Proposal, String> {
+    for_version(review, 1, 1, None)
+}
+
+/// Wording revisions restart for a new review. Pack versions never restart.
+pub(crate) fn for_version(
+    review: &Review,
+    revision: u32,
+    version: u32,
+    saved: Option<Source>,
+) -> Result<Proposal, String> {
     if review.id <= 0
         || review.guess
         || !safe(&review.cause)
@@ -191,30 +207,30 @@ pub(crate) fn build(review: &Review) -> Result<Proposal, String> {
     let proposal = Proposal {
         review: review.id,
         path: path.into(),
-        source: source(review.id, path, &key, 1),
+        source: saved.unwrap_or_else(|| source(review.id, path, &key, revision, version)),
         key,
-        revision: 1,
+        revision,
+        version,
     };
     proposal.validate()?;
     Ok(proposal)
 }
 
 impl Proposal {
-    /// Replace only the wording of the requirement.
-    pub(crate) fn revise(mut self, revision: usize) -> Result<Self, String> {
-        self.revision = revision;
-        self.source = source(self.review, &self.path, &self.key, revision);
-        self.validate()?;
-        Ok(self)
-    }
-
     pub(crate) fn validate(&self) -> Result<Pack, String> {
         use ievolve_policy::pack::{Budget, trigger::*};
         if self.review <= 0
             || !literal(&self.path)
             || key(&self.path) != self.key
             || !(1..=REVISIONS).contains(&self.revision)
-            || self.source != source(self.review, &self.path, &self.key, self.revision)
+            || self.source
+                != source(
+                    self.review,
+                    &self.path,
+                    &self.key,
+                    self.revision,
+                    self.version,
+                )
         {
             return Err("Proposal differs from its fixed template".into());
         }
@@ -345,10 +361,11 @@ mod tests {
 
     #[test]
     fn revisions_change_only_the_version_and_the_wording() -> Result<(), String> {
-        let first = build(&review("src/main.rs"))?;
+        let review = review("src/main.rs");
+        let first = build(&review)?;
         let mut seen = std::collections::BTreeSet::new();
         for number in 1..=REVISIONS {
-            let next = first.clone().revise(number)?;
+            let next = for_version(&review, number, number, None)?;
             next.validate()?;
             assert_eq!((next.key.as_str(), next.review), (first.key.as_str(), 7));
             assert_eq!(next.source.cases, first.source.cases);
@@ -360,9 +377,9 @@ mod tests {
             assert!(next.source.policy.contains("src/main.rs"));
             seen.insert(next.source.policy);
         }
-        assert_eq!(seen.len(), REVISIONS);
-        assert!(first.clone().revise(0).is_err());
-        assert!(first.revise(REVISIONS + 1).is_err());
+        assert_eq!(seen.len(), REVISIONS as usize);
+        assert!(for_version(&review, 0, 1, None).is_err());
+        assert!(for_version(&review, REVISIONS + 1, 1, None).is_err());
         Ok(())
     }
 

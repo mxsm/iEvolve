@@ -14,7 +14,7 @@ pub(crate) struct Trial {
 }
 
 pub(crate) fn schedule(store: &Store, project: &Path) -> Result<Option<Job>, StoreError> {
-    if !store.collecting()? {
+    if !offers::enabled(store)? {
         return Ok(None);
     }
     if let Some(job) = store.next_job()? {
@@ -22,8 +22,8 @@ pub(crate) fn schedule(store: &Store, project: &Path) -> Result<Option<Job>, Sto
     }
     offers::prepare(store)?;
     for offer in offers::checked(store)? {
-        if store.practice_verdict(offer.id)? == Some(Verdict::Passed)
-            || history::replay(project, &offer)?.reason.is_some()
+        if (offer.saved && store.practice_verdict(offer.id)? == Some(Verdict::Passed))
+            || history::replay(store, project, &offer)?.reason.is_some()
         {
             continue;
         }
@@ -43,7 +43,7 @@ impl Trial {
             .into_iter()
             .find(|o| o.id == ticket.offer())
             .ok_or(StoreError::InvalidQueue)?;
-        let exercise = if history::replay(project, &offer)?.reason.is_none() {
+        let exercise = if history::replay(store, project, &offer)?.reason.is_none() {
             Exercise::new(project, &offer.proposal).ok()
         } else {
             None
@@ -74,10 +74,9 @@ impl Trial {
         expected: &(Ticket, String),
     ) -> Result<bool, StoreError> {
         Ok(store.practice_ticket(job)?.as_ref() == Some(&expected.0)
-            && store
-                .pack_proposals()?
+            && offers::checked(store)?
                 .iter()
-                .any(|o| o.id == expected.0.offer() && o.key == expected.1)
+                .any(|o| o.saved && o.id == expected.0.offer() && o.proposal.key == expected.1)
             && store.begin_practice(&expected.0)?)
     }
 

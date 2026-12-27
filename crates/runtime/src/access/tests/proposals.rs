@@ -74,6 +74,7 @@ async fn supported_review_offers_only_one_static_pack_and_rejection_survives_res
         return Err("expected one validated pack".into());
     };
     let pack = only.proposal.validate()?;
+    assert_eq!(serde_json::to_value(only)?["effect_claim"], "unproven");
     assert_eq!(pack.check_count(), 0);
     assert_eq!(pack.cases().len(), 2);
     assert!(pack.cases().iter().any(|c| !c.applies));
@@ -102,6 +103,10 @@ async fn supported_review_offers_only_one_static_pack_and_rejection_survives_res
     assert_eq!(rejected.len(), 1);
     assert_eq!(rejected[0].reason, "Already tested in a separate suite.");
     assert_eq!(rejected[0].key, only.proposal.key);
+    assert_eq!(
+        reopened.project_store(&project)?.pack_versions()?[0].state,
+        "rejected"
+    );
     assert_eq!(vault.reads.load(Ordering::SeqCst), 0);
     assert!(
         server
@@ -193,6 +198,109 @@ async fn history_distinguishes_misses_and_suspect_hits_without_a_model() -> Resu
             .await
             .ok_or("requests")?
             .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_successful_history_saves_a_draft_and_damage_blocks_practice() -> Result {
+    use crate::pack::{offers, practice};
+    use sha2::{Digest, Sha256};
+
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let project = super::background_model::cart(tmp.path())?;
+    let vault = Arc::new(FakeStore::default());
+    let access = temporary(tmp.path(), &server, vault.clone());
+    stage(&access, &project, "cart.js missed a regression.", true)?;
+    let offer = offers::checked(&access.project_store(&project)?)?
+        .pop()
+        .ok_or("offer")?;
+    let bytes = serde_json::to_vec(&offer.proposal.source)?;
+    let hash = hex::encode(Sha256::digest(&bytes));
+    let blob = access
+        .consent
+        .state_root(&project, false)?
+        .join("blobs")
+        .join(&hash);
+    commit(&project, "cart.js", "// placeholder\n")?;
+    assert!(access.pack_history(&project)?[0].reason.is_some());
+    assert!(!blob.try_exists()?);
+    commit(&project, "cart.js", "return 1;\n")?;
+    access
+        .project_store(&project)?
+        .queue_control(Control::Disable)?;
+    assert!(access.pack_history(&project)?[0].reason.is_none());
+    assert!(!blob.try_exists()?);
+    access
+        .project_store(&project)?
+        .queue_control(Control::Enable)?;
+    let history = access.pack_history(&project)?;
+    assert_eq!(
+        serde_json::to_value(&history[0])?["effect_claim"],
+        "unproven"
+    );
+    assert!(blob.try_exists()?);
+    let reopened = temporary(tmp.path(), &server, vault);
+    let store = reopened.project_store(&project)?;
+    let versions = store.pack_versions()?;
+    let [draft] = versions.as_slice() else {
+        return Err("expected one saved draft".into());
+    };
+    assert_eq!(draft.offer_id, Some(offer.id));
+    assert_eq!(draft.review_id, Some(offer.proposal.review));
+    assert_eq!(draft.content_sha, hash);
+    assert_eq!(draft.state, "draft");
+    assert_eq!(store.pack_content(&draft.id, 1)?, bytes);
+    let job = practice::schedule(&store, &project)?.ok_or("practice")?;
+    assert_eq!(store.pack_versions()?, versions);
+    fs::write(&blob, b"damaged")?;
+    assert!(practice::Trial::load(&store, &project, &job).is_err());
+    drop(store);
+    assert!(reopened.pack_history(&project).is_err());
+    assert_eq!(fs::read(&blob)?, b"damaged");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_older_practiced_offer_recovers_its_passing_wording_once() -> Result {
+    use ievolve_store::practice::Verdict;
+
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let project = super::background_model::cart(tmp.path())?;
+    let access = temporary(tmp.path(), &server, Arc::new(FakeStore::default()));
+    stage(&access, &project, "cart.js missed a regression.", true)?;
+    // Earlier releases recorded attempts, but had no version or bundle.
+    {
+        let store = access.project_store(&project)?;
+        let id = store.pack_proposals()?[0].id;
+        for verdict in [Verdict::EvidenceMismatch, Verdict::Passed] {
+            let job = store.schedule_practice(id)?.ok_or("practice")?;
+            let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
+            assert!(store.begin_practice(&ticket)?);
+            assert!(store.finish_practice(&ticket, verdict)?);
+        }
+    }
+    assert!(access.proposals(&project)?.is_empty());
+    assert!(access.project_store(&project)?.pack_versions()?.is_empty());
+    commit(&project, "cart.js", "return 1;\n")?;
+    let restored = access.proposals(&project)?.pop().ok_or("offer")?;
+    assert!(restored.proposal.source.policy.contains("version = 2\n"));
+    assert_eq!(
+        access.pack_history(&project)?[0].practice,
+        Some(Verdict::Passed)
+    );
+    let store = access.project_store(&project)?;
+    let versions = store.pack_versions()?;
+    let [saved] = versions.as_slice() else {
+        return Err("expected one recovered version".into());
+    };
+    assert_eq!(saved.state, "practiced");
+    assert_eq!(saved.version, 2);
+    assert_eq!(
+        store.pack_content(&saved.id, 2)?,
+        serde_json::to_vec(&restored.proposal.source)?
     );
     Ok(())
 }

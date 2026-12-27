@@ -77,7 +77,9 @@ With `learning`, use `CloudAccess::retrospect(project, None)` to request one rev
 
 ## Capability pack inspection
 
-Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Each proposal is reconstructed from a verified review, validated against the fixed one-action template and checked against its stored digest. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval or installation operation is exposed.
+Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.
+
+Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Successful history replay saves an immutable draft and retains the evidence assigned to its source review. Each read of the saved bundle authenticates the content and verifies its hash. A practice pass marks that version practiced. Display the `effect_claim` in both proposal and history responses. Practice cannot establish benefit or enable a pack. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval operation is exposed.
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.
 

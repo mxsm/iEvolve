@@ -1,5 +1,5 @@
 use crate::CloudAccess;
-use ievolve_store::StoreError;
+use ievolve_store::{Store, StoreError, packs::Draft};
 use std::path::Path;
 
 #[derive(serde::Serialize)]
@@ -16,21 +16,22 @@ pub struct History {
     pub attempts: Vec<ievolve_store::practice::Verdict>,
     pub id: i64,
     pub review: i64,
+    pub effect_claim: String,
     pub changes: Vec<Hit>,
     pub reason: Option<&'static str>,
 }
 
 use super::offers::{self, Offer};
 use ievolve_policy::pack::{Budget, trigger::*};
-use ievolve_store::Store;
 
-pub(crate) fn replay(project: &Path, offer: &Offer) -> Result<History, StoreError> {
+pub(crate) fn replay(store: &Store, project: &Path, offer: &Offer) -> Result<History, StoreError> {
     let proposal = &offer.proposal;
     let mut report = History {
         practice: None,
         attempts: vec![],
         id: offer.id,
         review: proposal.review,
+        effect_claim: offer.effect_claim.clone(),
         changes: vec![],
         reason: Some("history_unavailable"),
     };
@@ -78,6 +79,16 @@ pub(crate) fn replay(project: &Path, offer: &Offer) -> Result<History, StoreErro
     } else {
         None
     };
+    if report.reason.is_none() && !offer.saved && offers::enabled(store)? {
+        let bytes = serde_json::to_vec(&proposal.source).map_err(|_| StoreError::Corrupt)?;
+        store.save_pack(Draft {
+            id: pack.id(),
+            title: pack.title(),
+            version: pack.version(),
+            bytes: &bytes,
+            offer_id: Some(offer.id),
+        })?;
+    }
     Ok(report)
 }
 
@@ -85,7 +96,7 @@ pub(crate) fn eligible(store: &Store, project: &Path) -> Result<Vec<Offer>, Stor
     let mut passed = Vec::new();
     for offer in offers::checked(store)? {
         if store.practice_verdict(offer.id)? == Some(ievolve_store::practice::Verdict::Passed)
-            && replay(project, &offer)?.reason.is_none()
+            && replay(store, project, &offer)?.reason.is_none()
         {
             passed.push(offer);
         }
@@ -102,7 +113,7 @@ impl CloudAccess {
         offers::checked(&store)?
             .iter()
             .map(|offer| {
-                let mut report = replay(project, offer)?;
+                let mut report = replay(&store, project, offer)?;
                 report.attempts = store.practice_attempts(offer.id)?;
                 report.practice = report.attempts.last().copied();
                 Ok(report)

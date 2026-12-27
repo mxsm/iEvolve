@@ -260,6 +260,15 @@ impl Store {
         {
             return Ok(false);
         }
+        if verdict == Verdict::Passed {
+            tx.execute(
+                "UPDATE pack_version SET state='practiced'
+                 WHERE offer_id=?1 AND state='draft' AND version=(
+                    SELECT max(version) FROM pack_version WHERE offer_id=?1
+                 )",
+                [id],
+            )?;
+        }
         tx.commit()?;
         Ok(true)
     }
@@ -300,6 +309,63 @@ mod tests {
         assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
         assert!(store.offer_pack(job.id, &digest(b"check/code.rs"))?);
         Ok((store.pack_proposals()?.pop().ok_or("offer")?.id, id))
+    }
+
+    #[test]
+    fn practice_and_rejection_follow_the_saved_wording() -> Test {
+        use crate::packs::Draft;
+        let root = tempdir()?;
+        let store = Store::open_in(root.path(), &Vault::default())?;
+        let (id, source) = offer(&store)?;
+        let draft = Draft {
+            id: "regression",
+            title: "Regression",
+            version: 1,
+            bytes: b"first wording",
+            offer_id: Some(id),
+        };
+        let v1 = store.save_pack(draft)?;
+        assert_eq!(v1.state, "draft");
+        assert_eq!(v1.review_id, Some(store.pack_proposals()?[0].review));
+        assert!(
+            store
+                .db
+                .prepare(
+                    "SELECT 1 FROM pack_evidence WHERE pack_id=?1 AND version=1 AND evidence_id=?2"
+                )?
+                .exists((draft.id, source))?
+        );
+        let v2 = Draft {
+            version: 2,
+            bytes: b"second wording",
+            ..draft
+        };
+        assert!(store.save_pack(v2).is_err());
+        for (version, result) in [(1, Verdict::EvidenceMismatch), (2, Verdict::Passed)] {
+            let job = store.schedule_practice(id)?.ok_or("job")?;
+            let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
+            assert!(store.begin_practice(&ticket)?);
+            assert!(
+                store
+                    .save_pack(Draft {
+                        version: version + 1,
+                        ..v2
+                    })
+                    .is_err()
+            );
+            assert!(store.finish_practice(&ticket, result)?);
+            if version == 1 {
+                store.save_pack(v2)?;
+            }
+        }
+        let versions = store.pack_versions()?;
+        assert_eq!(versions[0].state, "practiced");
+        assert_eq!(versions[1].state, "draft");
+        assert!(store.save_pack(Draft { version: 3, ..v2 }).is_err());
+        store.reject_pack(id, "Not applicable", &"".into())?;
+        assert!(store.pack_versions()?.iter().all(|v| v.state == "rejected"));
+        assert!(store.save_pack(v2).is_err());
+        Ok(())
     }
 
     #[test]
@@ -429,6 +495,13 @@ mod tests {
         let key = digest(b"check/code.rs");
         let (id, _) = offer(&store)?;
         let first = store.pack_proposals()?[0].review;
+        store.save_pack(crate::packs::Draft {
+            id: "regression",
+            title: "Regression",
+            version: 1,
+            bytes: b"old wording",
+            offer_id: Some(id),
+        })?;
         let attempt = |verdict| -> Test<String> {
             let job = store.schedule_practice(id)?.ok_or("practice")?;
             let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
@@ -504,6 +577,17 @@ mod tests {
         assert!(store.finish_practice(&ticket, Verdict::EvidenceMismatch)?);
         store.queue_control(Control::Clear)?;
         assert!(store.schedule_practice(now.id)?.is_none());
+
+        // Removing the replacement's evidence must not buy the original
+        // review another set of attempts.
+        store.db.execute(
+            "DELETE FROM evidence WHERE id IN
+                (SELECT evidence FROM retrospective_source WHERE job=?1)",
+            [newer],
+        )?;
+        assert!(store.pack_proposals()?.is_empty());
+        assert!(store.reviews()?.iter().any(|r| r.id == first));
+        assert!(!store.offer_pack(first, &key)?);
         Ok(())
     }
 }
