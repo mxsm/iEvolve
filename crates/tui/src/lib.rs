@@ -697,7 +697,7 @@ impl App {
             let running = status == Status::Running && self.scroll == 0;
             let animate =
                 self.options.display.motion == Motion::Full && !(running && self.streaming);
-            let tool = if running {
+            let tool = if status == Status::Running {
                 self.chat.lines.iter().rev().find_map(|row| match row {
                     transcript::Entry::Tool(t) => t.active_since(),
                     _ => None,
@@ -705,7 +705,7 @@ impl App {
             } else {
                 None
             };
-            if !running {
+            if matches!(status, Status::Ready | Status::Editing | Status::Stopping) {
                 handoff = motion::Handoff::default();
             }
             let caption = handoff.sample(now, self.phase, tool);
@@ -718,6 +718,19 @@ impl App {
             }
             let mut motion = self.clock.frame(now, animate, focus, running);
             motion.hide_tool = !caption.1;
+            let stage = (status == Status::Running).then(|| {
+                if let Some(id) = tool.filter(|_| caption.1) {
+                    motion::Stage::Tool(id)
+                } else if self.streaming {
+                    motion::Stage::Reply
+                } else {
+                    motion::Stage::Phase(caption.0)
+                }
+            });
+            let seconds = self.clock.stage_seconds(now, stage);
+            if running {
+                motion.stage_seconds = seconds;
+            }
             let deadline = self.clock.deadline(now, animate, focus, running);
             let jobs = self
                 .worker

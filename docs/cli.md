@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+The activity line labels active stage seconds separately from total elapsed seconds. The stage timer pauses during user prompts. Total time includes those waits. Both use the same monotonic clock with motion on or off.
+
 The activity caption holds the last stable phase across brief transitions. A temporary Working label or tool name must last 120 ms to replace it. Approval requests, transcript events, cancellation and results remain immediate.
 
 A successful retry can show the failed count, an intervening successful file edit and the passing count together, even on short screens. A literal change is shown only when supported by the public approval event. The Node test count and the final project check count are separate. Scroll up or use F3 for the transcript.

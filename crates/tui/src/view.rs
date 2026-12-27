@@ -984,7 +984,16 @@ fn activity(view: &View<'_>) -> Line<'static> {
     let elapsed = view
         .motion
         .elapsed
-        .map(|s| format!("  ·  {s}s"))
+        .map(|s| {
+            let total = l.text("total", "总计");
+            match view.motion.stage_seconds {
+                Some(active) => format!(
+                    "  ·  {} {active}s  ·  {total} {s}s",
+                    l.text("stage", "阶段")
+                ),
+                None => format!("  ·  {total} {s}s"),
+            }
+        })
         .unwrap_or_default();
     Line::from(vec![
         format!("{mark} ").fg(AMBER),
@@ -2353,6 +2362,19 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn active_and_wall_clock_labels_are_distinct_in_both_languages() {
+        for language in [crate::Language::Chinese, crate::Language::English] {
+            let mut view = sample();
+            view.display.language = language;
+            view.motion.stage_seconds = Some(3);
+            view.motion.elapsed = Some(104);
+            let text = activity(&view).to_string();
+            assert!(text.contains(language.text("stage 3s", "阶段 3s")));
+            assert!(text.contains(language.text("total 104s", "总计 104s")));
+        }
     }
 
     #[test]

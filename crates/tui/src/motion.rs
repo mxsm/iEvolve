@@ -56,6 +56,7 @@ impl Handoff {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotionFrame {
+    pub stage_seconds: Option<u64>,
     pub hide_tool: bool,
     pub nucleus: Color,
     pub spinner: Option<&'static str>,
@@ -66,6 +67,7 @@ impl Default for MotionFrame {
     fn default() -> Self {
         Self {
             hide_tool: false,
+            stage_seconds: None,
             nucleus: AMBER,
             spinner: None,
             elapsed: None,
@@ -73,8 +75,16 @@ impl Default for MotionFrame {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Phase(ievolve_runtime::Phase),
+    Tool(Instant),
+    Reply,
+}
+
 #[derive(Default)]
 pub struct Clock {
+    stage: Option<(Stage, Duration, Option<Instant>)>,
     intro: Option<Instant>,
     run: Option<Instant>,
 }
@@ -82,6 +92,7 @@ pub struct Clock {
 impl Clock {
     pub fn open(now: Instant) -> Self {
         Self {
+            stage: None,
             intro: Some(now),
             run: None,
         }
@@ -92,8 +103,27 @@ impl Clock {
     }
 
     pub fn start(&mut self, now: Instant) {
+        self.stage = None;
         self.skip_intro();
         self.run = Some(now);
+    }
+
+    /// None pauses this stage while the controller waits for user input.
+    /// The run clock continues independently through the entire decision.
+    pub fn stage_seconds(&mut self, now: Instant, current: Option<Stage>) -> Option<u64> {
+        self.run?;
+        if let Some((prior, elapsed, last)) = &mut self.stage {
+            if let Some(start) = last.take() {
+                *elapsed += now.saturating_duration_since(start);
+            }
+            let stage = current?;
+            if *prior == stage {
+                *last = Some(now);
+                return Some(elapsed.as_secs());
+            }
+        }
+        self.stage = Some((current?, Duration::ZERO, Some(now)));
+        Some(0)
     }
 
     pub fn stop(&mut self) {
@@ -171,6 +201,31 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_excludes_confirmation_but_total_keeps_it_with_motion_off() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        for wait in [2, 20] {
+            let mut clock = Clock::default();
+            clock.start(start);
+            let stage = Some(Stage::Phase(ievolve_runtime::Phase::Verifying));
+            assert_eq!(clock.stage_seconds(start, stage), Some(0));
+            assert_eq!(clock.stage_seconds(at(1), None), None);
+            assert_eq!(clock.stage_seconds(at(1 + wait), stage), Some(1));
+            assert_eq!(clock.stage_seconds(at(3 + wait), stage), Some(3));
+            assert_eq!(
+                clock.frame(at(3 + wait), false, None, true).elapsed,
+                Some(3 + wait)
+            );
+            assert_eq!(
+                clock.stage_seconds(at(3 + wait), Some(Stage::Reply)),
+                Some(0)
+            );
+            clock.stop();
+            assert_eq!(clock.stage_seconds(at(4 + wait), stage), None);
+        }
+    }
 
     #[test]
     fn short_handoffs_preserve_the_phase_without_delaying_real_progress() {
