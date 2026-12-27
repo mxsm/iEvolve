@@ -1,9 +1,11 @@
 //! Local controller operations. Model tools do not dispatch these commands.
+pub(crate) mod check;
 pub(crate) mod recall;
 use crate::CloudAccess;
+pub use check::MemoryCheck;
 use ievolve_core::RunError;
 pub use ievolve_store::memory::Deletion;
-use ievolve_store::memory::{Draft, Entry};
+use ievolve_store::memory::{Details, Draft, Entry, Kind, Proof, State, When};
 use ievolve_store::{Store, StoreError, credentials::CredentialError};
 use secrecy::SecretString;
 use std::{collections::BTreeMap, path::Path};
@@ -12,6 +14,8 @@ use std::{collections::BTreeMap, path::Path};
 pub struct MemoryView {
     pub lines: Vec<String>,
     pub deletion: Option<Deletion>,
+    /// A command that waits for approval.
+    pub check: Option<MemoryCheck>,
 }
 
 type Result<T> = std::result::Result<T, RunError>;
@@ -60,6 +64,121 @@ fn parse(text: &str) -> Result<Draft> {
         _ => Err(invalid()),
     }
 }
+/// Change one detail. `none` clears it.
+fn change(details: &mut Details, field: &str, value: &str) -> Result<()> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(invalid());
+    }
+    let given = (value != "none").then(|| value.to_owned());
+    match field {
+        "kind" => {
+            let kind = given.map(serde_json::Value::from);
+            details.kind = kind
+                .map(serde_json::from_value::<Kind>)
+                .transpose()
+                .map_err(|_| invalid())?;
+            if details.kind != Some(Kind::Todo) {
+                details.when = None;
+            }
+        }
+        "except" => details.exceptions = given,
+        "until" => details.until = given,
+        "when" => {
+            let date = |s: &str| s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+            details.when = given.map(|s| match date(&s) {
+                true => When::Date(s),
+                false => When::Path(s.replace('\\', "/")),
+            });
+            if details.when.is_some() {
+                details.kind = Some(Kind::Todo);
+            }
+        }
+        "check" => {
+            details.check = match value.split_once(' ') {
+                None if given.is_none() => None,
+                Some(("file", path)) => Some(Proof::File(path.trim().replace('\\', "/"))),
+                Some(("symbol", rest)) => {
+                    let (name, path) = rest.trim().split_once(' ').ok_or_else(invalid)?;
+                    Some(Proof::Symbol {
+                        name: name.into(),
+                        path: path.trim().replace('\\', "/"),
+                    })
+                }
+                Some(("command", text)) => Some(Proof::Command(text.trim().into())),
+                Some(("ask", text)) => Some(Proof::Question(text.trim().into())),
+                _ => return Err(invalid()),
+            }
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(())
+}
+
+fn described(proof: &Proof) -> Result<String> {
+    Ok(match proof {
+        Proof::File(path) => format!("file {}", json(path)?),
+        Proof::Symbol { name, path } => format!("symbol {} in {}", json(name)?, json(path)?),
+        Proof::Command(command) => format!("command {}", json(command)?),
+        Proof::Question(text) => format!("ask {}", json(text)?),
+    })
+}
+
+/// What a session tells the user about a to-do.
+pub(crate) fn reminder(entry: &Entry) -> Result<String> {
+    let when = match &entry.details.when {
+        Some(When::Date(date)) => format!(" due {date}"),
+        Some(When::Path(path)) => format!(" for {path}"),
+        None => String::new(),
+    };
+    let (id, text) = (entry.id, json(&entry.draft.text)?);
+    Ok(format!(
+        "To-do #{id}{when}: {text}. Use /memory done {id} when it is finished."
+    ))
+}
+
+/// An entry as reference data for a model.
+pub(crate) fn reference(entry: &Entry) -> serde_json::Value {
+    let (draft, details) = (&entry.draft, &entry.details);
+    let mut data = serde_json::json!({
+        "id": entry.id, "source": entry.source, "known": entry.known,
+        "topic": draft.topic, "scope": draft.scope, "text": draft.text
+    });
+    if let Some(kind) = details.kind {
+        data["kind"] = serde_json::json!(kind);
+    }
+    if let Some(text) = &details.exceptions {
+        data["exceptions"] = text.as_str().into();
+    }
+    match &details.when {
+        Some(When::Date(date)) => data["due"] = date.as_str().into(),
+        Some(When::Path(path)) => data["for"] = path.as_str().into(),
+        None => {}
+    }
+    if let Some(state) = entry.state {
+        let state = match state {
+            State::Expired => "expired",
+            State::Gone | State::Failed => "needs checking",
+        };
+        data["state"] = format!("{state}, not a current fact").into();
+    }
+    data
+}
+
+/// Rules that only some entries need.
+pub(crate) fn reading_rules(entries: &[Entry]) -> &'static str {
+    let exceptions = entries.iter().any(|e| e.details.exceptions.is_some());
+    let todo = entries.iter().any(|e| e.details.kind == Some(Kind::Todo));
+    match (exceptions, todo) {
+        (false, false) => "",
+        (true, false) => " An entry does not apply where one of its exceptions holds.",
+        (false, true) => " An entry of kind todo is a reminder. Start it only if the user asks.",
+        (true, true) => {
+            " An entry does not apply where one of its exceptions holds. An entry of kind todo is a reminder. Start it only if the user asks."
+        }
+    }
+}
+
 fn json<T: serde::Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|_| invalid())
 }
@@ -113,7 +232,7 @@ impl MemoryView {
     fn line(text: String) -> Self {
         Self {
             lines: vec![text],
-            deletion: None,
+            ..Self::default()
         }
     }
     fn show(store: &Store, entry: &Entry) -> Result<Self> {
@@ -123,11 +242,17 @@ impl MemoryView {
             .replaces
             .map(|id| format!(" · replaces #{id}"))
             .unwrap_or_default();
+        let state = match entry.state {
+            None => "",
+            Some(State::Expired) => " · expired",
+            Some(State::Gone | State::Failed) => " · needs checking",
+        };
         let mut result = Self::line(format!(
-            "#{} · {} · {}{} · {} · {}{}",
+            "#{} · {} · {}{}{} · {} · {}{}",
             entry.id,
             json(&title.topic)?,
             entry.status,
+            state,
             pin,
             entry.source,
             entry.sharing,
@@ -139,6 +264,8 @@ impl MemoryView {
             json(&title.scope)?,
             json(&title.cues)?
         ));
+        result.lines.push(format!("Known  {}", entry.known));
+        result.details(entry)?;
         if !entry.evidence.is_empty() {
             result.lines.push(format!("Evidence {:?}", entry.evidence));
         }
@@ -166,6 +293,41 @@ impl MemoryView {
             });
         }
         Ok(result)
+    }
+
+    fn details(&mut self, entry: &Entry) -> Result<()> {
+        let (id, details) = (entry.id, &entry.details);
+        let mut line = |text: String| self.lines.push(text);
+        if let Some(kind) = details.kind {
+            line(format!("Kind  {}", json(&kind)?.trim_matches('"')));
+        }
+        if let Some(text) = &details.exceptions {
+            line(format!("Exceptions  {}", json(text)?));
+        }
+        match &details.when {
+            Some(When::Date(date)) => line(format!("When  {date}")),
+            Some(When::Path(path)) => line(format!("When  {} comes up", json(path)?)),
+            None => {}
+        }
+        if let Some(date) = &details.until {
+            line(format!("Valid until  {date}"));
+        }
+        if let Some(proof) = &details.check {
+            line(format!("Check  {}", described(proof)?));
+        }
+        match entry.state {
+            Some(State::Expired) => line(format!(
+                "This entry has expired. If it still applies, use /memory set {id} until with a later date or none."
+            )),
+            Some(State::Gone) => line(format!(
+                "The file or symbol in the check is gone. If the entry still applies, use /memory set {id} check with another check or none."
+            )),
+            Some(State::Failed) => line(format!(
+                "The command in the check failed. Use /memory check {id} to run it again, or /memory confirm {id} if the entry still applies."
+            )),
+            None => {}
+        }
+        Ok(())
     }
 }
 
@@ -228,6 +390,7 @@ impl CloudAccess {
             return Err(invalid());
         }
         let parts = words.collect::<Vec<_>>();
+        check::recheck(p, &store, &store.entries().map_err(store_error)?)?;
         match parts.as_slice() {
             [] | ["list"] | ["export"] => {
                 let mut result = MemoryView::default();
@@ -285,6 +448,49 @@ impl CloudAccess {
                 .map_err(store_error)?;
                 MemoryView::show(&store, &find(&store, item)?)
             }
+            ["done", n] => {
+                let item = id(n)?;
+                store.finish_todo(item).map_err(store_error)?;
+                MemoryView::show(&store, &find(&store, item)?)
+            }
+            ["check", n] => {
+                let entry = find(&store, id(n)?)?;
+                let mut view = MemoryView::show(&store, &entry)?;
+                match entry.details.check {
+                    Some(Proof::Command(command)) => {
+                        view.check = Some(MemoryCheck {
+                            id: entry.id,
+                            command,
+                        });
+                    }
+                    Some(Proof::Question(_)) => view.lines.push(format!(
+                        "If the answer is yes, use /memory confirm {0}. Otherwise correct or delete the entry.",
+                        entry.id
+                    )),
+                    Some(_) if entry.state != Some(State::Gone) => {
+                        view.lines.push("The file or symbol in the check exists.".into());
+                    }
+                    Some(_) => {}
+                    None => view.lines.push(format!(
+                        "This entry has no check. Set one with /memory set {} check.",
+                        entry.id
+                    )),
+                }
+                Ok(view)
+            }
+            ["set", n, rest] => {
+                let entry = find(&store, id(n)?)?;
+                let (field, value) = rest.trim().split_once(' ').ok_or_else(invalid)?;
+                let mut details = entry.details.clone();
+                change(&mut details, field, value)?;
+                if let Some(proof) = details.check.as_ref().filter(|_| field == "check") {
+                    check::validate(p, proof)?;
+                }
+                let next = store
+                    .set_details(entry.id, details, &self.memory_key(&store)?)
+                    .map_err(store_error)?;
+                MemoryView::show(&store, &find(&store, next)?)
+            }
             ["correct", n, body] => {
                 let previous = find(&store, id(n)?)?;
                 let draft = if body.contains('|') {
@@ -311,6 +517,7 @@ impl CloudAccess {
                 Ok(MemoryView {
                     lines: preview(&store, &plan)?,
                     deletion: Some(plan),
+                    check: None,
                 })
             }
             _ => Err(invalid()),

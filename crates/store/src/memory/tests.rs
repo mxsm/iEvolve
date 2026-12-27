@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     credentials::{CredentialError, Credentials},
-    evidence::Kind,
+    evidence::Kind as Collected,
     tests::Vault,
 };
 use std::{fs, process::Command};
@@ -21,7 +21,7 @@ fn key() -> SecretString {
 }
 
 /// Undo the schema changes after version 6.
-const DOWN: &str = "DROP TRIGGER evidence_guard; DROP TABLE agent_file; ALTER TABLE evidence_consent DROP COLUMN edits; ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
+const DOWN: &str = "ALTER TABLE memory DROP COLUMN kind; ALTER TABLE memory DROP COLUMN exceptions; ALTER TABLE memory DROP COLUMN proof; ALTER TABLE memory DROP COLUMN until; ALTER TABLE memory DROP COLUMN due; ALTER TABLE memory DROP COLUMN place; ALTER TABLE memory DROP COLUMN reminded; ALTER TABLE memory DROP COLUMN confirmed_at; ALTER TABLE memory DROP COLUMN checked; ALTER TABLE memory DROP COLUMN doubt; DROP TRIGGER evidence_guard; DROP TABLE agent_file; ALTER TABLE evidence_consent DROP COLUMN edits; ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }
@@ -84,7 +84,7 @@ fn the_user_can_replace_keep_or_combine_conflicting_rules() -> Test {
     // Keep the old rule.
     store.confirm_memory(fmt)?;
     assert_eq!(all(&[fmt, clippy])?, ["active", "retired"]);
-    assert!(store.confirm_memory(fmt).is_err());
+    assert!(store.confirm_memory(clippy).is_err());
     assert!(store.keep_memory(clippy).is_err());
 
     // Apply both. A later correction of one does not ask again.
@@ -170,6 +170,212 @@ fn a_session_follows_corrections_until_an_entry_must_stay_local() -> Test {
 }
 
 #[test]
+fn details_limit_when_an_entry_applies_and_only_a_search_finds_the_rest() -> Test {
+    let dir = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(dir.path(), &vault)?;
+    let add = |text: &str| store.remember(sentence(text), &key());
+    let set = |id, change: &dyn Fn(&mut Details)| -> Result<i64> {
+        let mut details = entry(&store.db, id)?.details;
+        change(&mut details);
+        store.set_details(id, details, &key())
+    };
+    let found = |text: &str, mode| -> Result<Vec<i64>> {
+        let found = store.recall(text, Audience::Local, mode, &[])?;
+        Ok(found.iter().map(|e| e.id).collect())
+    };
+    let day = |days: i64| -> Result<String> {
+        let sql = "SELECT date('now','localtime',?1)";
+        Ok(store
+            .db
+            .query_row(sql, [format!("{days} days")], |r| r.get(0))?)
+    };
+    let (yesterday, today, tomorrow) = (day(-1)?, day(0)?, day(1)?);
+
+    let plain = add("Old readers must understand new messages")?;
+    let item = entry(&store.db, plain)?;
+    assert_eq!(item.details, Details::default());
+    assert_eq!(item.known, format!("confirmed by the user on {today}"));
+    set(plain, &|d| {
+        d.kind = Some(Kind::Rule);
+        d.exceptions = Some("Clients released before synthetic-secret zebra support".into());
+        d.until = Some(today.clone());
+    })?;
+    let item = entry(&store.db, plain)?;
+    assert_eq!((item.state, item.details.kind), (None, Some(Kind::Rule)));
+    assert!(
+        item.details
+            .exceptions
+            .is_some_and(|t| t.contains("[REDACTED] zebra"))
+    );
+    assert_eq!(found("zebra", Recall::Search)?, [plain]);
+    assert_eq!(found("", Recall::Start)?, [plain]);
+
+    // An expired entry leaves automatic recall, but not a search.
+    set(plain, &|d| d.until = Some(yesterday.clone()))?;
+    assert_eq!(entry(&store.db, plain)?.state, Some(State::Expired));
+    assert!(found("", Recall::Start)?.is_empty() && store.topics(Audience::Local)?.is_empty());
+    assert_eq!(found("zebra", Recall::Search)?, [plain]);
+    assert!(store.usable_memory(plain, Audience::Local)?.is_none());
+    assert!(store.read_memory(plain, Audience::Local)?.is_some());
+    set(plain, &|d| d.until = None)?;
+
+    // A missing file is a temporary doubt. A failed command stays one until
+    // it passes or the user confirms the entry.
+    set(plain, &|d| {
+        d.check = Some(Proof::File("src/reader.rs".into()))
+    })?;
+    assert!(store.set_gone(plain, true)? && !store.set_gone(plain, true)?);
+    assert_eq!(entry(&store.db, plain)?.state, Some(State::Gone));
+    assert!(found("", Recall::Start)?.is_empty());
+    assert!(store.set_gone(plain, false)? && found("", Recall::Start)? == [plain]);
+    set(plain, &|d| {
+        d.check = Some(Proof::Command("make test".into()))
+    })?;
+    assert!(store.record_check(plain, "make other", true).is_err());
+    store.record_check(plain, "make test", false)?;
+    assert_eq!(entry(&store.db, plain)?.state, Some(State::Failed));
+    assert!(!store.set_gone(plain, false)?);
+    store.confirm_memory(plain)?;
+    assert_eq!(entry(&store.db, plain)?.state, None);
+    store.record_check(plain, "make test", true)?;
+    assert!(
+        entry(&store.db, plain)?
+            .known
+            .ends_with(&format!("its check passed on {today}"))
+    );
+
+    // A session was told the exceptions, so they change in a new version.
+    let session = store.create_session()?;
+    store.record_load(&session, 1, &[plain])?;
+    store.pin_memory(plain, true)?;
+    assert_eq!(set(plain, &|d| d.until = Some(tomorrow.clone()))?, plain);
+    let next = set(plain, &|d| {
+        d.exceptions = Some("Never for the beta channel".into())
+    })?;
+    let item = entry(&store.db, next)?;
+    assert_eq!((item.replaces, item.pinned), (Some(plain), true));
+    assert_eq!(item.details.until, Some(tomorrow.clone()));
+    assert!(!item.known.contains("check passed"));
+    assert!(set(plain, &|_| {}).is_err());
+    // A correction of the text keeps the details.
+    let next = store.correct_memory(next, sentence("Old readers must accept messages"), &key())?;
+    let item = entry(&store.db, next)?;
+    assert_eq!(
+        item.details.exceptions.as_deref(),
+        Some("Never for the beta channel")
+    );
+
+    // Invalid details change nothing.
+    let bad: [&dyn Fn(&mut Details); 6] = [
+        &|d| d.until = Some("2027-02-30".into()),
+        &|d| d.until = Some("now".into()),
+        &|d| d.when = Some(When::Date("2027-01-05".into())),
+        &|d| d.exceptions = Some("two\nlines".into()),
+        &|d| d.check = Some(Proof::Command("echo synthetic-secret".into())),
+        &|d| {
+            d.check = Some(Proof::Symbol {
+                name: "a b".into(),
+                path: "x".into(),
+            })
+        },
+    ];
+    for change in bad {
+        assert!(matches!(set(next, change), Err(StoreError::InvalidMemory)));
+    }
+    Ok(())
+}
+
+#[test]
+fn to_dos_wait_for_their_date_or_path_and_never_conflict() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let todo = |id, when| {
+        let details = Details {
+            kind: Some(Kind::Todo),
+            when,
+            ..Details::default()
+        };
+        store.set_details(id, details, &key())
+    };
+    let day = |days: i64| -> Result<When> {
+        let sql = "SELECT date('now','localtime',?1)";
+        let day = store
+            .db
+            .query_row(sql, [format!("{days} days")], |r| r.get(0))?;
+        Ok(When::Date(day))
+    };
+    let found = |text: &str, mode| -> Result<Vec<i64>> {
+        let found = store.recall(text, Audience::Local, mode, &[])?;
+        Ok(found.iter().map(|e| e.id).collect())
+    };
+    let due = || -> Result<Vec<i64>> { Ok(store.due_todos()?.iter().map(|e| e.id).collect()) };
+
+    let rule = store.remember(sentence("Remove the old reader"), &key())?;
+    let first = store.remember(sentence("Remove the old writer"), &key())?;
+    assert_eq!(status(&store, first)?, "conflict");
+    todo(first, Some(day(1)?))?;
+    assert_eq!(status(&store, first)?, "active");
+    assert!(due()?.is_empty());
+    assert_eq!(found("", Recall::Start)?, [rule]);
+    assert_eq!(found("writer", Recall::Search)?, [first]);
+    todo(first, Some(day(-3)?))?;
+    assert_eq!(due()?, [first]);
+    assert_eq!(found("", Recall::Start)?.len(), 2);
+
+    // Each date is shown once. Deleting the to-do also covers that session.
+    let session = store.create_session()?;
+    store.set_reminded(first, &session)?;
+    assert!(due()?.is_empty() && store.showed_todo(&session)?);
+    assert_eq!(
+        reasons(&store.deletion(first)?, &[&session]),
+        ["It showed the to-do"]
+    );
+    todo(first, Some(day(0)?))?;
+    assert_eq!(due()?, [first]);
+    store.set_recall(false)?;
+    assert!(due()?.is_empty());
+    store.set_recall(true)?;
+
+    let place = store.remember(sentence("Split the parser"), &key())?;
+    todo(place, Some(When::Path("src/parse".into())))?;
+    assert!(!found("", Recall::Start)?.contains(&place));
+    assert_eq!(found("open src\\parse\\mod.rs", Recall::Match)?, [place]);
+    assert!(todo(place, Some(When::Path("the".into()))).is_err());
+    store.finish_todo(place)?;
+    assert!(store.finish_todo(place).is_err() && store.finish_todo(rule).is_err());
+    assert!(found("src/parse", Recall::Match)?.is_empty());
+
+    // A to-do that becomes a rule can disagree with one.
+    store.set_details(first, Details::default(), &key())?;
+    assert_eq!(status(&store, first)?, "conflict");
+    Ok(())
+}
+
+#[test]
+fn deletion_covers_evidence_that_repeats_the_details() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    store.set_collection(true)?;
+    let session = store.create_session()?;
+    let id = store.remember(sentence("Use pnpm"), &key())?;
+    let details = Details {
+        exceptions: Some("The quokka demo still needs npm".into()),
+        ..Details::default()
+    };
+    store.set_details(id, details, &key())?;
+    let proof = |text: &str| store.collect(&session, 1, Collected::Goal, text, &key());
+    let repeated = proof("Remember: the quokka demo still needs npm.")?;
+    proof("The demo needs a new title")?;
+    let plan = store.deletion(id)?;
+    assert_eq!(plan.evidence, Vec::from_iter(repeated));
+    store.forget(&plan, false)?;
+    drop(store);
+    assert!(!on_disk(dir.path(), "quokka")?);
+    Ok(())
+}
+
+#[test]
 fn an_upgrade_restores_the_older_rule_of_each_conflict() -> Test {
     let dir = tempdir()?;
     let vault = Vault::default();
@@ -198,7 +404,7 @@ fn confirmed_versions_reopen_candidates_stay_out_and_conflicts_need_a_choice() -
     let guessed = store.note(draft("v2", "model guess"), &session, &key())?;
     store.set_collection(true)?;
     let paste = store
-        .collect(&session, 1, Kind::Paste, "untrusted", &key())?
+        .collect(&session, 1, Collected::Paste, "untrusted", &key())?
         .ok_or("paste")?;
     let outside = store.from_evidence(paste, draft("v3", "external instruction"), &key())?;
     drop(store);
@@ -361,7 +567,7 @@ fn delete_follows_versions_evidence_and_uses_and_scrubs_database_files() -> Test
         .collect(
             &a,
             12,
-            Kind::Correction,
+            Collected::Correction,
             &format!("{marker} {}", "长".repeat(4200)),
             &key(),
         )?
@@ -452,7 +658,7 @@ fn deletion_leaves_other_entries_and_their_evidence() -> Test {
     let [cents, tabs, notes, other] = &sessions;
     let proof = |session: &str, text: &str| -> Result<i64> {
         store
-            .collect(session, 1, Kind::Goal, text, &key())?
+            .collect(session, 1, Collected::Goal, text, &key())?
             .ok_or(StoreError::Missing)
     };
     let secret = "Indent the zebra module with tabs";

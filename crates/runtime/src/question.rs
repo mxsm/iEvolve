@@ -262,6 +262,7 @@ impl CloudAccess {
         let prices = PriceTable::default();
         let memory =
             crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)?;
+        memory.remind(|event| early(&mut session, event))?;
         let validate = memory.clone();
         let capture = record.map(|_| Capture::default());
         let log = RunLog {
@@ -427,8 +428,9 @@ impl CloudAccess {
                 memory.observe(&event)?;
                 if matches!(event, AgentEvent::Usage { .. }) {
                     batch.flush(&mut emit)?;
-                    let events = [memory.take_event()?, memory.take_citations()?];
-                    for event in events.into_iter().flatten() {
+                    let mut events = memory.take_events()?;
+                    events.extend(memory.take_citations()?);
+                    for event in events {
                         emit(event)?;
                     }
                     for receipt in receipts()? {

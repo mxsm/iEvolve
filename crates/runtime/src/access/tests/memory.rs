@@ -1,4 +1,5 @@
 use super::*;
+mod details;
 mod recall;
 use ievolve_store::memory::Audience;
 

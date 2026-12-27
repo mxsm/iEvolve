@@ -1,4 +1,4 @@
-use super::{MemoryRun, Recall, Result, references, store_error, unavailable};
+use super::{MemoryRun, Recall, Result, check, references, store_error, unavailable};
 use ievolve_core::{BoxFut, Effect, RetrySafety, Tool, ToolCall, ToolOutput, ToolSpec};
 use ievolve_store::memory::Draft;
 use serde::Deserialize;
@@ -83,14 +83,15 @@ impl MemoryRun {
             return success("[]".into());
         }
         let entries = match action {
-            Action::Search { query } => store
-                .recall(&query, self.audience, Recall::Search, &[])
-                .map_err(store_error)?,
-            Action::Read { id } => store
-                .read_memory(id, self.audience)
-                .map_err(store_error)?
-                .into_iter()
-                .collect(),
+            Action::Search { query } => self.recall(&store, &query, Recall::Search, &[])?,
+            Action::Read { id } => {
+                let read = || {
+                    let entry = store.read_memory(id, self.audience);
+                    Ok::<_, ievolve_core::RunError>(Vec::from_iter(entry.map_err(store_error)?))
+                };
+                check::recheck(&self.project, &store, &read()?)?;
+                read()?
+            }
             Action::Note(draft) => {
                 let id = store
                     .note(draft, &self.session, &self.key)

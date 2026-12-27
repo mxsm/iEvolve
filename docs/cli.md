@@ -48,6 +48,31 @@ Use the commands below while the interactive terminal is idle. Only a controller
 
 The fields are topic, scope, comma-separated cues and a single requirement of up to 500 characters. A plain sentence goes under General for the whole project and needs no cue. Use a distinct first cue for each rule within the same topic and scope. A correction creates a replacement and preserves history. `/memory unpin ID` clears a pin.
 
+Only the text is required. Add details with `/memory set ID`, and use `none` to clear one:
+
+```text
+/memory set 1 kind decision
+/memory set 1 except Clients that were released before v1
+/memory set 1 until 2027-06-30
+/memory set 1 check file src/message/reader.rs
+/memory set 1 check symbol readV1 src/message/reader.rs
+/memory set 1 check command cargo test -p client
+/memory set 1 check ask Do we still support v1?
+/memory set 5 when 2027-01-05
+/memory set 5 when src/message
+```
+
+- The kind is `rule`, `fact`, `decision`, `lesson`, `source` for a pointer to a document, or `todo`.
+- The agent receives the exceptions with the entry. A search also finds them.
+- iEvolve records itself how an entry is known, such as `confirmed by the user on 2026-12-26`. The agent receives this too and cannot change it. `/memory confirm ID` says that an entry is still true today.
+- `/memory check ID` checks an entry. A command runs only from the shell, with `ievolve memory check ID`. It asks first and then runs for up to 60 seconds in the sandbox, on a copy of the project and without network access.
+
+An entry whose date in `until` has passed has expired. An entry needs checking if its file or symbol is gone or its command failed. iEvolve looks for the files and symbols at the start of each run and before it uses an entry, and the entry applies again when they are back. Entries in either state are not loaded automatically, and a session that already loaded one is told to stop applying it. A search still finds them and shows their state.
+
+A to-do with a date appears at the start of the first new session on or after that date. A to-do with a path appears in each session where that path comes up. Before that, only a search finds them. The terminal shows the to-do, and the agent receives it as a reminder that it must not start by itself. Use `/memory done ID` when it is finished. To-dos never conflict with other entries.
+
+Most details change in place. The kind and the exceptions of an entry that a session has loaded change in a new version with a new ID, like a correction. A correction of the text keeps the details.
+
 If a new entry disagrees with an existing one, the existing entry keeps applying and the new one waits with the status `conflict`. Two entries disagree when they have the same topic, scope and first cue but different text. Plain sentences disagree when they share at least half of their words. iEvolve shows both and asks you to choose:
 
 - `/memory confirm NEW` replaces the old entry.
@@ -73,8 +98,8 @@ Use `ievolve memory export` for JSON Lines including candidates and historical v
 `/memory delete ID` shows what will be permanently erased and why:
 
 - The entry with its earlier and later versions, and copies with the same text.
-- Evidence that is the source of these entries or repeats their text.
-- Saved conversations that loaded the entry, contain this evidence or list a topic that only these entries have.
+- Evidence that is the source of these entries or repeats their text, exceptions or question.
+- Saved conversations that loaded the entry, showed it as a to-do, contain this evidence or list a topic that only these entries have.
 
 Other entries stay, with their evidence, even if they were made in one of these conversations. An entry that shares the deleted evidence stays without it. If the agent wrote unconfirmed notes in these conversations, they are listed separately, because they may repeat the deleted text.
 

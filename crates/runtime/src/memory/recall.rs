@@ -2,7 +2,7 @@ use crate::CloudAccess;
 use ievolve_core::{AgentEvent, ItemKind, ModelProvider, ModelRequest, NewInput, RunError};
 use ievolve_store::{
     Store,
-    memory::{Audience, Entry, Recall},
+    memory::{Audience, Entry, Recall, When},
 };
 use secrecy::SecretString;
 use std::{
@@ -38,6 +38,9 @@ struct State {
     seen: Vec<i64>,
     pending: Vec<i64>,
     loaded: Vec<i64>,
+    /// To-dos to show at the start, and what to tell the user later.
+    due: Vec<Entry>,
+    notices: Vec<String>,
     context: Context,
     /// Answer text of the current model reply, then the entries it refers to.
     reply: String,
@@ -54,7 +57,7 @@ struct Context {
     replaced: HashSet<i64>,
 }
 mod tools;
-use super::{Result, store_error};
+use super::{Result, check, store_error};
 use serde_json::{Value, json};
 
 fn unavailable() -> RunError {
@@ -85,6 +88,20 @@ impl MemoryRun {
                 code: "memory_scope_changed".into(),
             });
         }
+        let mut notices = vec![];
+        let mut due = vec![];
+        if store.recall_enabled().map_err(store_error)? {
+            let entries = store.entries().map_err(store_error)?;
+            let changed = check::recheck(collector.project, &store, &entries)?;
+            for (id, _) in changed.into_iter().filter(|(_, gone)| *gone) {
+                notices.push(format!(
+                    "Memory #{id} needs checking. See /memory show {id}."
+                ));
+            }
+            if history.is_none() {
+                due = store.due_todos().map_err(store_error)?;
+            }
+        }
         // Resume with exactly the tool definitions saved in this session.
         let enabled = match history {
             None => store.offer_memory_tools(audience).map_err(store_error)?,
@@ -113,9 +130,49 @@ impl MemoryRun {
                 goal: history.is_none().then(|| goal.to_owned()),
                 offset: history.map_or(0, |h| h.items.len()),
                 seen,
+                due,
+                notices,
                 ..State::default()
             }),
         }))
+    }
+
+    /// Show the user which entries need attention. These lines stay on this
+    /// device, so they do not depend on what the model may receive.
+    pub(crate) fn remind(&self, mut emit: impl FnMut(AgentEvent) -> Result<()>) -> Result<()> {
+        let mut state = self.state.lock().map_err(|_| unavailable())?;
+        for text in std::mem::take(&mut state.notices) {
+            emit(AgentEvent::Notice(text))?;
+        }
+        if state.due.is_empty() {
+            return Ok(());
+        }
+        let store = self.access.project_store(&self.project)?;
+        for entry in &state.due {
+            emit(AgentEvent::Notice(super::reminder(entry)?))?;
+            store
+                .set_reminded(entry.id, &self.session)
+                .map_err(store_error)?;
+        }
+        Ok(())
+    }
+
+    /// Recall entries, but first mark those whose file or symbol is gone.
+    fn recall(
+        &self,
+        store: &Store,
+        text: &str,
+        mode: Recall,
+        excluded: &[i64],
+    ) -> Result<Vec<Entry>> {
+        loop {
+            let found = store
+                .recall(text, self.audience, mode, excluded)
+                .map_err(store_error)?;
+            if check::recheck(&self.project, store, &found)?.is_empty() {
+                return Ok(found);
+            }
+        }
     }
 
     pub(crate) fn check_egress(&self) -> Result<()> {
@@ -175,9 +232,16 @@ impl MemoryRun {
             topics = store
                 .directory(&self.session, self.audience)
                 .map_err(store_error)?;
-            entries = store
-                .recall(&goal, self.audience, Recall::Start, &state.seen)
-                .map_err(store_error)?;
+            for entry in &state.due {
+                entries.extend(
+                    store
+                        .usable_memory(entry.id, self.audience)
+                        .map_err(store_error)?,
+                );
+            }
+            let due = entries.iter().map(|e| e.id).collect::<Vec<_>>();
+            entries.extend(self.recall(&store, &goal, Recall::Start, &due)?);
+            entries.truncate(RELOAD);
         } else {
             // Corrections, and entries that a summary dropped from the context.
             for (id, current) in store
@@ -193,7 +257,9 @@ impl MemoryRun {
                 }
                 if let Some(entry) = current
                     && entries.len() < RELOAD
-                    && state.context.shown.insert(entry.id)
+                    // An entry can apply again after the model was told to stop.
+                    && (state.context.replaced.remove(&entry.id)
+                        | state.context.shown.insert(entry.id))
                 {
                     entries.push(entry);
                 }
@@ -201,15 +267,18 @@ impl MemoryRun {
             let mut excluded = state.seen.clone();
             excluded.extend(entries.iter().map(|e| e.id));
             for cue in cues(request, state.offset)? {
-                let found = store
-                    .recall(&cue, self.audience, Recall::Match, &excluded)
-                    .map_err(store_error)?;
+                let found = self.recall(&store, &cue, Recall::Match, &excluded)?;
                 excluded.extend(found.iter().map(|e| e.id));
+                for entry in &found {
+                    if matches!(entry.details.when, Some(When::Path(_))) {
+                        state.notices.push(super::reminder(entry)?);
+                    }
+                }
                 entries.extend(found);
             }
         }
         entries.retain(|e| {
-            let size = e.draft.topic.len() + e.draft.scope.len() + e.draft.text.len() + 96;
+            let size = super::reference(e).to_string().len();
             let fits = size <= room;
             room -= if fits { size } else { 0 };
             fits
@@ -219,10 +288,11 @@ impl MemoryRun {
             let mut change = "";
             if !replaced.is_empty() {
                 data["replaced"] = replaced.into();
-                change = "The user changed some entries during this session. Stop applying each `id` in `replaced`, even where earlier messages quote it, and apply the entry in `by` if there is one. ";
+                change = "Some entries changed or need checking since they were loaded. Stop applying each `id` in `replaced`, even where earlier messages quote it, and apply the entry in `by` if there is one. ";
             }
             let guidance = format!(
-                "{HEADING}{change}Apply relevant requirements within their scope. {CITE} {RULES} {data}"
+                "{HEADING}{change}Apply relevant requirements within their scope.{} {CITE} {RULES} {data}",
+                super::reading_rules(&entries)
             );
             let item = provider
                 .encode(NewInput::Guidance(guidance))
@@ -308,14 +378,18 @@ impl MemoryRun {
         }))
     }
 
-    pub(crate) fn take_event(&self) -> Result<Option<AgentEvent>> {
+    /// What was loaded since the last call, and which to-dos came up.
+    pub(crate) fn take_events(&self) -> Result<Vec<AgentEvent>> {
         let mut state = self.state.lock().map_err(|_| unavailable())?;
-        Ok(
-            (!state.pending.is_empty()).then(|| AgentEvent::MemoryLoaded {
+        let mut events = vec![];
+        if !state.pending.is_empty() {
+            events.push(AgentEvent::MemoryLoaded {
                 run: self.run,
                 entries: std::mem::take(&mut state.pending),
-            }),
-        )
+            });
+        }
+        events.extend(state.notices.drain(..).map(AgentEvent::Notice));
+        Ok(events)
     }
 }
 
@@ -359,6 +433,8 @@ impl Context {
             };
             let ids = |list: &Value| {
                 let list = list.as_array().into_iter().flatten();
+                // A search can find entries that were never current facts here.
+                let list = list.filter(|e| e["state"].is_null());
                 list.filter_map(|e| e["id"].as_i64()).collect::<Vec<_>>()
             };
             if content == "output" {
@@ -369,7 +445,10 @@ impl Context {
                 && let Some(start) = text.find('{')
             {
                 let data = serde_json::from_str(&text[start..]).unwrap_or(Value::Null);
-                self.shown.extend(ids(&data["entries"]));
+                for id in ids(&data["entries"]) {
+                    self.shown.insert(id);
+                    self.replaced.remove(&id);
+                }
                 self.replaced.extend(ids(&data["replaced"]));
             }
         }
@@ -379,9 +458,7 @@ impl Context {
 }
 
 fn references(entries: &[Entry]) -> Vec<Value> {
-    entries.iter().map(|e|json!({
-        "id":e.id,"source":e.source,"topic":e.draft.topic,"scope":e.draft.scope,"text":e.draft.text
-    })).collect()
+    entries.iter().map(super::reference).collect()
 }
 
 fn strings(value: &Value, out: &mut String) {

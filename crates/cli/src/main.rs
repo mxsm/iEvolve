@@ -16,7 +16,9 @@ const USAGE: &str = "Usage: ievolve
        ievolve auth openai --from-file <path>
        ievolve evidence status|on|off|export|search <query>
        ievolve remember <entry>
-       ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|correct|delete] ...
+       ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|keep|correct|delete] ...
+       ievolve memory set ID kind|except|until|when|check <value>|none
+       ievolve memory check|done ID
        ievolve mcp status|tools SERVER|approve SERVER [ENV ...]|revoke SERVER
        ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
        ievolve agent dsh <linux-program-folder> [--max-seconds N] [--check requirement=command] <goal>

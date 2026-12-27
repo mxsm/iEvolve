@@ -24,8 +24,15 @@ pub struct Entry {
     pub id: i64,
     #[serde(flatten)]
     pub draft: Draft,
+    #[serde(flatten)]
+    pub details: Details,
     pub source: String,
+    /// Who or what confirmed the entry, and when.
+    pub known: String,
     pub status: String,
+    /// Set if the entry is active but not a current fact.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<State>,
     pub pinned: bool,
     pub sharing: String,
     pub created: i64,
@@ -70,8 +77,10 @@ pub struct Conversation {
 }
 
 mod delete;
+mod details;
 mod recall;
 use crate::{redact::redact, search};
+pub use details::{Details, Kind, Proof, State, When};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Plain sentences that share at least half of their words may conflict.
@@ -155,7 +164,7 @@ impl Draft {
 
 impl Store {
     pub fn remember(&self, draft: Draft, key: &SecretString) -> Result<i64> {
-        self.add_memory(draft, key, Source::USER)
+        self.add_memory(draft, key, Source::USER, None)
     }
 
     pub fn note(&self, draft: Draft, session: &str, key: &SecretString) -> Result<i64> {
@@ -167,6 +176,7 @@ impl Store {
                 origin: Some(session),
                 ..Source::USER
             },
+            None,
         )
     }
 
@@ -185,9 +195,11 @@ impl Store {
                 evidence: Some(id),
                 ..Source::USER
             },
+            None,
         )
     }
 
+    /// The details stay, because a correction is about the text.
     pub fn correct_memory(&self, id: i64, draft: Draft, key: &SecretString) -> Result<i64> {
         self.add_memory(
             draft,
@@ -196,10 +208,18 @@ impl Store {
                 replaces: Some(id),
                 ..Source::USER
             },
+            None,
         )
     }
 
-    fn add_memory(&self, draft: Draft, key: &SecretString, source: Source<'_>) -> Result<i64> {
+    /// `changed` holds new details for the same text as before.
+    fn add_memory(
+        &self,
+        draft: Draft,
+        key: &SecretString,
+        source: Source<'_>,
+        changed: Option<Details>,
+    ) -> Result<i64> {
         let draft = draft.prepare(key)?;
         let subject = draft.subject();
         let tx = self.db.unchecked_transaction()?;
@@ -210,6 +230,7 @@ impl Store {
         };
         // The user already accepted these next to the entry being replaced.
         let mut accepted = vec![];
+        let mut details = Details::default();
         if let Some(id) = source.replaces {
             let old = entry(&tx, id)?;
             if old.status == "retired" {
@@ -219,13 +240,16 @@ impl Store {
                 sharing = "local";
             }
             if old.status == "active" {
-                accepted = rivals(&tx, &old.draft, id)?;
+                accepted = rivals(&tx, &old.draft, &old.details, id)?;
             }
+            details = old.details;
         }
+        let same_text = changed.is_some();
+        let details = changed.unwrap_or(details);
         let confirmed = source.kind == "user";
         let status = if !confirmed {
             "candidate"
-        } else if rivals(&tx, &draft, source.replaces.unwrap_or(0))?
+        } else if rivals(&tx, &draft, &details, source.replaces.unwrap_or(0))?
             .iter()
             .any(|e| e.status == "active" && !accepted.iter().any(|a| a.id == e.id))
         {
@@ -234,8 +258,8 @@ impl Store {
             "active"
         };
         let cues = serde_json::to_string(&draft.cues).map_err(|_| StoreError::InvalidMemory)?;
-        let insert = "INSERT INTO memory(topic,text,scope,cues,subject,source,confirmed,status,sharing,replaces,origin)
-                      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)";
+        let insert = "INSERT INTO memory(topic,text,scope,cues,subject,source,confirmed,status,sharing,replaces,origin,confirmed_at)
+                      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,CASE WHEN ?7 THEN unixepoch() END)";
         tx.execute(
             insert,
             params![
@@ -253,8 +277,19 @@ impl Store {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        details.save(&tx, id)?;
         if let Some(old) = source.replaces {
             retire(&tx, old, id)?;
+            if same_text {
+                tx.execute(
+                    "UPDATE memory SET pinned=(SELECT pinned FROM memory WHERE id=?2) WHERE id=?1",
+                    [id, old],
+                )?;
+                tx.execute(
+                    "INSERT INTO evidence_link SELECT ?1,evidence_id FROM evidence_link WHERE memory_id=?2",
+                    [id, old],
+                )?;
+            }
         }
         if let Some(proof) = source.evidence {
             tx.execute(
@@ -262,38 +297,30 @@ impl Store {
                 params![id, proof],
             )?;
         }
-        let input = format!(
-            "{} {} {} {}",
-            draft.topic,
-            draft.text,
-            draft.scope,
-            draft.cues.join(" ")
-        );
-        tx.execute(
-            "INSERT INTO memory_search(rowid,terms) VALUES(?1,?2)",
-            params![id, search::terms(&input).join(" ")],
-        )?;
+        index(&tx, id, &draft, &details)?;
         tx.commit()?;
         Ok(id)
     }
 
     /// Other current versions of the rule in this entry.
     pub fn rivals(&self, id: i64) -> Result<Vec<Entry>> {
-        rivals(&self.db, &entry(&self.db, id)?.draft, id)
+        let item = entry(&self.db, id)?;
+        rivals(&self.db, &item.draft, &item.details, id)
     }
 
-    /// Accept a candidate, or settle a conflict in favor of this entry. An
-    /// accepted candidate waits if it disagrees with an active entry.
+    /// Accept a candidate, settle a conflict in favor of this entry, or say
+    /// that it is still true. An accepted candidate waits if it disagrees with
+    /// an active entry.
     pub fn confirm_memory(&self, id: i64) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
         let item = entry(&tx, id)?;
-        let others = rivals(&tx, &item.draft, id)?;
+        let others = rivals(&tx, &item.draft, &item.details, id)?;
         let waiting = |e: &Entry| e.status == "conflict";
         let resolved = match item.status.as_str() {
             "candidate" if others.iter().any(|e| e.status == "active") => "conflict",
             "candidate" => "active",
             // Keep the older rule and drop the versions that were waiting.
-            "active" if others.iter().any(waiting) => {
+            "active" => {
                 for other in others.iter().filter(|e| waiting(e)) {
                     retire(&tx, other.id, id)?;
                 }
@@ -308,7 +335,7 @@ impl Store {
             _ => return Err(StoreError::Missing),
         };
         tx.execute(
-            "UPDATE memory SET confirmed=1,status=?1 WHERE id=?2",
+            "UPDATE memory SET confirmed=1,confirmed_at=unixepoch(),doubt=NULL,status=?1 WHERE id=?2",
             params![resolved, id],
         )?;
         tx.commit()?;
@@ -398,7 +425,28 @@ fn retire(db: &Connection, id: i64, by: i64) -> Result<()> {
     Ok(())
 }
 
-fn rivals(db: &Connection, draft: &Draft, id: i64) -> Result<Vec<Entry>> {
+/// Replace the words that a search can find.
+fn index(db: &Connection, id: i64, draft: &Draft, details: &Details) -> Result<()> {
+    let input = format!(
+        "{} {} {} {} {}",
+        draft.topic,
+        draft.text,
+        draft.scope,
+        draft.cues.join(" "),
+        details.exceptions.as_deref().unwrap_or_default()
+    );
+    db.execute("DELETE FROM memory_search WHERE rowid=?1", [id])?;
+    db.execute(
+        "INSERT INTO memory_search(rowid,terms) VALUES(?1,?2)",
+        params![id, search::terms(&input).join(" ")],
+    )?;
+    Ok(())
+}
+
+fn rivals(db: &Connection, draft: &Draft, details: &Details, id: i64) -> Result<Vec<Entry>> {
+    if details.todo() {
+        return Ok(vec![]);
+    }
     let sql = "SELECT id FROM memory WHERE status IN ('active','conflict') AND id<>?1 ORDER BY id";
     let ids = db
         .prepare_cached(sql)?
@@ -407,7 +455,7 @@ fn rivals(db: &Connection, draft: &Draft, id: i64) -> Result<Vec<Entry>> {
     let mut found = vec![];
     for other in ids {
         let other = entry(db, other)?;
-        if draft.disagrees(&other.draft) {
+        if !other.details.todo() && draft.disagrees(&other.draft) {
             found.push(other);
         }
     }
@@ -415,13 +463,39 @@ fn rivals(db: &Connection, draft: &Draft, id: i64) -> Result<Vec<Entry>> {
 }
 
 fn entry(db: &Connection, id: i64) -> Result<Entry> {
-    let sql = "SELECT topic,text,scope,cues,source,status,pinned,sharing,created,replaces
+    let sql = "SELECT topic,text,scope,cues,source,status,pinned,sharing,created,replaces,
+               kind,exceptions,proof,until,due,place,doubt,coalesce(until<date('now','localtime'),0),confirmed,
+               date(confirmed_at,'unixepoch','localtime'),date(checked,'unixepoch','localtime')
                FROM memory WHERE id=?1";
     let mut item = db
         .prepare_cached(sql)?
         .query_row([id], |r| {
             let cues: String = r.get(3)?;
             let cues = serde_json::from_str(&cues).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let kind = r.get::<_, Option<String>>(10)?.map(serde_json::Value::from);
+            let kind = kind.map(serde_json::from_value).transpose();
+            let proof = r.get::<_, Option<String>>(12)?;
+            let proof = proof.map(|p| serde_json::from_str(&p)).transpose();
+            let when = match (r.get(14)?, r.get(15)?) {
+                (Some(date), _) => Some(When::Date(date)),
+                (None, Some(path)) => Some(When::Path(path)),
+                (None, None) => None,
+            };
+            let status: String = r.get(5)?;
+            let state = match r.get::<_, Option<String>>(16)?.as_deref() {
+                _ if status != "active" => None,
+                Some("gone") => Some(State::Gone),
+                Some(_) => Some(State::Failed),
+                None => r.get::<_, bool>(17)?.then_some(State::Expired),
+            };
+            let on = |date: Option<String>| date.map(|d| format!(" on {d}")).unwrap_or_default();
+            let mut known = match r.get(18)? {
+                true => format!("confirmed by the user{}", on(r.get(19)?)),
+                false => "not confirmed".into(),
+            };
+            if let Some(date) = r.get(20)? {
+                known.push_str(&format!(", its check passed{}", on(Some(date))));
+            }
             Ok(Entry {
                 id,
                 draft: Draft {
@@ -430,8 +504,17 @@ fn entry(db: &Connection, id: i64) -> Result<Entry> {
                     scope: r.get(2)?,
                     cues,
                 },
+                details: Details {
+                    kind: kind.map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    exceptions: r.get(11)?,
+                    check: proof.map_err(|_| rusqlite::Error::InvalidQuery)?,
+                    until: r.get(13)?,
+                    when,
+                },
                 source: r.get(4)?,
-                status: r.get(5)?,
+                known,
+                status,
+                state,
                 pinned: r.get(6)?,
                 sharing: r.get(7)?,
                 created: r.get(8)?,

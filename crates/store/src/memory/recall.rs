@@ -1,4 +1,6 @@
-use super::{Audience, Entry, Recall, Result, Store, StoreError, entry, search};
+use super::{
+    Audience, Entry, Recall, Result, Store, StoreError, When, details::USABLE, entry, search,
+};
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
@@ -32,7 +34,8 @@ impl Store {
     }
 
     /// Each entry that a session has loaded, with the version that applies now.
-    /// There is none if the user has not chosen one or it cannot be shared.
+    /// There is none if the user has not chosen one, it cannot be shared, or
+    /// it is no longer a current fact.
     pub fn current_versions(
         &self,
         session: &str,
@@ -54,7 +57,7 @@ impl Store {
             while let Some(newer) = next.query_row([last], |r| r.get(0))? {
                 last = newer;
             }
-            found.push((id, self.read_memory(last, audience)?));
+            found.push((id, self.usable_memory(last, audience)?));
         }
         Ok(found)
     }
@@ -62,10 +65,15 @@ impl Store {
     pub fn directory(&self, session: &str, audience: Audience) -> Result<Vec<String>> {
         let topics = self.topics(audience)?;
         let tx = self.db.unchecked_transaction()?;
-        let insert="INSERT OR IGNORE INTO memory_directory(session,entry)
-            SELECT ?1,max(id) FROM memory WHERE topic=?2 AND status='active' AND (?3 OR sharing='allowed') GROUP BY topic";
+        let insert = format!(
+            "INSERT OR IGNORE INTO memory_directory(session,entry)
+            SELECT ?1,max(id) FROM memory WHERE topic=?2 AND {USABLE} AND (?3 OR sharing='allowed') GROUP BY topic"
+        );
         for topic in &topics {
-            tx.execute(insert, params![session, topic, audience == Audience::Local])?;
+            tx.execute(
+                &insert,
+                params![session, topic, audience == Audience::Local],
+            )?;
         }
         tx.commit()?;
         Ok(topics)
@@ -81,21 +89,31 @@ impl Store {
         }
         Ok(self
             .db
-            .prepare(
-                "SELECT topic FROM memory WHERE status='active' AND (?1 OR sharing='allowed')
-            GROUP BY topic ORDER BY max(pinned) DESC,max(id) DESC LIMIT 60",
-            )?
+            .prepare(&format!(
+                "SELECT topic FROM memory WHERE {USABLE} AND (?1 OR sharing='allowed')
+            GROUP BY topic ORDER BY max(pinned) DESC,max(id) DESC LIMIT 60"
+            ))?
             .query_map([audience == Audience::Local], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    /// An active entry with its state, which can be out of date.
     pub fn read_memory(&self, id: i64, audience: Audience) -> Result<Option<Entry>> {
+        self.shared_memory(id, audience, "status='active'")
+    }
+
+    /// An entry that applies now.
+    pub fn usable_memory(&self, id: i64, audience: Audience) -> Result<Option<Entry>> {
+        self.shared_memory(id, audience, USABLE)
+    }
+
+    fn shared_memory(&self, id: i64, audience: Audience, scope: &str) -> Result<Option<Entry>> {
         let sql =
-            "SELECT 1 FROM memory WHERE id=?1 AND status='active' AND (?2 OR sharing='allowed')";
+            format!("SELECT 1 FROM memory WHERE id=?1 AND {scope} AND (?2 OR sharing='allowed')");
         if !self.eligible(audience)?
             || !self
                 .db
-                .prepare_cached(sql)?
+                .prepare_cached(&sql)?
                 .exists(params![id, audience == Audience::Local])?
         {
             return Ok(None);
@@ -103,6 +121,8 @@ impl Store {
         entry(&self.db, id).map(Some)
     }
 
+    /// Only a search returns entries that expired, need checking or wait for
+    /// a date. A to-do for a path waits for that path.
     pub fn recall(
         &self,
         query: &str,
@@ -114,6 +134,11 @@ impl Store {
             return Ok(vec![]);
         }
         let local = audience == Audience::Local;
+        let scope = match mode {
+            Recall::Start => format!("{USABLE} AND place IS NULL"),
+            Recall::Match => USABLE.into(),
+            Recall::Search => "status='active'".into(),
+        };
         let mut scores = HashMap::new();
         if mode == Recall::Match {
             scores = self.cue_matches(query, local)?;
@@ -132,10 +157,10 @@ impl Store {
         }
         let mut ranked = vec![];
         let seen = seen.iter().copied().collect::<HashSet<_>>();
-        let usage = "SELECT m.id,m.pinned,3600.0/max(3600,unixepoch()-m.created)
+        let usage = format!("SELECT m.id,m.pinned,3600.0/max(3600,unixepoch()-m.created)
             +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-cited)) FROM memory_use WHERE entry=m.id AND cited IS NOT NULL),0.0)
-            FROM memory m WHERE status='active' AND (?1 OR sharing='allowed')";
-        let mut statement = self.db.prepare(usage)?;
+            FROM memory m WHERE {scope} AND (?1 OR sharing='allowed')");
+        let mut statement = self.db.prepare(&usage)?;
         let mut rows = statement.query([local])?;
         while let Some(row) = rows.next()? {
             let id: i64 = row.get(0)?;
@@ -178,19 +203,22 @@ impl Store {
         let text = search::phrase(text);
         let ids = self
             .db
-            .prepare_cached(
-                "SELECT id FROM memory WHERE status='active' AND (?1 OR sharing='allowed')",
-            )?
+            .prepare_cached(&format!(
+                "SELECT id FROM memory WHERE {USABLE} AND (?1 OR sharing='allowed')"
+            ))?
             .query_map([local], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<i64>>>()?;
         let mut found = HashMap::new();
         for id in ids {
-            let draft = entry(&self.db, id)?.draft;
-            let cues = if draft.plain() {
+            let Entry { draft, details, .. } = entry(&self.db, id)?;
+            let mut cues: Vec<&str> = if draft.plain() {
                 search::code_names(&draft.text)
             } else {
                 draft.cues.iter().map(String::as_str).collect()
             };
+            if let Some(When::Path(path)) = &details.when {
+                cues.push(path);
+            }
             let longest = cues
                 .into_iter()
                 .filter_map(search::cue)

@@ -1,4 +1,4 @@
-use super::{Conversation, Deletion, Result, Store, StoreError, entry};
+use super::{Conversation, Deletion, Proof, Result, Store, StoreError, entry};
 use crate::{check_dir, check_file, cipher, exclusive, search};
 use rusqlite::{Params, types::FromSql};
 use std::{
@@ -40,13 +40,29 @@ impl Store {
         while let Some(next) = open.pop() {
             for version in self.column::<i64>(VERSIONS, [next])? {
                 if entries.insert(version) {
-                    let text = search::phrase(&entry(&self.db, version)?.draft.text);
+                    let entry = entry(&self.db, version)?;
+                    let text = search::phrase(&entry.draft.text);
                     open.extend(
                         all.iter()
                             .filter(|e| search::phrase(&e.draft.text) == text)
                             .map(|e| e.id),
                     );
                     texts.push(text);
+                    // Short details such as "in tests" appear in any text.
+                    let details = [
+                        entry.details.exceptions,
+                        match entry.details.check {
+                            Some(Proof::Question(text)) => Some(text),
+                            _ => None,
+                        },
+                    ];
+                    texts.extend(
+                        details
+                            .into_iter()
+                            .flatten()
+                            .map(|text| search::phrase(&text))
+                            .filter(|text| text.split_whitespace().count() > 3),
+                    );
                 }
             }
         }
@@ -75,6 +91,13 @@ impl Store {
                     [entry],
                 )?,
                 "The agent wrote the entry in it",
+            );
+            include(
+                self.column(
+                    "SELECT reminded FROM memory WHERE id=?1 AND reminded IS NOT NULL",
+                    [entry],
+                )?,
+                "It showed the to-do",
             );
             evidence.extend(self.column::<i64>(
                 "SELECT evidence_id FROM evidence_link WHERE memory_id=?1",

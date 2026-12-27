@@ -27,6 +27,17 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         for line in view.lines {
             println!("{line}");
         }
+        if let Some(check) = view.check {
+            let notice = format!(
+                "Run this command in the sandbox, on a copy of the project and without network access?\n{}",
+                check.command
+            );
+            if super::egress::ask(&notice, "this check")? {
+                for line in access.run_memory_check(&project, &check)?.lines {
+                    println!("{line}");
+                }
+            }
+        }
     }
     Ok(())
 }

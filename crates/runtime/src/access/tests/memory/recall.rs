@@ -2,7 +2,7 @@ use super::*;
 use ievolve_core::{AgentEvent, RunError};
 use serde_json::{Value, json};
 
-async fn reply(server: &MockServer, items: Value) {
+pub(super) async fn reply(server: &MockServer, items: Value) {
     Mock::given(method("POST"))
         .and(path("/v1/responses"))
         .respond_with(answer_with_calls(items))
@@ -10,10 +10,10 @@ async fn reply(server: &MockServer, items: Value) {
         .mount(server)
         .await;
 }
-async fn done(server: &MockServer) {
+pub(super) async fn done(server: &MockServer) {
     reply(server,json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])).await;
 }
-fn call(name: &str, id: &str, args: Value) -> Value {
+pub(super) fn call(name: &str, id: &str, args: Value) -> Value {
     json!({"type":"function_call","call_id":id,"name":name,"arguments":args.to_string()})
 }
 
@@ -432,8 +432,12 @@ async fn replay_confirmed_requirement_in_fresh_cart_and_isolate_other_project() 
     assert_eq!(answer, "totalCents");
     let sent = server.received_requests().await.ok_or("requests")?;
     assert_eq!(sent.len(), recording.turns.len());
+    // The request says when the user confirmed the entry, which is today.
+    let known = next.project_store(&cart)?.entries()?.remove(0).known;
     for (req, turn) in sent.iter().zip(&recording.turns) {
-        assert!(req.body == response_body(&turn.request)?);
+        let body = String::from_utf8(req.body.clone())?;
+        let body = body.replace(&known, "confirmed by the user on 2026-12-26");
+        assert!(body.as_bytes() == response_body(&turn.request)?);
     }
     next.set(&other, true)?;
     done(&server).await;

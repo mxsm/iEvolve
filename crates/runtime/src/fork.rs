@@ -35,12 +35,15 @@ impl CloudAccess {
             .state_root(project, false)
             .map_err(|_| error("session_missing"))?;
         let _lease = self.control_for(&state, id)?;
-        if self
-            .project_store(project)?
-            .accessed_memory(id)
-            .map_err(crate::memory::store_error)?
         {
-            return Err(error("memory_scope_changed"));
+            let store = self.project_store(project)?;
+            let quotes_memory = store
+                .accessed_memory(id)
+                .and_then(|loaded| Ok(loaded || store.showed_todo(id)?))
+                .map_err(crate::memory::store_error)?;
+            if quotes_memory {
+                return Err(error("memory_scope_changed"));
+            }
         }
         let source = Session::open(&state, &*self.credentials, Some(id))?;
         let point = source

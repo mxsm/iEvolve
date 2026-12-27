@@ -201,6 +201,12 @@ impl App {
         for line in view.lines {
             self.chat.push(format!("Memory  {line}"));
         }
+        if let Some(check) = view.check {
+            self.chat.push(format!(
+                "Memory  To run the command, use ievolve memory check {} in a shell.",
+                check.id
+            ));
+        }
         if let Some(plan) = view.deletion {
             let id = plan.target;
             self.chat.push(format!("Memory  Review everything above. To erase it, type /memory confirm-delete {id} now."));

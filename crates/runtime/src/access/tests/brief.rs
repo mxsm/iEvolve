@@ -54,6 +54,20 @@ async fn external_brief_uses_original_checks_instructions_and_only_live_project_
             .prompt
             .contains("Preserve line breaks")
     );
+    // Outdated entries and other things to do stay out.
+    for line in [
+        "/remember Expired zebra rule",
+        "/memory set 3 until 2020-01-01",
+        "/remember Remove the walrus",
+        "/memory set 4 kind todo",
+        "/memory set 1 except Generated giraffe files",
+    ] {
+        access.memory_command(&root, line)?;
+    }
+    let cloud = build(&root, Audience::Cloud)?;
+    assert!(cloud.prompt.contains("Generated giraffe files"));
+    assert!(cloud.prompt.contains("one of its exceptions holds"));
+    assert!(!cloud.prompt.contains("zebra") && !cloud.prompt.contains("walrus"));
     assert!(cloud.permitted(&access, &root));
     access.memory_command(&root, "/memory local 1")?;
     assert!(!cloud.permitted(&access, &root));

@@ -22,7 +22,7 @@ mod interface;
 pub mod mcp;
 mod memory;
 mod meter;
-pub use memory::{Deletion, MemoryView};
+pub use memory::{Deletion, MemoryCheck, MemoryView};
 mod profiles;
 pub use profiles::*;
 mod question;
