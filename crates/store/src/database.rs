@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/010.sql"),
     include_str!("database/011.sql"),
     include_str!("database/012.sql"),
+    include_str!("database/013.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -270,6 +271,34 @@ mod tests {
         }
         let broken = db.prepare("PRAGMA foreign_key_check")?.exists([])?;
         assert!(!broken);
+        Ok(())
+    }
+
+    #[test]
+    fn evaluation_upgrade_keeps_prior_packs_and_starts_with_no_assignments() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let old = Connection::open(&path)?;
+        for sql in &MIGRATIONS[..12] {
+            old.execute_batch(sql)?;
+        }
+        old.execute_batch(
+            "INSERT INTO blob VALUES(printf('%064d',1));
+             INSERT INTO pack(id,title) VALUES('p','Original');
+             INSERT INTO pack_version(pack_id,version,title,content_sha,source)
+                VALUES('p',1,'Original',printf('%064d',1),'user');
+             PRAGMA user_version=12;",
+        )?;
+        drop(old);
+        for _ in 0..2 {
+            let db = open(&path)?;
+            assert!(db.prepare(
+                "SELECT 1 FROM pack_version WHERE pack_id='p' AND state='draft' AND effect_claim='unproven'",
+            )?.exists([])?);
+            assert!(!db.prepare("SELECT 1 FROM evaluation")?.exists([])?);
+            assert!(!db.prepare("SELECT 1 FROM evaluation_split")?.exists([])?);
+            assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+        }
         Ok(())
     }
 

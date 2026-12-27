@@ -106,6 +106,25 @@ impl Files {
         Workspace::open(&self.project, &self.shadow).map_err(unavailable)
     }
     pub fn start(&mut self, session: &mut Session, writes: &Writes) -> Result<usize> {
+        let id = self.initial_snapshot(session, writes)?;
+        session.checkpoint(&id)
+    }
+
+    #[cfg(feature = "learning")]
+    pub fn start_with_goal(
+        &mut self,
+        session: &mut Session,
+        writes: &Writes,
+        goal: Option<(i64, &str)>,
+    ) -> Result<usize> {
+        let Some((evidence, text)) = goal else {
+            return self.start(session, writes);
+        };
+        let id = self.initial_snapshot(session, writes)?;
+        session.checkpoint_for_task(&id, evidence, text)
+    }
+
+    fn initial_snapshot(&self, session: &mut Session, writes: &Writes) -> Result<String> {
         if let Writes::Project { denied } = writes
             && !denied.is_empty()
         {
@@ -117,7 +136,7 @@ impl Files {
             session.refuse(&effects)?;
         }
         let id = self.workspace()?.snapshot().map_err(unavailable)?;
-        session.checkpoint(&id.to_string())
+        Ok(id.to_string())
     }
 }
 

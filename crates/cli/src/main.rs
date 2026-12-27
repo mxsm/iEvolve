@@ -1,6 +1,8 @@
 use ievolve_runtime::CloudAccess;
 mod agent;
 mod egress;
+#[cfg(feature = "learning")]
+mod eval;
 mod evidence;
 mod interactive;
 mod mcp;
@@ -104,6 +106,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, rest @ ..] if cmd == "queue" => queue::run(rest).await?,
         #[cfg(feature = "learning")]
         [cmd, rest @ ..] if cmd == "pack" => println!("{}", pack::output(rest)?),
+        #[cfg(feature = "learning")]
+        [cmd, rest @ ..] if cmd == "eval" => println!("{}", eval::output(rest)?),
         _ => return Err(USAGE.into()),
     }
     Ok(())

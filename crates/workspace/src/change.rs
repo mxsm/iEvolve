@@ -7,6 +7,22 @@ use target::Target;
 pub(super) use target::open_root;
 
 impl Workspace {
+    /// Read only the two recorded trees. Capture already applied the ignore
+    /// rules in force at each checkpoint, so never consult the working tree.
+    #[cfg(feature = "learning")]
+    pub fn task_files(
+        &self,
+        before: Snapshot,
+        after: Snapshot,
+        permitted: impl Fn(&Path, &[u8]) -> bool,
+    ) -> Result<crate::review::CommitFiles> {
+        let before = self.repo.find_commit(before.0)?.tree()?;
+        let after = self.repo.find_commit(after.0)?.tree()?;
+        crate::review::evaluation::pair(&self.repo, &before, &after, |path, bytes| {
+            Ok(permitted(path, bytes))
+        })
+    }
+
     /// The same bytes can occur at multiple points in the shadow history.
     pub fn same_tree(&self, a: Snapshot, b: Snapshot) -> Result<bool> {
         Ok(self.repo.find_commit(a.0)?.tree_id() == self.repo.find_commit(b.0)?.tree_id())

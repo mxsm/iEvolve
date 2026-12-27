@@ -16,6 +16,8 @@ pub mod consolidation;
 pub mod credentials;
 pub mod database;
 pub mod edits;
+#[cfg(feature = "learning")]
+pub mod eval;
 pub mod evidence;
 #[cfg(feature = "learning")]
 mod excerpt;
@@ -58,6 +60,9 @@ pub enum StoreError {
     #[cfg(feature = "learning")]
     #[error("invalid pack or conflicting version")]
     InvalidPack,
+    #[cfg(feature = "learning")]
+    #[error("invalid, missing or conflicting evaluation task")]
+    InvalidEvaluation,
 }
 
 /// An owned journal with an exclusive session lock, independent of the catalog.

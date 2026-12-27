@@ -18,7 +18,7 @@ pub struct Source {
     pub cases: Vec<String>,
 }
 
-fn names(dir: &Directory, limit: usize) -> io::Result<Vec<String>> {
+pub(crate) fn names(dir: &Directory, limit: usize) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
     for name in dir.names()? {
         let name = name?;
@@ -53,7 +53,7 @@ fn text(dir: &Directory, name: &str) -> io::Result<String> {
     Ok(value)
 }
 
-pub fn read(folder: &Path) -> io::Result<Source> {
+pub(crate) fn pinned_source(folder: &Path) -> io::Result<Directory> {
     let folder = std::path::absolute(folder)?;
     #[cfg(windows)]
     {
@@ -78,7 +78,11 @@ pub fn read(folder: &Path) -> io::Result<Source> {
             }
         }
     }
-    let root = Directory::project(&folder)?.pin_project()?;
+    Directory::project(&folder)?.pin_project()
+}
+
+pub fn read(folder: &Path) -> io::Result<Source> {
+    let root = pinned_source(folder)?;
     if names(&root, 4)? != ["SKILL.md", "cases", "checks.toml", "policy.toml"]
         || !root.is_dir("cases")?
     {

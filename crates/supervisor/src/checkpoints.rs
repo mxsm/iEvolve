@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{History, Plan, Record, Session, checks::Checks, failed, segments::Progress};
 
+#[cfg(feature = "learning")]
+mod task;
+#[cfg(feature = "learning")]
+pub use task::VerifiedTask;
+
 // Inherit one conversation prefix, never another project's journal or snapshot IDs.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +61,13 @@ pub(super) fn validate_id(value: &str) -> Result<(), RunError> {
 }
 
 impl History {
+    pub(super) fn owns_task_snapshot(&self, message: usize, snapshot: &str) -> bool {
+        message == self.timeline.messages.len()
+            && self
+                .target(message)
+                .is_ok_and(|(before, after)| before != after && after == snapshot)
+    }
+
     // Explicit removals apply to the entire session, including branches
     // restored from older checkpoints. Leave the audit records untouched.
     pub(super) fn remove_check_tasks(&mut self, removed: &[String]) {
@@ -188,6 +200,7 @@ impl Session {
     pub fn checkpoint(&mut self, snapshot: &str) -> Result<usize, RunError> {
         self.append(Record::Checkpoint {
             snapshot: snapshot.into(),
+            goal: None,
         })?;
         Ok(self.history.timeline.messages.len())
     }

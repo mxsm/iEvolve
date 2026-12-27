@@ -1,9 +1,13 @@
 //! Read-only review of a Git working tree or committed changes.
+#[cfg(feature = "learning")]
+pub(crate) mod evaluation;
 mod history;
 mod ignore;
 #[cfg(feature = "learning")]
 mod past;
 use crate::{Error, Result, directory, is_link, scan};
+#[cfg(feature = "learning")]
+pub use evaluation::{CommitFiles, evaluation_commit};
 use git2::{Oid, Repository, Tree};
 #[cfg(feature = "learning")]
 pub use past::{PastChange, past};

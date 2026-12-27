@@ -7,6 +7,8 @@ mod background;
 mod background_model;
 mod brief;
 mod delegation;
+#[cfg(feature = "learning")]
+mod eval_native;
 mod evidence;
 #[cfg(feature = "learning")]
 mod imports;
@@ -46,7 +48,7 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FAKE: &str = "synthetic-only-credential";
 
 #[derive(Default)]
-pub(super) struct FakeStore {
+pub(crate) struct FakeStore {
     value: Mutex<Option<SecretString>>,
     storage: Mutex<std::collections::HashMap<String, SecretString>>,
     reads: AtomicUsize,
@@ -86,7 +88,11 @@ impl Credentials for FakeStore {
             .ok_or(CredentialError::Missing)
     }
 }
-fn temporary(root: &Path, server: &MockServer, credentials: Arc<FakeStore>) -> CloudAccess {
+pub(crate) fn temporary(
+    root: &Path,
+    server: &MockServer,
+    credentials: Arc<FakeStore>,
+) -> CloudAccess {
     CloudAccess {
         bundled_skills: &[],
         selection: None,

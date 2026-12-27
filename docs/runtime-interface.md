@@ -75,6 +75,18 @@ Drive `Queue::drive` only for the lifetime of the host. Its first callback waits
 
 With `learning`, use `CloudAccess::retrospect(project, None)` to request one review and `retrospectives(project)` to inspect saved explanations. A review uses the same foreground guard, provider grants, daily reservation and single-request limit as consolidation. Treat all causes and quotes as untrusted text. Only the store can classify the references as supported. A guess is ineligible for a proposal.
 
+## Evaluation catalog
+
+With `learning`, call `CloudAccess::prepare_evaluation(project, class, source)` for an offline, read-only preview. Its opaque `Candidate` exposes only `preview()` with origin type and file counts. This call never executes the supplied command or writes a catalog entry. Use these sources from `ievolve_runtime::eval::Import`.
+
+- `Folder` reads a separate directory with `task.json` containing only `goal` and `command`, an `initial/` tree, changed files in `reference/` and optional new tests in `hidden/`.
+- `Commit` takes a full lowercase ID, goal, command and names of added tests. The commit must have one parent and occur in the latest 256 first-parent commits. Initial files come from that parent.
+- `Task` identifies a native session and one-based message. Provide the requirement if multiple checks passed. Name the added tests to withhold from the reference change. Import requires the original evidence, checkpoint and matching verification records. It does not reconstruct goals from model requests.
+
+Positive and regression tasks need a reference change and hidden tests. Negatives use the original tests. Provide portable UTF-8 text files without links. Each tree accepts up to 1,024 files and 4 MiB in total, with 1 MiB per file. Deleted paths, ambiguous names and changes to reserved files are unsupported.
+
+Call `evaluations(project)` or `show_evaluation(project, id)` for [metadata](cli.md#inspect-evaluation-tasks). Keep `remove_evaluation(project, id)` behind an explicit user action. None of these operations exposes task contents to models.
+
 ## Capability pack inspection
 
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.

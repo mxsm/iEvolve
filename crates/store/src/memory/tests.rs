@@ -22,6 +22,8 @@ fn key() -> SecretString {
 
 /// Undo the schema changes after version 6.
 const DOWN: &str = "
+DROP TABLE evaluation;
+DROP TABLE evaluation_split;
 DROP TABLE pack_evidence;
 DROP TABLE approval;
 DROP TABLE pack_version;

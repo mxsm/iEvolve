@@ -5,6 +5,63 @@ use ievolve_core::AgentEvent;
 use super::{A, BODY, Effect, Session, Store, Test, ToolOutput, Vault, code, command, request};
 
 #[test]
+fn both_builds_can_resume_a_journal_with_learning_metadata() -> Test {
+    use ievolve_core::{Check, CheckResult, Verdict};
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    session.pin_packs(vec![])?;
+    drop(session);
+
+    // A fixed wire fixture exercises the reader even without the writer feature.
+    let append = |record: serde_json::Value| -> Test {
+        let mut store = Store::open_in(root, &vault)?;
+        store.journal(&id)?.append(&serde_json::to_vec(&record)?)?;
+        Ok(())
+    };
+    let digest = [7u8; 32];
+    append(serde_json::json!({"Checkpoint": {"snapshot": A, "goal": [42, digest]}}))?;
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    session.record_event(&AgentEvent::Checkpoint { message: 1 })?;
+    let result = CheckResult {
+        check: Check {
+            requirement: "Tests".into(),
+            command: "make test".into(),
+        },
+        started_ms: 1,
+        duration_ms: 1,
+        verdict: Verdict::Passed,
+        output: String::new(),
+    };
+    session.add_project_checks(std::slice::from_ref(&result.check))?;
+    session.record_event(&AgentEvent::Acceptance(session.checks().to_vec()))?;
+    session.snapshot_taken(super::B)?;
+    session.record_check(&result)?;
+    session.record_event(&AgentEvent::Checked(result.clone()))?;
+    session.record_event(&AgentEvent::Summary {
+        changed: vec!["code".into()],
+        checks: vec![result],
+        verdict: Verdict::Passed,
+    })?;
+    drop(session);
+    append(serde_json::json!({"VerifiedTask": {"message": 1, "snapshot": super::B}}))?;
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert!(session.pack_pins().is_none());
+    assert_eq!(session.undo_target(1)?, (A.into(), super::B.into()));
+    assert_eq!(session.last_sequence(), 4);
+    assert_eq!(session.checkpoint(super::B)?, 2);
+    #[cfg(feature = "learning")]
+    {
+        let task = Session::verified_task(root, &vault, &id, 1)?;
+        assert_eq!((task.goal_id, task.goal_sha), (42, digest));
+    }
+    Ok(())
+}
+
+#[test]
 fn concurrent_watchers_catch_up_from_exclusive_per_session_cursors() -> Test {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

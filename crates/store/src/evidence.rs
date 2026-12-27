@@ -151,6 +151,18 @@ impl Store {
         Ok(entries)
     }
 
+    /// The journal identifies the precise input of a task. A resumed run's
+    /// input can be a requirement or a correction. Pasted text is outside data.
+    #[cfg(feature = "learning")]
+    pub fn task_goal(&self, session: &str, id: i64) -> Result<String, StoreError> {
+        let mut query = self.db.prepare(
+            "SELECT body FROM evidence WHERE session=?1 AND id=?2 AND source='user'
+             AND kind IN ('goal','requirement','correction') AND file IS NULL",
+        )?;
+        let mut rows = query.query(params![session, id])?;
+        Ok(rows.next()?.ok_or(StoreError::Missing)?.get(0)?)
+    }
+
     pub(crate) fn evidence_row(&self, r: &rusqlite::Row<'_>) -> Result<Evidence, StoreError> {
         let text = match r.get::<_, Option<String>>(7)? {
             Some(body) => body,

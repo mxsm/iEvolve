@@ -104,6 +104,7 @@ impl CloudAccess {
                 Kind::Correction
             },
         )
+        .map(|_| ())
     }
 }
 
@@ -239,7 +240,7 @@ impl Collector<'_> {
         Ok(Some(patch))
     }
 
-    fn save(&self, kind: Kind, text: &str) -> Result<bool, RunError> {
+    fn save(&self, kind: Kind, text: &str) -> Result<Option<i64>, RunError> {
         self.access
             .project_store(self.project)?
             .collect(
@@ -249,11 +250,10 @@ impl Collector<'_> {
                 text,
                 &self.key,
             )
-            .map(|id| id.is_some())
             .map_err(|_| unavailable())
     }
 
-    pub fn input(&self, text: &str, default: Kind) -> Result<(), RunError> {
+    pub fn input(&self, text: &str, default: Kind) -> Result<Option<i64>, RunError> {
         let kind = if self.user.is_some_and(User::pasted)
             || text.contains(['\r', '\n'])
             || text.chars().count() >= 1024
@@ -268,8 +268,17 @@ impl Collector<'_> {
         } else {
             default
         };
-        self.save(kind, text)?;
-        Ok(())
+        let id = self.save(kind, text)?;
+        // Only an exact user input can identify a future evaluation task.
+        #[cfg(feature = "learning")]
+        let id = id.filter(|_| {
+            kind != Kind::Paste
+                && !text.trim().is_empty()
+                && text.len() <= 16_384
+                && crate::pack::inputs::safe(text)
+                && redact(text, &self.key) == text
+        });
+        Ok(id)
     }
 
     pub fn check(
@@ -286,7 +295,7 @@ impl Collector<'_> {
             self.save(Kind::Repair, &both)?;
         } else {
             let body = serde_json::to_string(check).map_err(|_| unavailable())?;
-            if self.save(Kind::Check, &body)? && check.verdict == Verdict::Failed {
+            if self.save(Kind::Check, &body)?.is_some() && check.verdict == Verdict::Failed {
                 if let Some(i) = previous {
                     failed.remove(i);
                 }
@@ -356,7 +365,9 @@ impl Collector<'_> {
                 self.save(Kind::Refusal, &body)?;
                 return Ok(Some("no".into()));
             }
-            (AgentEvent::Question { .. }, Some(text)) => self.input(text, Kind::Requirement)?,
+            (AgentEvent::Question { .. }, Some(text)) => {
+                self.input(text, Kind::Requirement)?;
+            }
             _ => {}
         }
         Ok(answer)

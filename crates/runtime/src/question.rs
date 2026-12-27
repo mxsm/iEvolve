@@ -284,7 +284,7 @@ impl CloudAccess {
         if let Some(previous) = &mut history {
             previous.items.retain(|item| !pack_reference(item));
         }
-        collector.input(
+        let _goal_id = collector.input(
             goal,
             if history.is_some() {
                 crate::evidence::Kind::Requirement
@@ -327,6 +327,11 @@ impl CloudAccess {
             }
             active
         };
+        #[cfg(feature = "learning")]
+        let eval_goal = _goal_id.map(|id| (id, goal));
+        #[cfg(feature = "learning")]
+        let message = files.start_with_goal(&mut session, &options.writes, eval_goal)?;
+        #[cfg(not(feature = "learning"))]
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
         let tracker = collector
@@ -447,6 +452,8 @@ impl CloudAccess {
             }
             send(update)
         };
+        #[cfg(feature = "learning")]
+        let mut completed_snapshot = None;
         let result = {
             let mut batch = crate::stream::Batch::new();
             let output = Mutex::new(|event: Option<AgentEvent>| {
@@ -735,6 +742,10 @@ impl CloudAccess {
                     checks: results,
                     verdict,
                 })?;
+                #[cfg(feature = "learning")]
+                if result.is_ok() && verdict == Verdict::Passed {
+                    completed_snapshot = verified;
+                }
                 if let Some((user, snapshot, paths)) = comparison {
                     let changes = verification.changes.clone();
                     if let Ok(Some(stats)) = tokio::task::spawn_blocking(move || {
@@ -797,10 +808,15 @@ impl CloudAccess {
         }
 
         #[cfg(feature = "learning")]
-        log.session
-            .lock()
-            .map_err(|_| error("session_failed"))?
-            .finish_packs()?;
+        {
+            let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
+            match (eval_goal, completed_snapshot) {
+                (Some(_), Some(snapshot)) => {
+                    session.finish_verified_task(message, &snapshot.to_string())?;
+                }
+                _ => session.finish_packs()?,
+            }
+        }
         if let (Some(c), Some(path)) = (capture, record) {
             c.save(path)?;
         }

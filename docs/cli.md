@@ -398,6 +398,20 @@ New versions start local. A cue adds search terms while preserving the existing 
 
 Undo keeps historical versions for sessions that already used them. It restores earlier active versions and links. If an affected entry was edited or deleted, the whole operation stops with `memory_batch_changed_or_missing`. This also covers an unknown or already undone batch. Deletion previews follow both originals of a merge, even in a build without learning.
 
+## Inspect evaluation tasks
+
+Build with `learning` and run these commands at the project root. They work offline, even when the background queue is off.
+
+| Command | JSON result |
+| --- | --- |
+| `ievolve eval list` | Task IDs, assignment (`practice` or `holdout`), class (`positive`, `negative` or `regression`) and creation time in Unix seconds. |
+| `ievolve eval show 1` | The same metadata for task 1, its source type and counts of initial, changed and hidden files. |
+| `ievolve eval remove 1` | The ID removed from this project. The source files stay in place. |
+
+The catalog encrypts the goal, command, initial files, reference edits and hidden tests in private project state. Neither listing nor inspecting a task prints any of them. Removing a task leaves its source and change fingerprints assigned to the same side, so a removed holdout cannot become a practice task.
+
+For a future import from a native session, enable [evidence collection](#keep-session-evidence) before the task. Only a completed change with successful checks and an intact goal record qualifies. The session journal can link a checkpoint to that evidence and its verified snapshot. It does not extend the evidence retention period. Older sessions lack this link.
+
 ## Check a capability pack
 
 Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.

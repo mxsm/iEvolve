@@ -6,6 +6,8 @@ mod packs;
 mod recovery;
 mod segments;
 
+#[cfg(feature = "learning")]
+pub use checkpoints::VerifiedTask;
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
@@ -106,6 +108,12 @@ enum Record {
     },
     Checkpoint {
         snapshot: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goal: Option<(i64, [u8; 32])>,
+    },
+    VerifiedTask {
+        message: usize,
+        snapshot: String,
     },
     SnapshotTaken {
         snapshot: String,
@@ -200,13 +208,22 @@ impl History {
         Ok(())
     }
 
-    fn load(records: &[Vec<u8>], mut observe: impl FnMut(Observation)) -> Result<Self, RunError> {
+    fn load(records: &[Vec<u8>], observe: impl FnMut(Observation)) -> Result<Self, RunError> {
+        Self::replay(records, observe, |_, _| {})
+    }
+
+    fn replay(
+        records: &[Vec<u8>],
+        mut observe: impl FnMut(Observation),
+        mut inspect: impl FnMut(&Self, &Record),
+    ) -> Result<Self, RunError> {
         let mut state = Self::default();
         for (index, bytes) in records.iter().enumerate() {
             let record = serde_json::from_slice(bytes).map_err(|_| failed())?;
             if index != 0 && matches!(record, Record::Forked(_)) {
                 return Err(failed());
             }
+            inspect(&state, &record);
             if let Some(item) = state.apply(record, None)? {
                 observe(item);
             }
@@ -242,7 +259,14 @@ impl History {
             Record::PackNote { note } if self.pack_pins.is_none() || !packs::valid_note(note) => {
                 Err(failed())
             }
-            Record::PacksFinished if self.pack_pins.is_none() => Err(failed()),
+            Record::PacksFinished | Record::VerifiedTask { .. } if self.pack_pins.is_none() => {
+                Err(failed())
+            }
+            Record::VerifiedTask { message, snapshot }
+                if !self.owns_task_snapshot(*message, snapshot) =>
+            {
+                Err(failed())
+            }
             Record::ModelSelected { model, effort }
                 if model.trim().is_empty() || effort.trim().is_empty() =>
             {
@@ -258,7 +282,7 @@ impl History {
             Record::CheckRecorded { result } if !self.checks.required.contains(&result.check) => {
                 Err(failed())
             }
-            Record::SnapshotTaken { snapshot } | Record::Checkpoint { snapshot } => {
+            Record::SnapshotTaken { snapshot } | Record::Checkpoint { snapshot, .. } => {
                 checkpoints::validate_id(snapshot)
             }
             Record::Rewind { message } => self.target(*message).map(|_| ()),
@@ -370,7 +394,7 @@ impl History {
             Record::PacksPinned { pins } => self.pack_pins = Some(pins),
             Record::PacksSkipped => self.pack_pins = Some(Vec::new()),
             Record::PackNote { .. } => {}
-            Record::PacksFinished => self.pack_pins = None,
+            Record::PacksFinished | Record::VerifiedTask { .. } => self.pack_pins = None,
             Record::Segment { request, .. } => {
                 // A switch commits the selection and summary in one frame.
                 // Plain compaction of a rewound request must not switch back.
@@ -390,7 +414,7 @@ impl History {
             }
             Record::CheckRecorded { result } => self.progress.check(&result),
             Record::Refused { effects } => self.refusals.extend(effects),
-            Record::Checkpoint { snapshot } => self.checkpoint(snapshot),
+            Record::Checkpoint { snapshot, .. } => self.checkpoint(snapshot),
             Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),
             Record::Diverged => self.diverged(),
             Record::Rewind { message } => {

@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+learning = []
+
 [dependencies]
 ievolve-core.workspace = true
 ievolve-store.workspace = true

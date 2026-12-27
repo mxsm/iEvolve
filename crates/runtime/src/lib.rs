@@ -9,6 +9,8 @@ mod changes;
 mod context;
 mod control;
 mod egress;
+#[cfg(feature = "learning")]
+pub mod eval;
 mod evidence;
 pub use egress::{Connection, Level, OPENAI_NOTICE, Settings, domain};
 pub use evidence::{EVIDENCE_NOTICE, Evidence};
