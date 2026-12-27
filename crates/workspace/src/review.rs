@@ -34,6 +34,8 @@ pub struct Patch {
 pub struct ReviewDiff {
     pub patches: Vec<Patch>,
     pub omitted: Vec<String>,
+    /// Changed files that the host's policy withholds. Never show their text.
+    pub withheld: Vec<String>,
     pub context: Vec<(String, String)>,
 }
 
@@ -109,11 +111,7 @@ fn tracked(
     Ok(files)
 }
 
-fn working(
-    project: &Path,
-    rules: &mut ignore::Exclusions<'_>,
-    permitted: &impl Fn(&Path, &[u8]) -> bool,
-) -> Result<Files> {
+fn working(project: &Path, rules: &mut ignore::Exclusions<'_>) -> Result<Files> {
     let mut files = Files::new();
     let mut dirs = vec![PathBuf::new()];
     let mut count = 0;
@@ -129,7 +127,7 @@ fn working(
             }
             let entry = entry?;
             let path = dir.join(entry.file_name());
-            if !scan::valid_path(&path) || !permitted(&path, &[]) {
+            if !scan::valid_path(&path) {
                 continue;
             }
             let meta = entry.metadata()?;
@@ -194,6 +192,25 @@ fn unix_lines(committed: &[u8], mut working: Vec<u8>) -> Vec<u8> {
     working
 }
 
+/// Compare a binary or oversized file with its blob without loading other files.
+fn same_blob(old: Source, new: Source, path: &Path, project: &Path, repo: &Repository) -> bool {
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let (Source::Blob(oid), Source::Working) = (old, new) else {
+        return false;
+    };
+    let compare = || -> Result<bool> {
+        let size = repo.odb()?.read_header(oid)?.0 as u64;
+        let file = ignore::open(project, path)?;
+        if size > LIMIT || file.metadata()?.len() != size {
+            return Ok(false);
+        }
+        let mut data = Vec::new();
+        file.take(size + 1).read_to_end(&mut data)?;
+        Ok(Oid::hash_object(git2::ObjectType::Blob, &data)? == oid)
+    };
+    compare().unwrap_or(false)
+}
+
 /// Compare without checkout, filters or an index refresh. The host supplies
 /// the same sensitivity policy for names, deleted text and new text.
 pub fn read(
@@ -218,7 +235,7 @@ pub fn read_with_context(
     let mut exclusions = ignore::Exclusions::new(&project, &repo, &trees)?;
     let before = tracked(&repo, base.as_ref(), &mut exclusions)?;
     let mut after = if matches!(target, Target::Working) {
-        working(&project, &mut exclusions, &permitted)?
+        working(&project, &mut exclusions)?
     } else {
         tracked(&repo, tip.as_ref(), &mut exclusions)?
     };
@@ -242,27 +259,42 @@ pub fn read_with_context(
     let mut remaining = MAX_PATCHES;
     for (path, new) in after {
         let old = before.get(&path).copied().unwrap_or(Source::Missing);
-        if old == new || !permitted(&path, &[]) || exclusions.ignored(&path)? {
+        if old == new {
             continue;
         }
+        // A protected file may be unreadable or linked. Report it by name
+        // instead of stopping the review of everything else.
+        let visible = permitted(&path, &[]);
+        match exclusions.ignored(&path) {
+            Ok(true) => continue,
+            Err(e) if visible => return Err(e),
+            _ => {}
+        }
         let name = path.to_str().ok_or(Error::Invalid)?.replace('\\', "/");
-        let a = content(old, &path, &project, &repo)?;
-        let b = content(new, &path, &project, &repo)?;
-        if a.iter().chain(&b).any(|data| !permitted(&path, data)) {
+        let load = |source| match content(source, &path, &project, &repo) {
+            Err(_) if !visible => Ok(None),
+            result => result,
+        };
+        let a = load(old)?;
+        let mut b = load(new)?;
+        if let (Some(a), Some(text), Source::Working) = (&a, &mut b, new) {
+            *text = unix_lines(a, std::mem::take(text));
+        }
+        let unchanged = match (&a, &b) {
+            (Some(a), Some(b)) => a == b && old != Source::Missing && new != Source::Missing,
+            _ => same_blob(old, new, &path, &project, &repo),
+        };
+        if unchanged {
+            continue;
+        }
+        if !visible || a.iter().chain(&b).any(|data| !permitted(&path, data)) {
+            result.withheld.push(name);
             continue;
         }
         let (Some(a), Some(b)) = (a, b) else {
             result.omitted.push(name);
             continue;
         };
-        let b = if new == Source::Working {
-            unix_lines(&a, b)
-        } else {
-            b
-        };
-        if a == b && old != Source::Missing && new != Source::Missing {
-            continue;
-        }
         let label = Path::new(&name);
         let mut diff = git2::Patch::from_buffers(&a, Some(label), &b, Some(label), None)?;
         let data = diff.to_buf()?;

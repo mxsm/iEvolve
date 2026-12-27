@@ -197,6 +197,7 @@ fn ignored_tracked_and_protected_text_never_appears_in_patches_or_omissions() ->
     assert!(diff.patches.is_empty());
     diff.omitted.sort();
     assert_eq!(diff.omitted, ["binary", "large"]);
+    assert_eq!(diff.withheld, ["current", "former", "private"]);
     let next = commit(
         &repo,
         &[head],
@@ -210,6 +211,47 @@ fn ignored_tracked_and_protected_text_never_appears_in_patches_or_omissions() ->
         data != b"protected"
     })?;
     assert!(historical.patches.is_empty() && historical.omitted.is_empty());
+    assert_eq!(historical.withheld, ["current", "former"]);
+    Ok(())
+}
+
+#[test]
+fn only_changed_files_are_listed_as_not_reviewed() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let author = Signature::now("Fixture", "fixture@example.invalid")?;
+    let big = "x".repeat(1024 * 1024 + 1);
+    let mut private = repo.treebuilder(None)?;
+    for name in ["edited", "gone", "same"] {
+        private.insert(name, repo.blob(b"one\n")?, 0o100644)?;
+    }
+    let mut tree = repo.treebuilder(None)?;
+    tree.insert("private", private.write()?, 0o040000)?;
+    for (name, data) in [
+        ("binary-same", b"a\0b".as_slice()),
+        ("binary-edited", b"a\0b"),
+        ("large", big.as_bytes()),
+    ] {
+        tree.insert(name, repo.blob(data)?, 0o100644)?;
+    }
+    let tree = repo.find_tree(tree.write()?)?;
+    repo.commit(Some("HEAD"), &author, &author, "first", &tree, &[])?;
+    fs::create_dir(root.join("private"))?;
+    fs::write(root.join("private/same"), "one\r\n")?;
+    fs::write(root.join("private/edited"), "two\n")?;
+    fs::write(root.join("private/new"), "new\n")?;
+    fs::write(root.join("binary-same"), b"a\0b")?;
+    fs::write(root.join("binary-edited"), b"a\0c")?;
+    fs::write(root.join("large"), &big)?;
+    let diff = read(root, Target::Working, |path, _| {
+        !path.starts_with("private")
+    })?;
+    assert!(diff.patches.is_empty());
+    assert_eq!(diff.omitted, ["binary-edited"]);
+    assert_eq!(
+        diff.withheld,
+        ["private/edited", "private/gone", "private/new"]
+    );
     Ok(())
 }
 

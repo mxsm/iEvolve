@@ -279,8 +279,24 @@ impl CloudAccess {
         for name in &diff.omitted {
             emit(AgentEvent::Notice(format!("Omitted from review: {name}")))?;
         }
+        for name in &diff.withheld {
+            // The name itself can contain the match.
+            let name = if redact(name, &key) == *name {
+                name
+            } else {
+                "a file with a protected name"
+            };
+            emit(AgentEvent::Notice(format!(
+                "Not reviewed, may contain secrets: {name}"
+            )))?;
+        }
+        let skipped = match diff.omitted.len() + diff.withheld.len() {
+            0 => String::new(),
+            1 => "\n1 changed file was not reviewed. The notices name it.".into(),
+            n => format!("\n{n} changed files were not reviewed. The notices name them."),
+        };
         if diff.patches.is_empty() {
-            return emit(AgentEvent::Text("No reviewable changes.".into()));
+            return emit(AgentEvent::Text(format!("No reviewable changes.{skipped}")));
         }
         let mut reply = String::new();
         let prices = PriceTable::default();
@@ -321,6 +337,6 @@ impl CloudAccess {
         }
         let report = findings::render(&reply, &diff.patches)
             .ok_or_else(|| error("invalid_review_response"))?;
-        emit(AgentEvent::Text(report))
+        emit(AgentEvent::Text(report + &skipped))
     }
 }

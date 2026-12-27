@@ -142,7 +142,15 @@ async fn review_uses_an_isolated_request_and_reports_omissions() -> Result {
     }
     assert!(output.contains("[high] cart.js:2 Second finding"));
     assert!(output.find("[high]") < output.find("[low]"));
-    assert!(notices.iter().any(|n| n.contains("large")) || output.contains("large"));
+    for (reason, name) in [
+        ("Omitted from review", "large"),
+        ("Not reviewed, may contain secrets", "exposed.txt"),
+        ("Not reviewed, may contain secrets", "id_rsa"),
+    ] {
+        assert!(notices.contains(&format!("{reason}: {name}")), "{name}");
+    }
+    assert!(!notices.iter().any(|n| n.ends_with("ignored")));
+    assert!(output.ends_with("\n3 changed files were not reviewed. The notices name them."));
     Ok(())
 }
 

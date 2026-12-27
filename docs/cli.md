@@ -566,7 +566,7 @@ The reviewer receives eligible changes, current project instructions and relevan
 
 In the working tree, CRLF counts as LF for a file whose committed version has no CRLF. A difference in line endings alone is then not reported, because iEvolve does not read the repository's Git settings. Reviews of a branch or commit show it.
 
-Review covers UTF-8 text files up to 1 MiB each. It skips nested repositories, submodules and file mode changes. Patches and paths share a 96 KiB limit. The encoded request must also fit the model's context, so smaller models may see fewer files or matching memories. Local notices list whole files omitted because of format or size. This list can include unchanged binary or oversized assets in a working tree.
+Review covers UTF-8 text files up to 1 MiB each. It skips nested repositories, submodules and file mode changes. Patches and paths share a 96 KiB limit. The encoded request must also fit the model's context, so smaller models may see fewer files or matching memories. Local notices name each changed file that was not reviewed because of its format, size or protected content. Protected names include key files and folders such as `private`. Environment files such as `.env` are never read or listed. The result ends with their number. The names stay out of the request.
 
 Findings appear in descending severity with a relative path and line number. Deletions use the old file's numbering. An invalid reply or a citation outside the supplied hunks fails the review. Even an empty list of findings leaves acceptance checks unchanged.
 
