@@ -120,6 +120,10 @@ impl Store {
             ) STRICT;
             CREATE INDEX IF NOT EXISTS queue_pending ON queue_job(priority DESC,id)
                 WHERE retired = 0;
+            CREATE TRIGGER IF NOT EXISTS review_session_split AFTER INSERT ON queue_job
+            WHEN NEW.kind='review' BEGIN
+                UPDATE session SET evaluation_split='practice' WHERE id=NEW.run;
+            END;
             CREATE TABLE IF NOT EXISTS queue_failure(
                 job INTEGER PRIMARY KEY REFERENCES queue_job(id),
                 attempts INTEGER NOT NULL CHECK(attempts > 0),
@@ -188,6 +192,9 @@ impl Store {
 
     pub fn enqueue(&self, run: &str, kind: Kind, priority: i32) -> Result<bool, StoreError> {
         validate_run(run)?;
+        if kind == Kind::Review && self.is_holdout_session(run)? {
+            return Ok(false);
+        }
         self.init_queue()?;
         Ok(self.db.execute(
             "INSERT INTO queue_job(run,kind,priority)

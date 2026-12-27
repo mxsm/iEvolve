@@ -92,7 +92,7 @@ impl Store {
         key: &SecretString,
     ) -> Result<Option<i64>, StoreError> {
         let allowed = match kind {
-            Kind::Edit => self.watching_edits()?,
+            Kind::Edit => self.watching_edits()? && !self.is_holdout_session(session)?,
             _ => self.collecting()?,
         };
         if !allowed {

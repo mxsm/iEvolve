@@ -256,6 +256,56 @@ fn only_changed_files_are_listed_as_not_reviewed() -> crate::Result<()> {
 }
 
 #[test]
+fn explicit_history_checks_resolved_revisions_before_reading_files() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let base = commit(&repo, &[], &[("file", "before")])?;
+    let held = commit(&repo, &[base], &[("file", "after")])?;
+    let tip = commit(&repo, &[held], &[("file", "later")])?;
+    let side = commit(&repo, &[held], &[("file", "side")])?;
+    repo.reference("refs/heads/main", tip, false, "fixture")?;
+    repo.reference("refs/heads/side", side, false, "fixture")?;
+    repo.reference("refs/heads/selected", held, false, "fixture")?;
+    let id = held.to_string();
+    let short = id[..12].to_ascii_uppercase();
+    for target in [
+        Target::Commit(&id),
+        Target::Commit(&short),
+        Target::Commit("HEAD"),
+        Target::Branch {
+            branch: "selected",
+            base: "main",
+        },
+        Target::Branch {
+            branch: "main",
+            base: "selected",
+        },
+        Target::Branch {
+            branch: "main",
+            base: "side",
+        },
+    ] {
+        let result = read_with_context_filtered(
+            dir.path(),
+            target,
+            |_, _| panic!("history files cannot reach the review policy"),
+            vec![],
+            |revision| revision != id,
+        );
+        assert!(matches!(result, Err(Error::Rejected)), "{target:?}");
+    }
+    fs::write(dir.path().join("file"), "local")?;
+    let diff = read_with_context_filtered(
+        dir.path(),
+        Target::Working,
+        |_, _| true,
+        vec![],
+        |_| panic!("a working review does not request history"),
+    )?;
+    assert!(patch(&diff, "file")?.contains("+local"));
+    Ok(())
+}
+
+#[test]
 fn packed_refs_and_short_ids_work_without_loading_repository_settings() -> crate::Result<()> {
     let (dir, repo) = fixture()?;
     let id = commit(&repo, &[], &[("src", "review me\n")])?;

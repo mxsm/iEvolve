@@ -10,7 +10,7 @@ use crate::{Error, Result, directory, is_link, scan};
 pub use evaluation::{CommitFiles, evaluation_commit};
 use git2::{Oid, Repository, Tree};
 #[cfg(feature = "learning")]
-pub use past::{PastChange, past};
+pub use past::{PastChange, past, past_filtered};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -232,9 +232,21 @@ pub fn read_with_context(
     permitted: impl Fn(&Path, &[u8]) -> bool,
     notes: Vec<(String, String)>,
 ) -> Result<ReviewDiff> {
+    read_with_context_filtered(project, target, permitted, notes, |_| true)
+}
+
+/// For an explicit history request, check each resolved commit ID before
+/// opening the compared trees. A working-tree review has no such request.
+pub fn read_with_context_filtered(
+    project: &Path,
+    target: Target<'_>,
+    permitted: impl Fn(&Path, &[u8]) -> bool,
+    notes: Vec<(String, String)>,
+    revision: impl FnMut(&str) -> bool,
+) -> Result<ReviewDiff> {
     let project = directory(project)?;
     let repo = history::objects(&project)?;
-    let (base, tip) = history::trees(&project, &repo, target)?;
+    let (base, tip) = history::trees(&project, &repo, target, revision)?;
     let trees = base.iter().chain(&tip).collect::<Vec<_>>();
     let mut exclusions = ignore::Exclusions::new(&project, &repo, &trees)?;
     let before = tracked(&repo, base.as_ref(), &mut exclusions)?;

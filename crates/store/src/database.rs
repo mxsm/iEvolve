@@ -38,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/011.sql"),
     include_str!("database/012.sql"),
     include_str!("database/013.sql"),
+    include_str!("database/014.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -68,6 +69,24 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     if !pending.is_empty() {
         for sql in pending {
             tx.execute_batch(sql)?;
+        }
+        if version < 14 {
+            // These optional tables may exist even when learning is disabled.
+            // Record earlier assignments before normal evidence expiry runs.
+            if tx.table_exists(None, "queue_job")? {
+                tx.execute(
+                    "UPDATE session SET evaluation_split='practice' WHERE id IN
+                     (SELECT run FROM queue_job WHERE kind='review')",
+                    [],
+                )?;
+            }
+            if tx.table_exists(None, "consolidation_input")? {
+                tx.execute(
+                    "UPDATE session SET evaluation_split='practice' WHERE id IN
+                     (SELECT session FROM evidence e JOIN consolidation_input i ON i.evidence=e.id)",
+                    [],
+                )?;
+            }
         }
         tx.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
     }
@@ -299,6 +318,45 @@ mod tests {
             assert!(!db.prepare("SELECT 1 FROM evaluation_split")?.exists([])?);
             assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn holdout_upgrade_keeps_previous_assignments_before_evidence_expiry() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let old = Connection::open(&path)?;
+        for sql in &MIGRATIONS[..13] {
+            old.execute_batch(sql)?;
+        }
+        old.execute_batch(
+            "INSERT INTO session(id) VALUES ('unused'),('reviewed'),('assigned'),('linked');
+             INSERT INTO evidence_consent VALUES(1,1,1);
+             INSERT INTO evidence(id,session,sequence,kind,source,body)
+                VALUES(1,'assigned',1,'goal','user','first'),(2,'linked',1,'goal','user','second');
+             INSERT INTO evidence_link VALUES(1,2);
+             CREATE TABLE queue_job(run TEXT,kind TEXT);
+             INSERT INTO queue_job VALUES('reviewed','review');
+             CREATE TABLE consolidation_input(evidence INTEGER);
+             INSERT INTO consolidation_input VALUES(1);
+             PRAGMA user_version=13;",
+        )?;
+        drop(old);
+        let db = open(&path)?;
+        db.execute("DELETE FROM evidence WHERE id=1", [])?;
+        for id in ["reviewed", "assigned", "linked"] {
+            assert!(
+                db.execute(
+                    "UPDATE session SET evaluation_split='holdout' WHERE id=?1",
+                    [id]
+                )
+                .is_err()
+            );
+        }
+        db.execute(
+            "UPDATE session SET evaluation_split='holdout' WHERE id='unused'",
+            [],
+        )?;
         Ok(())
     }
 

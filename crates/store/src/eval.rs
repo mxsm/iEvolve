@@ -1,4 +1,5 @@
 //! Project-local evaluation tasks. Listing and history exclusion never open task content.
+pub use crate::holdout::commit_key;
 use crate::{Store, StoreError, blob::valid_hash};
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,15 @@ const MAX_BYTES: usize = 16 * 1024 * 1024;
 pub enum Split {
     Practice,
     Holdout,
+}
+
+impl Split {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Practice => "practice",
+            Self::Holdout => "holdout",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +67,32 @@ impl Entry {
 }
 
 impl Store {
+    /// The journal identifies a message, but evidence and memory can only
+    /// identify the session. Reserve the whole session with the task.
+    pub fn save_task_evaluation(
+        &self,
+        split: Split,
+        class: Class,
+        source: &str,
+        change: &str,
+        bytes: &[u8],
+        session: &str,
+    ) -> Result<Entry, StoreError> {
+        let tx = self.db.unchecked_transaction()?;
+        if !crate::cipher::valid_id(session)
+            || tx.execute(
+                "UPDATE session SET evaluation_split=?2 WHERE id=?1 AND erased=0
+                 AND (evaluation_split IS NULL OR evaluation_split=?2)",
+                (session, split.name()),
+            )? != 1
+        {
+            return Err(StoreError::InvalidEvaluation);
+        }
+        let saved = self.insert_evaluation(&tx, split, class, source, change, bytes)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
     /// The caller fingerprints the stable origin and the canonical patch separately.
     /// Repeating the exact import is safe. Neither fingerprint can change splits.
     pub fn save_evaluation(
@@ -67,19 +103,30 @@ impl Store {
         change: &str,
         bytes: &[u8],
     ) -> Result<Entry, StoreError> {
+        let tx = self.db.unchecked_transaction()?;
+        let saved = self.insert_evaluation(&tx, split, class, source, change, bytes)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    fn insert_evaluation(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        split: Split,
+        class: Class,
+        source: &str,
+        change: &str,
+        bytes: &[u8],
+    ) -> Result<Entry, StoreError> {
         if !valid_hash(source) || !valid_hash(change) || !(1..=MAX_BYTES).contains(&bytes.len()) {
             return Err(StoreError::InvalidEvaluation);
         }
-        let split = match split {
-            Split::Practice => "practice",
-            Split::Holdout => "holdout",
-        };
+        let split = split.name();
         let class = match class {
             Class::Positive => "positive",
             Class::Negative => "negative",
             Class::Regression => "regression",
         };
-        let tx = self.db.unchecked_transaction()?;
         let existing = tx
             .query_row(
                 "SELECT id,source_sha=?1 AND change_sha=?2 AND split=?3 AND class=?4
@@ -123,7 +170,6 @@ impl Store {
         {
             return Err(StoreError::Corrupt);
         }
-        tx.commit()?;
         Ok(saved)
     }
 
@@ -168,9 +214,6 @@ impl Store {
         if !valid_hash(fingerprint) {
             return Err(StoreError::InvalidEvaluation);
         }
-        Ok(self
-            .db
-            .prepare_cached("SELECT 1 FROM evaluation_split WHERE digest=?1 AND split='holdout'")?
-            .exists([fingerprint])?)
+        self.holdout_digest(fingerprint)
     }
 }

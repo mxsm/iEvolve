@@ -534,6 +534,7 @@ async fn a_scripted_exact_citation_exposes_only_an_inactive_proposal() -> Result
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (access, project) = example(tmp.path(), &server)?;
+    super::eval_holdout::reserve(&access, &project)?;
     cloud(&access, &project)?;
     let before = snapshot(&project)?;
     Mock::given(method("POST"))
@@ -552,6 +553,9 @@ async fn a_scripted_exact_citation_exposes_only_an_inactive_proposal() -> Result
         Some(Verdict::Passed)
     );
     assert_eq!(access.proposals(&project)?.len(), 1);
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 1);
+    super::eval_holdout::assert_separate(&requests[0].body, "restores_final_line")?;
     assert!(access.project_store(&project)?.entries()?.is_empty());
     assert_eq!(snapshot(&project)?, before);
     assert_eq!(

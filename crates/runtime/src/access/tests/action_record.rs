@@ -200,7 +200,7 @@ async fn pack_events_are_replayable_without_private_commands_or_prompts() -> Res
 async fn replay_cart_without_packs() -> Result {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/without-packs-cart.json");
-    without_packs(&path, None).await
+    cart_turn(&path, None, Setup::OptOut).await
 }
 
 #[cfg(feature = "live")]
@@ -208,18 +208,67 @@ async fn replay_cart_without_packs() -> Result {
 #[ignore = "One paid opt-out run on a disposable cart example"]
 async fn record_cart_without_packs() -> Result {
     let path = std::env::var_os("IEVOLVE_TEST_WITHOUT_PACKS_RECORD").ok_or("recording path")?;
-    without_packs(Path::new(&path), Some(super::practice::example_provider)).await
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::OptOut,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn replay_cart_with_reserved_evidence() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/holdout-cart.json");
+    let baseline = Recording::load(&path.with_file_name("without-packs-cart.json"))?;
+    let reserved = Recording::load(&path)?;
+    assert!(!reserved.turns.is_empty());
+    assert_eq!(reserved.turns.len(), baseline.turns.len());
+    for (actual, prior) in reserved.turns.iter().zip(&baseline.turns) {
+        assert!(
+            response_body(&actual.request)? == response_body(&prior.request)?,
+            "a holdout changed an unrelated model request"
+        );
+    }
+    cart_turn(&path, None, Setup::Holdout).await
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid read-only run on a disposable cart example"]
+async fn record_cart_with_reserved_evidence() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_HOLDOUT_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::Holdout,
+    )
+    .await
+}
+
+enum Setup {
+    OptOut,
+    Holdout,
 }
 
 type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
 
-async fn without_packs(path: &Path, live: Option<ExampleProvider>) -> Result {
+async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> Result {
     use crate::{Action, Control, PermissionMode, SessionOptions, Writes};
     use ievolve_core::AgentEvent;
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (access, project, draft) = sample(tmp.path(), &server)?;
-    super::pins::activate(&access, &project, &draft)?;
+    let (control, label) = match setup {
+        Setup::OptOut => {
+            super::pins::activate(&access, &project, &draft)?;
+            (Control::default().without_packs(), "Opt out")
+        }
+        Setup::Holdout => {
+            super::eval_holdout::reserve(&access, &project)?;
+            (Control::default(), "Holdout")
+        }
+    };
     let (access, record) = if let Some(provider) = live {
         let output = crate::review::recording(&project.canonicalize()?, path)?;
         (provider(access)?, Some(output))
@@ -245,31 +294,26 @@ async fn without_packs(path: &Path, live: Option<ExampleProvider>) -> Result {
     };
     let mut usage = Vec::new();
     let result = access
-        .act_controlled(
-            &project,
-            task,
-            Control::default().without_packs(),
-            |update| {
-                match update.event {
-                    AgentEvent::Pack(_) | AgentEvent::Question { .. } => {
-                        panic!("unexpected pack or prompt")
-                    }
-                    AgentEvent::Usage {
-                        tokens,
-                        usd_micros: Some(cost),
-                    } => usage.push((tokens, cost)),
-                    _ => {}
+        .act_controlled(&project, task, control, |update| {
+            match update.event {
+                AgentEvent::Pack(_) | AgentEvent::Question { .. } => {
+                    panic!("unexpected pack or prompt")
                 }
-                Ok(())
-            },
-        )
+                AgentEvent::Usage {
+                    tokens,
+                    usd_micros: Some(cost),
+                } => usage.push((tokens, cost)),
+                _ => {}
+            }
+            Ok(())
+        })
         .await;
     let input: u64 = usage.iter().map(|(t, _)| t.input).sum();
     let output: u64 = usage.iter().map(|(t, _)| t.output).sum();
     let cost: u64 = usage.iter().map(|(_, cost)| cost).sum();
     if live.is_some() {
         eprintln!(
-            "Opt out, {} receipts, {cost} microdollars, {input} input and {output} output tokens",
+            "{label}, {} receipts, {cost} microdollars, {input} input and {output} output tokens",
             usage.len()
         );
     }
@@ -284,10 +328,11 @@ async fn without_packs(path: &Path, live: Option<ExampleProvider>) -> Result {
     for (index, turn) in recording.turns.iter().enumerate() {
         let body = response_body(&turn.request)?;
         check_request(&body, &draft, false)?;
+        super::eval_holdout::assert_separate(&body, GOAL)?;
         if live.is_none() {
             assert!(
                 sent[index].body == body,
-                "opt-out request {} changed",
+                "{label} request {} changed",
                 index + 1
             );
         }

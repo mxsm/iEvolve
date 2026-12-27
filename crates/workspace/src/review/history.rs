@@ -96,9 +96,15 @@ pub(super) fn trees<'a>(
     root: &Path,
     repo: &'a Repository,
     target: Target<'_>,
+    mut permitted: impl FnMut(&str) -> bool,
 ) -> Result<(Option<Tree<'a>>, Option<Tree<'a>>)> {
     let git = root.join(".git");
     let tree = |oid| repo.find_commit(oid)?.tree();
+    let mut check = |id: Oid| {
+        permitted(&id.to_string())
+            .then_some(())
+            .ok_or(Error::Rejected)
+    };
     let resolve = |name: &str| -> Result<Oid> {
         if name == "HEAD" {
             head(&git)?
@@ -111,10 +117,14 @@ pub(super) fn trees<'a>(
         Target::Working => Ok((head(&git)?.map(tree).transpose()?, None)),
         Target::Branch { branch, base } => {
             let tip = resolve(branch)?;
-            Ok((
-                Some(tree(repo.merge_base(tip, resolve(base)?)?)?),
-                Some(tree(tip)?),
-            ))
+            let base = resolve(base)?;
+            check(tip)?;
+            check(base)?;
+            let common = repo.merge_base(tip, base)?;
+            if common != tip && common != base {
+                check(common)?;
+            }
+            Ok((Some(tree(common)?), Some(tree(tip)?)))
         }
         Target::Commit(id) => {
             if !valid_commit(id) {
@@ -125,11 +135,14 @@ pub(super) fn trees<'a>(
             } else {
                 repo.odb()?.exists_prefix(Oid::from_str(id)?, id.len())?
             };
+            check(oid)?;
             let commit = repo.find_commit(oid)?;
             let before = if commit.parent_count() == 0 {
                 None
             } else {
-                Some(commit.parent(0)?.tree()?)
+                let parent = commit.parent_id(0)?;
+                check(parent)?;
+                Some(tree(parent)?)
             };
             Ok((before, Some(commit.tree()?)))
         }

@@ -19,6 +19,11 @@ impl Store {
                  evidence INTEGER NOT NULL UNIQUE REFERENCES evidence(id) ON DELETE CASCADE,
                  PRIMARY KEY(job,evidence)
              ) STRICT;
+             CREATE TRIGGER IF NOT EXISTS consolidation_session_split AFTER INSERT ON consolidation_input
+             BEGIN
+                 UPDATE session SET evaluation_split='practice'
+                 WHERE id=(SELECT session FROM evidence WHERE id=NEW.evidence);
+             END;
              CREATE TRIGGER IF NOT EXISTS consolidation_empty AFTER DELETE ON consolidation_input
              WHEN NOT EXISTS(SELECT 1 FROM consolidation_input WHERE job=OLD.job)
              BEGIN
@@ -96,6 +101,7 @@ impl Store {
                     ) THEN 1 ELSE 2 END AS rank
                  FROM evidence e
                  WHERE NOT EXISTS(SELECT 1 FROM consolidation_input WHERE evidence=e.id)
+                   AND NOT EXISTS(SELECT 1 FROM session WHERE id=e.session AND evaluation_split='holdout')
              ), chosen AS (
                  SELECT session FROM fresh GROUP BY session ORDER BY min(rank),min(id) LIMIT 10
              )
@@ -175,6 +181,7 @@ impl Store {
              JOIN queue_job q ON q.id=i.job
              WHERE q.id=?1 AND q.run=?2 AND q.priority=?3 AND q.cursor=?4
                AND q.kind='consolidate' AND q.retired=0
+               AND NOT EXISTS(SELECT 1 FROM session WHERE id=e.session AND evaluation_split='holdout')
                AND NOT EXISTS(SELECT 1 FROM consolidation_seen WHERE evidence=e.id AND shown>=?5)
              ORDER BY i.rowid LIMIT 32",
         )?;

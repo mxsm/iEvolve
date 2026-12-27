@@ -106,6 +106,7 @@ impl Store {
         let mut read=self.db.prepare(
             "SELECT id,kind,body,file FROM evidence e
              WHERE kind IN ('correction','edit','check') AND (?1 IS NULL OR session=?1)
+                AND NOT EXISTS(SELECT 1 FROM session WHERE id=e.session AND evaluation_split='holdout')
                 AND NOT EXISTS(SELECT 1 FROM retrospective_source WHERE evidence=e.id)
                 AND NOT EXISTS(SELECT 1 FROM queue_job WHERE kind='review' AND run=e.session AND retired=1)
              ORDER BY id"
@@ -156,7 +157,7 @@ impl Store {
                 "SELECT e.session,q.id,q.cursor FROM retrospective_source r
              JOIN evidence e ON e.id=r.evidence JOIN session s ON s.id=e.session
              LEFT JOIN queue_job q ON q.kind='review' AND q.run=e.session
-             WHERE r.relevant=1 AND s.erased=0
+             WHERE r.relevant=1 AND s.erased=0 AND s.evaluation_split IS NOT 'holdout'
                 AND (q.id IS NULL OR (q.retired=0 AND q.priority=2 AND r.job=q.id
                     AND NOT EXISTS(SELECT 1 FROM queue_failure WHERE job=q.id AND retry_at>unixepoch())))
              ORDER BY q.id IS NULL,q.id,e.id LIMIT 1",
@@ -207,7 +208,7 @@ impl Store {
                           AND kind IN ('correction','edit','check'))
              FROM queue_job q JOIN session s ON s.id=q.run CROSS JOIN store_key k
              WHERE q.id=?1 AND q.run=?2 AND q.cursor=?3 AND q.retired=0 AND q.kind='review'
-                AND q.priority=2 AND s.erased=0 AND k.singleton=1
+                AND q.priority=2 AND s.erased=0 AND s.evaluation_split IS NOT 'holdout' AND k.singleton=1
                 AND EXISTS(SELECT 1 FROM queue_settings WHERE enabled=1 AND paused=0)
                 AND EXISTS(SELECT 1 FROM retrospective_source WHERE job=q.id)",
                 params![job.id, job.run, job.cursor],

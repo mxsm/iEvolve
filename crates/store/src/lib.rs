@@ -22,6 +22,7 @@ pub mod evidence;
 #[cfg(feature = "learning")]
 mod excerpt;
 mod handoff;
+mod holdout;
 pub mod journal;
 pub mod memory;
 #[cfg(feature = "learning")]

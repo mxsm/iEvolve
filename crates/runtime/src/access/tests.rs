@@ -8,6 +8,8 @@ mod background_model;
 mod brief;
 mod delegation;
 #[cfg(feature = "learning")]
+mod eval_holdout;
+#[cfg(feature = "learning")]
 mod eval_native;
 mod evidence;
 #[cfg(feature = "learning")]
@@ -826,7 +828,7 @@ mod context;
 mod control;
 mod egress;
 mod gate;
-mod interface;
+pub(crate) mod interface;
 #[cfg(feature = "learning")]
 pub(crate) use interface::replay_responses;
 #[cfg(all(feature = "learning", feature = "live"))]

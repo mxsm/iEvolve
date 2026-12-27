@@ -72,6 +72,16 @@ fn cosmetic(path: &Path, before: &str, after: &str) -> bool {
 /// Inspect the latest twenty first-parent commits, newest first. Omitted
 /// comparisons consume a slot so exclusions cannot extend the scan.
 pub fn past(project: &Path, path: &str) -> Result<Vec<PastChange>> {
+    past_filtered(project, path, |_| Ok(true))
+}
+
+/// Check a revision once before reading any tree or ignore data. Reuse the
+/// decision for the adjacent pair and discard the entire scan on error.
+pub fn past_filtered(
+    project: &Path,
+    path: &str,
+    mut permitted: impl FnMut(&str) -> Result<bool>,
+) -> Result<Vec<PastChange>> {
     if path.len() > 256
         || path.contains(['\\', '*', '?', '[', ']', '{', '}'])
         || !scan::valid_path(Path::new(path))
@@ -84,8 +94,15 @@ pub fn past(project: &Path, path: &str) -> Result<Vec<PastChange>> {
     let Some(head) = history::head(&root.join(".git"))? else {
         return Ok(Vec::new());
     };
+    let mut inspect = |commit: &git2::Commit<'_>| {
+        if permitted(&commit.id().to_string())? {
+            version(&root, &repo, path, commit)
+        } else {
+            Ok(None)
+        }
+    };
     let mut tip = repo.find_commit(head)?;
-    let mut after = version(&root, &repo, path, &tip)?;
+    let mut after = inspect(&tip)?;
     let mut result = vec![];
     for _ in 0..20 {
         let parent = if tip.parent_count() == 0 {
@@ -99,7 +116,7 @@ pub fn past(project: &Path, path: &str) -> Result<Vec<PastChange>> {
             }
         };
         let before = match &parent {
-            Some(commit) => version(&root, &repo, path, commit)?,
+            Some(commit) => inspect(commit)?,
             None => Some(Source::Missing),
         };
         let read = |s| content(s, path, &root, &repo);
@@ -241,6 +258,36 @@ mod tests {
     }
 
     #[test]
+    fn excluded_revisions_never_supply_blobs_to_either_comparison() -> Result<()> {
+        let (dir, repo) = fixture()?;
+        let base = commit(&repo, &[], &[("x.rs", "base")])?;
+        let held = commit(&repo, &[base], &[("x.rs", "held"), (".gitignore", "\0")])?;
+        let child = commit(&repo, &[held], &[("x.rs", "child")])?;
+        let tip = commit(&repo, &[child], &[("x.rs", "tip")])?;
+        repo.reference("refs/heads/main", tip, false, "fixture")?;
+        // Even loading the reserved revision's ignore rules would fail.
+        assert!(past(dir.path(), "x.rs").is_err());
+        let blocked = held.to_string();
+        let mut seen = vec![];
+        let changes = past_filtered(dir.path(), "x.rs", |id| {
+            seen.push(id.to_string());
+            Ok(id != blocked)
+        })?;
+        assert_eq!(seen, [tip, child, held, base].map(|id| id.to_string()));
+        assert_eq!(changes, [row(tip, true, false), row(base, true, false)]);
+        assert!(matches!(
+            past_filtered(dir.path(), "x.rs", |id| {
+                if id == blocked {
+                    return Err(Error::Rejected);
+                }
+                Ok(true)
+            }),
+            Err(Error::Rejected)
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn the_twenty_commit_limit_applies_before_filtering() -> Result<()> {
         let (dir, repo) = fixture()?;
         let mut ids = vec![];
@@ -261,6 +308,19 @@ mod tests {
             .map(|id| row(*id, true, false))
             .collect::<Vec<_>>();
         assert_eq!(past(dir.path(), "x.rs")?, expected);
+        let reserved = [ids[3], ids[19]].map(|id| id.to_string());
+        let changes = past_filtered(dir.path(), "x.rs", |id| {
+            Ok(!reserved.iter().any(|key| key == id))
+        })?;
+        assert_eq!(
+            changes,
+            ids[5..23]
+                .iter()
+                .rev()
+                .filter(|&&id| id != ids[19] && id != ids[20])
+                .map(|&id| row(id, true, false))
+                .collect::<Vec<_>>()
+        );
         Ok(())
     }
 }

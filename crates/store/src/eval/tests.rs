@@ -1,8 +1,189 @@
-use super::{Class::*, Split::*};
-use crate::{Store, StoreError, blob::digest, tests::Vault};
+use super::{Class::*, Split, Split::*};
+use crate::{
+    Store, StoreError,
+    blob::digest,
+    evidence::Kind,
+    memory::Draft,
+    queue::{Control, Kind as Work},
+    tests::Vault,
+};
 use tempfile::tempdir;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
+
+fn note() -> Draft {
+    Draft {
+        topic: "Language".into(),
+        scope: "project".into(),
+        text: "Use Rust.".into(),
+        cues: vec![],
+    }
+}
+
+fn save_task(
+    store: &Store,
+    session: &str,
+    split: Split,
+    task: &str,
+) -> Result<super::Entry, StoreError> {
+    store.save_task_evaluation(
+        split,
+        Positive,
+        &digest(task.as_bytes()),
+        &digest(format!("change/{task}").as_bytes()),
+        task.as_bytes(),
+        session,
+    )
+}
+
+#[test]
+fn holdout_excludes_the_whole_session_from_learning_but_preserves_user_export() -> Test {
+    let root = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(root.path(), &vault)?;
+    let session = store.create_session()?;
+    let other = store.create_session()?;
+    store.set_collection(true)?;
+    store.queue_control(Control::Enable)?;
+    let key = "".into();
+    let proof = store
+        .collect(&session, 1, Kind::Correction, "private.rs", &key)?
+        .ok_or("missing input")?;
+    let held = save_task(&store, &session, Holdout, "first")?;
+    assert_eq!(save_task(&store, &session, Holdout, "first")?, held);
+    store.remove_evaluation(held.id)?;
+    drop(store);
+
+    let store = Store::open_in(root.path(), &vault)?;
+    assert!(store.is_holdout_session(&session)?);
+    assert!(!store.is_holdout_session(&other)?);
+    assert!(save_task(&store, &session, Practice, "another").is_err());
+    assert_eq!(store.evidence(None)?[0].text, "private.rs");
+    assert!(store.note(note(), &session, &key).is_err());
+    assert!(store.from_evidence(proof, note(), &key).is_err());
+    assert!(store.entries()?.is_empty());
+    assert!(!store.enqueue(&session, Work::Review, 2)?);
+    assert!(store.schedule_review()?.is_none());
+    assert!(store.schedule_consolidation(true)?.is_none());
+
+    let public = store
+        .collect(&other, 1, Kind::Correction, "other.rs", &key)?
+        .ok_or("missing input")?;
+    let review = store.schedule_review()?.ok_or("review")?;
+    assert_eq!(review.run, other);
+    assert!(
+        !store
+            .review_page(&review, false)?
+            .prompt()?
+            .contains("private.rs")
+    );
+    let job = store.schedule_consolidation(true)?.ok_or("round")?;
+    assert!(
+        store
+            .db
+            .execute(
+                "INSERT INTO consolidation_input(job,evidence) VALUES(?1,?2)",
+                [job.id, proof],
+            )
+            .is_err()
+    );
+    let input = store.consolidation_input(&job)?;
+    assert_eq!(input.len(), 1);
+    assert_eq!(input[0].id, public);
+    store.from_evidence(public, note(), &key)?;
+    Ok(())
+}
+
+#[test]
+fn holdout_rejects_a_session_already_used_for_learning_or_practice() -> Test {
+    for used in [
+        "note",
+        "memory",
+        "consolidation",
+        "review",
+        "pack",
+        "practice",
+    ] {
+        let root = tempdir()?;
+        let store = Store::open_in(root.path(), &Vault::default())?;
+        let session = store.create_session()?;
+        store.set_collection(true)?;
+        store.queue_control(Control::Enable)?;
+        let key = "".into();
+        let proof = store
+            .collect(&session, 1, Kind::Correction, "other.rs", &key)?
+            .ok_or("input")?;
+        match used {
+            "note" => {
+                store.note(note(), &session, &key)?;
+            }
+            "memory" => {
+                store.from_evidence(proof, note(), &key)?;
+            }
+            "consolidation" => {
+                store.schedule_consolidation(true)?.ok_or("round")?;
+            }
+            "review" => {
+                store.schedule_review()?.ok_or("review")?;
+            }
+            "pack" => {
+                store.save_pack(crate::packs::Draft {
+                    id: "draft",
+                    title: "Draft",
+                    version: 1,
+                    bytes: b"bundle",
+                    offer_id: None,
+                })?;
+                store
+                    .db
+                    .execute("INSERT INTO pack_evidence VALUES('draft',1,?1)", [proof])?;
+            }
+            "practice" => {
+                let saved = save_task(&store, &session, Practice, "practice")?;
+                store.remove_evaluation(saved.id)?;
+            }
+            _ => return Err("unexpected source".into()),
+        }
+        store.queue_control(Control::Clear)?;
+        assert!(
+            matches!(
+                save_task(&store, &session, Holdout, "another"),
+                Err(StoreError::InvalidEvaluation)
+            ),
+            "{used}"
+        );
+        assert!(!store.is_holdout_session(&session)?);
+        assert!(!store.reserved_evaluation(&digest(b"another"))?);
+        save_task(&store, &session, Practice, "another")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn holdout_assignment_is_atomic_and_requires_a_live_project_session() -> Test {
+    let root = tempdir()?;
+    let store = Store::open_in(root.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    let erased = store.create_session()?;
+    store
+        .db
+        .execute("UPDATE session SET erased=1 WHERE id=?1", [&erased])?;
+    assert!(save_task(&store, &erased, Holdout, "invalid").is_err());
+    assert!(save_task(&store, &"a".repeat(32), Holdout, "invalid").is_err());
+    store.db.execute_batch(
+        "CREATE TEMP TRIGGER fail_holdout BEFORE UPDATE OF sealed ON evaluation
+         BEGIN SELECT RAISE(ABORT,'interrupted'); END;",
+    )?;
+    assert!(matches!(
+        save_task(&store, &session, Holdout, "first"),
+        Err(StoreError::Sql(_))
+    ));
+    assert!(!store.is_holdout_session(&session)?);
+    assert!(!store.reserved_evaluation(&digest(b"first"))?);
+    store.db.execute("DROP TRIGGER fail_holdout", [])?;
+    save_task(&store, &session, Practice, "first")?;
+    Ok(())
+}
 
 #[test]
 fn saved_tasks_are_private_to_their_project_and_list_only_metadata() -> Test {

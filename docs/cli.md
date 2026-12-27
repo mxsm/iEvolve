@@ -412,6 +412,29 @@ The catalog encrypts the goal, command, initial files, reference edits and hidde
 
 For a future import from a native session, enable [evidence collection](#keep-session-evidence) before the task. Only a completed change with successful checks and an intact goal record qualifies. The session journal can link a checkpoint to that evidence and its verified snapshot. It does not extend the evidence retention period. Older sessions lack this link.
 
+### Add an evaluation task
+
+Choose the assignment first. Use `practice` for cases that can guide improvements. Reserve `holdout` for independent evaluation. Choose `positive` when the pack should match, `negative` when it should stay silent or `regression` to check existing behavior.
+
+```sh
+ievolve eval add holdout positive folder ../cart-task
+ievolve eval add practice regression commit <full-commit-id> --goal "Correct the total" --command "python3 test_cart.py" --hide test_cart.py
+ievolve eval add holdout positive task <session-id> 1 --requirement "Cart suite" --hide tests/test_total.py
+ievolve eval add practice negative folder ../internal-change
+```
+
+For a folder, supply a separate directory outside the project. Include `task.json`, for example `{"goal":"Correct the total","command":"python3 test_cart.py"}`, the starting files in `initial/` and only the added or changed files in `reference/`. Put new tests in `hidden/` at the paths the check expects. For a negative example omit `hidden/` and keep the original tests in `initial/`. Leave `reference/` empty if there is no reference change. Use regular UTF-8 files without links. [Source limits](runtime-interface.md#evaluation-catalog) apply.
+
+For a commit, provide its full lowercase ID from the latest 256 first-parent revisions. A single parent supplies the initial files. For a native task the number is its one-based message. Select a requirement if there were multiple successful checks. Both sources take one `--hide` per new test, except for negatives.
+
+Admission runs the supplied command offline on fresh sandbox copies with the project's configured toolchains. Only import checks you want to execute. A positive or regression example must fail with the hidden tests and then pass with the reference change. A negative must pass in its original state. A timeout, missing executable or unavailable sandbox leaves insufficient evidence. No command output goes to a model.
+
+Assignment is permanent for a source or equivalent change. The comparison uses paths and changed lines, ignoring the goal, hidden tests, line endings and unchanged surrounding lines. A holdout from a native task reserves its whole session because evidence can span messages. It prevents resuming or forking that session, even after removal or in a build without learning. Sessions already used by memory, reviews or other learning jobs are ineligible for holdout use. The evidence export remains available to the user.
+
+Pack history skips comparisons touching a reserved commit. Explicit Git reviews reject a reserved endpoint. Import never modifies your own checkout or removes files from Git. Existing user files remain available to ordinary work. Keep private examples outside the project and use a separate folder when a historical solution is already visible there.
+
+The [cart recording](../tests/replays/holdout-cart.json) captures a read-only run with a reserved task in the same project. Its two requests matched the existing run with packs skipped. Run `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_with_reserved_evidence` to compare the recorded requests and replay them locally.
+
 ## Check a capability pack
 
 Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.

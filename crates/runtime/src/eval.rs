@@ -5,8 +5,11 @@ use ievolve_tools::evaluation::Files;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod admission;
 #[cfg(test)]
 mod commit_tests;
+#[cfg(test)]
+mod qualification;
 mod task;
 #[cfg(test)]
 mod tests;

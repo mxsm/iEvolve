@@ -58,7 +58,7 @@ impl Store {
         paths: &[String],
     ) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        if !watching(&tx)? {
+        if !watching(&tx)? || self.is_holdout_session(session)? {
             return Ok(());
         }
         let message = i64::try_from(message).map_err(|_| StoreError::Corrupt)?;
@@ -83,11 +83,21 @@ impl Store {
 
     /// Files to compare, each with the session that changed it last.
     pub fn agent_files(&self) -> Result<Vec<AgentFile>> {
+        // Writers of the same path share a snapshot. Exclude the last writer
+        // after ranking, or the same bytes could appear under an older session.
+        // On tied timestamps prefer exclusion, as sequences are session-local.
         let mut statement = self.db.prepare(
-            "SELECT path,session,sequence,snapshot FROM agent_file
-            WHERE snapshot IS NOT NULL ORDER BY path,changed DESC,sequence DESC",
+            "WITH writers AS (
+                SELECT path,session,sequence,snapshot,evaluation_split,
+                    row_number() OVER (PARTITION BY path ORDER BY changed DESC,
+                        evaluation_split IS 'holdout' DESC,sequence DESC) AS position
+                FROM agent_file JOIN session ON session.id=agent_file.session
+                WHERE snapshot IS NOT NULL
+             )
+             SELECT path,session,sequence,snapshot FROM writers
+             WHERE position=1 AND evaluation_split IS NOT 'holdout' ORDER BY path",
         )?;
-        let mut files = statement
+        let files = statement
             .query_map([], |r| {
                 Ok(AgentFile {
                     path: r.get(0)?,
@@ -97,7 +107,6 @@ impl Store {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        files.dedup_by(|later, first| later.path == first.path);
         Ok(files)
     }
 

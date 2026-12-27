@@ -1,6 +1,8 @@
 //! A standalone, tool-free reviewer. Only the host chooses the input and renders citations.
 mod context;
 mod findings;
+#[cfg(all(test, feature = "learning"))]
+pub(crate) mod holdout;
 
 use crate::{
     CloudAccess, Control, Limits, Update,
@@ -168,7 +170,8 @@ impl CloudAccess {
         let folder = self.folder.clone();
         let mask = key.clone();
         let stop = control.clone();
-        let mut diff = tokio::task::spawn_blocking(move || {
+        let access = self.clone();
+        let (mut diff, revisions) = tokio::task::spawn_blocking(move || {
             let notes = ievolve_tools::instructions(&work, folder.as_deref().unwrap_or(&work))?;
             let permitted = |path: &Path, bytes: &[u8]| {
                 let safe = |s: &str| redact(s, &mask) == s;
@@ -177,8 +180,30 @@ impl CloudAccess {
                     && path.to_str().is_some_and(safe)
                     && std::str::from_utf8(bytes).is_ok_and(safe)
             };
-            review::read_with_context(&work, target.target(), permitted, notes)
-                .map_err(|_| error("review_unavailable"))
+            let store = match target {
+                ReviewTarget::Working => None,
+                _ => Some(access.project_store(&work)?),
+            };
+            let mut revisions = Vec::new();
+            let revision = |id: &str| {
+                if !store
+                    .as_ref()
+                    .is_some_and(|s| matches!(s.is_holdout_commit(id), Ok(false)))
+                {
+                    return false;
+                }
+                revisions.push(id.to_owned());
+                true
+            };
+            let diff = review::read_with_context_filtered(
+                &work,
+                target.target(),
+                permitted,
+                notes,
+                revision,
+            )
+            .map_err(|_| error("review_unavailable"))?;
+            Ok::<_, RunError>((diff, revisions))
         })
         .await
         .map_err(|_| error("review_unavailable"))??;
@@ -253,6 +278,15 @@ impl CloudAccess {
                     code: "memory_scope_changed".into(),
                 };
                 let store = access.project_store(&work).map_err(|_| changed())?;
+                // A holdout may have been registered since the diff was read.
+                if revisions
+                    .iter()
+                    .any(|id| !matches!(store.is_holdout_commit(id), Ok(false)))
+                {
+                    return Err(ModelError::NeedsUser {
+                        code: "review_unavailable".into(),
+                    });
+                }
                 let mut ids = Vec::new();
                 for entry in &used {
                     if store

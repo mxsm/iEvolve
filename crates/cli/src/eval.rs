@@ -1,18 +1,162 @@
-use ievolve_runtime::CloudAccess;
-use std::{env, ffi::OsString};
+use ievolve_runtime::{
+    CloudAccess,
+    eval::{Class, Import, Split},
+};
+use std::{env, ffi::OsString, path::Path};
 
-const USAGE: &str = "Usage: ievolve eval list | show <id> | remove <id>";
+const USAGE: &str = "Usage: ievolve eval list | show <id> | remove <id>
+       ievolve eval add <practice|holdout> <positive|negative|regression> <source>
+       folder <directory>
+       commit <id> --goal <text> --command <command> [--hide <test> ...]
+       task <session> <message> [--requirement <name>] [--hide <test> ...]";
 const UNAVAILABLE: &str = "Cannot open the project's evaluation catalog.";
 
 #[derive(Debug, PartialEq)]
-enum Command {
+enum Command<'a> {
+    Add(Addition<'a>),
     List,
     Show(i64),
     Remove(i64),
 }
 
-fn parse(args: &[OsString]) -> Result<Command, &'static str> {
+#[derive(Debug, PartialEq)]
+struct Addition<'a> {
+    split: Split,
+    class: Class,
+    source: Source<'a>,
+    hidden: Vec<String>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Source<'a> {
+    Folder(&'a Path),
+    Commit {
+        commit: &'a str,
+        goal: &'a str,
+        command: &'a str,
+    },
+    Task {
+        session: &'a str,
+        message: usize,
+        requirement: Option<&'a str>,
+    },
+}
+
+fn value(arg: &OsString) -> Result<&str, &'static str> {
+    arg.to_str()
+        .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
+        .ok_or(USAGE)
+}
+
+impl<'a> Addition<'a> {
+    fn parse(args: &'a [OsString]) -> Result<Self, &'static str> {
+        let [split, class, rest @ ..] = args else {
+            return Err(USAGE);
+        };
+        let split = match value(split)? {
+            "practice" => Split::Practice,
+            "holdout" => Split::Holdout,
+            _ => return Err(USAGE),
+        };
+        let class = match value(class)? {
+            "positive" => Class::Positive,
+            "negative" => Class::Negative,
+            "regression" => Class::Regression,
+            _ => return Err(USAGE),
+        };
+        let (source, mut flags) = match rest {
+            [kind, dir] if kind == "folder" => {
+                value(dir)?;
+                return Ok(Self {
+                    source: Source::Folder(Path::new(dir)),
+                    hidden: vec![],
+                    split,
+                    class,
+                });
+            }
+            [kind, commit, g, goal, c, command, rest @ ..]
+                if kind == "commit" && g == "--goal" && c == "--command" =>
+            {
+                (
+                    Source::Commit {
+                        commit: value(commit)?,
+                        goal: value(goal)?,
+                        command: value(command)?,
+                    },
+                    rest,
+                )
+            }
+            [kind, session, n, rest @ ..] if kind == "task" => {
+                let message = value(n)?
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or(USAGE)?;
+                let (requirement, rest) = match rest {
+                    [r, name, rest @ ..] if r == "--requirement" => (Some(value(name)?), rest),
+                    _ => (None, rest),
+                };
+                (
+                    Source::Task {
+                        session: value(session)?,
+                        message,
+                        requirement,
+                    },
+                    rest,
+                )
+            }
+            _ => return Err(USAGE),
+        };
+        let mut hidden = vec![];
+        while let [flag, path, rest @ ..] = flags {
+            if flag != "--hide" {
+                return Err(USAGE);
+            }
+            hidden.push(value(path)?.to_string());
+            flags = rest;
+        }
+        if !flags.is_empty() || hidden.is_empty() != (class == Class::Negative) {
+            return Err(USAGE);
+        }
+        Ok(Self {
+            split,
+            class,
+            source,
+            hidden,
+        })
+    }
+
+    fn import(&self) -> Import<'_> {
+        let hidden = self.hidden.as_slice();
+        match self.source {
+            Source::Folder(folder) => Import::Folder(folder),
+            Source::Commit {
+                commit,
+                goal,
+                command,
+            } => Import::Commit {
+                commit,
+                goal,
+                command,
+                hidden,
+            },
+            Source::Task {
+                session,
+                message,
+                requirement,
+            } => Import::Task {
+                session,
+                message,
+                requirement,
+                hidden,
+            },
+        }
+    }
+}
+
+fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
     match args {
+        [cmd, rest @ ..] if cmd == "add" => Ok(Command::Add(Addition::parse(rest)?)),
         [cmd] if cmd == "list" => Ok(Command::List),
         [cmd, id] if cmd == "show" || cmd == "remove" => {
             let id = id
@@ -31,13 +175,19 @@ fn parse(args: &[OsString]) -> Result<Command, &'static str> {
     }
 }
 
-pub(super) fn output(args: &[OsString]) -> Result<String, &'static str> {
+pub(super) fn output(args: &[OsString]) -> Result<String, String> {
     let command = parse(args)?;
     let project = env::current_dir()
         .and_then(|dir| dir.canonicalize())
         .map_err(|_| UNAVAILABLE)?;
     let access = CloudAccess::system().map_err(|_| UNAVAILABLE)?;
     let json = match command {
+        Command::Add(add) => serde_json::to_string(&access.add_evaluation(
+            &project,
+            add.split,
+            add.class,
+            add.import(),
+        )?),
         Command::List => {
             serde_json::to_string(&access.evaluations(&project).map_err(|_| UNAVAILABLE)?)
         }
@@ -54,12 +204,103 @@ pub(super) fn output(args: &[OsString]) -> Result<String, &'static str> {
             serde_json::to_string(&serde_json::json!({ "removed": id }))
         }
     };
-    json.map_err(|_| "Cannot display evaluation metadata.")
+    json.map_err(|_| "Cannot display evaluation metadata.".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn add_requires_an_explicit_split_class_and_a_single_source() -> Result<(), &'static str> {
+        let args = ["add", "holdout", "positive", "folder", "private path"].map(OsString::from);
+        assert!(matches!(
+            parse(&args)?,
+            Command::Add(Addition {
+                split: Split::Holdout,
+                class: Class::Positive,
+                source: Source::Folder(_),
+                ..
+            })
+        ));
+        let args = [
+            "add",
+            "practice",
+            "negative",
+            "task",
+            "s",
+            "3",
+            "--requirement",
+            "old checks",
+        ]
+        .map(OsString::from);
+        assert!(matches!(
+            parse(&args)?,
+            Command::Add(Addition {
+                source: Source::Task {
+                    message: 3,
+                    requirement: Some("old checks"),
+                    ..
+                },
+                ..
+            })
+        ));
+        let args = [
+            "add",
+            "holdout",
+            "regression",
+            "commit",
+            "id",
+            "--goal",
+            "repair",
+            "--command",
+            "test",
+            "--hide",
+            "a",
+            "--hide",
+            "b",
+        ]
+        .map(OsString::from);
+        let Command::Add(add) = parse(&args)? else {
+            return Err("expected add");
+        };
+        assert_eq!(add.hidden, ["a", "b"]);
+        for args in [
+            &["add", "positive", "folder", "p"][..],
+            &["add", "both", "negative", "folder", "p"],
+            &["add", "practice", "negative", "folder", "p", "--skip"],
+            &[
+                "add", "holdout", "positive", "task", "s", "0", "--hide", "t",
+            ],
+            &[
+                "add",
+                "holdout",
+                "positive",
+                "task",
+                "s",
+                "1",
+                "--command",
+                "true",
+            ],
+            &[
+                "add", "holdout", "negative", "task", "s", "1", "--hide", "t",
+            ],
+            &[
+                "add",
+                "holdout",
+                "positive",
+                "commit",
+                "id",
+                "--goal",
+                "g",
+                "--command",
+                "true",
+            ],
+        ] {
+            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
+            assert_eq!(parse(&args), Err(USAGE));
+        }
+        Ok(())
+    }
 
     #[test]
     fn accepts_listing_and_a_single_positive_task_number() -> Result<(), &'static str> {

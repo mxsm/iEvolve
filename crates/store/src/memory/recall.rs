@@ -20,6 +20,9 @@ impl Store {
     /// corrected entry stays allowed. Its text was sent with permission, and
     /// `current_versions` tells the session what applies now.
     pub fn history_allowed(&self, session: &str, audience: Audience) -> Result<bool> {
+        if self.is_holdout_session(session)? {
+            return Ok(false);
+        }
         if !self.accessed_memory(session)? {
             return Ok(true);
         }

@@ -124,6 +124,14 @@ impl CloudAccess {
             std::fs::TryLockError::WouldBlock => error("session_busy"),
             _ => error("session_failed"),
         })?;
+        // Serialize the reservation check with evaluation admission. Replaying
+        // a held-out conversation would expose its original inputs and answers.
+        if ievolve_store::Store::wait_in(root, &*self.credentials)
+            .and_then(|store| store.is_holdout_session(id))
+            .map_err(|_| error("session_failed"))?
+        {
+            return Err(error("evaluation_session_reserved"));
+        }
         Ok(Arc::new(Lease { path, _file: file }))
     }
 

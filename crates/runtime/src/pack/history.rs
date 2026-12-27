@@ -1,6 +1,9 @@
 use crate::CloudAccess;
 use ievolve_store::{Store, StoreError, packs::Draft};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(serde::Serialize)]
 pub struct Hit {
@@ -25,6 +28,16 @@ use super::offers::{self, Offer};
 use ievolve_policy::pack::{Budget, trigger::*};
 
 pub(crate) fn replay(store: &Store, project: &Path, offer: &Offer) -> Result<History, StoreError> {
+    replay_cached(store, project, offer, &mut BTreeMap::new())
+}
+
+// Cache decisions only while the caller holds this project's catalog lock.
+fn replay_cached(
+    store: &Store,
+    project: &Path,
+    offer: &Offer,
+    allowed: &mut BTreeMap<String, bool>,
+) -> Result<History, StoreError> {
     let proposal = &offer.proposal;
     let mut report = History {
         practice: None,
@@ -39,7 +52,22 @@ pub(crate) fn replay(store: &Store, project: &Path, offer: &Offer) -> Result<His
         report.reason = Some("reserved_path");
         return Ok(report);
     }
-    let Ok(changes) = ievolve_workspace::review::past(project, &proposal.path) else {
+    let mut failure = None;
+    let changes = ievolve_workspace::review::past_filtered(project, &proposal.path, |id| {
+        if let Some(&cached) = allowed.get(id) {
+            return Ok(cached);
+        }
+        let permitted = !store.is_holdout_commit(id).map_err(|e| {
+            failure = Some(e);
+            ievolve_workspace::Error::Rejected
+        })?;
+        allowed.insert(id.into(), permitted);
+        Ok(permitted)
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    let Ok(changes) = changes else {
         return Ok(report);
     };
     let pack = proposal.validate().map_err(|_| StoreError::Corrupt)?;
@@ -94,9 +122,12 @@ pub(crate) fn replay(store: &Store, project: &Path, offer: &Offer) -> Result<His
 
 pub(crate) fn eligible(store: &Store, project: &Path) -> Result<Vec<Offer>, StoreError> {
     let mut passed = Vec::new();
+    let mut allowed = BTreeMap::new();
     for offer in offers::checked(store)? {
         if store.practice_verdict(offer.id)? == Some(ievolve_store::practice::Verdict::Passed)
-            && replay(store, project, &offer)?.reason.is_none()
+            && replay_cached(store, project, &offer, &mut allowed)?
+                .reason
+                .is_none()
         {
             passed.push(offer);
         }
@@ -110,10 +141,11 @@ impl CloudAccess {
             .project_store(project)
             .map_err(|_| StoreError::InvalidQueue)?;
         offers::prepare(&store)?;
+        let mut allowed = BTreeMap::new();
         offers::checked(&store)?
             .iter()
             .map(|offer| {
-                let mut report = replay(&store, project, offer)?;
+                let mut report = replay_cached(&store, project, offer, &mut allowed)?;
                 report.attempts = store.practice_attempts(offer.id)?;
                 report.practice = report.attempts.last().copied();
                 Ok(report)

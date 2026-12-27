@@ -85,6 +85,8 @@ With `learning`, call `CloudAccess::prepare_evaluation(project, class, source)` 
 
 Positive and regression tasks need a reference change and hidden tests. Negatives use the original tests. Provide portable UTF-8 text files without links. Each tree accepts up to 1,024 files and 4 MiB in total, with 1 MiB per file. Deleted paths, ambiguous names and changes to reserved files are unsupported.
 
+Call `CloudAccess::add_evaluation(project, split, class, source)` from a controller on an explicit import. This blocking operation reopens and validates the source, runs [independent checks](cli.md#add-an-evaluation-task) on isolated copies and returns saved metadata. Allow up to 60 seconds per check. A failed or unavailable admission writes no assignment. The background worker cannot take a new job during publication. A held-out session rejects subsequent control with `evaluation_session_reserved`. Use a fresh session for new work.
+
 Call `evaluations(project)` or `show_evaluation(project, id)` for [metadata](cli.md#inspect-evaluation-tasks). Keep `remove_evaluation(project, id)` behind an explicit user action. None of these operations exposes task contents to models.
 
 ## Capability pack inspection
