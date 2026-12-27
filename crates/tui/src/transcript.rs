@@ -22,6 +22,7 @@ impl Tool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
+    pub stats: Vec<ievolve_runtime::LineStats>,
     pub changed: Vec<String>,
     pub required: Vec<Check>,
     pub checks: Vec<CheckResult>,
@@ -134,6 +135,21 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    pub fn line_stats(&mut self, message: usize, mut stats: Vec<ievolve_runtime::LineStats>) {
+        if self.undo_message() != Some(message) {
+            return;
+        }
+        if let Some(Entry::Summary(report)) = self
+            .lines
+            .iter_mut()
+            .rev()
+            .find(|e| matches!(e, Entry::Summary(_)))
+        {
+            stats.retain(|s| report.changed.contains(&s.path));
+            report.stats = stats;
+        }
+    }
+
     pub fn undo_message(&self) -> Option<usize> {
         self.run.message.filter(|_| self.run.changed)
     }
@@ -278,6 +294,7 @@ impl Transcript {
                     .take()
                     .unwrap_or_else(|| checks.iter().map(|r| r.check.clone()).collect());
                 self.lines.push(Entry::Summary(Report {
+                    stats: vec![],
                     changed,
                     required,
                     checks,
@@ -471,6 +488,7 @@ mod tests {
     fn a_missing_or_incomplete_check_cannot_promote_a_verdict() {
         let pass = receipt(Verdict::Passed, "");
         let mut report = Report {
+            stats: vec![],
             changed: vec!["cart.js".into()],
             required: vec![pass.check.clone()],
             checks: vec![pass],

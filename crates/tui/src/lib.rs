@@ -467,6 +467,7 @@ impl App {
                 changed = true;
             }
             match notice {
+                Ok(Notice::LineStats(message, stats)) => self.chat.line_stats(message, stats),
                 Ok(Notice::Phase(phase)) => {
                     self.phase = phase;
                     self.focus = Some(Instant::now());

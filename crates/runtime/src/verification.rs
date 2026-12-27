@@ -116,7 +116,7 @@ impl Verification {
         emit: impl Fn(AgentEvent) -> Result<()> + Copy,
         results: &mut Vec<CheckResult>,
         user: Option<&dyn crate::User>,
-    ) -> Result<Verdict> {
+    ) -> Result<(Verdict, ievolve_workspace::Snapshot)> {
         let commands = &self.changes.gate.commands;
         commands.ensure_running()?;
         let snapshot = self.changes.version()?;
@@ -149,7 +149,10 @@ impl Verification {
         if self.changes.version()? != snapshot {
             return Err(error("workspace_changed"));
         }
-        Ok(ievolve_supervisor::verdict(&self.required, results))
+        Ok((
+            ievolve_supervisor::verdict(&self.required, results),
+            snapshot,
+        ))
     }
 }
 

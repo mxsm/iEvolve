@@ -267,6 +267,10 @@ impl CloudAccess {
         memory.remind(|event| early(&mut session, event))?;
         let validate = memory.clone();
         let capture = record.map(|_| Capture::default());
+        // Recovered changes can predate this message's checkpoint.
+        let stats_user = options.user.filter(|user| {
+            user.wants_line_stats() && session.unverified_proposal_paths().is_empty()
+        });
         let log = RunLog {
             session: Arc::new(Mutex::new(session)),
             vault: redaction,
@@ -487,7 +491,9 @@ impl CloudAccess {
                 let mut results = vec![];
                 let mut verdict = Verdict::NotVerified;
                 let mut limits = limits;
+                let mut verified;
                 let result = loop {
+                    verified = None;
                     let phase = if previous.is_some() {
                         Phase::Repairing
                     } else {
@@ -527,7 +533,10 @@ impl CloudAccess {
                         .verify(publish, &mut results, options.user)
                         .await
                     {
-                        Ok(v) => v,
+                        Ok((v, snapshot)) => {
+                            verified = Some(snapshot);
+                            v
+                        }
                         Err(e) => {
                             verdict = Verdict::NotVerified;
                             break Err(e);
@@ -558,11 +567,25 @@ impl CloudAccess {
                     };
                 };
                 let (_, changed) = verification.changes.changed()?;
+                let comparison = stats_user
+                    .zip(verified)
+                    .filter(|_| changed.len() <= 64)
+                    .map(|(user, snapshot)| (user, snapshot, changed.clone()));
                 publish(AgentEvent::Summary {
                     changed,
                     checks: results,
                     verdict,
                 })?;
+                if let Some((user, snapshot, paths)) = comparison {
+                    let changes = verification.changes.clone();
+                    if let Ok(Some(stats)) = tokio::task::spawn_blocking(move || {
+                        changes.line_stats(message, snapshot, paths)
+                    })
+                    .await
+                    {
+                        user.line_stats(message, stats);
+                    }
+                }
                 result
             };
             tokio::pin!(work);

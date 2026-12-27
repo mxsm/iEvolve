@@ -308,6 +308,20 @@ impl User for Collector<'_> {
         }
     }
 
+    fn wants_line_stats(&self) -> bool {
+        self.user.is_some_and(User::wants_line_stats)
+    }
+
+    fn line_stats(&self, message: usize, mut stats: Vec<crate::LineStats>) {
+        // A path redacted in the event must not reappear via this callback.
+        stats.retain(|file| redact(&file.path, &self.key) == file.path);
+        if let Some(user) = self.user
+            && !stats.is_empty()
+        {
+            user.line_stats(message, stats);
+        }
+    }
+
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         self.collect_answer(event, None)
     }

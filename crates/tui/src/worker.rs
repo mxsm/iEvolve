@@ -8,6 +8,7 @@ use std::{
 };
 
 pub enum Notice {
+    LineStats(usize, Vec<ievolve_runtime::LineStats>),
     Phase(ievolve_runtime::Phase),
     Output(Update),
     Prompt {
@@ -33,6 +34,12 @@ struct Dialog {
 }
 
 impl User for Dialog {
+    fn wants_line_stats(&self) -> bool {
+        true
+    }
+    fn line_stats(&self, message: usize, stats: Vec<ievolve_runtime::LineStats>) {
+        let _ = self.tx.send(Notice::LineStats(message, stats));
+    }
     fn phase(&self, phase: ievolve_runtime::Phase) {
         let _ = self.tx.send(Notice::Phase(phase));
     }

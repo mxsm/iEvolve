@@ -4,12 +4,25 @@ use ievolve_core::{Check, Verdict};
 use std::time::SystemTime;
 
 #[derive(Default)]
-struct Progress(Mutex<Vec<Phase>>);
+pub(super) struct Progress {
+    phases: Mutex<Vec<Phase>>,
+    pub(super) stats: Mutex<Vec<(usize, Vec<crate::LineStats>)>>,
+}
 
 impl crate::User for Progress {
     fn phase(&self, phase: Phase) {
-        if let Ok(mut phases) = self.0.lock() {
+        if let Ok(mut phases) = self.phases.lock() {
             phases.push(phase);
+        }
+    }
+
+    fn wants_line_stats(&self) -> bool {
+        true
+    }
+
+    fn line_stats(&self, message: usize, stats: Vec<crate::LineStats>) {
+        if let Ok(mut messages) = self.stats.lock() {
+            messages.push((message, stats));
         }
     }
 
@@ -96,7 +109,18 @@ async fn replay_verification_and_repair() -> Result {
         [Verdict::Failed, Verdict::Passed]
     );
     let evidence = access.evidence(&root, None)?;
-    let phases = progress.0.into_inner()?;
+    let phases = progress.phases.into_inner()?;
+    assert_eq!(
+        progress.stats.into_inner()?,
+        [(
+            1,
+            vec![crate::LineStats {
+                path: "cart.js".into(),
+                added: 1,
+                removed: 1
+            }]
+        )]
+    );
     let attempts = phases.split(|p| *p == Phase::Verifying).collect::<Vec<_>>();
     assert_eq!(attempts.len(), 3);
     assert!(attempts[0].contains(&Phase::WaitingForModel));
@@ -200,12 +224,14 @@ async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files()
     let start = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)?
         .as_millis();
+    let progress = Progress::default();
     access
         .run(
             &root,
             "implement this",
             SessionOptions {
                 checks: vec![user.clone()],
+                user: Some(&progress),
                 ..options()
             },
             |event| {
@@ -240,6 +266,17 @@ async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files()
     assert_eq!(requests.len(), 4);
     assert!(std::str::from_utf8(&requests[2].body)?.contains("wrong_word"));
     assert_eq!(fs::read(root.join("code"))?, b"correct");
+    assert_eq!(
+        progress.stats.into_inner()?,
+        [(
+            1,
+            vec![crate::LineStats {
+                path: "code".into(),
+                added: 1,
+                removed: 0
+            }]
+        )]
+    );
     assert!(!root.join("generated").exists());
     Ok(())
 }
@@ -327,6 +364,64 @@ async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Re
 }
 
 #[tokio::test]
+#[ignore = "requires the real sandbox for verification"]
+async fn line_stats_exclude_a_workspace_changed_during_verification() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    mock(
+        &server,
+        json!([call(
+            "write",
+            "write",
+            json!({"path":"code","content":"saved"})
+        )]),
+    )
+    .await;
+    complete(&server).await;
+    let progress = Progress::default();
+    let mut verdict = None;
+    let result = access
+        .run(
+            &root,
+            "create code",
+            SessionOptions {
+                user: Some(&progress),
+                ..options()
+            },
+            |event| {
+                match event {
+                    AgentEvent::Checked(_) => {
+                        fs::write(root.join("code"), "other").map_err(|_| {
+                            ievolve_core::RunError {
+                                code: "fixture_io".into(),
+                            }
+                        })?
+                    }
+                    AgentEvent::Summary {
+                        verdict: result, ..
+                    } => verdict = Some(result),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await;
+    assert_eq!(
+        result.err().ok_or("missing error")?.code,
+        "workspace_changed"
+    );
+    assert_eq!(verdict, Some(Verdict::NotVerified));
+    assert!(progress.stats.into_inner()?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn question_never_launches_checks() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -359,9 +454,10 @@ async fn question_never_launches_checks() -> Result {
         )
         .await?;
     assert_eq!(
-        progress.0.into_inner()?,
+        progress.phases.into_inner()?,
         [Phase::WaitingForModel, Phase::Working]
     );
+    assert!(progress.stats.into_inner()?.is_empty());
     let Some(AgentEvent::Session { id }) = events.first() else {
         return Err("missing session".into());
     };

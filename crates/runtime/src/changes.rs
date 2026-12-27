@@ -356,6 +356,36 @@ impl Changes {
             .map_err(unavailable)
     }
 
+    /// The same divergence and pending-operation barriers that protect undo
+    /// also guard the two endpoints of this optional comparison.
+    pub fn line_stats(
+        &self,
+        message: usize,
+        verified: Snapshot,
+        paths: Vec<String>,
+    ) -> Option<Vec<crate::LineStats>> {
+        let (before, after) = self.session().ok()?.undo_target(message).ok()?;
+        if after.parse::<Snapshot>().ok()? != verified {
+            return None;
+        }
+        let before = before.parse().ok()?;
+        let workspace = self.files.lock().ok()?.workspace().ok()?;
+        let stats = paths
+            .into_iter()
+            .filter_map(|path| {
+                let (added, removed) = workspace
+                    .line_stats(before, verified, Path::new(&path))
+                    .ok()??;
+                Some(crate::LineStats {
+                    path,
+                    added,
+                    removed,
+                })
+            })
+            .collect();
+        Some(stats)
+    }
+
     pub fn observer(self: &Arc<Self>) -> ievolve_tools::Observer {
         let owner = self.clone();
         Arc::new(move |name, bytes| {

@@ -22,6 +22,14 @@ pub struct ReplacementPreview {
     pub after: String,
 }
 
+/// A file's net change from the active message's checkpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineStats {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+}
+
 /// Return None if a person is not present. Only "yes" approves an action.
 pub trait User: Send + Sync {
     fn picture(&self) -> Option<&crate::Picture> {
@@ -36,6 +44,13 @@ pub trait User: Send + Sync {
     }
     /// Report progress without waiting for input or granting permission.
     fn phase(&self, _phase: Phase) {}
+    /// Opt into a bounded comparison of the two private snapshots.
+    fn wants_line_stats(&self) -> bool {
+        false
+    }
+    /// Only for the corresponding summary in this live run.
+    fn line_stats(&self, _message: usize, _stats: Vec<LineStats>) {}
+
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError>;
     /// The original request and effects remain authoritative.
     fn answer_with_preview(

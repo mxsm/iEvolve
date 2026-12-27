@@ -244,6 +244,56 @@ impl Workspace {
             .collect()
     }
 
+    /// Net (added, removed) lines in two immutable snapshots. Missing content
+    /// differs from a missing object. Only an absent tree entry means creation.
+    pub fn line_stats(
+        &self,
+        before: Snapshot,
+        after: Snapshot,
+        relative: &Path,
+    ) -> Result<Option<(usize, usize)>> {
+        if !scan::valid_path(relative) {
+            return Err(Error::Invalid);
+        }
+        // Inspect the header before allocating a blob. Bound both bytes and
+        // lines so that a file of tiny, unrelated lines cannot monopolize a run.
+        let odb = self.repo.odb()?;
+        let load = |snapshot: Snapshot| -> Result<Option<git2::Blob<'_>>> {
+            let tree = self.repo.find_commit(snapshot.0)?.tree()?;
+            let entry = match tree.get_path(relative) {
+                Ok(entry) => entry,
+                Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            };
+            let (size, kind) = odb.read_header(entry.id())?;
+            if !matches!(entry.filemode_raw(), 0o100644 | 0o100755)
+                || kind != ObjectType::Blob
+                || size > 256 * 1024
+            {
+                return Err(Error::Rejected);
+            }
+            Ok(Some(self.repo.find_blob(entry.id())?))
+        };
+        let old = load(before)?;
+        let new = load(after)?;
+        if old.is_none() && new.is_none() {
+            return Ok(None);
+        }
+        let old = old.as_ref().map_or(&[][..], git2::Blob::content);
+        let new = new.as_ref().map_or(&[][..], git2::Blob::content);
+        for bytes in [old, new] {
+            if bytes.contains(&0)
+                || std::str::from_utf8(bytes).is_err()
+                || bytes.split_inclusive(|&byte| byte == b'\n').count() > 4096
+            {
+                return Ok(None);
+            }
+        }
+        let patch = git2::Patch::from_buffers(old, None, new, None, None)?;
+        let (_, added, removed) = patch.line_stats()?;
+        Ok(Some((added, removed)))
+    }
+
     /// Only restore an explicitly requested regular file. Never delete
     /// anything missing from the snapshot or overwrite a now-ignored file.
     pub fn restore_file(&self, snapshot: Snapshot, relative: &Path) -> Result<()> {

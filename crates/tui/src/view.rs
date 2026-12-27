@@ -351,12 +351,25 @@ fn report_lines(
     let mut paths = vec![];
     for path in &report.changed {
         let name = safe(path);
-        let file = Line::from(name.to_string()).bold();
+        let mut file = Line::from(name.to_string().bold());
+        let stats = report.stats.iter().find(|s| s.path == *path);
+        if let Some(stat) = stats {
+            file.push_span(format!("   +{}", stat.added).fg(AQUA));
+            file.push_span(format!("  -{}", stat.removed).fg(FAILURE));
+        }
         if report.changed.len() == 1 && title.width() + file.width() + 2 <= width {
             title.push_span(" ".repeat(width - title.width() - file.width()));
             title.spans.extend(file.spans);
+        } else if file.width() <= width {
+            paths.push(file);
         } else {
-            labeled(&mut paths, width, "", path, MUTED);
+            labeled(&mut paths, width, "", &name, MUTED);
+            if let Some(stat) = stats {
+                paths.push(Line::from(vec![
+                    format!("+{}", stat.added).fg(AQUA),
+                    format!("  -{}", stat.removed).fg(FAILURE),
+                ]));
+            }
         }
     }
     if title.width() > width {
@@ -1410,6 +1423,32 @@ mod tests {
                 ..sample()
             },
         )?;
+        assert!(!text.contains("+1"));
+        let stats = ievolve_runtime::LineStats {
+            path: "cart.js".into(),
+            added: 1,
+            removed: 1,
+        };
+        chat.line_stats(2, vec![stats.clone()]);
+        let (other, _) = screen(
+            96,
+            24,
+            View {
+                lines: &chat.lines,
+                ..sample()
+            },
+        )?;
+        assert!(!other.contains("+1"));
+        chat.line_stats(1, vec![stats]);
+        let (live, _) = screen(
+            96,
+            24,
+            View {
+                lines: &chat.lines,
+                ..sample()
+            },
+        )?;
+        assert!(live.contains("+1  -1"), "{live}");
         for value in [
             "missing_empty_array",
             "93 ms",

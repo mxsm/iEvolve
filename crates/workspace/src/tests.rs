@@ -1,6 +1,56 @@
 use super::*;
 
 #[test]
+fn line_stats_use_only_the_requested_snapshot_pair() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("project");
+    fs::create_dir(&project)?;
+    let mut ws = Workspace::open(&project, &dir.path().join("shadow"))?;
+    let file = Path::new("code");
+    let path = project.join(file);
+    let empty = ws.snapshot()?;
+    assert_eq!(ws.line_stats(empty, empty, file)?, None);
+    fs::write(&path, "a\r\nb\nend")?;
+    let start = ws.snapshot()?;
+    fs::write(&path, "a\r\nfirst\nend")?;
+    ws.snapshot()?;
+    fs::write(&path, "a\r\nsecond\nend")?;
+    let finish = ws.snapshot()?;
+    fs::write(&path, "a\r\nb\nend")?;
+    let reverted = ws.snapshot()?;
+    fs::write(&path, "unrelated")?;
+    assert_eq!(ws.line_stats(empty, start, file)?, Some((3, 0)));
+    assert_eq!(ws.line_stats(start, finish, file)?, Some((1, 1)));
+    assert_eq!(ws.line_stats(start, reverted, file)?, Some((0, 0)));
+    assert_eq!(ws.line_stats(start, empty, file)?, Some((0, 3)));
+    assert!(ws.line_stats("0".repeat(40).parse()?, start, file).is_err());
+    assert!(ws.line_stats(empty, finish, Path::new("../code")).is_err());
+    Ok(())
+}
+
+#[test]
+fn line_stats_omit_binary_and_over_budget_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("project");
+    fs::create_dir(&project)?;
+    let mut ws = Workspace::open(&project, &dir.path().join("shadow"))?;
+    let start = ws.snapshot()?;
+    fs::write(project.join("binary"), [b'a', 0])?;
+    fs::write(project.join("invalid"), [255])?;
+    fs::write(project.join("lines"), "\n".repeat(4097))?;
+    fs::write(project.join("large"), "a".repeat(256 * 1024 + 1))?;
+    let end = ws.snapshot()?;
+    for file in ["binary", "invalid", "lines"] {
+        assert_eq!(ws.line_stats(start, end, Path::new(file))?, None);
+    }
+    assert!(matches!(
+        ws.line_stats(start, end, Path::new("large")),
+        Err(Error::Rejected)
+    ));
+    Ok(())
+}
+
+#[test]
 fn a_stale_index_cannot_drop_other_changes_or_restore_another_project() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let shadow = dir.path().join("shadow.git");

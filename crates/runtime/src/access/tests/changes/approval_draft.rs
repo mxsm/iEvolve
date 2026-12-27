@@ -17,6 +17,14 @@ struct Reviewer<'a> {
 }
 
 impl crate::User for Reviewer<'_> {
+    fn wants_line_stats(&self) -> bool {
+        true
+    }
+
+    fn line_stats(&self, _: usize, _: Vec<crate::LineStats>) {
+        panic!("the proposal never reached publication")
+    }
+
     fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
         panic!("missing replacement preview")
     }
@@ -207,12 +215,32 @@ async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Resu
     }
     complete(&server).await;
     let mut events = vec![];
+    let progress = super::verification::Progress::default();
     access
-        .run(&root, "delegate edits", options(), |event| {
-            events.push(event);
-            Ok(())
-        })
+        .run(
+            &root,
+            "delegate edits",
+            SessionOptions {
+                user: Some(&progress),
+                ..options()
+            },
+            |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
         .await?;
+    assert_eq!(
+        progress.stats.into_inner()?,
+        [(
+            1,
+            vec![crate::LineStats {
+                path: "code".into(),
+                added: 1,
+                removed: 1
+            }]
+        )]
+    );
     drop(lock);
     assert_eq!(fs::read_to_string(root.join("locked"))?, "unchanged");
     assert_eq!(fs::read_to_string(root.join("code"))?, "first");

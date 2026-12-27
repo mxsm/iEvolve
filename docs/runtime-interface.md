@@ -26,6 +26,12 @@ For a live file replacement the controller can implement `User::answer_with_prev
 
 The runtime checks the raw text for sensitive data and commits the original event before calling the controller. A sensitive request cannot proceed. With no preview or no custom callback the controller uses `User::answer`. Both routes require the same fresh answer and revalidate the destination before writing. The preview expires with that decision. No extra file content enters events, evidence, saved sessions, model requests or a follower's stream.
 
+## Net line counts
+
+The active controller can return true from `User::wants_line_stats` to receive `User::line_stats(message, stats)` after the corresponding `Summary`. Match each `LineStats` by its exact path and the current run's checkpoint number. Drop the counts when that run is rewound or replaced. Keep the verdict from the summary.
+
+The runtime compares the message's private checkpoint with the owned snapshot observed throughout independent verification. A repair that replaces the same line twice counts once. A file restored to its original bytes can have zero changes. A missing count means the client should show just the path. Counts are unavailable on replay, on divergence, for unresolved changes from an earlier run, or for a batch over 64 paths. Each file version must be UTF-8 text without NUL bytes, at most 256 KiB and 4,096 lines. The comparison reports only counts and paths and never adds fields to stored events.
+
 ## Session evidence
 
 Use `collecting(project)` and `set_collection(project, enabled)` for the project setting. Show `EVIDENCE_NOTICE` and require an explicit opt-in before enabling it. The runtime asks projects with an earlier permission once about later edits. A trusted interactive controller implements `User::interactive` to request these one-time prompts and `User::pasted` to identify pasted goals. Pass the original answer, including a reason after `no`, to the runtime. Only an exact `yes` grants approval. Call `record_steering` before delivering a steering message.
