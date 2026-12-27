@@ -8,6 +8,7 @@ use std::{
 };
 
 pub enum Notice {
+    Phase(ievolve_runtime::Phase),
     Output(Update),
     Prompt {
         approval: bool,
@@ -30,6 +31,9 @@ struct Dialog {
 }
 
 impl User for Dialog {
+    fn phase(&self, phase: ievolve_runtime::Phase) {
+        let _ = self.tx.send(Notice::Phase(phase));
+    }
     fn picture(&self) -> Option<&ievolve_runtime::Picture> {
         self.picture.as_ref()
     }

@@ -331,7 +331,11 @@ impl Host {
             items,
             max_output_tokens: 2048,
         };
-        let recording = RecordingProvider(&provider, log);
+        let recording = RecordingProvider {
+            provider: &provider,
+            log,
+            progress: None,
+        };
         let mut conclusion = String::new();
         ievolve_kernel::run_controlled(
             &recording,

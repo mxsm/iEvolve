@@ -1,7 +1,7 @@
 mod delegation;
 
 use crate::{
-    CloudAccess,
+    CloudAccess, Phase,
     capture::{Capture, RecordingProvider, RunLog},
     meter::Meter,
 };
@@ -424,7 +424,6 @@ impl CloudAccess {
             plan,
             approved: options.approve_plan,
         };
-        let recording = RecordingProvider(&provider, log.clone());
         let receipts = || {
             meter
                 .lock()
@@ -461,6 +460,9 @@ impl CloudAccess {
                 memory.observe(&event)?;
                 if matches!(event, AgentEvent::Usage { .. }) {
                     batch.flush(&mut emit)?;
+                    if let Some(user) = options.user {
+                        user.phase(Phase::Working);
+                    }
                     let mut events = memory.take_events()?;
                     events.extend(memory.take_citations()?);
                     for event in events {
@@ -486,6 +488,16 @@ impl CloudAccess {
                 let mut verdict = Verdict::NotVerified;
                 let mut limits = limits;
                 let result = loop {
+                    let phase = if previous.is_some() {
+                        Phase::Repairing
+                    } else {
+                        Phase::WaitingForModel
+                    };
+                    let recording = RecordingProvider {
+                        provider: &provider,
+                        log: log.clone(),
+                        progress: options.user.map(|user| (user, phase)),
+                    };
                     let result = drive_with_tools(
                         &recording,
                         &project,
@@ -511,7 +523,10 @@ impl CloudAccess {
                         break Err(e);
                     }
                     results.clear();
-                    verdict = match verification.verify(publish, &mut results).await {
+                    verdict = match verification
+                        .verify(publish, &mut results, options.user)
+                        .await
+                    {
                         Ok(v) => v,
                         Err(e) => {
                             verdict = Verdict::NotVerified;

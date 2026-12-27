@@ -202,6 +202,8 @@ Type `/` in an idle draft to see seven built-in commands. Type a prefix to filte
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
+While a task runs, the controller shows model waits, tool activity, streaming replies, repairs and independent checks. A planned check alone does not start the verification indicator. Enter steers the active task and Tab adds a separate task to the queue. If the last response races a steering message, that message runs before the queue. Esc clears queued work. A model error leaves pending messages unsent.
+
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.

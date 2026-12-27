@@ -302,6 +302,12 @@ impl User for Collector<'_> {
         self.user.is_some_and(User::interactive)
     }
 
+    fn phase(&self, phase: crate::Phase) {
+        if let Some(user) = self.user {
+            user.phase(phase);
+        }
+    }
+
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         let Some(user) = self.user else {
             return Ok(None);

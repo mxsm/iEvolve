@@ -115,6 +115,7 @@ impl Verification {
         &self,
         emit: impl Fn(AgentEvent) -> Result<()> + Copy,
         results: &mut Vec<CheckResult>,
+        user: Option<&dyn crate::User>,
     ) -> Result<Verdict> {
         let commands = &self.changes.gate.commands;
         commands.ensure_running()?;
@@ -124,7 +125,14 @@ impl Verification {
             if Instant::now() >= self.changes.deadline {
                 return Err(error("time_limit"));
             }
-            let receipt = self.run_one(check.clone()).await?;
+            if let Some(user) = user {
+                user.phase(crate::Phase::Verifying);
+            }
+            let receipt = self.run_one(check.clone()).await;
+            if let Some(user) = user {
+                user.phase(crate::Phase::Working);
+            }
+            let receipt = receipt?;
             commands.ensure_running()?;
             self.log
                 .session

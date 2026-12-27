@@ -193,7 +193,11 @@ impl RunLog {
     }
 }
 
-pub(crate) struct RecordingProvider<'a>(pub &'a dyn ModelProvider, pub RunLog);
+pub(crate) struct RecordingProvider<'a> {
+    pub provider: &'a dyn ModelProvider,
+    pub log: RunLog,
+    pub progress: Option<(&'a dyn crate::User, crate::Phase)>,
+}
 struct Stream {
     inner: Box<dyn ModelStream>,
     capture: RunLog,
@@ -202,17 +206,20 @@ struct Stream {
 
 impl ModelProvider for RecordingProvider<'_> {
     fn encode(&self, input: NewInput) -> Result<Item, ModelError> {
-        self.0.encode(input)
+        self.provider.encode(input)
     }
     fn stream<'a>(
         &'a self,
         request: &'a ModelRequest,
     ) -> BoxFut<'a, Result<Box<dyn ModelStream>, ModelError>> {
         Box::pin(async move {
-            let inner = self.0.stream(request).await?;
+            let inner = self.provider.stream(request).await?;
+            if let Some((user, phase)) = self.progress {
+                user.phase(phase);
+            }
             Ok(Box::new(Stream {
                 inner,
-                capture: self.1.clone(),
+                capture: self.log.clone(),
                 events: Vec::new(),
             }) as Box<dyn ModelStream>)
         })

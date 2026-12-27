@@ -54,6 +54,8 @@ impl From<&str> for Submission {
 }
 
 struct App {
+    phase: ievolve_runtime::Phase,
+    streaming: bool,
     picture: Option<ievolve_runtime::Picture>,
     options: Options,
     client: CloudAccess,
@@ -70,6 +72,8 @@ struct App {
 impl App {
     fn open(client: CloudAccess, options: Options) -> Result<Self, String> {
         let mut app = Self {
+            phase: ievolve_runtime::Phase::Working,
+            streaming: false,
             picture: None,
             client,
             options,
@@ -153,6 +157,8 @@ impl App {
         }
         let id = self.options.id.clone().ok_or("session_missing")?;
         self.chat.pending_goal = Some(goal.clone());
+        self.phase = ievolve_runtime::Phase::Working;
+        self.streaming = false;
         self.worker = Some(Worker::start(Run {
             pasted,
             picture: self.picture.take(),
@@ -437,7 +443,13 @@ impl App {
                 changed = true;
             }
             match notice {
+                Ok(Notice::Phase(phase)) => {
+                    self.phase = phase;
+                    self.streaming = false;
+                }
                 Ok(Notice::Output(u)) => {
+                    self.streaming =
+                        matches!(&u.event, AgentEvent::Text(_) | AgentEvent::Thinking(_));
                     if self.watch
                         && matches!(
                             u.event,
@@ -541,6 +553,8 @@ impl App {
                         session: self.options.id.as_deref(),
                         mode,
                         status: self.status(),
+                        phase: self.phase,
+                        streaming: self.streaming,
                         menu: if matches!(self.status(), Status::Editing) {
                             self.input.menu()
                         } else {
@@ -646,6 +660,39 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn late_steering_precedes_the_fifo_and_questions_restore_the_draft()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        let control = ievolve_runtime::Control::default();
+        control.steer("late".into());
+        app.handle(Intent::Queue("one".into()))?;
+        app.handle(Intent::Queue("two".into()))?;
+        assert_eq!(
+            app.next_goal(&control, Ok(())),
+            Some(Submission {
+                text: "late".into(),
+                pasted: true
+            })
+        );
+        assert_eq!(app.next_goal(&control, Ok(())), Some("one".into()));
+        assert_eq!(app.next_goal(&control, Ok(())), Some("two".into()));
+        app.input.text = "草稿".into();
+        app.input.cursor = "草".len();
+        app.input.pasted = true;
+        let (reply, rx) = std::sync::mpsc::channel();
+        app.prompt = Some(Prompt {
+            reply,
+            approval: false,
+            saved: std::mem::take(&mut app.input),
+        });
+        assert_eq!(app.status(), Status::Question);
+        app.handle(Intent::Answer("yes".into()))?;
+        assert_eq!(rx.recv()?, "yes");
+        assert!(app.input.pasted && app.input.text == "草稿" && app.input.cursor == "草".len());
+        Ok(())
+    }
+
     #[test]
     fn an_unavailable_model_stops_queued_and_in_flight_messages()
     -> Result<(), Box<dyn std::error::Error>> {

@@ -21,6 +21,8 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
+    pub phase: ievolve_runtime::Phase,
+    pub streaming: bool,
     pub images: bool,
     pub menu: Option<crate::input::Menu>,
     pub lines: &'a [Entry],
@@ -465,8 +467,9 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             }
             keys
         }
+        Status::Stopping => vec![],
         _ => vec![
-            ("Enter", l.text("send", "发送")),
+            ("Enter", l.text("steer", "引导当前任务")),
             ("Tab", l.text("queue", "排队")),
             ("Esc", l.text("stop", "停止")),
         ],
@@ -596,6 +599,30 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+fn activity(view: &View<'_>) -> Line<'static> {
+    use ievolve_runtime::Phase;
+    let l = view.display.language;
+    let label = if view.status == Status::Stopping {
+        l.text("Stopping", "正在停止").to_string()
+    } else if let Some(tool) = view.lines.iter().rev().find_map(|e| match e {
+        Entry::Tool(t) if t.active_since().is_some() => Some(t),
+        _ => None,
+    }) {
+        format!("{} {}", l.text("Running", "正在执行"), safe(&tool.name))
+    } else if view.streaming {
+        l.text("Responding", "正在回复").into()
+    } else {
+        match view.phase {
+            Phase::Working => l.text("Working", "处理中"),
+            Phase::WaitingForModel => l.text("Waiting for model", "等待模型响应"),
+            Phase::Repairing => l.text("Repairing", "正在修复"),
+            Phase::Verifying => l.text("Verifying", "正在验证"),
+        }
+        .into()
+    };
+    Line::from(vec!["● ".fg(AMBER), label.bold()])
+}
+
 fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let lang = view.display.language;
     let mut area = frame.area();
@@ -638,6 +665,10 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
                 bottom -= 1;
                 frame.render_widget(Line::from(text).fg(AMBER).bold(), split(bottom, 1));
             }
+        }
+        if matches!(view.status, Status::Running | Status::Stopping) && bottom > area.y {
+            bottom -= 1;
+            frame.render_widget(activity(&view), split(bottom, 1));
         }
         if view.queued > 0 && bottom > area.y {
             bottom -= 1;
@@ -709,6 +740,8 @@ mod tests {
             session: Some(ID),
             mode: "ask",
             status: Status::Running,
+            phase: ievolve_runtime::Phase::Working,
+            streaming: false,
             lines: &[],
             input: "",
             cursor: 0,
@@ -745,6 +778,31 @@ mod tests {
             })
             .collect::<Vec<_>>();
         Ok((rows.join("\n"), backend.clone()))
+    }
+
+    #[test]
+    fn phase_is_explicit_and_suppressed_by_questions() -> io::Result<()> {
+        use ievolve_runtime::Phase;
+        for (phase, label) in [
+            (Phase::Working, "Working"),
+            (Phase::WaitingForModel, "Waiting for model"),
+            (Phase::Verifying, "Verifying"),
+            (Phase::Repairing, "Repairing"),
+        ] {
+            let (text, _) = screen(96, 24, View { phase, ..sample() })?;
+            assert!(text.contains(label) && text.contains("steer"), "{text}");
+            let (prompt, _) = screen(
+                96,
+                24,
+                View {
+                    phase,
+                    status: Status::Question,
+                    ..sample()
+                },
+            )?;
+            assert!(!prompt.contains(label) && !prompt.contains("yes"));
+        }
+        Ok(())
     }
 
     #[test]

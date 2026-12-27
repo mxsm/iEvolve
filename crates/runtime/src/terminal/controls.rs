@@ -224,7 +224,9 @@ async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
                     log: commands.log.clone(),
                     meter: Arc::new(Mutex::new(Meter::limited(crate::DEFAULT_LIMITS))),
                 };
-                verification.verify(|_| Ok(()), &mut Vec::new()).await?;
+                verification
+                    .verify(|_| Ok(()), &mut Vec::new(), None)
+                    .await?;
             } else {
                 let command = if mode == "write" {
                     "echo staged > prior; sleep 8"

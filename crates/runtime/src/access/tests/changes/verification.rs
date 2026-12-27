@@ -1,6 +1,25 @@
 use super::*;
+use crate::Phase;
 use ievolve_core::{Check, Verdict};
 use std::time::SystemTime;
+
+#[derive(Default)]
+struct Progress(Mutex<Vec<Phase>>);
+
+impl crate::User for Progress {
+    fn phase(&self, phase: Phase) {
+        if let Ok(mut phases) = self.0.lock() {
+            phases.push(phase);
+        }
+    }
+
+    fn answer(
+        &self,
+        _: &AgentEvent,
+    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        panic!("the automatic run must not ask for input")
+    }
+}
 
 #[tokio::test]
 #[ignore = "replays the model offline and runs the acceptance check in a live sandbox"]
@@ -49,12 +68,14 @@ async fn replay_verification_and_repair() -> Result {
     let goal = "Read cart.js. Change the totalCents function parameter to accept an omitted cart. For the first attempt, use edit to replace totalCents(cart) with totalCents(cart = null), then stop so the harness can verify the signature. If the independent acceptance check fails, correct the default to an empty array using read and edit, then stop again. Do not run commands. Reply with just the signature on each attempt.";
     let command =
         "grep -Fq 'totalCents(cart = [])' cart.js || { echo missing_empty_array; exit 7; }";
+    let progress = Progress::default();
     access
         .run(
             &root,
             goal,
             SessionOptions {
                 checks: vec![check("Empty cart default", command)],
+                user: Some(&progress),
                 ..options()
             },
             |e| {
@@ -75,6 +96,13 @@ async fn replay_verification_and_repair() -> Result {
         [Verdict::Failed, Verdict::Passed]
     );
     let evidence = access.evidence(&root, None)?;
+    let phases = progress.0.into_inner()?;
+    let attempts = phases.split(|p| *p == Phase::Verifying).collect::<Vec<_>>();
+    assert_eq!(attempts.len(), 3);
+    assert!(attempts[0].contains(&Phase::WaitingForModel));
+    assert!(!attempts[0].contains(&Phase::Repairing));
+    assert!(attempts[1].contains(&Phase::Repairing));
+    assert_eq!(attempts[2], [Phase::Working]);
     let repair = evidence
         .iter()
         .find(|e| e.kind == ievolve_store::evidence::Kind::Repair)
@@ -309,12 +337,15 @@ async fn question_never_launches_checks() -> Result {
     let access = temporary(temp.path(), &server, vault);
     access.set(&root, true)?;
     complete(&server).await;
+    let progress = Progress::default();
+    let mut events = vec![];
     access
         .run(
             &root,
             "question",
             SessionOptions {
                 checks: vec![check("Fail", "exit 8")],
+                user: Some(&progress),
                 ..options()
             },
             |e| {
@@ -322,9 +353,24 @@ async fn question_never_launches_checks() -> Result {
                     e,
                     AgentEvent::Summary { .. } | AgentEvent::Checked(_)
                 ));
+                events.push(e);
                 Ok(())
             },
         )
         .await?;
+    assert_eq!(
+        progress.0.into_inner()?,
+        [Phase::WaitingForModel, Phase::Working]
+    );
+    let Some(AgentEvent::Session { id }) = events.first() else {
+        return Err("missing session".into());
+    };
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Acceptance(_)))
+    );
+    let replay = access.events(&root, id, 0)?;
+    assert!(events.iter().eq(replay.iter().map(|u| &u.event)));
     Ok(())
 }

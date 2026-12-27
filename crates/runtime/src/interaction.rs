@@ -4,6 +4,15 @@ use ievolve_supervisor::Session;
 use ievolve_tools::Discussion;
 use tokio::sync::{mpsc, oneshot};
 
+/// Transient progress for the active controller. Never part of the journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Working,
+    WaitingForModel,
+    Repairing,
+    Verifying,
+}
+
 /// Return None if a person is not present. Only "yes" approves an action.
 pub trait User: Send + Sync {
     fn picture(&self) -> Option<&crate::Picture> {
@@ -16,6 +25,8 @@ pub trait User: Send + Sync {
     fn pasted(&self) -> bool {
         false
     }
+    /// Report progress without waiting for input or granting permission.
+    fn phase(&self, _phase: Phase) {}
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError>;
 }
 

@@ -36,7 +36,7 @@ mod verification;
 mod web;
 pub use ievolve_authz::PermissionMode;
 pub use ievolve_sandbox::self_check;
-pub use interaction::User;
+pub use interaction::{Phase, User};
 pub use interface::{Action, Follow, Refusal, Update};
 pub use question::{DEFAULT_LIMITS, Limits, SessionOptions};
 pub use skills::BUILTIN_COMMANDS;

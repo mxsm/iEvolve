@@ -14,6 +14,12 @@ Create a `CloudAccess::system()` client and keep the canonical project path with
 
 The controller combines consecutive text or thinking deltas for about 30 ms, up to 32 KiB per update. Other events flush pending text first. A failure returns `Refusal { code, details }`. For example, `project_consent_required` carries `action` and `provider`. Undo includes the message number and a cursor error includes the requested offset. Localize by code and treat all text as untrusted.
 
+## Live progress
+
+The active controller can implement `User::phase`. Start each run in `Phase::Working`. The runtime reports `WaitingForModel` when a provider stream opens and `Repairing` when a stream opens for a retry after failed verification. Each independent check reports `Verifying` when its attempt starts. An `Acceptance` event only lists configured checks. The runtime returns to `Working` between these operations. Show text, tool activity and live prompts as they arrive and clear progress when the run ends, including cancellation or errors.
+
+This optional callback carries no project content and needs no response. It never advances the event cursor. Followers and replay have no live phases.
+
 ## Session evidence
 
 Use `collecting(project)` and `set_collection(project, enabled)` for the project setting. Show `EVIDENCE_NOTICE` and require an explicit opt-in before enabling it. The runtime asks projects with an earlier permission once about later edits. A trusted interactive controller implements `User::interactive` to request these one-time prompts and `User::pasted` to identify pasted goals. Pass the original answer, including a reason after `no`, to the runtime. Only an exact `yes` grants approval. Call `record_steering` before delivering a steering message.
