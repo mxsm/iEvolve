@@ -126,13 +126,23 @@ impl CloudAccess {
         let files = Files::open(project, &state)?;
         let mut workspace = files.workspace()?;
         let before = before.parse().map_err(unavailable)?;
+        let current = current.parse().map_err(unavailable)?;
+        let paths = workspace
+            .diff(before, current)
+            .map_err(unavailable)?
+            .iter()
+            .map(|change| slashes(&change.path.to_string_lossy()))
+            .collect::<Vec<_>>();
         workspace
-            .undo(before, current.parse().map_err(unavailable)?)
+            .undo(before, current)
             .map_err(|_| error("undo_conflict"))?;
         let restored = workspace.snapshot().map_err(unavailable)?;
         if !workspace.same_tree(before, restored).map_err(unavailable)? {
             return Err(error("undo_conflict"));
         }
+        self.project_store(project)?
+            .rewind_agent_files(id, message, &paths, &restored.to_string())
+            .map_err(|_| error("project_store_unavailable"))?;
         session.rewind(message)?;
         session.snapshot_taken(&restored.to_string())?;
         session.record_event(&AgentEvent::Rewound { message })?;
@@ -140,8 +150,31 @@ impl CloudAccess {
     }
 }
 
+/// Remember what the agent leaves in a file, to notice later edits.
+pub(crate) struct Tracker {
+    pub access: CloudAccess,
+    pub message: usize,
+}
+
+impl Tracker {
+    fn store(&self, project: &Path) -> Result<ievolve_store::Store> {
+        self.access.project_store(project)
+    }
+}
+
+/// Snapshots use one separator on every system.
+pub(crate) fn slashes(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into()
+    }
+}
+
 pub(crate) struct Changes {
     pub gate: Gate,
+    tracker: Option<Tracker>,
+    written: Mutex<BTreeMap<String, [u8; 32]>>,
     egress: Option<Arc<ievolve_store::consent::ConsentStore>>,
     project: PathBuf,
     publish: bool,
@@ -216,6 +249,10 @@ impl Changes {
         self.egress = Some(store);
         self
     }
+    pub fn with_tracker(mut self, tracker: Option<Tracker>) -> Self {
+        self.tracker = tracker;
+        self
+    }
     pub fn new(
         gate: Gate,
         project: &Path,
@@ -226,6 +263,8 @@ impl Changes {
         let publish = matches!(writes, Writes::Project { .. }) && !gate.plan;
         let this = Self {
             gate,
+            tracker: None,
+            written: Mutex::default(),
             egress: None,
             project: project.into(),
             publish,
@@ -378,6 +417,17 @@ impl Changes {
         }
         let files = self.files.lock().map_err(unavailable)?;
         let workspace = files.workspace()?;
+        let paths = changes
+            .iter()
+            .filter(|c| c.before.as_deref() != Some(c.after.as_slice()))
+            .map(|c| slashes(&c.path))
+            .collect::<Vec<_>>();
+        if let Some(tracker) = self.tracker.as_ref().filter(|_| !paths.is_empty()) {
+            tracker
+                .store(&self.project)?
+                .hold_agent_files(&paths)
+                .map_err(|_| error("project_store_unavailable"))?;
+        }
         for change in changes {
             // Never interrupt a replacement halfway through publication.
             if self.gate.commands.control.cancelled() || Instant::now() >= self.deadline {
@@ -402,6 +452,10 @@ impl Changes {
                 let mut state = self.modified.lock().map_err(unavailable)?;
                 state.0 += 1;
                 state.1.insert(change.path.clone());
+                self.written
+                    .lock()
+                    .map_err(unavailable)?
+                    .insert(slashes(&change.path), Sha256::digest(&change.after).into());
             }
         }
         Ok(true)
@@ -414,7 +468,38 @@ impl Changes {
     ) -> Result<ToolOutput> {
         self.snapshot(applied)?;
         self.session()?.command_finished(&call.call_id, &output)?;
+        self.track()?;
         Ok(output)
+    }
+    /// Save the files written by the last call, even if it failed later.
+    fn track(&self) -> Result<()> {
+        let written = std::mem::take(&mut *self.written.lock().map_err(unavailable)?);
+        let Some(tracker) = self.tracker.as_ref().filter(|_| !written.is_empty()) else {
+            return Ok(());
+        };
+        let (id, sequence, snapshot) = {
+            let session = self.session()?;
+            let Some(snapshot) = session.latest_snapshot().map(str::to_owned) else {
+                return Ok(());
+            };
+            (session.id().to_owned(), session.last_sequence(), snapshot)
+        };
+        let saved: Snapshot = snapshot.parse().map_err(unavailable)?;
+        let workspace = self.files.lock().map_err(unavailable)?.workspace()?;
+        // Someone may have changed a file again before the snapshot.
+        let mut paths = vec![];
+        for (path, digest) in written {
+            let bytes = workspace
+                .read(saved, Path::new(&path))
+                .map_err(unavailable)?;
+            if bytes.is_some_and(|b| <[u8; 32]>::from(Sha256::digest(b)) == digest) {
+                paths.push(path);
+            }
+        }
+        tracker
+            .store(&self.project)?
+            .save_agent_files(&id, tracker.message, sequence, &snapshot, &paths)
+            .map_err(|_| error("project_store_unavailable"))
     }
     pub fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
         // The sandbox has no direct network route. The separate broker

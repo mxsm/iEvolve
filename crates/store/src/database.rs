@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/007.sql"),
     include_str!("database/008.sql"),
     include_str!("database/009.sql"),
+    include_str!("database/010.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -222,6 +223,51 @@ mod tests {
             let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
             assert_eq!(version, MIGRATIONS.len() as i64);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn evidence_keeps_its_links_and_numbers_when_a_kind_is_added() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.db");
+        let old = Connection::open(&path)?;
+        for sql in &MIGRATIONS[..9] {
+            old.execute_batch(sql)?;
+        }
+        old.execute_batch(
+            "
+            INSERT INTO session(id) VALUES ('s1');
+            INSERT INTO evidence_consent VALUES(1,1);
+            INSERT INTO evidence(id,session,sequence,collected_at,kind,source,body) VALUES
+                (3,'s1',1,50,'correction','user','use cents'),(9,'s1',2,60,'check','verifier','ok');
+            INSERT INTO evidence_link VALUES(4,3);
+            DELETE FROM evidence WHERE id=9;
+            PRAGMA user_version=9;
+        ",
+        )?;
+        drop(old);
+        let db = open(&path)?;
+        let row = db.query_row(
+            "SELECT id,collected_at,important,body FROM evidence JOIN evidence_link ON evidence_id=id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        assert_eq!(row, (3, 50, true, "use cents".to_owned()));
+        // The restriction of the link still applies to the new table.
+        assert!(db.execute("DELETE FROM evidence WHERE id=3", []).is_err());
+        let insert =
+            "INSERT INTO evidence(session,sequence,kind,source,body) VALUES('s1',3,?1,?2,'x')";
+        // The earlier permission covers the old kinds only.
+        assert!(db.execute(insert, ["edit", "project"]).is_err());
+        db.execute(insert, ["goal", "user"])?;
+        assert_eq!(db.last_insert_rowid(), 10);
+        db.execute("UPDATE evidence_consent SET edits=1", [])?;
+        db.execute(insert, ["edit", "project"])?;
+        for source in ["user", "verifier", "outside"] {
+            assert!(db.execute(insert, ["edit", source]).is_err());
+        }
+        let broken = db.prepare("PRAGMA foreign_key_check")?.exists([])?;
+        assert!(!broken);
         Ok(())
     }
 

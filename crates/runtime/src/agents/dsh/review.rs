@@ -273,6 +273,19 @@ impl Proposal {
                 return Err(refused());
             }
         }
+        // These changes come from another agent, not from someone who edited
+        // the work of an earlier session.
+        if state.join("state.db").try_exists()? {
+            let paths = self
+                .preview()
+                .map(|(path, ..)| changes::slashes(path))
+                .collect::<Vec<_>>();
+            access
+                .project_store(&self.project)
+                .map_err(io::Error::other)?
+                .forget_agent_files(&paths)
+                .map_err(io::Error::other)?;
+        }
         let workspace = lock.workspace().map_err(io::Error::other)?;
         for (path, before, after) in self.preview() {
             workspace

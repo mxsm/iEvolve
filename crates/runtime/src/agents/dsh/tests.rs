@@ -140,7 +140,14 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
     assert!(ok.accept(&access).is_err());
     assert_eq!(fs::read_to_string(&file)?, "concurrent");
     fs::write(&file, "old")?;
+    // The accepted change is not an edit of what a session left here.
+    let store = access.project_store(&root)?;
+    store.set_collection(true)?;
+    let session = store.create_session()?;
+    store.save_agent_files(&session, 1, 1, &"0".repeat(40), &["client.ini".into()])?;
+    drop(store);
     proposal(&checks)?.accept(&access)?;
+    assert!(access.project_store(&root)?.agent_files()?.is_empty());
     assert_eq!(fs::read_to_string(&file)?, "new");
     Ok(())
 }

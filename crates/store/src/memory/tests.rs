@@ -21,7 +21,7 @@ fn key() -> SecretString {
 }
 
 /// Undo the schema changes after version 6.
-const DOWN: &str = "ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
+const DOWN: &str = "DROP TRIGGER evidence_guard; DROP TABLE agent_file; ALTER TABLE evidence_consent DROP COLUMN edits; ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }

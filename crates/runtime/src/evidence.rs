@@ -1,14 +1,22 @@
-use crate::{CloudAccess, User};
+use crate::{CloudAccess, User, changes::Files};
 use ievolve_core::{AgentEvent, CheckResult, RunError, Verdict};
-use ievolve_store::Store;
 pub use ievolve_store::evidence::{Evidence, Kind};
+use ievolve_store::{Store, redact::redact};
+use ievolve_workspace::{Snapshot, Workspace};
 use secrecy::SecretString;
 use std::{
+    collections::BTreeMap,
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub const EVIDENCE_NOTICE: &str = "Save redacted goals, corrections, pasted content, refusals and checks locally for this project? Excerpts and search terms are readable in private storage. Key detection is incomplete. Retention is 30 days or while memory needs them. Use 'ievolve evidence off' to stop. Only yes opts in.";
+pub const EVIDENCE_NOTICE: &str = "Save redacted goals, corrections, pasted content, refusals, checks and later edits to files that the agent changed locally for this project? Excerpts and search terms are readable in private storage. Key detection is incomplete. Retention is 30 days or while memory needs them. Use 'ievolve evidence off' to stop. Only yes opts in.";
+
+const EDITS_NOTICE: &str = "This project saves evidence. It can now also save later edits to files that the agent changed, with recognized keys removed. The same storage and retention apply. Include these edits? Only yes includes them.";
+
+/// Limits for the edits saved together for one session.
+const FILE_LIMIT: usize = 1024 * 1024;
+const TEXT_LIMIT: usize = 256 * 1024;
 
 pub(crate) struct Collector<'a> {
     pub access: &'a CloudAccess,
@@ -118,8 +126,117 @@ impl Collector<'_> {
             if crate::interaction::present(event, self.user, emit)?.as_deref() == Some("yes") {
                 self.access.set_collection(self.project, true)?;
             }
+        } else if self.user.is_some_and(User::interactive)
+            && self
+                .access
+                .project_store(self.project)?
+                .claim_edit_prompt()
+                .map_err(|_| unavailable())?
+        {
+            let event = AgentEvent::ApprovalRequested {
+                request: EDITS_NOTICE.into(),
+                effects: vec![],
+            };
+            if crate::interaction::present(event, self.user, emit)?.as_deref() == Some("yes") {
+                let store = self.access.project_store(self.project)?;
+                store.allow_edits().map_err(|_| unavailable())?;
+            }
         }
         Ok(())
+    }
+
+    /// Save what changed since the agent left its files. Return whether files
+    /// of this run have to be remembered for the next comparison.
+    pub fn edits(&self, files: &Files, now: Option<&str>) -> Result<bool, RunError> {
+        let store = self.access.project_store(self.project)?;
+        if !store.watching_edits().map_err(|_| unavailable())? {
+            return Ok(false);
+        }
+        let known = store.agent_files().map_err(|_| unavailable())?;
+        let Some(now) = now.filter(|_| !known.is_empty()) else {
+            return Ok(true);
+        };
+        let current: Snapshot = now.parse().map_err(|_| unavailable())?;
+        let workspace = files.workspace()?;
+        let mut edits: BTreeMap<String, (u64, String, usize)> = BTreeMap::new();
+        let (mut seen, mut ignored) = (vec![], vec![]);
+        for file in known {
+            let path = Path::new(&file.path);
+            if workspace.ignores(path).map_err(|_| unavailable())? {
+                ignored.push(file.path);
+                continue;
+            }
+            let left = file.snapshot.parse().map_err(|_| unavailable())?;
+            let read = |snapshot| workspace.read(snapshot, path).map_err(|_| unavailable());
+            let (before, after) = (read(left)?, read(current)?);
+            let Some(text) = self.describe(&file.path, before, after)? else {
+                continue;
+            };
+            seen.push(file.path);
+            let entry = edits.entry(file.session).or_default();
+            entry.0 = entry.0.max(file.sequence);
+            if entry.1.len() + text.len() > TEXT_LIMIT {
+                entry.2 += 1;
+            } else {
+                entry.1.push_str(&text);
+            }
+        }
+        // First move on, so that an interruption cannot save an edit twice.
+        store
+            .renew_agent_files(&seen, now)
+            .and_then(|()| store.forget_agent_files(&ignored))
+            .map_err(|_| unavailable())?;
+        for (session, (sequence, mut text, more)) in edits {
+            if more > 0 {
+                text.push_str(&format!(
+                    "{more} more changed files are too large to show\n"
+                ));
+            }
+            store
+                .collect(&session, sequence, Kind::Edit, &text, &self.key)
+                .map_err(|_| unavailable())?;
+        }
+        Ok(true)
+    }
+
+    fn describe(
+        &self,
+        path: &str,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+    ) -> Result<Option<String>, RunError> {
+        if before == after {
+            return Ok(None);
+        }
+        let note = |text: &str| Ok(Some(format!("{path} {text}\n")));
+        let deleted = after.is_none();
+        let (before, after) = (before.unwrap_or_default(), after.unwrap_or_default());
+        if before.len().max(after.len()) > FILE_LIMIT {
+            return note("changed and is too large to compare");
+        }
+        let (Ok(before), Ok(after)) = (String::from_utf8(before), String::from_utf8(after)) else {
+            return note("is no longer UTF-8 text");
+        };
+        if [&before, &after]
+            .iter()
+            .any(|s| s.contains("PRIVATE KEY-----"))
+        {
+            return note("changed and contains a private key");
+        }
+        // Remove keys before the comparison splits the text into lines.
+        let clean = |text: String| redact(&text.replace("\r\n", "\n"), &self.key);
+        let (before, after) = (clean(before), clean(after));
+        if deleted {
+            let patch =
+                Workspace::patch(Path::new(path), &before, "").map_err(|_| unavailable())?;
+            return Ok(Some(format!("{path} was deleted\n{patch}")));
+        }
+        if before == after {
+            return Ok(None);
+        }
+        let patch =
+            Workspace::patch(Path::new(path), &before, &after).map_err(|_| unavailable())?;
+        Ok(Some(patch))
     }
 
     fn save(&self, kind: Kind, text: &str) -> Result<bool, RunError> {

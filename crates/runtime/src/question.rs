@@ -232,6 +232,12 @@ impl CloudAccess {
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
+        let tracker = collector
+            .edits(&files, session.latest_snapshot())?
+            .then(|| crate::changes::Tracker {
+                access: self.clone(),
+                message,
+            });
         let required = if !options.checks.is_empty()
             || !options.remove_checks.is_empty()
             || matches!(options.writes, crate::Writes::Project { .. })
@@ -319,7 +325,8 @@ impl CloudAccess {
         let allow = matches!(writes, crate::Writes::Project { .. });
         let changes = Arc::new(
             crate::changes::Changes::new(gate, &project, files, writes, deadline)?
-                .with_egress(self.consent.clone()),
+                .with_egress(self.consent.clone())
+                .with_tracker(tracker),
         );
         let verification = crate::verification::Verification {
             changes: changes.clone(),

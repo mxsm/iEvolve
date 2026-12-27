@@ -74,6 +74,37 @@ impl Workspace {
         }
     }
 
+    /// The content of a file in a snapshot, if the snapshot has it.
+    pub fn read(&self, snapshot: Snapshot, relative: &Path) -> Result<Option<Vec<u8>>> {
+        match self.saved(snapshot, relative) {
+            Ok((blob, _)) => Ok(Some(blob.content().to_vec())),
+            Err(Error::Git(e)) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether snapshots leave out this file now.
+    pub fn ignores(&self, relative: &Path) -> Result<bool> {
+        Ok(!scan::valid_path(relative) || scan::ignored(&self.project, relative)?)
+    }
+
+    /// A unified diff for a reader. It does not touch any repository.
+    pub fn patch(relative: &Path, before: &str, after: &str) -> Result<String> {
+        let mut patch = git2::Patch::from_buffers(
+            before.as_bytes(),
+            Some(relative),
+            after.as_bytes(),
+            Some(relative),
+            None,
+        )?;
+        let text = String::from_utf8_lossy(&patch.to_buf()?).into_owned();
+        // Leave out the lines with object numbers.
+        Ok(match text.find("--- ") {
+            Some(start) => text[start..].into(),
+            None => String::new(),
+        })
+    }
+
     /// Restore only the files changed since the checkpoint. Stop writers
     /// first. Undo refuses a diverged tree and never rewrites shadow history.
     pub fn undo(&mut self, before: Snapshot, expected_current: Snapshot) -> Result<()> {

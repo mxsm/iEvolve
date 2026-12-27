@@ -11,6 +11,7 @@ mod cipher;
 pub mod consent;
 pub mod credentials;
 pub mod database;
+pub mod edits;
 pub mod evidence;
 pub mod journal;
 pub mod memory;

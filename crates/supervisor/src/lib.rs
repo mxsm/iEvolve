@@ -504,6 +504,11 @@ impl Session {
         })
     }
 
+    /// The number of the last recorded event.
+    pub fn last_sequence(&self) -> u64 {
+        self.history.last_event
+    }
+
     pub fn refusals(&self) -> &[Effect] {
         &self.history.refusals
     }

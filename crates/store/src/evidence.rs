@@ -19,6 +19,8 @@ pub enum Kind {
     Refusal,
     Check,
     Repair,
+    /// A change in the project after the agent's. iEvolve cannot tell who made it.
+    Edit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,6 +45,7 @@ impl Kind {
             Self::Paste => "outside",
             Self::Refusal => "approval",
             Self::Check | Self::Repair => "verifier",
+            Self::Edit => "project",
         }
     }
 }
@@ -51,18 +54,25 @@ impl Store {
     /// Claim the first interactive prompt atomically. Even an interrupted
     /// prompt leaves collection disabled.
     pub fn claim_evidence_prompt(&self) -> Result<bool, StoreError> {
-        Ok(self
-            .db
-            .execute("INSERT OR IGNORE INTO evidence_consent VALUES(1,0)", [])?
-            == 1)
+        Ok(self.db.execute(
+            "INSERT OR IGNORE INTO evidence_consent(singleton,enabled) VALUES(1,0)",
+            [],
+        )? == 1)
     }
 
+    /// The user saw the full notice, which covers later edits as well.
     pub fn set_collection(&self, allow: bool) -> Result<(), StoreError> {
-        self.db.execute(
-            "INSERT INTO evidence_consent VALUES(1,?1)
-            ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled",
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO evidence_consent VALUES(1,?1,?1)
+            ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled,edits=excluded.edits",
             [allow],
         )?;
+        if !allow {
+            // Edits made while collection is off are never compared.
+            tx.execute("DELETE FROM agent_file", [])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -81,7 +91,11 @@ impl Store {
         text: &str,
         key: &SecretString,
     ) -> Result<Option<i64>, StoreError> {
-        if !self.collecting()? {
+        let allowed = match kind {
+            Kind::Edit => self.watching_edits()?,
+            _ => self.collecting()?,
+        };
+        if !allowed {
             return Ok(None);
         }
         let sequence = i64::try_from(sequence).map_err(|_| StoreError::Corrupt)?;
@@ -171,6 +185,7 @@ impl Store {
 
     fn expire_before(&self, cutoff: i64) -> Result<usize, StoreError> {
         let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM agent_file WHERE changed <= ?1", [cutoff])?;
         let count = tx.execute(
             "DELETE FROM evidence WHERE collected_at <= ?1 AND NOT EXISTS
             (SELECT 1 FROM evidence_link WHERE evidence_id=evidence.id)",

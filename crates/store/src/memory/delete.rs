@@ -199,6 +199,7 @@ impl Store {
         for Conversation { id: session, .. } in &done.sessions {
             tx.execute("INSERT INTO journal_removal VALUES(?1)", [session])?;
             tx.execute("DELETE FROM task WHERE session_id=?1", [session])?;
+            tx.execute("DELETE FROM agent_file WHERE session=?1", [session])?;
             // Remaining evidence and notes still name their session.
             tx.execute(
                 "DELETE FROM session WHERE id=?1
