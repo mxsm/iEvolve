@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod database;
 pub mod edits;
 pub mod evidence;
+mod handoff;
 pub mod journal;
 pub mod memory;
 pub mod redact;

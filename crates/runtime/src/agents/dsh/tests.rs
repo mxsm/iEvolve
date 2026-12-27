@@ -71,7 +71,7 @@ fn deleting_a_receipt_is_project_bound_and_never_follows_a_path() -> Test {
     Ok(())
 }
 
-fn isolated(root: &Path) -> Result<CloudAccess, Box<dyn std::error::Error>> {
+pub(super) fn isolated(root: &Path) -> Result<CloudAccess, Box<dyn std::error::Error>> {
     let mut access = CloudAccess::system()?;
     access.credentials = crate::access::test_credentials();
     access.consent = std::sync::Arc::new(super::super::ConsentStore::new(root.join("state")));

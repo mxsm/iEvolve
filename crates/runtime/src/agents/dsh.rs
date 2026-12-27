@@ -56,6 +56,8 @@ pub struct Proposal {
     depends_on_tests: bool,
 }
 mod account;
+mod recovery;
+pub use recovery::Recovery;
 mod review;
 #[cfg(test)]
 mod tests;
@@ -219,6 +221,7 @@ impl CloudAccess {
             "program":task.installation,"read_only":true,
             "action":"Run DSH on a disposable project copy with local Ollama, then run these sandbox checks",
             "checks":checks,"check_tool_folders":tools,
+            "on_failure":"Save the goal, checks, limits and supported changes in encrypted project storage.",
         });
         if let Some(login) = login {
             launch_request["action"] = "Allow paid DeepSeek inference with the dedicated DSH account. Send the task, project context, file contents and listed references to api.deepseek.com. Run the checks independently.".into();
@@ -264,6 +267,8 @@ impl CloudAccess {
         if !brief.permitted(self, &project) {
             return Err(io::Error::other("Project memory changed before launch"));
         }
+        // Ensure encrypted recovery can be opened before giving the worker a copy.
+        drop(self.project_store(&project).map_err(io::Error::other)?);
         let deadline = Instant::now() + task.limit;
         let agent = launch(
             original.clone(),
@@ -302,6 +307,10 @@ impl CloudAccess {
         } else if worker.cancelled() {
             attempt.stop = "cancelled".into()
         }
+        let budget = crate::Limits {
+            turns: worker.max_requests.min(crate::DEFAULT_LIMITS.turns),
+            ..crate::DEFAULT_LIMITS
+        };
         self.verify_agent(
             &project,
             original,
@@ -312,6 +321,14 @@ impl CloudAccess {
                 tools: &tools,
                 deadline,
             },
+        )?
+        .preserve(
+            self,
+            task.goal,
+            &checks,
+            task.limit.as_secs(),
+            deadline,
+            budget,
         )
     }
 }

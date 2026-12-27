@@ -110,6 +110,18 @@ impl CloudAccess {
         usage: Usage,
         checks: Checks<'_>,
     ) -> io::Result<Proposal> {
+        self.evaluate_agent(project, original, attempt, usage, checks)?
+            .receipt(self, "dsh")
+    }
+
+    pub(super) fn evaluate_agent(
+        &self,
+        project: &Path,
+        original: Files,
+        attempt: Attempt,
+        usage: Usage,
+        checks: Checks<'_>,
+    ) -> io::Result<Proposal> {
         let mut results = Vec::new();
         let mut changed_results = None;
         let proposed = overlay(&original, &attempt.changes)?;
@@ -140,9 +152,8 @@ impl CloudAccess {
             && changed_results.as_ref().is_some_and(|changed| {
                 ievolve_supervisor::verdict(checks.required, changed) == Verdict::Passed
             });
-        let id = self.save_agent_receipt(project, &usage, verdict)?;
         Ok(Proposal {
-            id,
+            id: String::new(),
             project: project.into(),
             original,
             attempt,
@@ -176,8 +187,18 @@ impl CloudAccess {
 
     // The session directory is an anonymous mount, already gone at this
     // point. Persist only a receipt. No prompts, filenames or session text.
+    #[cfg(test)]
     pub(super) fn save_agent_receipt(
         &self,
+        project: &Path,
+        usage: &Usage,
+        verdict: Verdict,
+    ) -> io::Result<String> {
+        self.receipt_for("dsh", project, usage, verdict)
+    }
+    fn receipt_for(
+        &self,
+        agent: &str,
         project: &Path,
         usage: &Usage,
         verdict: Verdict,
@@ -190,7 +211,7 @@ impl CloudAccess {
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
         let id = hex::encode(bytes);
         let mut file = fs::File::create_new(root.join(format!("agent-{id}.json")))?;
-        let data = serde_json::json!({"agent":"dsh","requests":usage.requests,"tokens":usage.total_tokens,"verdict":verdict});
+        let data = serde_json::json!({"agent":agent,"requests":usage.requests,"tokens":usage.total_tokens,"verdict":verdict});
         file.write_all(&serde_json::to_vec(&data)?)?;
         file.sync_all()?;
         Ok(id)
@@ -209,11 +230,21 @@ impl CloudAccess {
         if !meta.is_file() || meta.is_symlink() {
             return Err(refused());
         }
+        if root.join(format!("agent-{id}.sealed")).try_exists()? {
+            self.project_store(project)
+                .map_err(io::Error::other)?
+                .remove_handoff(id)
+                .map_err(io::Error::other)?;
+        }
         fs::remove_file(path)
     }
 }
 
 impl Proposal {
+    pub(super) fn receipt(mut self, access: &CloudAccess, agent: &str) -> io::Result<Self> {
+        self.id = access.receipt_for(agent, &self.project, &self.usage, self.verdict)?;
+        Ok(self)
+    }
     pub fn verdict(&self) -> Verdict {
         self.verdict
     }

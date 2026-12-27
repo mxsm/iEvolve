@@ -25,3 +25,5 @@ cargo replay-accept tests/replays/rust-count.json requests.json
 ```
 
 This replaces the requests atomically and keeps the recorded events. A change to the model, effort or number of turns needs a new recording. Review the diff and rerun the tests.
+
+The local agent in `agent-recovery.json` took over a partially edited settings file. Run `cargo test -p ievolve-runtime replay_partial_recovery` to rebuild the prompt, replay the read and edit, and check the final retry count without changing the original.

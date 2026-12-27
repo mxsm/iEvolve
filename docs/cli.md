@@ -433,7 +433,7 @@ iEvolve recognizes tests by common file and folder names, such as `tests/`, `tes
 
 Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
 
-The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).
+The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it removes any saved edits for this run and leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).
 
 ### Run DSH with a dedicated sign-in
 
@@ -448,3 +448,17 @@ ievolve egress log
 The first command replaces the project's destination list. Review it before confirming. Launch also needs explicit approval for this provider, including the displayed cloud-eligible references. Local-only memories are excluded. The host checks the account and model listing and signs requests only for `deepseek-flash` at `api.deepseek.com`. A changed sign-in, revoked access or failed provider request stops the run. No fallback runs.
 
 Set both options to use the account. Choose 1 to 8 model requests. Each allows up to 64 KiB of incoming JSON and 2,048 output tokens. The host enforces the request count and runtime. It observes turns and token usage when available. Billing is unknown. Use the provider's spending controls before approving a run.
+
+### Recover a failed or interrupted agent run
+
+A run that fails verification or stops partway saves its supported edits, original goal, checks and remaining limits in the project's encrypted store. The account grant and agent conversation stay out of that record. The host checks storage before launch. Keep the run ID printed by the CLI.
+
+```sh
+ievolve agent continue <run-id>
+ievolve agent restart <run-id>
+ievolve agent delete <run-id>
+```
+
+Continue reserves the remaining time and model calls once. It checks saved edits first. If they pass, review them immediately without another model request. Restart begins with the unchanged project and a fresh local budget using the original time limit. Both require explicit approval for the built-in agent to edit a disposable copy and run offline sandbox commands. They use only the pinned local Ollama model. When continuing a paid run, no provider grant is inherited. A changed checkout stops recovery.
+
+Before starting a continuation, iEvolve reserves its remaining allowance so another controller cannot spend it again. If the controller itself exits unexpectedly after reservation, the saved edits stay encrypted and restart remains available. A failed follow-up gets a new run ID. Independent checks use the original tests, and publication still requires acceptance. Delete removes the selected receipt and any encrypted handoff. It leaves the project and connection log alone.

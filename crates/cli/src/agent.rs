@@ -3,7 +3,7 @@ use ievolve_runtime::{
     CloudAccess,
     agents::{
         Controller,
-        dsh::{DSH_VERSION, LOCAL_LIMITS, Login, Task},
+        dsh::{DSH_VERSION, LOCAL_LIMITS, Login, Proposal, Recovery, Task},
     },
 };
 use serde_json::Value;
@@ -100,9 +100,9 @@ impl Controller for Console {
             _ => &Value::Null,
         };
         if let Some(text) = detail.as_str() {
-            eprintln!("DSH {event:?} {text:?}");
+            eprintln!("Agent {event:?} {text:?}");
         } else {
-            eprintln!("DSH {event:?} {detail}");
+            eprintln!("Agent {event:?} {detail}");
         }
     }
     fn cancelled(&self) -> bool {
@@ -141,13 +141,37 @@ fn blocking(args: Vec<OsString>) -> Result {
     if let ["delete", id] = args.as_slice() {
         super::egress::confirm(
             &format!(
-                "Delete the agent receipt {id:?}? Its temporary session has already been removed."
+                "Delete the receipt and any saved edits for run {id:?}? Its temporary session has already been removed."
             ),
             &format!("project {project:?}"),
         )?;
         access.delete_agent_run(&project, id)?;
         println!("Agent receipt deleted.");
         return Ok(());
+    }
+    if let [choice @ ("continue" | "restart"), id, option @ ..] = args.as_slice() {
+        let record = match option {
+            [] => None,
+            ["--record", file] if cfg!(feature = "live") => {
+                let path = Path::new(file);
+                super::question::validate_record(path, &project)?;
+                super::egress::confirm(
+                    &format!(
+                        "Save private model input and output to {path:?}? Use only an example repository."
+                    ),
+                    "this recording",
+                )?;
+                Some(path)
+            }
+            _ => return Err(super::USAGE.into()),
+        };
+        let mode = if *choice == "continue" {
+            Recovery::Continue
+        } else {
+            Recovery::Restart
+        };
+        let run = access.recover_agent(&project, id, mode, record, &mut Console)?;
+        return review(run, &access, &project);
     }
     let ["dsh", rest @ ..] = args.as_slice() else {
         return Err(super::USAGE.into());
@@ -188,6 +212,10 @@ fn blocking(args: Vec<OsString>) -> Result {
     if let Some(path) = record {
         serde_json::to_writer_pretty(std::fs::File::create_new(path)?, &run.attempt().trace)?;
     }
+    review(run, &access, &project)
+}
+
+fn review(run: Proposal, access: &CloudAccess, project: &Path) -> Result {
     let outcome = run.attempt();
     let tokens = run
         .usage
@@ -220,12 +248,18 @@ fn blocking(args: Vec<OsString>) -> Result {
             println!("{label}: {files:?}");
         }
     }
+    if run.verdict() != Verdict::Passed {
+        println!(
+            "Saved for recovery. Use ievolve agent continue {0}, ievolve agent restart {0} or ievolve agent delete {0}.",
+            run.id
+        );
+    }
     if run.depends_on_changed_tests() {
         super::egress::confirm(
             "The checks fail with the original tests. They pass only with the tests changed by the agent. Apply the changes shown above, including those tests?",
             &format!("project {project:?}"),
         )?;
-        run.accept_with_changed_tests(&access)?;
+        run.accept_with_changed_tests(access)?;
         println!("Accepted with changed tests.");
         return Ok(());
     }
@@ -237,7 +271,7 @@ fn blocking(args: Vec<OsString>) -> Result {
             "Apply exactly the changes shown above?",
             &format!("project {project:?}"),
         )?;
-        run.accept(&access)?;
+        run.accept(access)?;
         println!("Accepted.");
     }
     Ok(())
