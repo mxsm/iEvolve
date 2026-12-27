@@ -172,13 +172,15 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
-All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal currently accepts text. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with `run`, `resume` or `tui`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
+All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal accepts a single clipboard image with text for profiles that support images. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with `run`, `resume` or `tui`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.
 
 ## Interactive terminal
 
 Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Display options apply to this terminal only. Paths, replies, model output and the literal approval word `yes` keep their original spelling. Each option accepts one value and can appear once.
+
+A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. Watchers have no input cursor.
 
 After granting access, run `ievolve` to start in read-only mode. Use `ievolve tui --mode ask --max-usd 0.25` for interactive changes. The optional `--mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
 
@@ -195,7 +197,7 @@ After granting access, run `ievolve` to start in read-only mode. Use `ievolve tu
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
-| F6 or Ctrl+V | Attach an image to the idle draft. Esc removes it. |
+| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.

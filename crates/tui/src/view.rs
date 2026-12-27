@@ -20,6 +20,7 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
+    pub images: bool,
     pub lines: &'a [String],
     pub input: &'a str,
     pub cursor: usize,
@@ -82,94 +83,177 @@ fn tail(text: &str, width: usize) -> (&str, usize) {
     (&text[start..], cells)
 }
 
-fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
-    let watch = view.status == Status::Watch;
-    let lang = view.display.language;
-    let role = if watch {
-        lang.text("watch", "旁观")
+fn project_name(path: &str) -> String {
+    let name = path
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path);
+    safe(name).into_owned()
+}
+
+fn clipped(s: &str, width: usize) -> String {
+    if s.width() > width {
+        format!("…{}", tail(s, width.saturating_sub(1)).0)
     } else {
-        lang.text("controller", "控制端")
+        s.to_string()
+    }
+}
+
+fn atom(nucleus: Color) -> Vec<Line<'static>> {
+    const PIXELS: [&[u8; 16]; 14] = [
+        b"    ##    ##    ",
+        b"   #  #  #  #   ",
+        b"   #   ##   #   ",
+        b"   #  ####  #   ",
+        b"  ####    ####  ",
+        b" #  #      #  # ",
+        b"#   #  **  #   #",
+        b"#   #  **  #   #",
+        b" #  #      #  # ",
+        b"  ####    ####  ",
+        b"   #  ####  #   ",
+        b"   #   ##   #   ",
+        b"   #  #  #  #   ",
+        b"    ##    ##    ",
+    ];
+    PIXELS
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let mut line = Line::default();
+            for (&a, &b) in pair[0].iter().zip(pair[1]) {
+                let span = match (a, b) {
+                    (b'*', _) => "█".fg(nucleus),
+                    (b'#', b'#') => "█".fg(AQUA),
+                    (b'#', _) => "▀".fg(AQUA),
+                    (_, b'#') => "▄".fg(AQUA),
+                    _ => " ".into(),
+                };
+                line.push_span(span);
+            }
+            line
+        })
+        .collect()
+}
+
+fn welcome(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
+    let l = view.display.language;
+    let mut rows = atom(AMBER);
+    rows[0].push_span("   iEvolve".fg(AQUA).bold());
+    rows[0].push_span(concat!("  v", env!("CARGO_PKG_VERSION")).fg(MUTED));
+    let permission = match view.mode {
+        "ask" => l.text("ask · confirm each action", "ask · 逐次确认"),
+        "auto" => l.text("auto · automatic", "auto · 自动"),
+        _ => l.text("read-only · no edits", "read-only · 只读"),
     };
-    let tint = if watch || view.status.prompt(view.display.language).is_some() {
+    for (i, key, value) in [
+        (2, l.text("Project", "项目"), safe(view.project)),
+        (4, l.text("Model", "模型"), safe(view.model)),
+        (6, l.text("Mode", "权限"), Cow::Borrowed(permission)),
+    ] {
+        rows[i].push_span(format!("   {key}{}", " ".repeat(9 - key.width())).fg(MUTED));
+        rows[i].push_span(clipped(&value, width.saturating_sub(28)));
+    }
+    let name = project_name(view.project);
+    let title = if view.mode == "read-only" {
+        format!("{}{}", l.text("Ask about ", "询问项目 "), name)
+    } else if l == crate::Language::Chinese {
+        format!("今天想在 {name} 里做什么？")
+    } else {
+        format!("What would you like to do in {name}?")
+    };
+    let tip = if name == "js-cart" && view.mode != "read-only" {
+        l.text(
+            "Try  Make totalCents() return 0 without arguments",
+            "试试  让 totalCents() 在没有参数时返回 0",
+        )
+    } else {
+        l.text(
+            "Try  Explain how this project works",
+            "试试  介绍一下这个项目的工作原理",
+        )
+    };
+    rows.extend([
+        Line::default(),
+        Line::from(title).bold(),
+        Line::from(tip).fg(MUTED),
+    ]);
+    rows
+}
+
+fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
+    let l = view.display.language;
+    let watch = view.status == Status::Watch;
+    let role = if watch {
+        l.text("watch", "旁观")
+    } else {
+        l.text("controller", "控制端")
+    };
+    let mode = if watch { "read-only" } else { view.mode };
+    let state = if watch {
+        String::new()
+    } else {
+        format!(" · {}", view.status.label(l))
+    };
+    let full = format!("{role}{state} · {mode}");
+    let right = if full.width() + 13 <= width {
+        full
+    } else {
+        format!("{role} {mode}")
+    };
+    let brand = if view.display.theme == Theme::Mono {
+        "iEvolve"
+    } else {
+        "✳ iEvolve"
+    };
+    let mut first = Line::from(brand.fg(AQUA).bold());
+    let name = project_name(view.project);
+    if first.width() + right.width() + name.width() + 5 <= width {
+        first.push_span(format!("  {name}"));
+    }
+    let model = safe(view.model);
+    let inline = first.width() + right.width() + model.width() + 5 <= width;
+    if inline {
+        first.push_span(format!("  {model}").fg(MUTED));
+    }
+    first.push_span(" ".repeat(width.saturating_sub(first.width() + right.width()).max(1)));
+    first.push_span(right.fg(if watch || view.status.prompt(l).is_some() {
         AMBER
     } else {
         AQUA
-    };
-    let state = if watch {
-        "read-only".to_owned()
-    } else {
-        let status = view.status.label(lang);
-        format!("{} · {}", safe(status), safe(view.mode))
-    };
-    let full = role.width() + state.width() + 12 <= width;
-    let right = if full {
-        format!("{role} · {state}")
-    } else {
-        role.to_owned()
-    };
-    let model = safe(view.model);
-    let inline = model.width() + right.width() + 12 <= width;
-    let tag = if inline {
-        format!("  {model}")
-    } else {
-        String::new()
-    };
-    let gap = width.saturating_sub(7 + tag.width() + right.width()).max(1);
-    let mut rows = vec![Line::from(vec![
-        "iEvolve".fg(AQUA).bold(),
-        tag.fg(MUTED),
-        " ".repeat(gap).into(),
-        right.fg(tint),
-    ])];
-    let mut project = safe(view.project).into_owned();
-    let budget = if full {
-        width
-    } else {
-        width.saturating_sub(state.width() + 2)
-    };
-    if project.width() > budget {
-        project = format!("…{}", tail(&project, budget.saturating_sub(1)).0);
-    }
-    if !full {
-        project = format!("{state}  {project}");
+    }));
+    let mut rows = vec![first];
+    if !inline {
+        rows.push(Line::from(clipped(&model, width)).fg(MUTED));
     }
     if let Some(id) = view.session {
         let id = safe(id);
-        let label = if width >= id.width() + 9 {
-            "session  "
+        let key = l.text("session  ", "会话  ");
+        let label = if width >= id.width() + key.width() {
+            key
         } else {
             ""
         };
-        let space = width.saturating_sub(id.width() + label.width());
-        if space > project.width() + 2 {
-            rows.push(Line::from(vec![
-                label.fg(MUTED),
-                id.into_owned().into(),
-                " ".repeat(space - project.width()).into(),
-                project.fg(MUTED),
-            ]));
-        } else {
-            rows.extend(
-                wrap(&format!("{label}{id}"), width)
-                    .into_iter()
-                    .map(|s| Line::from(s.to_owned()).fg(MUTED)),
-            );
-            rows.push(Line::from(project).fg(MUTED));
-        }
+        let value = format!("{label}{id}");
+        rows.extend(
+            wrap(&value, width)
+                .into_iter()
+                .map(|s| Line::from(s.to_owned()).fg(MUTED)),
+        );
     } else {
-        rows.push(Line::from(project).fg(MUTED));
-    }
-    if !inline {
-        rows.push(Line::from(model.into_owned()).fg(MUTED));
+        rows.push(Line::from(clipped(&safe(view.project), width)).fg(MUTED));
     }
     for (index, job) in view.jobs.iter().enumerate() {
-        let label = if index == 0 {
-            format!("jobs {}  ", view.jobs.len())
+        let key = if index == 0 {
+            format!("{} {}  ", l.text("jobs", "任务"), view.jobs.len())
         } else {
-            "        ".to_string()
+            "        ".into()
         };
         rows.push(Line::from(vec![
-            label.fg(AQUA).bold(),
+            key.fg(AQUA).bold(),
             safe(job).into_owned().into(),
         ]));
     }
@@ -232,16 +316,17 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             ("Enter", l.text("send with text", "随文本发送")),
             ("Esc", l.text("remove image", "移除图片")),
         ],
-        Status::Ready | Status::Editing => vec![
-            ("Enter", l.text("send", "发送")),
-            ("/model", ""),
-            ("/memory", ""),
-            ("/undo N", ""),
-            ("/fork N", ""),
-            ("/compact", ""),
-            ("/skills", ""),
-            ("F6", l.text("paste image", "粘贴图片")),
-        ],
+        Status::Ready | Status::Editing => {
+            let mut keys = vec![
+                ("Enter", l.text("send", "发送")),
+                ("/", l.text("commands", "命令")),
+                ("/model", ""),
+            ];
+            if view.images {
+                keys.push(("F6", l.text("paste image", "粘贴图片")));
+            }
+            keys
+        }
         _ => vec![
             ("Enter", l.text("send", "发送")),
             ("Tab", l.text("queue", "排队")),
@@ -282,7 +367,7 @@ fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) {
     } else if visible.len() < left.len() {
         "‹ "
     } else {
-        "› "
+        "❯ "
     };
     frame.render_widget(
         Line::from(vec![
@@ -321,56 +406,66 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     if area.is_empty() {
         return;
     }
-    if area.width >= 24 {
-        area.x += 1;
-        area.width -= 2;
-    }
-    let width = usize::from(area.width);
-    let watch = view.status == Status::Watch;
-    let tint = if view.status.prompt(view.display.language).is_some() {
-        AMBER
-    } else {
-        AQUA
+    let margin = match area.width {
+        120.. => 4,
+        96.. => 3,
+        60.. => 2,
+        24.. => 1,
+        _ => 0,
     };
-    let split = |y, height| Rect::new(area.x, y, area.width, height);
+    area.x += margin;
+    area.width -= 2 * margin;
+    let width = usize::from(area.width);
+    let split = |y, h| Rect::new(area.x, y, area.width, h);
+    let rule = || Line::from("─".repeat(width)).fg(RULE);
     let mut bottom = area.bottom();
     let keys = hints(&view, width);
     let footer = (keys.len() as u16).min(area.height / 5);
     bottom -= footer;
     frame.render_widget(Paragraph::new(keys), split(bottom, footer));
-    if !watch {
+    if view.status != Status::Watch {
+        if bottom > area.y + 3 {
+            bottom -= 1;
+            frame.render_widget(rule(), split(bottom, 1));
+        }
         bottom -= 1;
-        editor(frame, &view, split(bottom, 1), tint);
-        let label = safe(
-            view.status
-                .prompt(lang)
-                .unwrap_or(lang.text("Message", "消息")),
-        );
-        let queue = if view.queued == 0 {
-            String::new()
-        } else {
-            format!("  {} {}", view.queued, lang.text("queued", "排队中"))
-        };
-        let parts = wrap(&label, width);
-        for text in parts.iter().rev() {
-            if bottom == area.y {
-                break;
+        editor(frame, &view, split(bottom, 1), AMBER);
+        if bottom > area.y {
+            bottom -= 1;
+            frame.render_widget(rule(), split(bottom, 1));
+        }
+        if let Some(label) = view.status.prompt(lang) {
+            for text in wrap(label, width).into_iter().rev() {
+                if bottom == area.y {
+                    break;
+                }
+                bottom -= 1;
+                frame.render_widget(Line::from(text).fg(AMBER).bold(), split(bottom, 1));
             }
+        }
+        if view.queued > 0 && bottom > area.y {
             bottom -= 1;
             frame.render_widget(
-                Line::from(vec![
-                    text.to_string().fg(tint).bold(),
-                    " ".into(),
-                    "─"
-                        .repeat(width.saturating_sub(text.width() + queue.width() + 1))
-                        .fg(RULE),
-                    queue.clone().fg(AMBER),
-                ]),
+                Line::from(format!("{} {}", view.queued, lang.text("queued", "排队中"))).fg(AMBER),
                 split(bottom, 1),
             );
         }
     }
     let mut top = area.y;
+    let fresh = view.session.is_none()
+        && view.lines.is_empty()
+        && matches!(
+            view.status,
+            Status::Ready | Status::Editing | Status::Attached
+        );
+    if fresh && width >= 76 && bottom - top >= 10 && view.display.theme != Theme::Mono {
+        let offset = u16::from(bottom - top >= 12);
+        frame.render_widget(
+            Paragraph::new(welcome(&view, width)),
+            split(top + offset, 10),
+        );
+        return;
+    }
     for title in header(&view, width) {
         if top >= bottom.saturating_sub(1) {
             break;
@@ -394,19 +489,10 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
         top += 1;
     }
     let body = split(top, bottom - top);
-    if view.lines.is_empty() && view.status == Status::Ready && body.height >= 4 && width >= 40 {
-        let message = if view.mode == "read-only" {
-            lang.text("Ask about this project", "询问本项目")
-        } else {
-            lang.text("Ask a question or describe a change", "提问或描述一项改动")
-        };
-        let y = top + body.height / 3;
-        frame.render_widget(Line::from(message).centered().bold(), split(y, 1));
+    if fresh && body.height >= 2 {
         frame.render_widget(
-            Line::from(lang.text("Type below and press Enter", "在下方输入并按 Enter"))
-                .centered()
-                .fg(MUTED),
-            split(y + 1, 1),
+            Line::from(lang.text("Ask about this project", "询问本项目")).bold(),
+            split(top + 1, 1),
         );
     } else {
         frame.render_widget(Paragraph::new(transcript(&view, body)), body);
@@ -432,6 +518,7 @@ mod tests {
             cursor: 0,
             jobs: &[],
             queued: 0,
+            images: true,
             display: Default::default(),
             scroll: 0,
         }
@@ -463,6 +550,32 @@ mod tests {
         Ok((rows.join("\n"), backend.clone()))
     }
 
+    #[test]
+    fn fresh_header_fits_terminal_cells_and_hides_unsupported_paste() -> io::Result<()> {
+        for (w, h) in [(96, 24), (120, 32), (80, 24), (40, 12)] {
+            let (text, b) = screen(
+                w,
+                h,
+                View {
+                    status: Status::Ready,
+                    session: None,
+                    project: "~/code/js-cart",
+                    images: false,
+                    ..sample()
+                },
+            )?;
+            assert!(
+                text.contains("ask") && text.contains("js-cart") && !text.contains("F6"),
+                "{text}"
+            );
+            assert_eq!(text.contains("totalCents()"), w >= 80);
+            assert!(b.cursor_visible());
+            if w >= 80 {
+                assert!(text.contains(env!("CARGO_PKG_VERSION")) && text.contains("██"));
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn typed_states_survive_translation_and_theme_changes() -> io::Result<()> {
         for status in [
@@ -588,10 +701,7 @@ mod tests {
                 ..sample()
             },
         )?;
-        assert!(
-            idle.contains("/undo N") && idle.contains("/fork N"),
-            "{idle}"
-        );
+        assert!(idle.contains("/ commands") && idle.contains("F6"), "{idle}");
         Ok(())
     }
 

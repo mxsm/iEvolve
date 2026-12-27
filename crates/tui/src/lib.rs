@@ -517,6 +517,12 @@ impl App {
                         jobs: &jobs,
                         queued: self.queue.len(),
                         display: self.options.display,
+                        images: self
+                            .options
+                            .selection
+                            .as_ref()
+                            .and_then(|s| ievolve_runtime::profile(&s.model).ok())
+                            .is_some_and(|p| p.images),
                         scroll: self.scroll,
                     },
                 );
