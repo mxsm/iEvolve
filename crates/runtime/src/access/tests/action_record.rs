@@ -317,12 +317,34 @@ async fn replay_cart_pack_metrics() -> Result {
     cart_turn(&path, None, Setup::Metrics).await
 }
 
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid cart task after two simulated trial misfires"]
+async fn record_cart_after_suspension() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_SUSPENSION_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::Suspension,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn replay_cart_after_suspension() -> Result {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/suspension-cart.json");
+    cart_turn(&path, None, Setup::Suspension).await
+}
+
 enum Setup {
     OptOut,
     Holdout,
     Canary,
     Rollback,
     Metrics,
+    Suspension,
 }
 
 type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
@@ -336,7 +358,24 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     let canary = matches!(setup, Setup::Canary);
     let metrics = matches!(setup, Setup::Metrics);
     let enabled = canary || metrics;
+    let suspended = matches!(setup, Setup::Suspension);
     let (control, label) = match setup {
+        Setup::Suspension => {
+            super::pins::canary(&access, &project, &draft)?;
+            let store = access.project_store(&project)?;
+            let approved = store.active_packs()?.pop().ok_or("missing trial")?;
+            let grant = store.approved_id(&approved)?.ok_or("missing approval")?;
+            let simulated = crate::pack::Measurements {
+                triggered: true,
+                unchanged: Some(true),
+                ..Default::default()
+            };
+            for task in ["first", "second"] {
+                store.record_pack_use(&approved, &grant, task, &simulated)?;
+            }
+            assert!(store.active_packs()?.is_empty());
+            (Control::default(), "Suspension")
+        }
         Setup::Metrics => {
             super::pins::activate(&access, &project, &draft)?;
             (Control::default(), "Metrics")
@@ -394,9 +433,24 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     };
     let mut usage = Vec::new();
     let mut applied = false;
+    let mut notices = 0;
     let result = access
         .act_controlled(&project, task, control, |update| {
             match update.event {
+                AgentEvent::PackNotice {
+                    pack,
+                    version,
+                    effect_claim,
+                    reason,
+                    recovery,
+                } => {
+                    assert!(suspended);
+                    assert_eq!((pack.as_str(), version), (draft.id.as_str(), draft.version));
+                    assert_eq!(effect_claim, "unproven");
+                    assert_eq!(reason, "misfires");
+                    assert!(!recovery.is_empty());
+                    notices += 1;
+                }
                 AgentEvent::Pack(event) if enabled => {
                     assert_eq!(event.id, draft.id);
                     assert_eq!(event.effect_claim, "unproven");
@@ -425,8 +479,12 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     }
     result?;
     assert_eq!(applied, enabled);
+    assert_eq!(notices, usize::from(suspended));
     let history = access.pack_uses(&project, &draft.id)?;
-    if metrics {
+    if suspended {
+        assert_eq!(history.len(), 2);
+        assert!(history.iter().all(|row| row.misfire()));
+    } else if metrics {
         assert_eq!(history.len(), 1);
         let row = &history[0];
         assert!(row.measured.triggered);
@@ -456,6 +514,14 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     for (index, turn) in recording.turns.iter().enumerate() {
         let body = response_body(&turn.request)?;
         check_request(&body, &draft, enabled)?;
+        if suspended {
+            let text = std::str::from_utf8(&body)?;
+            assert!(
+                !text.contains("misfires")
+                    && !text.contains("PackNotice")
+                    && !text.contains(&draft.id)
+            );
+        }
         assert!(!std::str::from_utf8(&body)?.contains("SEALED_EVAL_PRIVATE"));
         super::eval_holdout::assert_separate(&body, GOAL)?;
         if live.is_none() {

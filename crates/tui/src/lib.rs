@@ -109,7 +109,7 @@ impl App {
             let mut after = 0;
             for update in app.client.events(project, id, 0).map_err(|e| e.code)? {
                 after = update.sequence;
-                app.chat.apply(update.event);
+                app.chat.apply_shared(update.event);
             }
             if app.watch {
                 if app.options.selection.is_some() {
@@ -586,7 +586,7 @@ impl App {
                         self.show_error(&code);
                     }
                     if self.watch {
-                        self.chat.apply(u.event);
+                        self.chat.apply_shared(u.event);
                     } else {
                         self.chat.apply_live(u.event, at);
                     }
@@ -693,6 +693,10 @@ impl App {
         let mut displayed_language = self.options.display.language;
         let mut last_jobs = Vec::new();
         let mut size = terminal.size()?;
+        #[cfg(feature = "learning")]
+        packs::notices::startup(&mut self.chat, self.watch, || {
+            self.client.pack_notices(&self.options.project)
+        });
         #[cfg(feature = "learning")]
         let idle = if self.watch {
             None

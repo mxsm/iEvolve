@@ -86,13 +86,14 @@ fn fixture(
     server: &MockServer,
     command: Option<&str>,
 ) -> Result<(CloudAccess, PathBuf)> {
-    configured(dir, server, command, "")
+    configured(dir, server, command, "before_finish", "")
 }
 
 fn configured(
     dir: &Path,
     server: &MockServer,
     command: Option<&str>,
+    moment: &str,
     more: &str,
 ) -> Result<(CloudAccess, PathBuf)> {
     let (access, root) = project(dir, server)?;
@@ -113,17 +114,20 @@ fn configured(
     )?;
     let (action, checks) = match command {
         Some(command) => (
-            "at = 'before_finish'
+            format!(
+                "at = '{moment}'
 do = 'run_check'
 check = 'reader'
-on_missing = 'report_unknown'",
+on_missing = 'report_unknown'"
+            ),
             format!("[checks]\nreader = {command:?}"),
         ),
         None => (
             "at = 'before_first_write'
 do = 'require_evidence'
 key = 'versions'
-prompt = 'Cite the oldest reader.'",
+prompt = 'Cite the oldest reader.'"
+                .into(),
             "[checks]".into(),
         ),
     };
@@ -170,24 +174,28 @@ async fn attempt(server: &MockServer) {
     .await;
 }
 
+fn writable(id: Option<&str>, checks: Vec<Check>) -> SessionOptions<'_> {
+    SessionOptions {
+        id,
+        limits: crate::DEFAULT_LIMITS,
+        record: None,
+        mode: PermissionMode::Auto,
+        writes: Writes::Project { denied: vec![] },
+        checks,
+        remove_checks: vec![],
+        plan: false,
+        approve_plan: false,
+        user: None,
+    }
+}
+
 async fn run(access: &CloudAccess, root: &Path, expected: Verdict) -> Result<Vec<AgentEvent>> {
     // Deliberately use the same name as the pack's check.
     let required = Check {
         requirement: "reader".into(),
         command: "test -s order.proto".into(),
     };
-    let options = SessionOptions {
-        id: None,
-        limits: crate::DEFAULT_LIMITS,
-        record: None,
-        mode: PermissionMode::Auto,
-        writes: Writes::Project { denied: vec![] },
-        checks: vec![required.clone()],
-        remove_checks: vec![],
-        plan: false,
-        approve_plan: false,
-        user: None,
-    };
+    let options = writable(None, vec![required.clone()]);
     let mut events = vec![];
     let result = access
         .run(root, "Update order.proto", options, |e| {
@@ -222,7 +230,120 @@ async fn run(access: &CloudAccess, root: &Path, expected: Verdict) -> Result<Vec
     assert_eq!(*verdict, expected);
     assert_eq!(checks.len(), 1);
     assert!(events.contains(&AgentEvent::Checked(checks[0].clone())));
+    // Successful repairs and incomplete pack checks cannot seed a suspension.
+    let Some(AgentEvent::Session { id }) = events.first() else {
+        return Err("missing session".into());
+    };
+    let state = access.consent.state_root(root, false)?;
+    let session = ievolve_supervisor::Session::open(&state, &*access.credentials, Some(id))?;
+    assert!(session.pack_failure().is_none());
     Ok(events)
+}
+
+#[tokio::test]
+#[ignore = "requires Bubblewrap and the local process helper"]
+async fn opt_out_suspends_only_after_fresh_checks_on_the_original_failed_revision() -> Result {
+    for case in [
+        "read",
+        "same",
+        "checks",
+        "workspace",
+        "unrelated",
+        "unavailable",
+        "reapproved",
+    ] {
+        let dir = tempfile::tempdir()?;
+        let server = MockServer::start().await;
+        let moment = if case == "read" {
+            "after_tool"
+        } else {
+            "before_finish"
+        };
+        let (access, root) = configured(dir.path(), &server, Some("exit 7"), moment, "")?;
+        access.set_collection(&root, true)?;
+        let required = Check {
+            requirement: "reader".into(),
+            command: match case {
+                "unrelated" => "exit 1",
+                "unavailable" => "missing-required-program",
+                _ => "test -s order.proto",
+            }
+            .into(),
+        };
+        let options = writable(None, vec![required.clone()]);
+        if case == "read" {
+            reply(
+                &server,
+                json!([call("read", "read", json!({"path":"order.proto"}))]),
+            )
+            .await;
+        } else {
+            attempt(&server).await;
+        }
+        end(&server).await;
+        end(&server).await;
+        let mut id = None;
+        let mut status = Vec::new();
+        let result = access
+            .run(&root, "Update order.proto", options, |event| {
+                match event {
+                    AgentEvent::Session { id: session } => id = Some(session),
+                    AgentEvent::Pack(p) => status.push(format!("{} {}", p.action, p.result)),
+                    AgentEvent::Checked(c) => status.push(format!("required {:?}", c.verdict)),
+                    _ => {}
+                }
+                Ok(())
+            })
+            .await;
+        assert!(
+            matches!(&result, Err(e) if e.code == "verification_failed"),
+            "{case} {result:?} {status:?}"
+        );
+        assert!(access.pack_status(&root)?[0].selected);
+        if case == "workspace" {
+            fs::write(root.join("order.proto"), "other")?;
+        }
+        if case == "reapproved" {
+            let version = &access.pack_versions(&root)?[0];
+            super::pins::canary(&access, &root, version)?;
+        }
+
+        let mut resumed = writable(Some(id.as_deref().ok_or("session")?), vec![]);
+        if case == "checks" {
+            resumed.remove_checks.push(required.requirement.clone());
+            resumed.checks.push(Check {
+                requirement: required.requirement.clone(),
+                command: "true".into(),
+            });
+        }
+        end(&server).await;
+        let mut checks = vec![];
+        access
+            .run_numbered(
+                &root,
+                "Continue",
+                resumed,
+                crate::Control::default().without_packs(),
+                |u| {
+                    if let AgentEvent::Checked(result) = u.event {
+                        checks.push(result);
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        if matches!(case, "same" | "read") {
+            assert_eq!(checks.len(), 1, "{case} {status:?}");
+            assert_eq!(checks[0].check, required);
+            assert_eq!(checks[0].verdict, Verdict::Passed);
+            assert_eq!(access.pack_status(&root)?[0].version.state, "suspended");
+        } else {
+            assert!(checks.is_empty(), "{case}");
+            assert!(access.pack_status(&root)?[0].selected, "{case}");
+        }
+        assert_eq!(access.pack_uses(&root, "compat")?.len(), 1);
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -234,23 +355,13 @@ async fn a_zero_retry_limit_stops_repair_of_a_failed_supplemental_check() -> Res
         dir.path(),
         &server,
         Some("exit 7"),
+        "before_finish",
         "[[action]]\nat = 'on_failure'\ndo = 'limit_retry'\nmax = 0",
     )?;
     attempt(&server).await;
     end(&server).await;
     end(&server).await;
-    let options = SessionOptions {
-        id: None,
-        limits: crate::DEFAULT_LIMITS,
-        record: None,
-        mode: PermissionMode::Auto,
-        writes: Writes::Project { denied: vec![] },
-        checks: vec![],
-        remove_checks: vec![],
-        plan: false,
-        approve_plan: false,
-        user: None,
-    };
+    let options = writable(None, vec![]);
     let result = access
         .run(&root, "Update order.proto", options, |_| Ok(()))
         .await;

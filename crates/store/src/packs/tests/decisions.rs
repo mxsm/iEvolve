@@ -209,7 +209,9 @@ fn an_upgrade_snapshots_earlier_approvals_once_and_survives_source_removal() -> 
     let history = store.pack_decisions("cart")?;
     assert_eq!(history.len(), 2);
     store.db.execute_batch(
-        "DROP TABLE pack_use;
+        "DROP TRIGGER withdraw_pack_source;
+         DROP TABLE pack_withdrawal;
+         DROP TABLE pack_use;
          DROP TABLE pack_decision;
          DROP TABLE pack_decision_import;
          PRAGMA user_version=16;",
@@ -225,7 +227,16 @@ fn an_upgrade_snapshots_earlier_approvals_once_and_survives_source_removal() -> 
     drop(store);
     let store = Store::open_in(dir.path(), &vault)?;
     store.db.execute_batch("PRAGMA query_only=ON;")?;
-    assert_eq!(store.pack_decisions("cart")?, history);
+    let decisions = store.pack_decisions("cart")?;
+    assert_eq!(decisions[..history.len()], history);
+    assert_eq!(decisions.len(), 3);
+    let last = &decisions[2];
+    assert_eq!(last.actor, "rule");
+    assert_eq!(last.reason.as_deref(), Some("evidence_removed"));
+    assert_eq!(last.evidence, history[0].evidence);
+    assert_eq!(last.report, history[0].report);
+    assert_eq!(last.report_revision, history[0].report_revision);
+    assert_eq!(store.pack_notices()?[0].reason, "evidence_removed");
     assert!(store.active_packs()?.is_empty());
     Ok(())
 }
@@ -241,6 +252,11 @@ fn a_withdrawn_review_cannot_be_restored_by_rollback() -> Test {
     store
         .db
         .execute("DELETE FROM evidence WHERE id=?1", [source])?;
+    assert_eq!(store.active_packs()?[0].version, 2);
+    assert_eq!(
+        store.pack_version("cart", 1)?.ok_or("old")?.state,
+        "suspended"
+    );
     assert_eq!(store.rollback_pack("cart")?.selected, None);
     assert!(store.active_packs()?.is_empty());
     assert!(

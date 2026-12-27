@@ -29,6 +29,15 @@ pub(super) fn read(store: &Store, version: &Version) -> Result<Source, String> {
     Ok(source)
 }
 
+pub(super) fn find(store: &Store, id: &str, version: Option<u32>) -> Result<Version, String> {
+    store
+        .pack_versions()
+        .map_err(|_| UNAVAILABLE)?
+        .into_iter()
+        .find(|v| v.id == id && version.is_none_or(|n| n == v.version))
+        .ok_or_else(|| "No such pack version in this project.".into())
+}
+
 impl CloudAccess {
     pub fn add_pack(&self, project: &Path, folder: &Path) -> Result<Version, String> {
         // Keep the checked bytes. Reopening a path would allow a replacement
@@ -72,12 +81,7 @@ impl CloudAccess {
         version: Option<u32>,
     ) -> Result<SavedPack, String> {
         let store = self.project_store(project).map_err(|_| UNAVAILABLE)?;
-        let version = store
-            .pack_versions()
-            .map_err(|_| UNAVAILABLE)?
-            .into_iter()
-            .find(|v| v.id == id && version.is_none_or(|n| n == v.version))
-            .ok_or("No such pack version in this project.")?;
+        let version = find(&store, id, version)?;
         let source = read(&store, &version)?;
         Ok(SavedPack { version, source })
     }

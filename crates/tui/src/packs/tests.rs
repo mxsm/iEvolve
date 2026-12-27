@@ -9,6 +9,8 @@ use ievolve_runtime::pack::Version;
 fn packs_list_distinguishes_a_stale_approval_from_a_selected_version() {
     let mut item = PackStatus {
         selected: false,
+        current_model: "current-model".into(),
+        evaluation_model: None,
         version: Version {
             id: "cart".into(),
             title: "Cart title\nFake status\u{202e}\x1b".into(),
@@ -34,6 +36,7 @@ fn packs_list_distinguishes_a_stale_approval_from_a_selected_version() {
             assert!(row.contains(value), "{row}");
         }
         assert!(!row.contains(['\u{202e}', '\x1b']) && !row.contains("\nFake status"));
+        assert!(!row.contains("current-model"));
     }
     item.selected = true;
     item.version.state = "active".into();
@@ -42,6 +45,22 @@ fn packs_list_distinguishes_a_stale_approval_from_a_selected_version() {
         let row = status(&item, l);
         assert!(row.contains(l.text("Selected", "已选用")));
         assert!(row.contains(l.text("Benefit proven", "效果已证实")));
+    }
+    item.evaluation_model = Some(item.current_model.clone());
+    assert!(!status(&item, English).contains("Model mismatch"));
+    item.current_model = "current-model\nFake status".into();
+    item.evaluation_model = Some("evaluation-model\x1b\u{202e}".into());
+    for l in [English, Chinese] {
+        let row = status(&item, l);
+        for text in [
+            l.text("Model mismatch", "模型不一致"),
+            "current-model",
+            "evaluation-model",
+            l.text("Benefit proven", "效果已证实"),
+        ] {
+            assert!(row.contains(text), "{row}");
+        }
+        assert!(!row.contains(['\u{202e}', '\x1b']) && !row.contains("\nFake status"));
     }
 }
 
@@ -93,6 +112,15 @@ fn packs_history_separates_the_decision_and_resulting_selection() {
     let disabled = decision(&record, English);
     assert!(disabled.contains("Disabled") && disabled.contains("No version selected"));
     assert!(!disabled.contains("Benefit proven"));
+    record.reason = Some("evidence_removed".into());
+    assert!(decision(&record, Chinese).contains("evidence_removed"));
+    record.actor = "rule".into();
+    for l in [English, Chinese] {
+        let automatic = decision(&record, l);
+        assert!(automatic.contains(l.text("Automatic", "自动")));
+        assert!(automatic.contains(l.text("evidence was removed", "依据已删除")));
+        assert!(!automatic.contains("evidence_removed"));
+    }
 }
 
 #[test]

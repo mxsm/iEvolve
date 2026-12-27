@@ -155,7 +155,13 @@ impl CloudAccess {
                 report.decision.benefit == crate::eval::Benefit::Proven,
             )
         }
-        .map_err(|_| CHANGED.into())
+        .map_err(|error| match error {
+            ievolve_store::StoreError::PackLimit => format!(
+                "This project already has {} trial or active packs. Disable one before approving another.",
+                ievolve_store::packs::PACK_LIMIT
+            ),
+            _ => CHANGED.into(),
+        })
     }
 }
 

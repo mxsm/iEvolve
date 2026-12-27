@@ -252,12 +252,7 @@ fn command(text: &str) -> Intent {
     if command == Some("/packs") {
         use crate::packs::Query;
         let action = words.next();
-        let id = words.next().filter(|id| {
-            (1..=64).contains(&id.len())
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        });
+        let id = words.next().filter(|id| crate::packs::valid_id(id));
         return Intent::Packs(match (action, id, words.next(), words.next()) {
             (None, _, _, _) => Query::List,
             (Some("history"), Some(id), None, None) => Query::History(id.into()),

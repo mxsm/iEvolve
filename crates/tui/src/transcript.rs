@@ -218,6 +218,8 @@ pub struct Transcript {
     pub lines: Vec<Entry>,
     run: Run,
     checkpoints: Vec<(usize, usize)>,
+    #[cfg(feature = "learning")]
+    pack_notices: HashMap<(String, u32, String), usize>,
     active: HashMap<String, usize>,
     pending_writes: Vec<usize>,
     check_wait: Option<Duration>,
@@ -311,6 +313,29 @@ impl Transcript {
         self.reduce(event, None);
     }
 
+    // Project advice belongs only to the controller. On reopening a session,
+    // use current project notices instead of stale notices in the journal.
+    pub(super) fn apply_shared(&mut self, event: AgentEvent) {
+        if !matches!(event, AgentEvent::PackNotice { .. }) {
+            self.apply(event);
+        }
+    }
+
+    #[cfg(feature = "learning")]
+    pub(crate) fn pack_notice(&mut self, notice: ievolve_runtime::pack::PackNotice) {
+        let key = (notice.pack, notice.version, notice.reason);
+        let std::collections::hash_map::Entry::Vacant(slot) = self.pack_notices.entry(key) else {
+            return;
+        };
+        let (pack, version, reason) = slot.key();
+        if let Some((en, zh)) =
+            crate::packs::notices::render(pack, *version, &notice.effect_claim, reason)
+        {
+            slot.insert(self.lines.len());
+            self.push_localized("Pack", en, zh);
+        }
+    }
+
     pub fn apply_live(&mut self, event: AgentEvent, now: Instant) {
         self.reduce(event, Some(now));
     }
@@ -366,6 +391,23 @@ impl Transcript {
                     ),
                 );
             }
+            #[cfg(feature = "learning")]
+            PackNotice {
+                pack,
+                version,
+                effect_claim,
+                reason,
+                ..
+            } => {
+                self.pack_notice(ievolve_runtime::pack::PackNotice {
+                    pack,
+                    version,
+                    effect_claim,
+                    reason,
+                });
+            }
+            #[cfg(not(feature = "learning"))]
+            PackNotice { .. } => {}
             Notice(text) => self.push(format!("Notice  {text}")),
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
@@ -385,6 +427,8 @@ impl Transcript {
                 self.run = Run::default();
                 if let Some(i) = self.checkpoints.iter().position(|(n, _)| *n == message) {
                     self.lines.truncate(self.checkpoints[i].1);
+                    #[cfg(feature = "learning")]
+                    self.pack_notices.retain(|_, i| *i < self.lines.len());
                     self.checkpoints.truncate(i);
                 }
                 self.push_localized(

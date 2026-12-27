@@ -1,6 +1,12 @@
 use super::{Arc, Instant, Moment, Native, Pinned, Result, State, ToolCall, invalid};
 use ievolve_core::{Tool, ToolOutput, Verdict};
 use ievolve_policy::pack::Action;
+use ievolve_workspace::Snapshot;
+
+pub(super) struct Checked {
+    receipt: ievolve_core::CheckResult,
+    snapshot: Option<Snapshot>,
+}
 
 #[derive(Default)]
 pub(super) struct Outcome {
@@ -13,6 +19,19 @@ pub(super) struct Outcome {
 pub(crate) struct Status {
     pub verdict: Option<Verdict>,
     pub feedback: Option<String>,
+    pub blocker: Option<(String, Snapshot)>,
+}
+
+// Only the final receipts count. Two packs, unresolved requirements or
+// checks on different revisions cannot identify a single cause.
+fn sole_failure(state: &State) -> Option<(String, Snapshot)> {
+    let mut failed = state.checks.iter().filter_map(|((id, _), check)| {
+        (check.receipt.verdict == Verdict::Failed).then_some((id, check.snapshot))
+    });
+    let first = failed.next()?;
+    failed
+        .all(|other| other == first)
+        .then_some((first.0.clone(), first.1?))
 }
 
 impl Native {
@@ -87,7 +106,7 @@ impl Native {
         Ok(state
             .checks
             .values()
-            .any(|r| r.verdict == Verdict::NotVerified)
+            .any(|r| r.receipt.verdict == Verdict::NotVerified)
             .then_some("check"))
     }
 
@@ -115,7 +134,7 @@ impl Native {
         let mut feedback = state.pending.clone();
         let missing = self.missing_reason(&state)?.is_some();
         let mut failed = false;
-        for receipt in state.checks.values() {
+        for Checked { receipt, .. } in state.checks.values() {
             if receipt.verdict == Verdict::Failed {
                 failed = true;
                 let out = &receipt.output;
@@ -139,7 +158,16 @@ impl Native {
                 feedback.join("\n")
             )
         });
-        Ok(Status { verdict, feedback })
+        let blocker = if failed && !missing && state.pending.is_empty() {
+            sole_failure(&state)
+        } else {
+            None
+        };
+        Ok(Status {
+            verdict,
+            feedback,
+            blocker,
+        })
     }
 
     pub(super) fn actions(
@@ -215,7 +243,8 @@ impl Native {
                         .limits
                         .deadline(id, pack.budget(), start, self.changes.deadline)
                         .unwrap_or(start);
-                    let receipt = self.changes.pack_check(id, check, command, deadline)?;
+                    let (receipt, snapshot) =
+                        self.changes.pack_check(id, check, command, deadline)?;
                     state.limits.elapsed(id, start.elapsed());
                     let result = match receipt.verdict {
                         Verdict::Passed => {
@@ -232,7 +261,10 @@ impl Native {
                         }
                         Verdict::NotVerified => "not_verified",
                     };
-                    state.checks.insert((id.to_owned(), check.clone()), receipt);
+                    state.checks.insert(
+                        (id.to_owned(), check.clone()),
+                        Checked { receipt, snapshot },
+                    );
                     self.report(entry, at, reason, &format!("run_check {check}"), result)?;
                     continue;
                 }
@@ -241,4 +273,38 @@ impl Native {
         }
         Ok(())
     }
+}
+
+#[test]
+fn failed_checks_require_one_pack_and_one_snapshot() -> Result<()> {
+    let mut state = State::default();
+    let first: Snapshot = "1".repeat(40).parse().map_err(invalid)?;
+    let other: Snapshot = "2".repeat(40).parse().map_err(invalid)?;
+    let failure = |snapshot| Checked {
+        receipt: ievolve_core::CheckResult {
+            check: ievolve_core::Check {
+                requirement: "reader".into(),
+                command: "test".into(),
+            },
+            started_ms: 1,
+            duration_ms: 1,
+            verdict: Verdict::Failed,
+            output: String::new(),
+        },
+        snapshot,
+    };
+    let one = ("compat".to_owned(), "one".to_owned());
+    let two = ("compat".to_owned(), "two".to_owned());
+    state.checks.insert(one, failure(Some(first)));
+    state.checks.insert(two.clone(), failure(None));
+    assert!(sole_failure(&state).is_none());
+    state.checks.insert(two.clone(), failure(Some(other)));
+    assert!(sole_failure(&state).is_none());
+    state.checks.insert(two, failure(Some(first)));
+    assert_eq!(sole_failure(&state), Some(("compat".into(), first)));
+    state
+        .checks
+        .insert(("another".into(), "one".into()), failure(Some(first)));
+    assert!(sole_failure(&state).is_none());
+    Ok(())
 }

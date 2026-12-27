@@ -733,6 +733,33 @@ mod tests {
     }
 
     #[test]
+    fn pack_suspension_has_the_same_reason_and_recovery_live_and_in_history()
+    -> Result<(), Box<dyn Error>> {
+        use serde_json::{Value, json};
+        let event = json!({"PackNotice": {
+            "pack": "compat",
+            "version": 1,
+            "effect_claim": "unproven",
+            "reason": "evidence_removed",
+            "recovery": "Evaluate a new version with fresh evidence."
+        }});
+        let update = Update {
+            sequence: 3,
+            event: serde_json::from_value(event.clone())?,
+        };
+        for (format, expected) in [
+            (Output::Event, event.clone()),
+            (Output::Numbered, json!({"sequence": 3, "event": event})),
+        ] {
+            let mut line = Vec::new();
+            write_update(&mut line, &update, format)?;
+            assert_eq!(serde_json::from_slice::<Value>(&line)?, expected);
+            assert_eq!(line.iter().filter(|&&c| c == b'\n').count(), 1);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_event_snapshots_wrap_each_json_line_with_its_sequence() -> Result<(), RunError> {
         use ievolve_core::AgentEvent;
         let mut plain = Vec::new();

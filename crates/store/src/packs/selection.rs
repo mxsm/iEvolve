@@ -1,17 +1,30 @@
-use super::{COLUMNS, Store, StoreError, Version, version};
+use super::{COLUMNS, PACK_LIMIT, Store, StoreError, Version, version};
 use rusqlite::OptionalExtension;
 
 impl Store {
     /// Select only current, authenticated versions in stable order.
     pub fn active_packs(&self) -> Result<Vec<Version>, StoreError> {
+        self.live_selections(None)
+    }
+
+    /// A newer comparison can invalidate a grant without moving its pointer.
+    /// Count the other live selections inside the transaction that fills a slot.
+    pub(super) fn require_pack_slot(&self, id: &str) -> Result<(), StoreError> {
+        if self.live_selections(Some(id))?.len() >= PACK_LIMIT {
+            return Err(StoreError::PackLimit);
+        }
+        Ok(())
+    }
+
+    fn live_selections(&self, exclude: Option<&str>) -> Result<Vec<Version>, StoreError> {
         let mut query = self.db.prepare(&format!(
             "SELECT {COLUMNS} FROM pack_version
              WHERE (pack_id,version) IN (
                  SELECT id,active_version FROM pack WHERE active_version IS NOT NULL
-             ) AND state IN ('canary','active') ORDER BY pack_id"
+             ) AND state IN ('canary','active') AND (?1 IS NULL OR pack_id<>?1) ORDER BY pack_id"
         ))?;
         let mut active = Vec::new();
-        for row in query.query_map([], version)? {
+        for row in query.query_map([exclude], version)? {
             let saved = row?;
             if self.approved_id(&saved)?.is_some() {
                 active.push(saved);
@@ -91,6 +104,7 @@ impl Store {
                  LEFT JOIN pack_evidence p
                     ON p.evidence_id=s.evidence AND p.pack_id=?1 AND p.version=?2
                  WHERE o.id=?3 AND r.id=?4 AND r.guess=0 AND json_array_length(r.quotes)>0
+                 AND NOT EXISTS (SELECT 1 FROM pack_withdrawal WHERE pack_id=?1 AND version=?2)
                  AND NOT EXISTS (SELECT 1 FROM pack_rejection WHERE digest=o.digest)
                  GROUP BY r.id HAVING count(*)=count(p.evidence_id) AND count(*)=count(e.id)",
             )?

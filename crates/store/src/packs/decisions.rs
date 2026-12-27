@@ -6,24 +6,7 @@ use secrecy::SecretString;
 
 mod history;
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct DecisionRecord {
-    pub pack: String,
-    pub version: u32,
-    pub content_sha: String,
-    pub action: String,
-    pub actor: String,
-    pub created_at: i64,
-    pub approval_id: Option<String>,
-    pub report: Option<i64>,
-    pub report_revision: Option<i64>,
-    pub review: Option<i64>,
-    pub evidence: Vec<i64>,
-    pub selected: Option<u32>,
-    pub effect_claim: String,
-    pub selected_effect_claim: Option<String>,
-    pub reason: Option<String>,
-}
+pub use crate::pack_history::DecisionRecord;
 
 impl Store {
     fn selected_version(&self, id: &str) -> Result<Option<Version>, StoreError> {
@@ -155,6 +138,9 @@ impl Store {
         } else {
             (None, "disable", "suspend", "suspended")
         };
+        if next.is_some() {
+            self.require_pack_slot(id)?;
+        }
         let marker = self.user_decision(&current, decision)?;
         #[cfg(test)]
         super::interruption::checkpoint(self, "before-switch")?;

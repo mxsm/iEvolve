@@ -20,7 +20,8 @@ Reject an unapproved draft or practiced version. Quote a multiword reason (up to
 For a queue proposal, rejection covers all its draft and practiced versions.
 Disable suspends the selected version. Rollback restores the previous valid user
 approval or clears the selection if none remains. Both need a current selection.
-History lists project decisions.";
+History lists project decisions. List and show compare the latest evaluation
+model with the default model without starting another evaluation.";
 
 #[derive(Debug, PartialEq)]
 enum Command<'a> {
@@ -130,9 +131,9 @@ pub(super) fn output(args: &[OsString]) -> Result<String, Box<dyn Error>> {
     let access = CloudAccess::system()?;
     let json = match command {
         Command::Add(folder) => serde_json::to_string(&access.add_pack(&project, folder)?),
-        Command::List => serde_json::to_string(&access.pack_versions(&project)?),
+        Command::List => serde_json::to_string(&access.inspect_packs(&project)?).map(terminal_json),
         Command::Show(id, version) => {
-            serde_json::to_string(&access.show_pack(&project, id, version)?)
+            serde_json::to_string(&access.inspect_pack(&project, id, version)?).map(terminal_json)
         }
         Command::Approve(id, version) => {
             serde_json::to_string(&access.approve_pack(&project, id, version)?).map(terminal_json)

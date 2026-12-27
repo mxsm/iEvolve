@@ -7,6 +7,7 @@ use super::{
     limits::Limits,
 };
 mod actions;
+pub(crate) mod failure;
 mod metrics;
 mod trials;
 use crate::{CloudAccess, Selection, capture::Capture, changes::Changes, meter::Meter};
@@ -229,7 +230,7 @@ struct State {
     limits: Limits,
     advice: Vec<String>,
     pending: Vec<String>,
-    checks: BTreeMap<(String, String), ievolve_core::CheckResult>,
+    checks: BTreeMap<(String, String), actions::Checked>,
     incomplete: bool,
 }
 

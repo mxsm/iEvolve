@@ -25,6 +25,7 @@ mod handoff;
 mod holdout;
 pub mod journal;
 pub mod memory;
+mod pack_history;
 #[cfg(feature = "learning")]
 pub mod packs;
 #[cfg(feature = "learning")]
@@ -61,6 +62,9 @@ pub enum StoreError {
     #[cfg(feature = "learning")]
     #[error("invalid pack or conflicting version")]
     InvalidPack,
+    #[cfg(feature = "learning")]
+    #[error("project pack limit reached")]
+    PackLimit,
     #[cfg(feature = "learning")]
     #[error("invalid, missing or conflicting evaluation task")]
     InvalidEvaluation,
@@ -117,7 +121,6 @@ impl Store {
             cipher,
             _lock: lock,
         };
-        #[cfg(feature = "learning")]
         store.import_pack_decisions()?;
         store.expire_evidence()?;
         store.cleanup_erased_journals()?;

@@ -50,6 +50,24 @@ impl PackUse {
     }
 }
 
+// Keep the public observation number fixed when a skipped task first
+// triggers on resume. Both timing fields stay inside the encrypted payload.
+#[derive(Serialize, Deserialize)]
+struct Observation {
+    #[serde(flatten)]
+    usage: PackUse,
+    #[serde(default)]
+    order: i64,
+    #[serde(default)]
+    last_trigger: i64,
+}
+
+pub(super) struct Recent {
+    pub uses: Vec<PackUse>,
+    pub last_trigger: Option<i64>,
+    next_order: i64,
+}
+
 const USES: &str = "SELECT u.number,u.created_at,u.approval,u.task_sha,a.pack_id,a.version,
     a.content_sha,u.sealed FROM pack_use u JOIN approval a ON a.id=u.approval";
 
@@ -59,15 +77,16 @@ fn context(approval: &str, task_sha: &str, content_sha: &str) -> Result<Vec<u8>,
 }
 
 impl Store {
-    fn open_use(&self, row: &rusqlite::Row<'_>) -> Result<(PackUse, Vec<u8>), StoreError> {
+    fn open_use(&self, row: &rusqlite::Row<'_>) -> Result<(Observation, Vec<u8>), StoreError> {
         let aad = context(
             &row.get::<_, String>(2)?,
             &row.get::<_, String>(3)?,
             &row.get::<_, String>(6)?,
         )?;
         let sealed = row.get_ref(7)?.as_blob().map_err(|_| StoreError::Corrupt)?;
-        let saved: PackUse = serde_json::from_slice(&self.cipher.open(&aad, sealed)?)
+        let mut entry: Observation = serde_json::from_slice(&self.cipher.open(&aad, sealed)?)
             .map_err(|_| StoreError::Corrupt)?;
+        let saved = &entry.usage;
         if saved.number != row.get::<_, i64>(0)?
             || saved.created_at != row.get::<_, i64>(1)?
             || saved.pack != row.get::<_, String>(4)?
@@ -75,10 +94,15 @@ impl Store {
         {
             return Err(StoreError::Corrupt);
         }
-        Ok((saved, aad))
+        // Version 18 has only the first observation time and serial.
+        if saved.measured.triggered && entry.order == 0 {
+            entry.order = saved.number;
+            entry.last_trigger = saved.created_at;
+        }
+        Ok((entry, aad))
     }
 
-    fn use_by_number(&self, id: &str, number: i64) -> Result<(PackUse, Vec<u8>), StoreError> {
+    fn use_by_number(&self, id: &str, number: i64) -> Result<(Observation, Vec<u8>), StoreError> {
         let mut query = self
             .db
             .prepare(&format!("{USES} WHERE a.pack_id=?1 AND u.number=?2"))?;
@@ -86,12 +110,38 @@ impl Store {
         self.open_use(rows.next()?.ok_or(StoreError::InvalidPack)?)
     }
 
-    fn save_use(&self, saved: &PackUse, aad: &[u8]) -> Result<(), StoreError> {
+    pub(super) fn recent_triggers(&self, approval: &str) -> Result<Recent, StoreError> {
+        let mut query = self.db.prepare(&format!("{USES} WHERE u.approval=?1"))?;
+        let mut rows = query.query([approval])?;
+        // Filter and order only after authentication. Skips and resumptions
+        // mean a SQL limit on the first observation would omit recent hits.
+        let mut triggers = std::collections::BTreeMap::new();
+        let mut last_trigger = None;
+        while let Some(row) = rows.next()? {
+            let (entry, _) = self.open_use(row)?;
+            if entry.usage.measured.triggered {
+                last_trigger = last_trigger.max(Some(entry.last_trigger));
+                triggers.insert(entry.order, entry.usage);
+                if triggers.len() > super::monitoring::history_window() {
+                    triggers.pop_first();
+                }
+            }
+        }
+        Ok(Recent {
+            next_order: triggers
+                .last_key_value()
+                .map_or(1, |(order, _)| order.saturating_add(1)),
+            last_trigger,
+            uses: triggers.into_values().rev().collect(),
+        })
+    }
+
+    fn save_use(&self, saved: &Observation, aad: &[u8]) -> Result<(), StoreError> {
         let bytes = serde_json::to_vec(saved).map_err(|_| StoreError::Corrupt)?;
         let sealed = self.cipher.seal(aad, &bytes)?;
         if self.db.execute(
             "UPDATE pack_use SET sealed=?1 WHERE number=?2",
-            (sealed, saved.number),
+            (sealed, saved.usage.number),
         )? != 1
         {
             return Err(StoreError::Corrupt);
@@ -134,13 +184,18 @@ impl Store {
                 (approval, &task_sha),
                 |row| row.get(0),
             )
-            .optional()?;
-        let (saved, aad) = if let Some(number) = existing {
-            let (mut saved, aad) = self.use_by_number(&v.id, number)?;
-            if task.starts_with("external-") {
-                return Ok(());
-            }
-            saved.measured.merge(&segment);
+            .optional()?
+            .map(|number| self.use_by_number(&v.id, number))
+            .transpose()?;
+        if existing.is_some() && task.starts_with("external-") {
+            return Ok(());
+        }
+        let recent = measured
+            .triggered
+            .then(|| self.recent_triggers(approval))
+            .transpose()?;
+        let (mut saved, aad) = if let Some((mut saved, aad)) = existing {
+            saved.usage.measured.merge(&segment);
             (saved, aad)
         } else {
             let (number, created_at) = tx.query_row(
@@ -158,8 +213,29 @@ impl Store {
                 wrong: false,
                 created_at,
             };
-            (saved, context(approval, &task_sha, &v.content_sha)?)
+            (
+                Observation {
+                    usage: saved,
+                    order: 0,
+                    last_trigger: 0,
+                },
+                context(approval, &task_sha, &v.content_sha)?,
+            )
         };
+        if let Some(mut recent) = recent {
+            if saved.order == 0 {
+                saved.order = recent.next_order;
+                recent.uses.insert(0, saved.usage.clone());
+            } else if let Some(previous) = recent
+                .uses
+                .iter_mut()
+                .find(|u| u.number == saved.usage.number)
+            {
+                *previous = saved.usage.clone();
+            }
+            saved.last_trigger = tx.query_row("SELECT unixepoch()", [], |row| row.get(0))?;
+            self.check_misfires(v, approval, &recent.uses)?;
+        }
         self.save_use(&saved, &aad)?;
         tx.commit()?;
         Ok(())
@@ -178,7 +254,7 @@ impl Store {
             .db
             .prepare(&format!("{USES} WHERE a.pack_id=?1 ORDER BY u.number DESC"))?;
         query
-            .query_and_then([id], |row| self.open_use(row).map(|(saved, _)| saved))?
+            .query_and_then([id], |row| self.open_use(row).map(|(saved, _)| saved.usage))?
             .collect()
     }
 
@@ -188,14 +264,26 @@ impl Store {
         }
         let tx = self.db.unchecked_transaction()?;
         let (mut saved, aad) = self.use_by_number(id, number)?;
-        if !saved.measured.triggered {
+        if !saved.usage.measured.triggered {
             return Err(StoreError::InvalidPack);
         }
-        if !saved.wrong {
-            saved.wrong = true;
+        if !saved.usage.wrong {
+            saved.usage.wrong = true;
             self.save_use(&saved, &aad)?;
+            let approval: String = tx.query_row(
+                "SELECT approval FROM pack_use WHERE number=?1",
+                [number],
+                |r| r.get(0),
+            )?;
+            let v = self
+                .pack_version(id, saved.usage.version)?
+                .ok_or(StoreError::Corrupt)?;
+            if self.approved_id(&v)?.as_deref() == Some(&approval) {
+                let recent = self.recent_triggers(&approval)?;
+                self.check_misfires(&v, &approval, &recent.uses)?;
+            }
         }
         tx.commit()?;
-        Ok(saved)
+        Ok(saved.usage)
     }
 }

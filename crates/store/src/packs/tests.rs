@@ -4,6 +4,7 @@ use crate::tests::Vault;
 mod approval;
 mod decisions;
 mod metrics;
+mod monitoring;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 

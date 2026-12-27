@@ -36,6 +36,85 @@ fn pin(version: u32) -> PackPin {
 
 #[cfg(feature = "learning")]
 #[test]
+fn only_the_next_invocation_can_compare_a_pack_failure() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    let approval = "ab01".repeat(8);
+    let check = ievolve_core::Check {
+        requirement: "reader".into(),
+        command: "test -s order.proto".into(),
+    };
+    let start = AgentEvent::Session { id: id.clone() };
+    session.record_event(&start)?;
+    session.pin_approved_packs(vec![pin(1)], [(pin(1).id, approval.clone())].into())?;
+    let before = "1".repeat(40);
+    let after = "2".repeat(40);
+    let message = session.checkpoint(&before)?;
+    session.snapshot_taken(&after)?;
+    session.record_pack_failure(&pin(1).id, message, &after, [1; 32])?;
+    assert!(session.pack_failure().is_none());
+    session.add_project_checks(std::slice::from_ref(&check))?;
+    session.record_pack_failure(&pin(1).id, message, &before, [1; 32])?;
+    assert!(session.pack_failure().is_none());
+    session.record_pack_failure(&pin(1).id, message, &after, [1; 32])?;
+    drop(session);
+
+    let open = || Session::open(dir.path(), &vault, Some(&id));
+    let mut resumed = open()?;
+    let proof = resumed.pack_failure().ok_or("missing failure")?;
+    assert_eq!(proof.pin, pin(1));
+    assert_eq!(proof.approval, approval);
+    assert_eq!(proof.snapshot, after);
+    assert_eq!(proof.checks, [check]);
+    assert_eq!(proof.tools, [1; 32]);
+    assert_eq!(Session::events(dir.path(), &vault, &id, 0)?.len(), 1);
+    resumed.record_event(&start)?;
+    drop(resumed);
+    let mut resumed = open()?;
+    assert!(resumed.pack_failure().is_none());
+    resumed.record_pack_failure(&pin(1).id, message, &after, [1; 32])?;
+    resumed.skip_packs()?;
+    drop(resumed);
+    assert!(open()?.pack_failure().is_none());
+    Ok(())
+}
+
+#[cfg(feature = "learning")]
+#[test]
+fn a_pack_check_can_block_the_latest_message_without_an_edit() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    session.record_event(&AgentEvent::Session { id: id.clone() })?;
+    session.pin_approved_packs(vec![pin(1)], [(pin(1).id, "ab01".repeat(8))].into())?;
+    session.add_project_checks(&[ievolve_core::Check {
+        requirement: "reader".into(),
+        command: "test -s order.proto".into(),
+    }])?;
+    let snapshot = "1".repeat(40);
+    let earlier = session.checkpoint(&snapshot)?;
+    let latest = session.checkpoint(&snapshot)?;
+    session.record_pack_failure(&pin(1).id, earlier, &snapshot, [1; 32])?;
+    assert!(session.pack_failure().is_none());
+    assert!(!session.history.owns_task_snapshot(latest, &snapshot));
+    session.record_pack_failure(&pin(1).id, latest, &snapshot, [1; 32])?;
+    drop(session);
+    let resumed = Session::open(dir.path(), &vault, Some(&id))?;
+    assert_eq!(
+        resumed
+            .pack_failure()
+            .ok_or("missing no-edit failure")?
+            .snapshot,
+        snapshot
+    );
+    Ok(())
+}
+
+#[cfg(feature = "learning")]
+#[test]
 fn pack_trial_task_survives_resume_but_ends_on_completion_or_opt_out() -> Test {
     let dir = tempfile::tempdir()?;
     let vault = Vault::default();

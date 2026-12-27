@@ -197,6 +197,17 @@ fn a_saved_pack_blocks_expiry_but_allows_explicit_evidence_deletion() -> Test {
     store
         .db
         .execute("INSERT INTO pack_evidence VALUES('test',1,?1)", [id])?;
+    store.db.execute_batch(
+        "UPDATE pack_version SET state='canary';
+         UPDATE pack SET active_version=1;
+         INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by)
+         SELECT 'legacy',pack_id,version,content_sha,'project','approve','user' FROM pack_version;
+         INSERT INTO evaluation_run(pack_id,version,content_sha)
+         SELECT pack_id,version,content_sha FROM pack_version;
+         INSERT INTO approval_report(approval,run,revision,report_sha,proven)
+         VALUES('legacy',1,1,printf('%064d',0),0);
+         INSERT INTO pack_decision_import VALUES('legacy');",
+    )?;
     drop(store);
 
     let store = Store::open_in(root.path(), &vault)?;
@@ -221,5 +232,24 @@ fn a_saved_pack_blocks_expiry_but_allows_explicit_evidence_deletion() -> Test {
             .exists([])?
     );
     assert!(store.db.prepare("SELECT 1 FROM pack_version")?.exists([])?);
+    let history = store.read_decisions("test")?;
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1].evidence, [id]);
+    assert_eq!(history[1].reason.as_deref(), Some("evidence_removed"));
+    assert_eq!(history[1].report, Some(1));
+    drop(store);
+    let store = Store::open_in(root.path(), &vault)?;
+    assert_eq!(store.read_decisions("test")?, history);
+    assert!(
+        store
+            .db
+            .prepare(
+                "SELECT 1 FROM pack p JOIN pack_version v ON v.pack_id=p.id
+         JOIN approval a ON a.pack_id=v.pack_id AND a.version=v.version
+         WHERE p.active_version IS NULL AND v.state='suspended'
+         AND a.decision='suspend' AND a.decided_by='rule'",
+            )?
+            .exists([])?
+    );
     Ok(())
 }

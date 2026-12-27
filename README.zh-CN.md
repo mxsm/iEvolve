@@ -22,7 +22,7 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 >
 > **能力包批准** · 最新报告验证了能力包的行为后，用 [`ievolve pack approve`](./docs/cli.md#approve-and-confirm-a-pack) 在终端查看版本改动，逐条确认检查命令。如果收益尚未证实，还需单独确认你已知悉这一点。批准后，能力包立即进入试用，可用于本项目的新任务。在三个不同的任务中触发后，用 `ievolve pack confirm` 确认正式启用。批准仅对本次核对的版本、内容和报告有效。报告发生变化后，需要重新批准。
 
-> **能力包管理** · 在终端输入 [`/packs`](./docs/cli.md#manage-pack-versions-and-review-decisions) 查看本项目选用的版本，用 `/packs history <id>` 查看历次决定。通过命令行可以拒绝未获批准的版本、停用能力包，或回退到上一个批准仍然有效的版本。回退后，正在运行的任务继续使用原先固定的版本。如果先前批准的版本都不再符合条件，新任务就会跳过该能力包。用 [`/packs stats <id>`](./docs/cli.md#inspect-pack-usage) 查看触发记录、发现的问题和额外开销，用 `/packs wrong <id> <number>` 标记误触发。
+> **能力包管理** · 在终端输入 [`/packs`](./docs/cli.md#manage-pack-versions-and-review-decisions) 查看本项目选用的版本，用 `/packs history <id>` 查看历次决定。通过命令行可以拒绝未获批准的版本、停用能力包，或回退到上一个批准仍然有效的版本。回退后，正在运行的任务继续使用原先固定的版本。如果先前批准的版本都不再符合条件，新任务就会跳过该能力包。用 [`/packs stats <id>`](./docs/cli.md#inspect-pack-usage) 查看触发记录、发现的问题和额外开销，用 `/packs wrong <id> <number>` 标记误触发。多次误触发、确认因能力包导致任务失败或删除来源证据时，系统会[自动停用](./docs/cli.md#automatic-suspension-and-retirement)相应版本。长期不用的能力包是否退役，由你决定。
 
 [安装执行内核，运行第一个任务](./docs/getting-started.md) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md)
 

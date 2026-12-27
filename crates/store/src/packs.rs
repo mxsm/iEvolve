@@ -5,10 +5,12 @@ mod answers;
 mod approval;
 mod decisions;
 mod metrics;
+mod monitoring;
 mod selection;
 pub use approval::{ApprovalTarget, TRIAL_USES};
 pub use decisions::DecisionRecord;
 pub use metrics::{Measurements, PackUse};
+pub use monitoring::{INACTIVE_DAYS, PACK_LIMIT, PackNotice, QUIET_TRIGGERS};
 
 /// Runtime has already validated the four components as a single policy.
 #[derive(Clone, Copy)]

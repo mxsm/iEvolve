@@ -226,6 +226,18 @@ impl CloudAccess {
         })
         .await
         .map_err(|_| error("session_failed"))??;
+        // Starting this invocation consumes the private marker. Keep it only
+        // for the explicit opt-out that continues this very task.
+        #[cfg(feature = "learning")]
+        let prior_failure = if control.skip_packs
+            && !isolated
+            && options.id.is_some()
+            && options.remove_checks.is_empty()
+        {
+            session.pack_failure()
+        } else {
+            None
+        };
         if selection.local() {
             session.select_model(&selection.model, &selection.effort)?;
         }
@@ -234,6 +246,15 @@ impl CloudAccess {
         let started = first.record(&mut session, AgentEvent::Session { id })?;
         let sequence = started.sequence;
         send(started)?;
+        #[cfg(feature = "learning")]
+        if !isolated {
+            for notice in self
+                .pack_notices(&project)
+                .map_err(|_| error("pack_unavailable"))?
+            {
+                send(first.record(&mut session, crate::pack::monitoring::event(notice))?)?;
+            }
+        }
         if !selection.local() {
             self.approve_provider(&project, &mut session, options.user, |s, e| {
                 send(first.record(s, e)?)
@@ -510,6 +531,11 @@ impl CloudAccess {
         };
         #[cfg(feature = "learning")]
         let mut completed_snapshot = None;
+        #[cfg(feature = "learning")]
+        let mut blocker = None;
+        #[cfg(feature = "learning")]
+        let prior_failure =
+            prior_failure.filter(|_| allow && !plan && mode != crate::PermissionMode::ReadOnly);
         let result = {
             let mut batch = crate::stream::Batch::new();
             let output = Mutex::new(|event: Option<AgentEvent>| {
@@ -665,6 +691,8 @@ impl CloudAccess {
                 let mut history = history;
                 let mut question = Some(goal.to_owned());
                 let mut previous = None;
+                #[cfg(feature = "learning")]
+                let mut previous_blocker = None;
                 let mut results = vec![];
                 let mut verdict = Verdict::NotVerified;
                 let mut limits = limits;
@@ -718,7 +746,27 @@ impl CloudAccess {
                         Option<Verdict>,
                         Option<String>,
                     ) = (None, None);
-                    if revision == 0 && additional.is_none() {
+                    // An unchanged opt-out continuation normally has no checks.
+                    // Require one fresh suite on the exact failed revision.
+                    #[cfg(feature = "learning")]
+                    let recheck = if let Some(proof) = &prior_failure
+                        && revision == 0
+                        && previous.is_none()
+                        && result.is_ok()
+                    {
+                        crate::pack::native::failure::should_verify(
+                            self,
+                            &project,
+                            &verification,
+                            message,
+                            proof,
+                        )?
+                    } else {
+                        false
+                    };
+                    #[cfg(not(feature = "learning"))]
+                    let recheck = false;
+                    if revision == 0 && additional.is_none() && !recheck {
                         return result.map(|_| ());
                     }
                     let checked_version = match result {
@@ -749,6 +797,10 @@ impl CloudAccess {
                             break Err(e);
                         }
                     };
+                    #[cfg(feature = "learning")]
+                    let only_failure = pack_status.blocker.filter(|(_, snapshot)| {
+                        verdict == Verdict::Passed && Some(*snapshot) == verified
+                    });
                     if let Some(extra) = additional
                         && verdict != Verdict::Failed
                     {
@@ -766,7 +818,11 @@ impl CloudAccess {
                         Verdict::NotVerified
                             if feedback.is_some() && previous != Some(revision) => {}
                         Verdict::NotVerified => break Err(error("not_verified")),
-                        Verdict::Failed if previous == Some(revision) => {
+                        Verdict::Failed if recheck || previous == Some(revision) => {
+                            #[cfg(feature = "learning")]
+                            if previous_blocker == only_failure {
+                                blocker = only_failure;
+                            }
                             break Err(error("verification_failed"));
                         }
                         Verdict::Failed => {}
@@ -776,6 +832,10 @@ impl CloudAccess {
                         Err(e) => break Err(e),
                     };
                     previous = Some(revision);
+                    #[cfg(feature = "learning")]
+                    {
+                        previous_blocker = only_failure;
+                    }
                     question = if let Some(feedback) = feedback {
                         services.extra_context.push(feedback);
                         if results.iter().any(|r| r.verdict == Verdict::Failed) {
@@ -878,6 +938,13 @@ impl CloudAccess {
                     .as_ref()
                     .is_err_and(|e| e.code == "verification_failed");
             packs.record_metrics(trial_uses, &task, message, complete)?;
+            if let Some((id, snapshot)) = blocker
+                && result
+                    .as_ref()
+                    .is_err_and(|e| e.code == "verification_failed")
+            {
+                crate::pack::native::failure::remember(&verification, message, &id, snapshot)?;
+            }
         }
         #[cfg(all(test, feature = "learning"))]
         if isolated
@@ -914,6 +981,17 @@ impl CloudAccess {
         }
         if let (Some(c), Some(path)) = (capture, record) {
             c.save(path)?;
+        }
+        #[cfg(feature = "learning")]
+        if let (Some(proof), Some(snapshot)) = (prior_failure, completed_snapshot) {
+            crate::pack::native::failure::suspend(
+                self,
+                &project,
+                &verification,
+                message,
+                &proof,
+                snapshot,
+            )?;
         }
         Ok(())
     }

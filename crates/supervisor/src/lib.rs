@@ -9,6 +9,8 @@ mod segments;
 #[cfg(feature = "learning")]
 pub use checkpoints::VerifiedTask;
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
+#[cfg(feature = "learning")]
+pub use packs::PackFailure;
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
 
@@ -82,6 +84,10 @@ enum Record {
     PacksSkipped,
     PackNote {
         note: String,
+    },
+    PackFailure {
+        pack: String,
+        tools: [u8; 32],
     },
     PacksFinished,
     ReadStarted {
@@ -174,6 +180,8 @@ struct History {
     pack_task_sequence: u64,
     #[cfg(feature = "learning")]
     pack_approvals: BTreeMap<String, String>,
+    #[cfg(feature = "learning")]
+    pack_failure: Option<(String, [u8; 32])>,
     uncertain: Vec<ToolCall>,
     had_background: bool,
     plan: Plan,
@@ -263,6 +271,15 @@ impl History {
                 Err(failed())
             }
             Record::PackNote { note } if self.pack_pins.is_none() || !packs::valid_note(note) => {
+                Err(failed())
+            }
+            Record::PackFailure { pack, .. }
+                if self.checks.required.is_empty()
+                    || self
+                        .pack_pins
+                        .as_ref()
+                        .is_none_or(|pins| pins.iter().all(|p| p.id != *pack)) =>
+            {
                 Err(failed())
             }
             Record::PacksFinished | Record::VerifiedTask { .. } if self.pack_pins.is_none() => {
@@ -388,6 +405,12 @@ impl History {
             let bytes = serde_json::to_vec(&record).map_err(|_| failed())?;
             writer.append(&bytes).map_err(storage_error)?;
         }
+        // A failure is eligible only at the very end of a journal. Even
+        // an interrupted next invocation consumes it with its first record.
+        #[cfg(feature = "learning")]
+        {
+            self.pack_failure = None;
+        }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
             Record::Event { sequence, event } => {
@@ -414,6 +437,10 @@ impl History {
             }
             Record::PacksSkipped => self.pack_pins = Some(Vec::new()),
             Record::PackNote { .. } => {}
+            #[cfg(feature = "learning")]
+            Record::PackFailure { pack, tools } => self.pack_failure = Some((pack, tools)),
+            #[cfg(not(feature = "learning"))]
+            Record::PackFailure { .. } => {}
             Record::PacksFinished | Record::VerifiedTask { .. } => self.pack_pins = None,
             Record::Segment { request, .. } => {
                 // A switch commits the selection and summary in one frame.

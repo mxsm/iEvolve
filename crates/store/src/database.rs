@@ -43,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/016.sql"),
     include_str!("database/017.sql"),
     include_str!("database/018.sql"),
+    include_str!("database/019.sql"),
 ];
 
 /// An evaluation reads one consistent catalog without creating or upgrading it.
@@ -118,6 +119,20 @@ fn writable(path: &Path, create: bool) -> Result<Connection> {
                     [],
                 )?;
             }
+        }
+        if version < 19 && tx.table_exists(None, "retrospective_review")? {
+            // Before source withdrawals had a durable marker, deleting any
+            // source removed the whole review. Preserve a newer selection.
+            tx.execute(
+                "INSERT INTO pack_withdrawal(pack_id,version,selected,selected_claim)
+                 SELECT v.pack_id,v.version,other.version,other.effect_claim
+                 FROM pack_version v JOIN pack p ON p.id=v.pack_id
+                 LEFT JOIN pack_version other ON other.pack_id=p.id
+                     AND other.version=p.active_version AND other.version<>v.version
+                 WHERE v.source='review' AND v.state IN ('active','canary','retired')
+                 AND NOT EXISTS (SELECT 1 FROM retrospective_review r WHERE r.id=v.review_id)",
+                [],
+            )?;
         }
         tx.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
     }

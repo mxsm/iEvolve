@@ -654,6 +654,24 @@ The timer covers host matching and pack actions, including classification and ex
 
 Only writable native tasks and collected external tasks contribute usage. Planning, read-only native tasks, practice, evaluation and opting out contribute none. Records stay encrypted in the project store. They contain counts, flags, timing, version and benefit metadata, without paths, goals, commands or output.
 
+### Automatic suspension and retirement
+
+A project can select up to 20 packs across trial and active versions. A replacement for the same ID uses its existing slot. A superseded approval frees its slot. At the limit, disable one before approving or restoring another ID.
+
+| What happened | What iEvolve does |
+| --- | --- |
+| Two misfires among the last ten triggers of a trial | Suspend the version as soon as the second misfire is known. |
+| Four misfires among the last twenty triggers of an active pack | Suspend the version as soon as the fourth misfire is known. |
+| A [continuation without packs](#skip-packs-for-one-task) establishes that a pack alone caused a failure | Suspend that exact approval. |
+| You delete source evidence for an approved pack | Suspend the affected version and invalidate its approval, including when the build lacks `learning`. |
+| No trigger for 60 days since approval or the last trigger, or no finding in the last 20 triggers | Suggest retirement. You decide whether to disable the pack. |
+
+The misfire window follows trigger order under one approval. Skips do not fill it. A trial can stop after two triggers. You do not need to wait for ten. Automatic decisions can only suspend. They clear the selection without switching to another version.
+
+The next terminal session and `run --json` show outstanding notices. A `PackNotice` includes `pack`, `version`, `effect_claim`, `reason` and `recovery`. The suspension reasons are `misfires`, `pack_failure` and `evidence_removed`. The advisory reasons are `inactive` and `no_findings`. Inspect `pack history` for automatic decisions by `rule`. To recover, evaluate a new version and [approve it interactively](#approve-and-confirm-a-pack). A withdrawn source requires fresh evidence. Reading a notice does not dismiss it on another surface.
+
+Use `pack list` or `pack show` to compare the current default model (`current_model`) with the latest available report for that version (`evaluation_model`). When these differ, `model_mismatch` is true. If the latest comparison is unavailable, both `evaluation_model` and `model_mismatch` are null. The terminal's `/packs` view also flags a difference. Inspection never starts another evaluation.
+
 ### Which versions a native task uses
 
 With `learning` compiled in, a native task records the ID, version and hash of each [approved trial or active version](#approve-and-confirm-a-pack) in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one, unless you [skip packs](#skip-packs-for-one-task). A newer approval affects new tasks. On resume, iEvolve skips a suspended version or one whose approval is no longer valid. The `Pack` event gives `disabled_or_withdrawn` as the reason. A mismatched hash stops loading.
@@ -673,9 +691,11 @@ ievolve run --json --without-packs "Which readers use messages/order.proto?"
 ievolve resume --json <session-id> --without-packs "Continue checking the readers"
 ```
 
-The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Project settings and approvals stay unchanged. The flag is unavailable for `tui`, `/review` and [external agents](#how-packs-apply-to-external-agents).
+The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Opting out alone leaves approval unchanged. See [automatic suspension](#automatic-suspension-and-retirement) for the case where an independent recheck attributes a failure. The flag is unavailable for `tui`, `/review` and [external agents](#how-packs-apply-to-external-agents).
 
 When restoring the conversation, iEvolve removes earlier pack guidance and pack repair feedback that it added to the model's instructions. User messages, model replies and tool history remain, so they can still mention a pack. Skipping packs leaves earlier edits and saved events intact.
+
+**Attributing a failure.** If all required checks passed and only one pack's supplemental check prevented completion, resume that session with `--without-packs`. A writable continuation that makes no edits can rerun the original required checks on the same snapshot. All must pass again to establish the cause. Changing the workspace, check set or configured sandbox tool folders, interrupting the run or getting an inconclusive check prevents attribution. A successful response with no checks is insufficient.
 
 ### What a matching pack can do
 

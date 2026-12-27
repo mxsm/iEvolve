@@ -234,6 +234,7 @@ impl Store {
             tx.execute("DELETE FROM evidence_search WHERE rowid=?1", [id])?;
             tx.execute("DELETE FROM evidence WHERE id=?1", [id])?;
         }
+        self.seal_withdrawals()?;
         for Conversation { id: session, .. } in &done.sessions {
             tx.execute("INSERT INTO journal_removal VALUES(?1)", [session])?;
             tx.execute("DELETE FROM task WHERE session_id=?1", [session])?;

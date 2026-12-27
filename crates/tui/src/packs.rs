@@ -2,6 +2,13 @@ use crate::Transcript;
 use ievolve_runtime::{CloudAccess, PermissionMode};
 use std::path::Path;
 
+pub(super) fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Query {
     List,
@@ -15,6 +22,8 @@ pub(crate) enum Query {
 
 #[cfg(feature = "learning")]
 mod metrics;
+#[cfg(feature = "learning")]
+pub(super) mod notices;
 
 #[cfg(not(feature = "learning"))]
 pub(super) fn show(chat: &mut Transcript, _: &CloudAccess, _: &Path, _: PermissionMode, _: Query) {
@@ -121,14 +130,27 @@ fn status(item: &PackStatus, l: Language) -> String {
     } else {
         l.text("Not selected", "未选用")
     };
-    format!(
+    let mut result = format!(
         "{} v{} · {selection} · {}\n{} {state} · {}",
         safe(&v.id),
         v.version,
         benefit(&v.effect_claim, l),
         l.text("Saved state", "记录状态"),
         safe(&v.title)
-    )
+    );
+    if let Some(model) = &item.evaluation_model
+        && model != &item.current_model
+    {
+        result.push_str(&format!(
+            "\n{} · {} {} · {} {}",
+            l.text("Model mismatch", "模型不一致"),
+            l.text("Evaluation model", "评测模型"),
+            safe(model),
+            l.text("Current model", "当前模型"),
+            safe(&item.current_model),
+        ));
+    }
+    result
 }
 
 #[cfg(feature = "learning")]
@@ -153,6 +175,7 @@ fn decision(item: &DecisionRecord, l: Language) -> String {
         "approve" => l.text("Approved", "已批准"),
         "confirm" => l.text("Confirmed", "已确认"),
         "reject" => l.text("Rejected", "已拒绝"),
+        "disable" if item.actor == "rule" => l.text("Suspended", "已暂停"),
         "disable" => l.text("Disabled", "已停用"),
         "rollback" => l.text("Rolled back", "已回退"),
         _ => l.text("Unknown decision", "未知决策"),
@@ -160,6 +183,7 @@ fn decision(item: &DecisionRecord, l: Language) -> String {
     let actor = match item.actor.as_str() {
         "user" => l.text("User", "用户").into(),
         "system" => l.text("System", "系统").into(),
+        "rule" => l.text("Automatic", "自动").into(),
         other => safe(other),
     };
     let when = timestamp(item.created_at, l);
@@ -211,7 +235,13 @@ fn decision(item: &DecisionRecord, l: Language) -> String {
         lines.push(links.join(" · "));
     }
     if let Some(reason) = &item.reason {
-        lines.push(format!("{} · {}", l.text("Reason", "原因"), safe(reason)));
+        let display = if item.actor == "rule" {
+            notices::explanation(reason, l)
+                .unwrap_or_else(|| l.text("Unknown rule", "未知规则").into())
+        } else {
+            safe(reason)
+        };
+        lines.push(format!("{} · {display}", l.text("Reason", "原因")));
     }
     lines.join("\n")
 }

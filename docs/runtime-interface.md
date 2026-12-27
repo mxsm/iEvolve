@@ -169,6 +169,14 @@ Only an idle controller with write access should call `mark_pack_wrong(project, 
 
 The host groups [usage](cli.md#inspect-pack-usage) by approval and task. A resumed native task accumulates its segments. Re-reading the same external receipt adds nothing. The host verifies the pin before writing. An evaluation candidate or a stale approval cannot produce a record.
 
+## Pack monitoring
+
+Use `CloudAccess::pack_notices(project)` on controller startup. Regular native runs also emit `AgentEvent::PackNotice` with the pack ID, version, benefit, reason and recovery guidance. Keep notices local. Do not send them to a model, an evaluator or a worker. Reading notices leaves them available to other controllers.
+
+Display [suspensions and retirement advice](cli.md#automatic-suspension-and-retirement) separately. A `rule` decision can only disable. An interrupted task has a one-use record for a conclusive, isolated supplemental check failure. A matching `Control::without_packs` continuation runs all required checks again, even if it made no edits. A changed task, model error, altered check set or inconclusive run cannot prove attribution.
+
+Use `inspect_packs(project)` and `inspect_pack(project, id, version)` for the CLI list and details. Each `Inspection<T>` flattens the metadata of its entry and adds `current_model`, `evaluation_model` and `model_mismatch`. `None` for the latter two means no current comparison. The terminal's `PackStatus` also carries the two model names. A difference is informational and does not repeat the comparison.
+
 ## Native pack actions
 
 With `learning`, the runtime selects [approved versions](cli.md#which-versions-a-native-task-uses) and runs [matching actions](cli.md#what-a-matching-pack-can-do). A controller cannot supply versions, matches or approvals in `SessionOptions`. Only an explicit `no` to an `AgentEvent::Question` skips an uncertain match when the pack asks the user. Answering grants no permissions. The separate classification request has no tools and counts against both the pack and task limits.

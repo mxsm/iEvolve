@@ -166,6 +166,7 @@ impl Store {
         if !eligible {
             return Err(StoreError::InvalidPack);
         }
+        self.require_pack_slot(&v.id)?;
         let approval = random_id()?;
         tx.execute(
             "INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by)

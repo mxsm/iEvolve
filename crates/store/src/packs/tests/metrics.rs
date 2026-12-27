@@ -236,7 +236,15 @@ fn a_damaged_observation_cannot_be_displayed_merged_or_marked() -> Test {
     let store = Store::open_in(dir.path(), &Vault::default())?;
     let (v, approval) = trial(&store)?;
     for key in ["first", "second"] {
-        store.record_pack_use(&v, &approval, key, &triggered())?;
+        store.record_pack_use(
+            &v,
+            &approval,
+            key,
+            &Measurements {
+                unchanged: Some(false),
+                ..triggered()
+            },
+        )?;
     }
     store.db.execute(
         "UPDATE pack_use SET sealed=(SELECT sealed FROM pack_use WHERE number=1) WHERE number=2",

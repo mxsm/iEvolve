@@ -29,6 +29,14 @@ use wiremock::{Mock, MockServer, matchers::method};
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn fixture(dir: &Path, server: &MockServer) -> Test<(CloudAccess, PathBuf, Version)> {
+    sample(dir, server, false)
+}
+
+fn sample(
+    dir: &Path,
+    server: &MockServer,
+    classify: bool,
+) -> Test<(CloudAccess, PathBuf, Version)> {
     let root = dir.join("repo");
     fs::create_dir(&root)?;
     fs::write(root.join("cart.js"), "export const total = 0;")?;
@@ -41,7 +49,11 @@ fn fixture(dir: &Path, server: &MockServer) -> Test<(CloudAccess, PathBuf, Versi
     fs::write(source.join("checks.toml"), "[checks]")?;
     fs::write(
         source.join("cases/public.toml"),
-        "paths = ['cart.js']\napplies = true",
+        if classify {
+            "paths = ['invoice.js']\napplies = true"
+        } else {
+            "paths = ['cart.js']\napplies = true"
+        },
     )?;
     fs::write(
         source.join("cases/other.toml"),
@@ -49,12 +61,13 @@ fn fixture(dir: &Path, server: &MockServer) -> Test<(CloudAccess, PathBuf, Versi
     )?;
     fs::write(
         source.join("policy.toml"),
-        "schema = 1
+        format!(
+            "schema = 1
 id = 'cart-review'
 version = 1
 title = 'Review amounts'
 [match]
-paths = ['cart.js']
+{}
 [budget]
 extra_tokens = 4000
 extra_seconds = 60
@@ -62,6 +75,12 @@ extra_seconds = 60
 at = 'run_start'
 do = 'load_skill'
 ",
+            if classify {
+                "paths = ['invoice.js']\nquestion = 'Does this affect cart totals?'\n[none_of]\npaths = ['other.js']"
+            } else {
+                "paths = ['cart.js']"
+            }
+        ),
     )?;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &"synthetic-only-credential".into())?;
@@ -169,11 +188,142 @@ async fn pack_trial_resume_rejects_reapproved_active_and_legacy_unbound_pins() -
 }
 
 #[tokio::test]
-async fn pack_trial_counts_distinct_writable_native_tasks_only() -> Test {
+async fn pack_monitoring_reports_model_drift_without_dispatch_or_reading_an_older_report() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (access, root, version) = fixture(dir.path(), &server)?;
-    let content = json!([{"type":"output_text","text":"Done"}]);
+    let first = access.inspect_packs(&root)?;
+    assert_eq!(first.len(), 1);
+    let listed = &first[0];
+    assert_eq!(listed.entry.id, version.id);
+    assert_eq!(listed.evaluation_model.as_deref(), Some(crate::LOCAL_MODEL));
+    assert_eq!(listed.model_mismatch, Some(true));
+    let shown = access.inspect_pack(&root, &version.id, None)?;
+    assert_eq!(shown.model_mismatch, Some(true));
+    assert_eq!(shown.current_model, listed.current_model);
+    let text = serde_json::to_string(&shown)?;
+    assert!(!text.contains("receipts") && !text.contains("private comparison"));
+    let local = access.with_model(crate::select(crate::LOCAL_MODEL, None)?);
+    assert_eq!(local.inspect_packs(&root)?[0].model_mismatch, Some(false));
+    assert_eq!(
+        local
+            .inspect_pack(&root, &version.id, Some(1))?
+            .model_mismatch,
+        Some(false)
+    );
+    assert_eq!(local.project_store(&root)?.active_packs()?.len(), 1);
+    let previous = local.evaluation_report(&root, &version.id, None)?.id;
+    let newer = crate::eval::approval_fixture(&local, &root, &version, false)?;
+    assert_ne!(previous, newer.id);
+    let last = local
+        .project_store(&root)?
+        .evaluations()?
+        .into_iter()
+        .map(|task| task.id)
+        .max()
+        .ok_or("task")?;
+    local.remove_evaluation(&root, last)?;
+    assert!(
+        local
+            .evaluation_report(&root, &version.id, Some(previous))
+            .is_ok()
+    );
+    let withdrawn = local.inspect_pack(&root, &version.id, None)?;
+    assert_eq!(withdrawn.evaluation_model, None);
+    assert_eq!(withdrawn.model_mismatch, None);
+    assert_eq!(local.inspect_packs(&root)?[0].evaluation_model, None);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn pack_monitoring_notifies_the_next_session_and_cannot_disclose_feedback_to_the_model()
+-> Test {
+    let dir = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (access, root, version) = fixture(dir.path(), &server)?;
+    Mock::given(method("POST"))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}])))
+        .mount(&server)
+        .await;
+    for turn in 0..3 {
+        let mut events = Vec::new();
+        access
+            .run(
+                &root,
+                "Review cart.js",
+                SessionOptions {
+                    id: None,
+                    limits: crate::DEFAULT_LIMITS,
+                    record: None,
+                    mode: PermissionMode::Auto,
+                    writes: Writes::Project { denied: vec![] },
+                    checks: vec![],
+                    remove_checks: vec![],
+                    plan: false,
+                    approve_plan: false,
+                    user: None,
+                },
+                |e| {
+                    events.push(e);
+                    Ok(())
+                },
+            )
+            .await?;
+        let history = access.pack_uses(&root, &version.id)?;
+        assert_eq!(history.len(), (turn + 1).min(2));
+        assert!(
+            history
+                .iter()
+                .all(|u| u.misfire() && u.measured.unchanged == Some(true))
+        );
+        assert_eq!(
+            events.iter().any(
+                |e| matches!(e, AgentEvent::Pack(p) if p.action == "match" && p.result == "apply")
+            ),
+            turn < 2
+        );
+        let notices = access.pack_notices(&root)?;
+        assert_eq!(notices.len(), usize::from(turn >= 1));
+        if turn == 2 {
+            assert_eq!(notices[0].reason, "misfires");
+            assert!(events.iter().any(|e| matches!(e,
+                AgentEvent::PackNotice { pack, version: 1, reason, effect_claim, recovery }
+                if pack == &version.id && reason == "misfires" && effect_claim == "unproven" && !recovery.is_empty())));
+        }
+    }
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), 3);
+    let last = std::str::from_utf8(&sent[2].body)?;
+    for private in [
+        "misfires",
+        "PackNotice",
+        "Amounts are integer cents.",
+        "cart-review",
+    ] {
+        assert!(!last.contains(private));
+    }
+    let other = dir.path().join("unrelated");
+    fs::create_dir(&other)?;
+    assert!(access.pack_notices(&other)?.is_empty());
+    assert!(access.consent.state_root(&other, false).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn pack_trial_counts_distinct_writable_native_tasks_only() -> Test {
+    let dir = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    // Classifier-only matches can count toward promotion without inventing
+    // changes to a path. Literal unchanged hits are tested above.
+    let (access, root, version) = sample(dir.path(), &server, true)?;
+    let content = json!([{"type":"output_text","text":"yes"}]);
     Mock::given(method("POST"))
         .respond_with(answer_with_calls(
             json!([{"type":"message","role":"assistant","content":content}]),
@@ -245,8 +395,8 @@ async fn pack_trial_counts_distinct_writable_native_tasks_only() -> Test {
                 );
             } else {
                 assert!(last.measured.triggered);
-                assert_eq!(last.measured.unchanged, Some(true));
-                assert!(last.misfire());
+                assert_eq!(last.measured.unchanged, None);
+                assert!(!last.misfire());
                 assert_eq!(last.measured.extra_tokens, 0);
                 assert!(last.measured.estimated_tokens > 0);
             }

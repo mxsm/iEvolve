@@ -8,6 +8,8 @@ use std::path::Path;
 pub struct PackStatus {
     pub version: Version,
     pub selected: bool,
+    pub current_model: String,
+    pub evaluation_model: Option<String>,
 }
 
 #[cfg(test)]
@@ -37,7 +39,10 @@ impl CloudAccess {
             .map_err(|_| "Choose a trigger number for this pack in this project.".into())
     }
 
-    fn decision_catalog(&self, project: &Path) -> Result<Option<ievolve_store::Store>, String> {
+    pub(super) fn decision_catalog(
+        &self,
+        project: &Path,
+    ) -> Result<Option<ievolve_store::Store>, String> {
         let Some(root) = self
             .consent
             .existing_state_root(project)
@@ -67,9 +72,12 @@ impl CloudAccess {
             .into_iter()
             .map(|version| {
                 super::catalog::read(&store, &version)?;
+                let details = self.inspect(&store, version)?;
                 Ok(PackStatus {
-                    selected: active.contains(&version),
-                    version,
+                    selected: active.contains(&details.entry),
+                    version: details.entry,
+                    current_model: details.current_model,
+                    evaluation_model: details.evaluation_model,
                 })
             })
             .collect()

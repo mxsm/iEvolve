@@ -12,7 +12,7 @@ impl Changes {
         name: &str,
         command: &str,
         deadline: Instant,
-    ) -> Result<CheckResult> {
+    ) -> Result<(CheckResult, Option<Snapshot>)> {
         let start = Instant::now();
         let started_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -38,7 +38,7 @@ impl Changes {
             verdict,
             output,
         };
-        let missing = |reason: &str| Ok(receipt(Verdict::NotVerified, reason.to_owned()));
+        let missing = |reason: &str| Ok((receipt(Verdict::NotVerified, reason.to_owned()), None));
         let timeout = || missing("The pack check reached its time limit.");
         if !in_budget()? {
             return timeout();
@@ -140,14 +140,17 @@ impl Changes {
                 return missing("The pack check could not start a program it needs.");
             }
             let output = diagnostics(&update.output, command, &key);
-            Ok(receipt(verdict, format!("Exit code {code}.\n{output}")))
+            Ok((
+                receipt(verdict, format!("Exit code {code}.\n{output}")),
+                Some(before),
+            ))
         };
         let outcome = complete();
 
         // Settle the intent even on cancellation, timeout or a stale copy.
         // Recovery only needs the outcome. Never store pack diagnostics as
         // an unreported model tool result or as an acceptance receipt.
-        let passed = matches!(&outcome, Ok(r) if r.verdict == Verdict::Passed);
+        let passed = matches!(&outcome, Ok((r, _)) if r.verdict == Verdict::Passed);
         let result = ToolOutput {
             ok: passed,
             image: None,
@@ -240,14 +243,14 @@ mod tests {
         ] {
             changes.gate.mode = mode;
             changes.gate.available = available.into();
-            let result = changes.pack_check("compat", "reader", command, changes.deadline)?;
+            let (result, _) = changes.pack_check("compat", "reader", command, changes.deadline)?;
             assert_eq!(result.verdict, Verdict::NotVerified);
             assert!(!serde_json::to_string(&result)?.contains(command));
             assert!(changes.session()?.refusals().is_empty());
             assert!(changes.session()?.unreported().is_empty());
         }
         changes.session()?.refuse(&[Effect::Unknown])?;
-        let result = changes.pack_check("compat", "reader", "true", changes.deadline)?;
+        let (result, _) = changes.pack_check("compat", "reader", "true", changes.deadline)?;
         assert_eq!(result.verdict, Verdict::NotVerified);
         let session = changes.session()?;
         assert_eq!(session.refusals(), [Effect::Unknown]);
@@ -260,7 +263,8 @@ mod tests {
     fn exhausted_pack_time_cannot_start_a_check_or_extend_the_task() -> Test {
         let dir = tempfile::tempdir()?;
         let mut changes = setup(dir.path())?;
-        let result = changes.pack_check("compat", "reader", "true", Instant::now())?;
+        let (result, snapshot) = changes.pack_check("compat", "reader", "true", Instant::now())?;
+        assert!(snapshot.is_none());
         assert_eq!(result.verdict, Verdict::NotVerified);
         let later = changes.deadline;
         changes.deadline = Instant::now();
@@ -303,7 +307,9 @@ mod tests {
             "echo edited > source; echo forged > ievolve-checks.json; touch scratch"
         );
         for _ in 0..2 {
-            let result = changes.pack_check("compat", "reader", command, changes.deadline)?;
+            let (result, snapshot) =
+                changes.pack_check("compat", "reader", command, changes.deadline)?;
+            assert_eq!(snapshot, Some(original));
             assert_eq!(result.verdict, Verdict::Passed, "{}", result.output);
             assert_eq!(result.check.command, "reader");
             assert_ne!(result.check, required);
@@ -361,7 +367,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let changes = setup(dir.path())?;
         for command in ["exit 126", "ievolve-missing-program"] {
-            let result = changes.pack_check("compat", "reader", command, changes.deadline)?;
+            let (result, snapshot) =
+                changes.pack_check("compat", "reader", command, changes.deadline)?;
+            assert!(snapshot.is_none());
             assert_eq!(result.verdict, Verdict::NotVerified);
             assert!(!result.output.contains(command));
         }
@@ -369,7 +377,9 @@ mod tests {
             "printf mismatch >&2; printf 'synthetic-only-%s' credential; ",
             "printf passed; cat /proc/$$/cmdline; exit 7"
         );
-        let result = changes.pack_check("compat", "reader", command, changes.deadline)?;
+        let (result, snapshot) =
+            changes.pack_check("compat", "reader", command, changes.deadline)?;
+        assert_eq!(snapshot, Some(changes.version()?));
         assert_eq!(result.verdict, Verdict::Failed);
         assert!(result.output.contains("mismatch"));
         assert!(!result.output.contains("synthetic-only-credential"));

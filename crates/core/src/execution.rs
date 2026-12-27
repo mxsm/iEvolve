@@ -134,6 +134,14 @@ pub enum AgentEvent {
     Notice(String),
     /// An audit entry. It never requests or conveys approval.
     Pack(PackEvent),
+    /// Local project monitoring advice. Never forward this event to a model.
+    PackNotice {
+        pack: String,
+        version: u32,
+        effect_claim: String,
+        reason: String,
+        recovery: String,
+    },
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

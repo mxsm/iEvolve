@@ -14,6 +14,17 @@ pub struct PackPin {
     pub content_sha: String,
 }
 
+/// Context of the last task's sole blocking pack check. A continuation
+/// still needs fresh acceptance receipts and a live project approval.
+#[cfg(feature = "learning")]
+pub struct PackFailure {
+    pub pin: PackPin,
+    pub approval: String,
+    pub snapshot: String,
+    pub checks: Vec<ievolve_core::Check>,
+    pub tools: [u8; 32],
+}
+
 // Only check the journal representation here. Runtime must still verify the
 // exact version and its current approval against the project catalog on resume.
 pub(super) fn valid_pins(pins: &[PackPin], approvals: &BTreeMap<String, String>) -> bool {
@@ -66,6 +77,41 @@ impl Session {
     pub fn pack_approval(&self, id: &str) -> Option<&str> {
         self.pack_task_sequence()?;
         self.history.pack_approvals.get(id).map(String::as_str)
+    }
+
+    /// Bind a conclusive failure to the unfinished task. Its encrypted journal
+    /// already contains the exact pin, approval, checkpoint and required checks.
+    #[cfg(feature = "learning")]
+    pub fn record_pack_failure(
+        &mut self,
+        pack: &str,
+        message: usize,
+        snapshot: &str,
+        tools: [u8; 32],
+    ) -> Result<(), RunError> {
+        if self.pack_approval(pack).is_none()
+            || self.checks().is_empty()
+            || !self.history.owns_pack_snapshot(message, snapshot)
+        {
+            return Ok(());
+        }
+        self.append(Record::PackFailure {
+            pack: pack.into(),
+            tools,
+        })
+    }
+
+    /// Read before recording the next session event or dropping task pins.
+    #[cfg(feature = "learning")]
+    pub fn pack_failure(&self) -> Option<PackFailure> {
+        let (id, tools) = self.history.pack_failure.as_ref()?;
+        Some(PackFailure {
+            pin: self.pack_pins()?.iter().find(|p| &p.id == id)?.clone(),
+            approval: self.pack_approval(id)?.into(),
+            snapshot: self.latest_snapshot()?.into(),
+            checks: self.checks().to_vec(),
+            tools: *tools,
+        })
     }
 
     /// Bind approvals atomically with the task's complete pack selection.
