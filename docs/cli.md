@@ -173,13 +173,13 @@ Message numbers refer to checkpoints, one per run. Steering messages belong to t
 
 ## Connect an MCP server
 
-Use a project-root `.mcp.json`. Keep credentials out of the file. Each entry is an executable and argument vector or an HTTPS URL. The environment field lists requested **names**. Supplying a name here never grants it.
+Use a project-root `.mcp.json`. Keep credentials out of the file. Each entry is an executable and argument vector or an HTTPS URL. A `type` of `stdio` or `http` is optional.
 
 ```json
 {
   "mcpServers": {
-    "cart": { "command": "python3", "args": ["-I", "server.py"], "env": ["CART_FLAG"] },
-    "issues": { "url": "https://tools.example.org/mcp" }
+    "cart": { "command": "python3", "args": ["-I", "server.py"], "env": { "CART_FLAG": "${CART_FLAG}", "MODE": "fast" } },
+    "issues": { "type": "http", "url": "https://tools.example.org/mcp" }
   }
 }
 ```
@@ -191,6 +191,10 @@ ievolve mcp tools cart
 ievolve mcp rule cart total read 15
 ievolve mcp revoke cart
 ```
+
+`env` sets the variables of a local program. `${NAME}` as the whole value asks for a variable of yours, which can have a different name. It is only a request, and you select the variables you agree to pass. Any other value is fixed text. The approval shows it, and changing it requires a new approval. A list of names such as `["CART_FLAG"]` asks for your variables of the same names. References work only in `env`.
+
+A server with other settings, such as `headers` or the type `sse`, cannot be used. `mcp status` lists it with the reason, and the other servers still work. A new session in ask or auto mode also starts with a notice about servers that cannot be used and about an invalid file.
 
 Review the command, arguments and tool folders before typing yes. Omit variable names after the server to send none. Only explicitly selected names and their current values are passed to the program. The server can disclose these values through its results. Never grant a secret to a server you do not trust. Approval belongs to one project and one configuration. Changing the launch settings or local tool folders requires fresh approval and clears tool rules on reapproval. Changes to the code behind an unchanged command do not change the grant.
 

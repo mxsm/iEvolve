@@ -1,31 +1,72 @@
 use super::{CloudAccess, Result, error, failed};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct File {
-    #[serde(rename = "mcpServers")]
-    servers: BTreeMap<String, Server>,
-}
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(untagged, deny_unknown_fields)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(untagged)]
 pub(super) enum Server {
     Local {
         command: String,
-        #[serde(default)]
         args: Vec<String>,
-        #[serde(default)]
-        env: BTreeSet<String>,
+        env: Variables,
     },
     Remote {
         url: String,
     },
 }
+
+/// The environment of a local server as the file writes it. Approvals cover
+/// this form, so both kinds keep their own.
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub(super) enum Variables {
+    Names(BTreeSet<String>),
+    Values(BTreeMap<String, String>),
+}
+
+pub(super) enum Source<'a> {
+    /// A variable of the user. The file can only ask for it.
+    User(&'a str),
+    Text(&'a str),
+}
+
+impl Variables {
+    /// The name that the server sees, and where its value comes from.
+    pub fn entries(&self) -> Vec<(&str, Source<'_>)> {
+        match self {
+            Self::Names(names) => names
+                .iter()
+                .map(|n| (n.as_str(), Source::User(n)))
+                .collect(),
+            Self::Values(values) => values
+                .iter()
+                .map(|(n, v)| {
+                    (
+                        n.as_str(),
+                        reference(v).map_or(Source::Text(v), Source::User),
+                    )
+                })
+                .collect(),
+        }
+    }
+    fn requested(&self) -> BTreeSet<String> {
+        let user = |(_, source)| match source {
+            Source::User(name) => Some(name.to_owned()),
+            Source::Text(_) => None,
+        };
+        self.entries().into_iter().filter_map(user).collect()
+    }
+}
+
+fn reference(value: &str) -> Option<&str> {
+    value.strip_prefix("${")?.strip_suffix('}')
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Impact {
@@ -92,19 +133,137 @@ pub(super) fn host(url: &str) -> Result<String> {
     crate::domain(rest.split('/').next().ok_or_else(invalid)?).ok_or_else(invalid)
 }
 
-pub(super) fn servers(project: &Path) -> Result<BTreeMap<String, Server>> {
-    let root = ievolve_tools::Project::open(project)?;
-    let Some(bytes) = root.current(".mcp.json")? else {
+/// Quote text from the file, which can be long or misleading.
+fn quote(text: &str) -> String {
+    format!("{:?}", text.chars().take(64).collect::<String>())
+}
+
+pub(super) fn label(name: &str) -> String {
+    if identifier(name) {
+        name.into()
+    } else {
+        quote(name)
+    }
+}
+
+/// A server, or the reason why it cannot be used.
+type Entry = std::result::Result<Server, String>;
+
+/// All servers of the project. One that cannot be used does not affect the
+/// others. An error is the reason why the whole file cannot be used.
+pub(super) fn servers(project: &Path) -> std::result::Result<BTreeMap<String, Entry>, String> {
+    let bytes = ievolve_tools::Project::open(project)
+        .and_then(|root| root.current(".mcp.json"))
+        .map_err(|_| "it cannot be read")?;
+    let Some(bytes) = bytes else {
         return Ok(BTreeMap::new());
     };
     if bytes.len() > 65536 {
-        return Err(invalid());
+        return Err("it is larger than 64 KiB".into());
     }
-    let file: File = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if file.servers.len() > 16 || file.servers.keys().any(|s| !identifier(s)) {
-        return Err(invalid());
+    let file: Value = serde_json::from_slice(&bytes).map_err(|e| {
+        format!(
+            "it is not valid JSON at line {}, column {}",
+            e.line(),
+            e.column()
+        )
+    })?;
+    let servers = file["mcpServers"]
+        .as_object()
+        .ok_or("it has no mcpServers object")?;
+    if servers.len() > 16 {
+        return Err("it has more than 16 servers".into());
     }
-    Ok(file.servers)
+    Ok(servers
+        .iter()
+        .map(|(name, value)| (name.clone(), server(name, value)))
+        .collect())
+}
+
+fn server(name: &str, value: &Value) -> Entry {
+    if !identifier(name) {
+        return Err("its name can only have letters, digits, dots, dashes and underscores".into());
+    }
+    let fields = value.as_object().ok_or("it is not an object")?;
+    let text = |key: &str| match fields.get(key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(format!("{key} is not text")),
+    };
+    let kind = text("type")?;
+    if let Some(kind) = kind.filter(|k| !["stdio", "http"].contains(k)) {
+        return Err(format!("type {} is not supported", quote(kind)));
+    }
+    let known: &[&str] = if fields.contains_key("url") {
+        &["type", "url"]
+    } else {
+        &["type", "command", "args", "env"]
+    };
+    if let Some(other) = fields.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(format!("{} is not supported here", quote(other)));
+    }
+    match (kind, text("command")?, text("url")?) {
+        (None | Some("http"), _, Some(url)) => {
+            if host(url).is_err() || url.contains("${") {
+                return Err("its url is not a plain HTTPS address of a public domain".into());
+            }
+            Ok(Server::Remote { url: url.into() })
+        }
+        (None | Some("stdio"), Some(command), _) => local(command, fields),
+        (Some(kind), ..) => Err(format!(
+            "type {kind} needs a {}",
+            if kind == "http" { "url" } else { "command" }
+        )),
+        _ => Err("it has no command or url".into()),
+    }
+}
+
+fn local(command: &str, fields: &serde_json::Map<String, Value>) -> Entry {
+    let get = |key: &str| fields.get(key).cloned().unwrap_or_else(|| json!([]));
+    let args: Vec<String> =
+        serde_json::from_value(get("args")).map_err(|_| "args is not a list of texts")?;
+    let env = get("env");
+    let env = match env {
+        Value::Object(_) => serde_json::from_value(env).map(Variables::Values),
+        _ => serde_json::from_value(env).map(Variables::Names),
+    }
+    .map_err(|_| "env is neither a list of names nor an object with text values")?;
+    if command.trim().is_empty() {
+        return Err("its command is empty".into());
+    }
+    if args.len() > 128 {
+        return Err("it has more than 128 arguments".into());
+    }
+    let mut shown = vec![command];
+    shown.extend(args.iter().map(String::as_str));
+    for (name, source) in env.entries() {
+        let valid = match source {
+            Source::User(user) => variable(user),
+            Source::Text(text) => {
+                shown.push(text);
+                !text.contains("${")
+            }
+        };
+        if !variable(name) {
+            return Err(format!("{} in env is not a variable name", quote(name)));
+        }
+        if !valid {
+            return Err(format!(
+                "{name} in env mixes a reference with other text. Use fixed text or only ${{NAME}}"
+            ));
+        }
+    }
+    // The user has to see exactly what the approval covers.
+    if shown.iter().any(|text| {
+        text.contains(|c| c == '\0' || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+    }) {
+        return Err("it has hidden control characters".into());
+    }
+    Ok(Server::Local {
+        command: command.into(),
+        args,
+        env,
+    })
 }
 
 impl CloudAccess {
@@ -121,20 +280,15 @@ impl CloudAccess {
 
     pub fn mcp_plan(&self, p: &Path, name: &str, env: &[String]) -> Result<Plan> {
         let project = p.canonicalize().map_err(failed)?;
-        let server = servers(&project)?.remove(name).ok_or_else(invalid)?;
+        let server = servers(&project)
+            .map_err(|_| invalid())?
+            .remove(name)
+            .ok_or_else(invalid)?
+            .map_err(|_| error("unsupported_mcp_server"))?;
         let selected = env.iter().cloned().collect::<BTreeSet<_>>();
         let folders = match &server {
-            Server::Local { command, args, env } => {
-                if command.trim().is_empty()
-                    || args.len() > 128
-                    || !env.iter().all(|k| variable(k))
-                    || !selected.is_subset(env)
-                    || std::iter::once(command).chain(args).any(|a| {
-                        a.chars().any(|c| {
-                            c == '\0' || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-                        })
-                    })
-                {
+            Server::Local { env, .. } => {
+                if !selected.is_subset(&env.requested()) {
                     return Err(invalid());
                 }
                 self.sandbox_tools(&project).map_err(failed)?
@@ -161,8 +315,17 @@ impl CloudAccess {
                 "The HTTPS service receives discovery requests and tool arguments. It controls its own data retention."
             }
         };
+        let withheld = match &server {
+            Server::Local { env, .. } => &env.requested() - &grant.selected,
+            Server::Remote { .. } => BTreeSet::new(),
+        };
+        let withheld = if withheld.is_empty() {
+            String::new()
+        } else {
+            format!("Requested but not passed {withheld:?}\n")
+        };
         let notice = format!(
-            "Repository MCP server {name}\nSettings and tool folders {settings}\nSelected environment names {:?}\n{scope} Tool descriptions and results may be sent to the selected model.",
+            "Repository MCP server {name}\nSettings and tool folders {settings}\nSelected environment names {:?}\n{withheld}{scope} Tool descriptions and results may be sent to the selected model.",
             grant.selected
         );
         Ok(Plan {
@@ -193,17 +356,26 @@ impl CloudAccess {
         Ok(plan)
     }
     pub fn mcp_status(&self, p: &Path) -> Result<Vec<String>> {
+        let servers = match servers(p) {
+            Ok(servers) => servers,
+            Err(reason) => return Ok(vec![format!(".mcp.json cannot be used: {reason}")]),
+        };
         let mut lines = vec![];
-        for name in servers(p)?.keys() {
+        for (name, server) in &servers {
             let detail = match self.mcp_active(p, name) {
+                _ if let Err(reason) = server => format!("cannot be used: {reason}"),
                 Ok(plan) => format!(
                     "approved, selected {:?}, tool rules {:?}",
                     plan.grant.selected, plan.grant.tools
                 ),
-                Err(e) if e.code == "mcp_domain_not_allowed" => "blocked by project egress".into(),
-                Err(_) => "approval required".into(),
+                Err(_) => match self.mcp_plan(p, name, &[]) {
+                    Err(e) if e.code == "mcp_domain_not_allowed" => {
+                        "blocked by project egress".into()
+                    }
+                    _ => "approval required".into(),
+                },
             };
-            lines.push(format!("{name}  {detail}"));
+            lines.push(format!("{}  {detail}", label(name)));
         }
         Ok(lines)
     }

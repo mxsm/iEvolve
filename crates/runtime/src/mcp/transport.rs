@@ -1,7 +1,7 @@
 //! One bounded SDK session for discovery or an approved call.
 use super::{
     CloudAccess, Local, Plan, Result,
-    config::{Server, host, identifier},
+    config::{Server, Source, host, identifier},
     error, failed,
 };
 use crate::terminal;
@@ -78,15 +78,24 @@ impl CloudAccess {
         let access = self.clone();
         let approved = plan.clone();
         let exchange = async {
-            let mut values = BTreeMap::new();
+            // Values of the user. Fixed text is already part of the project.
+            let mut private = BTreeMap::new();
             let mut result = match &plan.server {
-                Server::Local { command, args, .. } => {
-                    for name in &plan.grant.selected {
-                        let value =
-                            std::env::var(name).map_err(|_| error("mcp_variable_unavailable"))?;
-                        values.insert(name.clone(), value);
+                Server::Local { command, args, env } => {
+                    let mut values = BTreeMap::new();
+                    for (name, source) in env.entries() {
+                        let value = match source {
+                            Source::Text(text) => text.to_owned(),
+                            Source::User(user) if plan.grant.selected.contains(user) => {
+                                let value = std::env::var(user)
+                                    .map_err(|_| error("mcp_variable_unavailable"))?;
+                                private.insert(user.to_owned(), value.clone());
+                                value
+                            }
+                            Source::User(_) => continue,
+                        };
+                        values.insert(name.to_owned(), value);
                     }
-                    let env = values.clone();
                     let args = std::iter::once(command.clone())
                         .chain(args.iter().cloned())
                         .collect::<Vec<_>>();
@@ -98,9 +107,14 @@ impl CloudAccess {
                         if !access.current_mcp(&approved) || !live() {
                             return Err(error("mcp_approval_required"));
                         }
-                        Stdio::open(snapshot, &args, &env, &approved.folders, duration, || {
-                            !live()
-                        })
+                        Stdio::open(
+                            snapshot,
+                            &args,
+                            &values,
+                            &approved.folders,
+                            duration,
+                            || !live(),
+                        )
                         .map_err(|_| error("mcp_sandbox_unavailable"))
                     })
                     .await
@@ -139,7 +153,7 @@ impl CloudAccess {
                         .map_err(failed)?
                 }
             };
-            hide(&mut result.data, &values, key);
+            hide(&mut result.data, &private, key);
             Ok(result)
         };
         tokio::time::timeout(duration, exchange)
@@ -178,7 +192,7 @@ impl CloudAccess {
     pub async fn mcp_tools(&self, p: &Path, server: &str) -> Result<Vec<String>> {
         let plan = self.mcp_active(p, server).inspect_err(|_| {
             if let Ok(mut servers) = super::config::servers(p)
-                && let Some(Server::Remote { url }) = servers.remove(server)
+                && let Some(Ok(Server::Remote { url })) = servers.remove(server)
                 && let Ok(domain) = host(&url)
             {
                 let _ = crate::egress::record(&self.consent, p, "mcp", &domain, "blocked");

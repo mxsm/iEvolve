@@ -116,6 +116,8 @@ pub enum AgentEvent {
     Compacted {
         summary: String,
     },
+    /// Something the user should know that needs no answer.
+    Notice(String),
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

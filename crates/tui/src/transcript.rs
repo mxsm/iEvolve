@@ -34,6 +34,7 @@ impl Transcript {
             MemoryCited { run, entries } => {
                 self.push(format!("Memory  Run {run} · used {entries:?}"))
             }
+            Notice(text) => self.push(format!("Notice  {text}")),
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
                 self.checkpoints.push((message, self.lines.len()));

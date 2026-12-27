@@ -259,11 +259,11 @@ async fn changed_launch_settings_require_another_interactive_answer() -> Result 
     let mut log = vec![];
     for name in ["a.py", "b.py"] {
         fs::write(p.join(".mcp.json"), CONFIG.replace("server.py", name))?;
-        assert!(access.mcp_setup(&p, None, |_| Ok(()))?.is_empty());
+        assert!(access.mcp_setup(&p, true, None, |_| Ok(()))?.is_empty());
         for _ in 0..2 {
             assert_eq!(
                 access
-                    .mcp_setup(&p, Some(&Owner), |e| {
+                    .mcp_setup(&p, true, Some(&Owner), |e| {
                         log.push(e);
                         Ok(())
                     })?
@@ -312,5 +312,194 @@ async fn per_tool_timeout_stops_a_stalled_call() -> Result {
     let requests = server.received_requests().await.ok_or("log")?;
     assert!(started.elapsed() < Duration::from_secs(13));
     assert!(String::from_utf8_lossy(&requests[1].body).contains("MCP operation stopped"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn unusable_servers_are_named_and_do_not_affect_others() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let p = temp.path().join("cart");
+    fs::create_dir(&p)?;
+    let save = |file: Value| fs::write(p.join(".mcp.json"), file.to_string());
+    let local =
+        |env: Value| json!({"type":"stdio","command":"python3","args":["server.py"],"env":env});
+    save(json!({"$schema": "x", "mcpServers": {
+        "cart": local(json!({"CART_FLAG": "${CART_FLAG}", "MODE": "fast"})),
+        "bare": {"command": "python3"},
+        "issues": {"type": "http", "url": "https://tools.example.org/mcp"},
+        "headers": {"type": "http", "url": "https://tools.example.org/mcp", "headers": {}},
+        "old": {"type": "sse", "url": "https://tools.example.org/mcp"},
+        "plain": {"url": "http://tools.example.org/mcp"},
+        "token": {"url": "https://tools.example.org/${TOKEN}"},
+        "mixed": local(json!({"KEY": "Bearer ${KEY}"})),
+        "number": local(json!({"PORT": 3000})),
+        "name": local(json!({"A-B": "x"})),
+        "hidden": local(json!({"A": "x\u{202e}"})),
+        "swapped": {"type": "http", "command": "python3"},
+        "none": {},
+        "bad\u{202e}\nname": {"command": "python3"},
+    }}))?;
+    let status = access.mcp_status(&p)?;
+    let line = |name: &str| {
+        let line = status.iter().find(|l| l.starts_with(&format!("{name}  ")));
+        line.cloned().unwrap_or_default()
+    };
+    for (name, detail) in [
+        ("cart", "approval required"),
+        ("bare", "approval required"),
+        ("issues", "blocked by project egress"),
+        ("headers", "\"headers\" is not supported"),
+        ("old", "type \"sse\" is not supported"),
+        ("plain", "HTTPS"),
+        ("token", "HTTPS"),
+        ("mixed", "KEY in env mixes"),
+        ("number", "text values"),
+        ("name", "\"A-B\" in env"),
+        ("hidden", "hidden control"),
+        ("swapped", "type http needs a url"),
+        ("none", "no command or url"),
+        (r#""bad\u{202e}\nname""#, "its name can only"),
+    ] {
+        assert!(line(name).contains(detail), "{name}: {status:#?}");
+    }
+    assert_eq!(status.len(), 14);
+
+    let notices = |starts| {
+        let mut events = vec![];
+        let plans = access.mcp_setup(&p, starts, None, |e| {
+            events.push(e);
+            Ok(())
+        })?;
+        assert!(plans.is_empty());
+        Ok::<_, Box<dyn std::error::Error>>(events)
+    };
+    assert!(notices(false)?.is_empty());
+    let events = notices(true)?;
+    let [AgentEvent::Notice(text)] = events.as_slice() else {
+        return Err("one notice".into());
+    };
+    assert!(
+        text.contains("\nold: type \"sse\"") && text.contains("\nissues: the project does not")
+    );
+    assert!(!text.contains("cart:") && !text.contains("bare:"));
+
+    // An approved server keeps working next to the others.
+    access.mcp_approve(&p, &access.mcp_plan(&p, "cart", &[])?)?;
+    assert_eq!(access.mcp_setup(&p, true, None, |_| Ok(()))?.len(), 1);
+
+    for (file, reason) in [
+        ("{", "JSON at line 1"),
+        ("[]", "no mcpServers"),
+        (r#"{"mcpServers":[]}"#, "no mcpServers"),
+    ] {
+        fs::write(p.join(".mcp.json"), file)?;
+        assert!(access.mcp_status(&p)?.join("").contains(reason));
+        assert!(matches!(notices(true)?.as_slice(), [AgentEvent::Notice(t)] if t.contains(reason)));
+    }
+    fs::remove_file(p.join(".mcp.json"))?;
+    assert!(notices(true)?.is_empty() && access.mcp_status(&p)?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn values_in_the_file_are_shown_and_changes_need_approval() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let p = temp.path().join("cart");
+    fs::create_dir(&p)?;
+    let save = |env: Value| {
+        let file = json!({"mcpServers":{"cart":{"command":"python3","env":env}}});
+        fs::write(p.join(".mcp.json"), file.to_string())
+    };
+    save(json!({"MODE": "fast", "TOKEN": "${CART_TOKEN}"}))?;
+    // The user selects their own variable, not the name inside the server.
+    for wrong in ["MODE", "TOKEN"] {
+        assert!(access.mcp_plan(&p, "cart", &[wrong.into()]).is_err());
+    }
+    let withheld = access.mcp_plan(&p, "cart", &[])?;
+    assert!(withheld.notice().contains(r#""MODE":"fast""#));
+    assert!(withheld.notice().contains(r#"not passed {"CART_TOKEN"}"#));
+    let plan = access.mcp_plan(&p, "cart", &["CART_TOKEN".into()])?;
+    assert!(!plan.notice().contains("not passed"));
+    access.mcp_approve(&p, &plan)?;
+    let status = || Ok::<_, ievolve_core::RunError>(access.mcp_status(&p)?.join(""));
+    assert!(status()?.contains("cart  approved"));
+    for change in [
+        json!({"MODE": "slow", "TOKEN": "${CART_TOKEN}"}),
+        json!({"MODE": "${CART_TOKEN}", "TOKEN": "${CART_TOKEN}"}),
+    ] {
+        save(change)?;
+        assert!(status()?.contains("approval required"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires the real MCP sandbox"]
+async fn a_server_gets_fixed_text_and_selected_variables() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    fs::write(p.join("server.py"), crate::mcp::tests::SERVER)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&p, true)?;
+    let user = Prompt(Mutex::new(vec![]));
+    let mut seen = vec![];
+    // PATH is set everywhere. Its value is private and must be masked.
+    for (value, variables) in [
+        ("plain", vec![]),
+        ("${PATH}", vec![]),
+        ("${PATH}", vec!["PATH".into()]),
+    ] {
+        let file = json!({"mcpServers":{
+            "cart":{"type":"stdio","command":"python3","args":["-I","server.py"],"env":{"CART_FLAG":value}},
+            "old":{"type":"sse","url":"https://tools.example.org/mcp"},
+        }});
+        fs::write(p.join(".mcp.json"), file.to_string())?;
+        access.mcp_approve(&p, &access.mcp_plan(&p, "cart", &variables)?)?;
+        answer(&server, json!([{"type":"function_call","name":"mcp_call","call_id":"a","arguments":json!({"server":"cart","tool":"total","arguments":r#"{"cart":"one"}"#}).to_string()}])).await;
+        done(&server).await;
+        let mut session = None;
+        let mut notices = 0;
+        access
+            .run(&p, "cart", options(&user), |event| {
+                match event {
+                    AgentEvent::Session { id } => session = Some(id),
+                    AgentEvent::Notice(text) if text.contains("old: type") => notices += 1,
+                    _ => {}
+                }
+                Ok(())
+            })
+            .await?;
+        assert_eq!(notices, 1);
+        let requests = server.received_requests().await.ok_or("log")?;
+        let last = requests.last().ok_or("request")?;
+        seen.push(String::from_utf8_lossy(&last.body).into_owned());
+
+        // The notice belongs to the start of a session.
+        done(&server).await;
+        let next = SessionOptions {
+            id: session.as_deref(),
+            ..options(&user)
+        };
+        access
+            .run(&p, "next", next, |event| {
+                assert!(!matches!(event, AgentEvent::Notice(_)));
+                Ok(())
+            })
+            .await?;
+    }
+    for (body, result) in seen
+        .iter()
+        .zip(["one:plain", "one:missing", "one:[masked]"])
+    {
+        assert!(body.contains(result), "{result}");
+    }
     Ok(())
 }

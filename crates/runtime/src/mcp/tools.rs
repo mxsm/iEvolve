@@ -1,6 +1,6 @@
 use super::{
     CloudAccess, Plan, Result,
-    config::{Impact, Rule, Server, host, identifier, servers},
+    config::{Impact, Rule, Server, host, identifier, label, servers},
     error, failed,
 };
 use crate::{changes::Changes, terminal::failure};
@@ -55,19 +55,41 @@ fn parse(call: &ToolCall) -> Result<Args> {
 impl CloudAccess {
     /// Startup is never a model operation. An unapproved or changed server
     /// stays dormant unless an interactive controller approves its new plan.
+    /// The start of a session reports servers that cannot be used at all.
     pub(crate) fn mcp_setup(
         &self,
         project: &Path,
+        starts: bool,
         user: Option<&dyn crate::User>,
         mut emit: impl FnMut(AgentEvent) -> Result<()>,
     ) -> Result<Vec<Plan>> {
         let mut approved = vec![];
-        for name in servers(project).unwrap_or_default().keys() {
+        let mut problems = vec![];
+        let servers = servers(project).unwrap_or_else(|reason| {
+            problems.push(format!("The whole file: {reason}"));
+            BTreeMap::new()
+        });
+        for (name, server) in &servers {
+            if let Err(reason) = server {
+                problems.push(format!("{}: {reason}", label(name)));
+                continue;
+            }
             if let Ok(plan) = self.mcp_active(project, name) {
                 approved.push(plan);
-            } else if let Some(owner) = user.filter(|u| u.interactive())
-                && let Ok(plan) = self.mcp_plan(project, name, &[])
-            {
+                continue;
+            }
+            let plan = match self.mcp_plan(project, name, &[]) {
+                Ok(plan) => plan,
+                Err(e) if e.code == "mcp_domain_not_allowed" => {
+                    problems.push(format!("{name}: the project does not allow its domain"));
+                    continue;
+                }
+                Err(e) => {
+                    problems.push(format!("{name}: {}", e.code));
+                    continue;
+                }
+            };
+            if let Some(owner) = user.filter(|u| u.interactive()) {
                 let event = AgentEvent::ApprovalRequested {
                     request: format!(
                         "{}\nAllow this configuration for the project? To select variables use the mcp approve command instead.",
@@ -82,6 +104,12 @@ impl CloudAccess {
                     approved.push(plan);
                 }
             }
+        }
+        if starts && !problems.is_empty() {
+            emit(AgentEvent::Notice(format!(
+                "Some MCP servers in .mcp.json cannot be used.\n{}",
+                problems.join("\n")
+            )))?;
         }
         Ok(approved)
     }
