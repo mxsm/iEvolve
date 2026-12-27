@@ -103,8 +103,7 @@ async fn history_and_budget_stop_practice_before_inference() -> Result {
     Ok(())
 }
 
-// The recorded examples answer the exercise that was used when they were made.
-// Its request also said which result counts. Send that request again.
+// Keep the historical strsim exercise tied to its original request.
 pub(super) fn recorded(run: &ievolve_model::Recording) -> Result<ModelRequest> {
     let [turn] = run.turns.as_slice() else {
         return Err("one turn".into());
@@ -236,6 +235,58 @@ async fn record_cart_practice() -> Result {
     );
     Ok(())
 }
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid practice request for a disposable cart example"]
+async fn record_cloud_cart_practice() -> Result {
+    // Only the provider reads an existing credential. Project keys stay in memory.
+    struct ExampleKeys(Arc<dyn Credentials>);
+    impl Credentials for ExampleKeys {
+        fn save(
+            &self,
+            name: &str,
+            secret: &SecretString,
+        ) -> std::result::Result<(), CredentialError> {
+            assert_ne!(name, NAME);
+            self.0.save(name, secret)
+        }
+
+        fn get(&self, name: &str) -> std::result::Result<SecretString, CredentialError> {
+            if name == NAME {
+                SystemCredentials.get(name)
+            } else {
+                self.0.get(name)
+            }
+        }
+    }
+
+    let path = PathBuf::from(
+        std::env::var_os("IEVOLVE_TEST_CLOUD_PRACTICE_RECORD").ok_or("recording path")?,
+    );
+    assert!(!path.try_exists()?);
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (mut access, project) = example(tmp.path(), &server)?;
+    let before = snapshot(&project)?;
+    access.endpoint = CloudAccess::system()?.endpoint;
+    access.credentials = Arc::new(ExampleKeys(access.credentials));
+    access.set(&project, true)?;
+    let queue = access.background(&project)?;
+    queue.control(Control::AllowCloud)?;
+    let progress = access
+        .round(&project, Round::Practice, Some(&path), || false)
+        .await?;
+    let spent = queue.status()?.spent_micros;
+    let attempts = &access.pack_history(&project)?[0].attempts;
+    eprintln!("Practice {progress:?}, attempts {attempts:?}, charged {spent} microdollars");
+    assert_eq!(progress, Progress::Advanced);
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(snapshot(&project)?, before);
+    assert!(path.is_file());
+    Ok(())
+}
+
 #[tokio::test]
 async fn interrupted_dispatch_is_charged_once_and_hidden() -> Result {
     let tmp = tempfile::tempdir()?;
@@ -377,23 +428,44 @@ async fn replay_cart_practice() -> Result {
     let trial = Trial::load(&store, &project, &job)?;
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/practice-cart.json");
     let run = ievolve_model::Recording::load(&path)?;
-    let request = recorded(&run)?;
+    let prompt = trial.prompt().ok_or("missing exercise")?;
+    for forbidden in [
+        "private evaluation canary",
+        "holdout",
+        "function ",
+        "module.exports",
+        "other/cart.js",
+    ] {
+        assert!(!prompt.contains(forbidden));
+    }
+    let request = ModelRequest {
+        model: ievolve_evolve::CLOUD_MODEL.into(),
+        effort: "none".into(),
+        tools: [].into(),
+        items: vec![ievolve_model::encode(NewInput::User(prompt.into()))?],
+        max_output_tokens: 4096,
+    };
+    assert_eq!(run.model, request.model);
+    assert_eq!(run.turns.len(), 1);
     let replay = ievolve_model::Replay::new(run)?;
-    assert!(trial.prompt().is_some());
     assert!(Trial::begin(&store, &job, &trial.binding())?);
     let (message, usage) = model::complete(&replay, &request).await?;
     assert!(usage.input > 0 && usage.output > 0);
     let answer = model::output(&message)?;
     assert_eq!(replay.remaining()?, 0);
-    // The recorded model selected the right test but invented two field names.
-    assert!(answer.contains("failed_before"));
+    assert_eq!(answer, RIGHT);
     assert!(trial.save(&store, &answer)?);
     drop(store);
     assert_eq!(
-        access.pack_history(&project)?[0].practice,
-        Some(Verdict::EvidenceMismatch)
+        access.pack_history(&project)?[0].attempts,
+        [Verdict::Passed]
     );
-    assert!(access.proposals(&project)?.is_empty());
+    assert_eq!(access.proposals(&project)?.len(), 1);
+    assert!(access.project_store(&project)?.entries()?.is_empty());
+    let other = tmp.path().join("other");
+    fs::create_dir(&other)?;
+    assert!(access.pack_history(&other)?.is_empty());
+    assert!(access.proposals(&other)?.is_empty());
     assert_eq!(snapshot(&project)?, before);
     assert!(
         server

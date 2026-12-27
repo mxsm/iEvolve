@@ -4,11 +4,11 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project status
 
-iEvolve is a local-first agent harness, the same kind of tool as Claude Code or Codex. It can run tasks with its own execution kernel or hand them to DSH or Codex. It verifies the result in either case.
+iEvolve is a local-first agent harness. It runs tasks with its own execution kernel or hands them to DSH, Codex or Pi. It verifies the result in either case.
 
-The first stage of the execution kernel works. The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands, and verify changes. `docs/cli.md` describes the current behavior and limits, so update it with every behavior change. #162 tracks the next stage.
+The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands and verify changes. The kernel supports subagents, personal hooks and read-only review. Update `docs/cli.md` with every behavior change. #297 tracks capability pack evaluation, approval, monitoring and the first release.
 
-Project memory supports confirmed requirements, recall and user review. Pi support and background learning are planned for this stage. Claude Code is deferred. `docs/experiments` holds the results of the trials tracked in #37.
+Project memory supports confirmed requirements, recall and user review. Optional background learning can propose memory changes and practice a proposed pack on disposable copies. Learning starts off. Practice alone cannot activate a pack. Claude Code is deferred. `docs/experiments` holds the trial results.
 
 The desktop app in `ievolve-app` uses sample data (#5). `ievolve-app/README.md` is the setup guide.
 

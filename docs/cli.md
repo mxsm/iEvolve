@@ -363,7 +363,9 @@ A null value means there is no result yet. A proposal gets three attempts in tot
 
 Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 
-The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) shows a missed regression, the proposed evidence request and a failed practice attempt. Both the failure and its effect on the proposal list can be replayed offline.
+The [cart recording](../tests/replays/practice-cart.json) captures one attempt with `gpt-6-luna`. It returned `null` for the first run and cited the only test that went from failing to passing in the second. This made one inactive proposal available for review. With dependencies cached, replay the current exercise offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_practice`.
+
+The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) preserves a failed attempt on the earlier exercise. Both the failure and its effect on the proposal list can be replayed offline.
 
 ### Organize evidence into memory proposals
 
