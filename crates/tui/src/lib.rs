@@ -1,4 +1,5 @@
 //! Interactive terminal client of the runtime.
+mod checks;
 mod decision;
 mod display;
 mod review;

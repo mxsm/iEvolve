@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+A failed check shows a short, escaped error excerpt. Recognized Node test summaries can add a passed/total count. F3 retains the original command and output. The runner's exit status and the independent verdict remain authoritative.
+
 A file approval opens at the first changed row with nearby context. The path and line counts stay pinned when there is room for two code rows. PgUp and PgDn reach the rest of the document. F2 opens the full text at the beginning and returns to the first difference.
 
 Model notes identify assistant replies. A completed file write shows `pending verification` until a check result arrives or the run ends. Only independent checks determine the project verdict.

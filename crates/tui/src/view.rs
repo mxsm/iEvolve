@@ -529,7 +529,12 @@ fn entry_rows(
                 ievolve_core::Verdict::Failed => (l.text("× Check failed", "× 检查失败"), FAILURE),
                 ievolve_core::Verdict::NotVerified => (l.text("○ Not verified", "○ 未验证"), AMBER),
             };
-            let title = format!("├─ {state}");
+            let failure = (!audit && result.verdict == ievolve_core::Verdict::Failed)
+                .then(|| crate::checks::evidence(result));
+            let title = match failure.as_ref().and_then(|e| e.counts) {
+                Some((p, n)) => format!("├─ {state} · {p}/{n}"),
+                None => format!("├─ {state}"),
+            };
             labeled(
                 &mut rows,
                 width,
@@ -546,6 +551,12 @@ fn entry_rows(
                 color,
             );
             if !audit && result.verdict == ievolve_core::Verdict::Passed {
+                return rows;
+            }
+            if let Some(evidence) = failure {
+                if !evidence.reason.is_empty() {
+                    labeled(&mut rows, width, "   └─", &evidence.reason, FAILURE);
+                }
                 return rows;
             }
             labeled(&mut rows, width, "   $", &result.check.command, MUTED);
@@ -2242,6 +2253,36 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn failure_excerpt_preserves_the_original_for_audit() {
+        let r = ievolve_core::CheckResult{
+            check:ievolve_core::Check{requirement:"cart".into(), command:"node --test --test-reporter=./brief.mjs cart.test.js".into()},
+            started_ms:0,duration_ms:1,verdict:ievolve_core::Verdict::Failed,
+            output:serde_json::json!({"exit":1,"output":"FAIL cart | TypeError\u{1b}[0m\nsource code\n2/3 passed\n"}).to_string(),
+        };
+        let entry = Entry::Checked(r, Default::default());
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            let render = |audit| {
+                entry_rows(
+                    &entry,
+                    150,
+                    DisplayOptions {
+                        language,
+                        ..Default::default()
+                    },
+                    audit,
+                )
+                .iter()
+                .map(ToString::to_string)
+                .collect::<String>()
+            };
+            let summary = render(false);
+            assert!(summary.contains("2/3") && summary.contains("TypeError"));
+            assert!(!summary.contains("source code") && !summary.contains('\u{1b}'));
+            assert!(render(true).contains("source code"));
+        }
     }
 
     #[test]
