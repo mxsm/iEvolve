@@ -9,6 +9,8 @@ mod environment;
 pub(crate) mod intervention;
 mod memory;
 mod run;
+#[cfg(test)]
+pub(crate) use run::approval_fixture;
 pub use run::{Behavior, Benefit, Category, Decision, Report};
 pub use run::{Plan, RunPreview, RunRequest, RunSummary};
 mod trial;

@@ -93,7 +93,6 @@ on_missing = "report_unknown"
         fs::write(path, other)?;
     }
     let other = access.add_pack(&project, &pack)?;
-    crate::access::tests::pins::activate(&access, &project, &other)?;
     for name in ["initial", "reference", "hidden"] {
         fs::create_dir_all(source.join(name))?;
     }
@@ -117,6 +116,35 @@ on_missing = "report_unknown"
         "def total_cents(items):\n    return sum(i['quantity'] * i['cents'] for i in items) # SEALED_REFERENCE_4D1\n",
     )?;
     let task = access.add_evaluation(&project, split, Class::Positive, Import::Folder(&source))?;
+    if split == Split::Holdout {
+        // The scheduling tests need exactly one real task. Model the unrelated
+        // pack's prior approval at the store boundary, without importing the
+        // four synthetic tasks used by the interactive review tests.
+        let store = access.project_store(&project)?;
+        let report = store.new_evaluation_run(
+            &other.id,
+            other.version,
+            &other.content_sha,
+            &[task.id],
+            b"UNRELATED_DRAFT synthetic approval fixture",
+        )?;
+        let target = || store.approval_target(&other.id, other.version);
+        store.approve_pack(&target()?, &report, false)?;
+        for n in 0..ievolve_store::packs::TRIAL_USES {
+            store.record_pack_trial(
+                &other.id,
+                other.version,
+                &other.content_sha,
+                &format!("example-{n}"),
+            )?;
+        }
+        let active = store.confirm_pack(&target()?, &report)?;
+        assert_eq!(store.active_packs()?, [active]);
+        assert_eq!(store.evaluations()?.len(), 1);
+        assert_eq!(store.evaluation_uses(&draft.id, task.id)?, 0);
+    } else {
+        crate::access::tests::pins::activate(&access, &project, &other)?;
+    }
     let plan = access.prepare_comparison(
         &project,
         task.id,

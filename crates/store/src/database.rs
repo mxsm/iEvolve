@@ -40,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/013.sql"),
     include_str!("database/014.sql"),
     include_str!("database/015.sql"),
+    include_str!("database/016.sql"),
 ];
 
 /// An evaluation reads one consistent catalog without creating or upgrading it.

@@ -13,7 +13,7 @@ pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::Path,
 };
 
@@ -76,6 +76,8 @@ enum Record {
     },
     PacksPinned {
         pins: Vec<PackPin>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        approvals: BTreeMap<String, String>,
     },
     PacksSkipped,
     PackNote {
@@ -168,6 +170,10 @@ struct History {
     hooks_enabled: bool,
     guarded_recovery: bool,
     pack_pins: Option<Vec<PackPin>>,
+    #[cfg(feature = "learning")]
+    pack_task_sequence: u64,
+    #[cfg(feature = "learning")]
+    pack_approvals: BTreeMap<String, String>,
     uncertain: Vec<ToolCall>,
     had_background: bool,
     plan: Plan,
@@ -251,8 +257,8 @@ impl History {
         }
         match record {
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
-            Record::PacksPinned { pins }
-                if self.pack_pins.is_some() || !packs::valid_pins(pins) =>
+            Record::PacksPinned { pins, approvals }
+                if self.pack_pins.is_some() || !packs::valid_pins(pins, approvals) =>
             {
                 Err(failed())
             }
@@ -391,7 +397,21 @@ impl History {
                 return Ok(Some(Observation::Event(sequence, event)));
             }
             Record::ModelSelected { model, effort } => self.selection = Some((model, effort)),
-            Record::PacksPinned { pins } => self.pack_pins = Some(pins),
+            Record::PacksPinned {
+                pins,
+                #[cfg(feature = "learning")]
+                approvals,
+                ..
+            } => {
+                self.pack_pins = Some(pins);
+                #[cfg(feature = "learning")]
+                {
+                    // Replay restores the original anchor even when a resume
+                    // records another Session event and checkpoint.
+                    self.pack_task_sequence = self.last_event;
+                    self.pack_approvals = approvals;
+                }
+            }
             Record::PacksSkipped => self.pack_pins = Some(Vec::new()),
             Record::PackNote { .. } => {}
             Record::PacksFinished | Record::VerifiedTask { .. } => self.pack_pins = None,

@@ -34,6 +34,48 @@ fn pin(version: u32) -> PackPin {
     }
 }
 
+#[cfg(feature = "learning")]
+#[test]
+fn pack_trial_task_survives_resume_but_ends_on_completion_or_opt_out() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    let start = AgentEvent::Session { id: id.clone() };
+    let first = session.record_event(&start)?;
+    let approval = "ab01".repeat(8);
+    let approvals = [(pin(1).id, approval.clone())];
+    assert!(
+        session
+            .pin_approved_packs(vec![], approvals.clone().into())
+            .is_err()
+    );
+    assert!(
+        session
+            .pin_approved_packs(vec![pin(1)], [(pin(1).id, "invalid".into())].into())
+            .is_err()
+    );
+    session.pin_approved_packs(vec![pin(1)], approvals.into())?;
+    session.record_event(&AgentEvent::Checkpoint { message: 1 })?;
+    drop(session);
+
+    let mut resumed = Session::open(dir.path(), &vault, Some(&id))?;
+    resumed.record_event(&start)?;
+    assert_eq!(resumed.pack_task_sequence(), Some(first));
+    assert_eq!(resumed.pack_approval(&pin(1).id), Some(approval.as_str()));
+    resumed.finish_packs()?;
+    assert_eq!(resumed.pack_task_sequence(), None);
+    assert_eq!(resumed.pack_approval(&pin(1).id), None);
+    let next = resumed.record_event(&start)?;
+    resumed.pin_packs(vec![pin(1)])?;
+    assert_ne!(first, next);
+    assert_eq!(resumed.pack_task_sequence(), Some(next));
+    assert_eq!(resumed.pack_approval(&pin(1).id), None);
+    resumed.skip_packs()?;
+    assert_eq!(resumed.pack_task_sequence(), None);
+    Ok(())
+}
+
 #[test]
 fn unfinished_pins_survive_restart_until_explicit_completion_even_when_empty() -> Test {
     let dir = tempfile::tempdir()?;

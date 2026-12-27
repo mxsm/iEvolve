@@ -360,6 +360,12 @@ impl CloudAccess {
             active
         };
         #[cfg(feature = "learning")]
+        let trial_task = session
+            .pack_task_sequence()
+            .map(|sequence| format!("native-{}-{sequence}", session.id()));
+        #[cfg(feature = "learning")]
+        let mut trial_uses = crate::pack::native::TrialUses::new(&pins);
+        #[cfg(feature = "learning")]
         let eval_goal = _goal_id.map(|id| (id, goal));
         #[cfg(feature = "learning")]
         let message = files.start_with_goal(&mut session, &options.writes, eval_goal)?;
@@ -490,6 +496,10 @@ impl CloudAccess {
                 let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
                 feed.record(&mut session, event)?
             };
+            #[cfg(feature = "learning")]
+            if let AgentEvent::Pack(event) = &update.event {
+                trial_uses.observe(event);
+            }
             if let AgentEvent::Checked(result) = &update.event {
                 collector
                     .sequence
@@ -854,6 +864,15 @@ impl CloudAccess {
         }
         if let Some(event) = memory.take_citations()? {
             emit(event)?;
+        }
+        #[cfg(feature = "learning")]
+        if !isolated
+            && !plan
+            && allow
+            && mode != crate::PermissionMode::ReadOnly
+            && let Some(task) = trial_task
+        {
+            trial_uses.record(self, &project, &task)?;
         }
         #[cfg(all(test, feature = "learning"))]
         if isolated

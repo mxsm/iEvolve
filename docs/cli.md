@@ -522,7 +522,7 @@ The native evaluator uses a fresh session and a fresh copy of the initial files 
 | C | Frozen | On | Off |
 | D | Frozen | On | On |
 
-The three memory-enabled arms share up to 20 relevant references within 8 KiB, selected once for the task. Permissions and selected content are rechecked before dispatch. If the user withdraws a grant, the comparison cannot keep using it. A trial never approves or installs the candidate. Its session, edits and tool output stay in disposable storage.
+The three memory-enabled arms share up to 20 relevant references within 8 KiB, selected once for the task. Permissions and selected content are rechecked before dispatch. If the user withdraws a grant, the comparison cannot keep using it. An evaluation attempt never approves or installs the candidate. Its session, edits and tool output stay in disposable storage.
 
 The evaluator adds the original hidden tests to a separate sandbox only after the agent finishes. It never supplies the reference solution. In a negative case, list each existing file the agent may replace in `reference/`. Changes to other initial files fail the independent check. This keeps the original suite intact. An unavailable check, an interrupted model request or an exhausted task budget leaves a missing result.
 
@@ -566,7 +566,7 @@ Run these commands in the project that should own the draft. Each prints JSON. T
 
 The ID and version come from `policy.toml`. Repeating an identical import returns the saved version. For edits, increase the version number. IDs of the form `regression-` followed by 32 lowercase hexadecimal digits are reserved for proposals from reviews. Listing and showing a version verify its content hash. An import grants no permissions and approves no checks. The draft still needs evaluation and user approval.
 
-Read `effect_claim` in the JSON from `pack add`, `pack list`, `pack show`, `queue proposals` and `queue history`. It starts as `unproven`. Passing practice or an extra check on one task does not establish that the pack improves results on other tasks.
+Read `effect_claim` in the JSON from `pack add`, `pack list`, `pack show`, `queue proposals` and `queue history`. It starts as `unproven`. Only [approval](#approve-and-confirm-a-pack) with a report that proves benefit sets it to `positive`. Passing practice or an extra check on one task does not establish that the pack improves results on other tasks.
 
 Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 
@@ -583,17 +583,45 @@ Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 
 The offline evaluator skips disabled or unapproved packs. It removes excluded paths, then applies the rule if any remaining path matches. Globs ignore case on Windows. Empty and fully excluded changes do not match. For an undecided change, it can ask the optional yes-or-no question once, using only the remaining files' diffs. An uncertain answer uses `on_uncertain`. If no model is available, a question stays unresolved. A policy without a question needs a path match.
 
-A trial records the pack ID, version, diff hash, reason, result and cache use. The same question, diff and model reuse the answer within a project's trial log. Each project needs its own log. The evaluator retains every evidence request and named check, takes the lowest retry limit and caps the combined token and time requests. Lower priority numbers come first at each moment, with ties sorted by pack ID. These are proposed actions only. Neither a trial nor `pack check` changes the permissions, budget or checks of a real task.
+A simulated match records the pack ID, version, diff hash, reason, result and cache use. The same question, diff and model reuse the answer within a project's simulation log. Each project needs its own log. The evaluator retains every evidence request and named check, takes the lowest retry limit and caps the combined token and time requests. Lower priority numbers come first at each moment, with ties sorted by pack ID. These are proposed actions only. Neither a simulation nor `pack check` changes the permissions, budget or checks of a real task.
+
+### Approve and confirm a pack
+
+Use a CLI built with `learning` in an interactive terminal at the project root. The latest [comparison report](#read-a-comparison-report) for the chosen version must say **Behavior verified**. A failed or incomplete comparison blocks approval. You can approve a version with unproven benefit if you explicitly acknowledge that finding.
+
+| Command | What happens after you agree |
+| --- | --- |
+| `ievolve pack approve <id> [version]` | Start a trial (`canary`) for this project. Omit the version to review the newest saved version. |
+| `ievolve pack confirm <id> [version]` | Mark the selected trial version `active` after it has matched three distinct tasks. Omit the version to review the current trial. |
+
+For example, run `ievolve pack approve external-message-compat 1`. Both commands use the same review steps.
+
+1. Check the project, pack ID, version, content hash, comparison ID and report revision. Read the changes from the previous version. The preview shows the full skill, policy, checks and numbered examples that should trigger or skip the pack. Treat pack text as untrusted.
+2. Review the behavior and benefit findings, model, effort and results for each task and arm. The comparison covers native tasks. Each row shows metered cost, tokens and time. **D minus B** gives the signed difference between the full pack and memory alone for that task. Positive values mean more tokens or time. Negative values mean fewer tokens or less time. Tokens include input and output.
+3. Read each named check and its exact command. Type `yes` and press Enter separately for every command you allow. Checks run offline under existing task permissions. The review itself runs no checks.
+4. If the benefit remains unproven, type `yes` and press Enter to acknowledge it. Then answer the final question with a separate `yes` and Enter to approve or confirm the displayed version.
+
+Standard input and standard error must both be terminals. The preview and questions go to standard error. There is no flag to skip them. Esc, a different answer, a paste or queued keystrokes cancel the decision. No partial approvals are saved. Success prints the updated version as JSON on standard output.
+
+**During the trial**, the pack can already apply to new tasks. Importing, practicing or evaluating another version leaves the selection alone. Approval replaces the previous selection for this pack ID only. Other pack IDs and projects keep their own selections. An interrupted task keeps its [pinned version](#which-versions-a-native-task-uses) while that approval remains valid.
+
+Each distinct task where the pack applies counts once. Look for `match` with result `apply` in the [pack events](#read-pack-events). Repeated matches, retries and resuming that task add no extra uses. Native tasks must allow writes. Practice, evaluation, read-only tasks, planning and [tasks that skip packs](#skip-packs-for-one-task) do not count. For DSH, Codex and Pi, a match counts only after the host collects the result and records the task receipt.
+
+In the [read-only cart example](../tests/replays/canary-cart.json), a trial version added guidance and the evidence tool. Both requests show the same unproven benefit status as an approved pack. The trial counter stayed at zero. With dependencies cached, replay the example with `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_with_canary`.
+
+After three uses, run `ievolve pack confirm external-message-compat 1` to review the same version again. Reaching three uses alone never activates it.
+
+**If the report changes**, approval no longer covers the version. Approval binds the project, version, content hash and exact latest report. A newer comparison for the same version invalidates the previous decision even if the comparison is incomplete and the catalog still shows `canary` or `active`. A withdrawn report cannot be replaced by an older one. Once the latest report verifies behavior, run `ievolve pack approve` again to start a fresh trial. Previous uses do not carry over.
 
 ### Which versions a native task uses
 
-With `learning` compiled in, a native task records the ID, version and hash of each active, user-approved pack in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one, unless you [skip packs](#skip-packs-for-one-task). A newer approval affects new tasks. On resume, iEvolve skips a suspended version or one whose approval has been withdrawn. The `Pack` event gives `disabled_or_withdrawn` as the reason. A mismatched hash stops loading.
+With `learning` compiled in, a native task records the ID, version and hash of each [approved trial or active version](#approve-and-confirm-a-pack) in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one, unless you [skip packs](#skip-packs-for-one-task). A newer approval affects new tasks. On resume, iEvolve skips a suspended version or one whose approval is no longer valid. The `Pack` event gives `disabled_or_withdrawn` as the reason. A mismatched hash stops loading.
 
 At the start, matching considers paths in the goal and uncommitted changes. For tool calls it uses the affected paths, including proposed content before a first write. On failure it considers current changes and the command or pack check name. Before finishing it checks the changed paths again, including edits published by shell commands. The first match can occur after the start. Each decision records its actual moment, reason, content digest and whether it used a cached answer.
 
 When paths alone do not decide a match and the pack has a question, the selected model can receive a separate question with bounded change excerpts. It has no tools and shares the task's time and spending limits. Only the answer is cached in this project, keyed by question, change and model. A missing reply is never cached. For `on_uncertain = "ask"`, a person can answer the question. With nobody to answer, the match applies conservatively. This decides relevance only. It cannot approve a pack, allow an operation or declare a check successful.
 
-The CLI has no command to approve a version. In ordinary sessions, projects with only drafts or practiced versions send no matching requests and run no pack actions.
+In ordinary sessions, projects with only drafts or practiced versions send no matching requests and run no pack actions.
 
 ### Skip packs for one task
 
@@ -968,7 +996,7 @@ See the [three-agent comparison](experiments/stage-comparison.md) to replay the 
 
 ### How packs apply to external agents
 
-With `learning`, iEvolve matches active, approved packs against the goal and uncommitted changes before launching DSH, Codex or Pi. It matches again on collected changes. If a match needs a model question, iEvolve uses `on_uncertain` without sending the question. The pack applies unless the setting is `skip`.
+With `learning`, iEvolve matches [approved trial and active versions](#approve-and-confirm-a-pack) against the goal and uncommitted changes before launching DSH, Codex or Pi. It matches again on collected changes. If a match needs a model question, iEvolve uses `on_uncertain` without sending the question. The pack applies unless the setting is `skip`.
 
 Review the versions, benefit labels, references and conditional check commands in the launch request. Your approval authorizes those checks for this run. The worker receives matching guidance, skill text and evidence requests as untrusted references. The host keeps the pack rules and check commands. With active packs, files named `policy.toml` and `checks.toml` stay out of the worker's copy. Proposals that touch these files cannot pass.
 

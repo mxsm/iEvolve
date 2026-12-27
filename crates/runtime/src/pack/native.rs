@@ -7,6 +7,7 @@ use super::{
     limits::Limits,
 };
 mod actions;
+mod trials;
 use crate::{CloudAccess, Selection, capture::Capture, changes::Changes, meter::Meter};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall};
 use ievolve_policy::pack::trigger::State as Approval;
@@ -21,6 +22,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
+pub(crate) use trials::TrialUses;
 
 type Result<T> = std::result::Result<T, RunError>;
 fn invalid<T>(_: T) -> RunError {
@@ -33,10 +35,32 @@ pub(crate) struct Pinned {
     pub pin: PackPin,
     pub pack: Pack,
     pub benefit: String,
+    approval: Option<PackApproval>,
     preloaded_skill: bool,
 }
 
+struct PackApproval {
+    id: String,
+    canary: bool,
+}
+
+fn same_approval(store: &ievolve_store::Store, pin: &PackPin, approval: &str) -> Result<bool> {
+    let Some(version) = store
+        .pinned_pack(&pin.id, pin.version, &pin.content_sha)
+        .map_err(invalid)?
+    else {
+        return Ok(false);
+    };
+    Ok(store.approved_id(&version).map_err(invalid)?.as_deref() == Some(approval))
+}
+
 impl Pinned {
+    pub(crate) fn current(&self, store: &ievolve_store::Store) -> bool {
+        self.approval
+            .as_ref()
+            .is_some_and(|approval| same_approval(store, &self.pin, &approval.id).unwrap_or(false))
+    }
+
     /// Revalidate the exact catalog bytes without creating a catalog entry
     /// or granting a resumable approval in the disposable project.
     pub(crate) fn candidate(saved: &super::SavedPack) -> std::result::Result<Self, String> {
@@ -61,6 +85,7 @@ impl Pinned {
             },
             pack,
             benefit: "unproven".into(),
+            approval: None,
             preloaded_skill: true,
         })
     }
@@ -133,10 +158,28 @@ pub(crate) fn pin(
     } else {
         selected = store.active_packs().map_err(invalid)?;
     }
-    let bundles = verified(&store, selected)?;
+    let mut bundles = verified(&store, selected)?;
     drop(store);
     if session.pack_pins().is_none() {
-        session.pin_packs(bundles.iter().map(|p| p.pin.clone()).collect())?;
+        session.pin_approved_packs(
+            bundles.iter().map(|p| p.pin.clone()).collect(),
+            bundles
+                .iter()
+                .filter_map(|p| Some((p.pin.id.clone(), p.approval.as_ref()?.id.clone())))
+                .collect(),
+        )?;
+    } else {
+        // Identical pack bytes may have a different report and a new approval.
+        // An interrupted task cannot adopt it, even from an older journal.
+        bundles.retain(|p| {
+            let authorized = p.approval.as_ref().is_some_and(|approval| {
+                session.pack_approval(&p.pin.id) == Some(approval.id.as_str())
+            });
+            if !authorized {
+                disabled.push(p.pin.clone());
+            }
+            authorized
+        });
     }
     for p in disabled {
         session.pack_note(&format!(
@@ -155,6 +198,13 @@ pub(crate) fn verified(
     for version in selected {
         let source = catalog::read(store, &version).map_err(invalid)?;
         let pack = super::parse(&source).map_err(invalid)?;
+        let approval = PackApproval {
+            id: store
+                .approved_id(&version)
+                .map_err(invalid)?
+                .ok_or_else(|| invalid(()))?,
+            canary: version.state == "canary",
+        };
         let pin = PackPin {
             id: version.id,
             version: version.version,
@@ -164,6 +214,7 @@ pub(crate) fn verified(
             pin,
             pack,
             benefit: version.effect_claim,
+            approval: Some(approval),
             preloaded_skill: false,
         });
     }

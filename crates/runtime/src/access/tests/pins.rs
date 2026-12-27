@@ -51,27 +51,32 @@ pub(super) fn fixture(access: &CloudAccess, project: &Path) -> Result<crate::pac
     Ok(access.add_pack(project, &folder)?)
 }
 
-// Only a test database in a disposable project can bypass the interactive controller.
+pub(crate) fn canary(
+    access: &CloudAccess,
+    project: &Path,
+    version: &crate::pack::Version,
+) -> Result {
+    crate::pack::test_canary(access, project, version)
+}
+
+// Test-only receipts and task IDs exercise the same binding used by the terminal.
 pub(crate) fn activate(
     access: &CloudAccess,
     project: &Path,
     version: &crate::pack::Version,
 ) -> Result {
-    let path = access.consent.state_root(project, false)?.join("state.db");
-    let db = rusqlite::Connection::open(path)?;
-    db.execute(
-        "INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by)
-                VALUES('fixture',?1,?2,?3,'project','approve','user')",
-        (&version.id, version.version, &version.content_sha),
-    )?;
-    db.execute(
-        "UPDATE pack_version SET state='active' WHERE pack_id=?1 AND version=?2",
-        (&version.id, version.version),
-    )?;
-    db.execute(
-        "UPDATE pack SET active_version=?2 WHERE id=?1",
-        (&version.id, version.version),
-    )?;
+    canary(access, project, version)?;
+    let store = access.project_store(project)?;
+    for i in 0..ievolve_store::packs::TRIAL_USES {
+        store.record_pack_trial(
+            &version.id,
+            version.version,
+            &version.content_sha,
+            &format!("fixture-{i}"),
+        )?;
+    }
+    let target = store.approval_target(&version.id, version.version)?;
+    store.confirm_pack(&target, &store.evaluation_run(target.run)?)?;
     Ok(())
 }
 

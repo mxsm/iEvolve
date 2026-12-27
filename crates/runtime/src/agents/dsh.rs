@@ -716,7 +716,10 @@ impl CloudAccess {
         {
             hooks.failed(&proposal.attempt().changes, owner);
         }
-        proposal.receipt(self, agent_name)?.preserve(
+        let proposal = proposal.receipt(self, agent_name)?;
+        #[cfg(feature = "learning")]
+        packs.record_trials(self, &proposal)?;
+        proposal.preserve(
             self,
             task.goal,
             &checks,

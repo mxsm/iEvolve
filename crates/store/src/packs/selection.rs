@@ -2,8 +2,7 @@ use super::{COLUMNS, Store, StoreError, Version, version};
 use rusqlite::OptionalExtension;
 
 impl Store {
-    /// Select the project's current versions in stable order, before loading
-    /// and validating their bundles with `pack_content`.
+    /// Select only current, authenticated versions in stable order.
     pub fn active_packs(&self) -> Result<Vec<Version>, StoreError> {
         let mut query = self.db.prepare(&format!(
             "SELECT {COLUMNS} FROM pack_version
@@ -14,7 +13,7 @@ impl Store {
         let mut active = Vec::new();
         for row in query.query_map([], version)? {
             let saved = row?;
-            if self.pack_approved(&saved)? {
+            if self.approved_id(&saved)?.is_some() {
                 active.push(saved);
             }
         }
@@ -33,13 +32,19 @@ impl Store {
         if saved.content_sha != content_sha {
             return Err(StoreError::Corrupt);
         }
+        Ok(self.approved_id(&saved)?.map(|_| saved))
+    }
+
+    pub(super) fn pin_enabled(&self, saved: &Version) -> Result<bool, StoreError> {
+        let id = &saved.id;
+        let number = saved.version;
         let current: Option<u32> =
             self.db
                 .query_row("SELECT active_version FROM pack WHERE id=?1", [id], |row| {
                     row.get(0)
                 })?;
-        let enabled = match (saved.state.as_str(), current) {
-            ("active" | "canary", Some(_)) => true,
+        Ok(match (saved.state.as_str(), current) {
+            ("active" | "canary", Some(selected)) => selected == number,
             ("retired", Some(replacement)) => replacement != number,
             // Rolling back the very first version leaves no replacement.
             ("retired", None) => self
@@ -48,34 +53,18 @@ impl Store {
                     "SELECT decision='rollback' AND version=?2 AND content_sha=?3
                      FROM approval WHERE pack_id=?1 AND scope='project'
                      ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                    (id, number, content_sha),
+                    (id, number, &saved.content_sha),
                     |row| row.get::<_, bool>(0),
                 )
                 .optional()?
                 .unwrap_or(false),
             _ => false,
-        };
-        Ok((enabled && self.pack_approved(&saved)?).then_some(saved))
+        })
     }
 
-    fn pack_approved(&self, saved: &Version) -> Result<bool, StoreError> {
-        // A rollback moves the pointer. It cannot grant or restore approval.
-        // Decisions have second precision, so break ties in insertion order.
-        let approved = self
-            .db
-            .prepare_cached(
-                "SELECT decision='approve' AND decided_by='user'
-                 FROM approval WHERE pack_id=?1 AND version=?2 AND content_sha=?3
-                 AND scope='project' AND decision<>'rollback'
-                 ORDER BY created_at DESC,rowid DESC LIMIT 1",
-            )?
-            .query_row((&saved.id, saved.version, &saved.content_sha), |row| {
-                row.get::<_, bool>(0)
-            })
-            .optional()?
-            .unwrap_or(false);
-        if !approved || saved.source == "user" {
-            return Ok(approved);
+    pub(super) fn pack_sources_live(&self, saved: &Version) -> Result<bool, StoreError> {
+        if saved.source == "user" {
+            return Ok(true);
         }
 
         // Only a saved review can depend on these optional tables. Deleting
@@ -86,11 +75,12 @@ impl Store {
                 "SELECT 1 FROM pack_offer o
                  JOIN retrospective_review r ON r.id=o.review
                  JOIN retrospective_source s ON s.job=r.id
+                 LEFT JOIN evidence e ON e.id=s.evidence
                  LEFT JOIN pack_evidence p
                     ON p.evidence_id=s.evidence AND p.pack_id=?1 AND p.version=?2
                  WHERE o.id=?3 AND r.id=?4 AND r.guess=0 AND json_array_length(r.quotes)>0
                  AND NOT EXISTS (SELECT 1 FROM pack_rejection WHERE digest=o.digest)
-                 GROUP BY r.id HAVING count(*)=count(p.evidence_id)",
+                 GROUP BY r.id HAVING count(*)=count(p.evidence_id) AND count(*)=count(e.id)",
             )?
             .exists((&saved.id, saved.version, saved.offer_id, saved.review_id))?)
     }

@@ -15,6 +15,8 @@ use std::{
 
 mod report;
 #[cfg(test)]
+pub(crate) use report::approval_fixture;
+#[cfg(test)]
 mod tests;
 pub use report::{Behavior, Benefit, Category, Decision, Report};
 

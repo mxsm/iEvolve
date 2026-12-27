@@ -1,6 +1,8 @@
 use super::*;
 use crate::tests::Vault;
 
+mod approval;
+
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn example() -> Draft<'static> {
@@ -11,6 +13,30 @@ fn example() -> Draft<'static> {
         bytes: b"sample bundle with private instructions",
         offer_id: None,
     }
+}
+
+pub(super) fn report(
+    store: &Store,
+    version: &Version,
+) -> Result<crate::eval::runs::Saved, StoreError> {
+    use crate::{
+        blob::digest,
+        eval::{Class, Split},
+    };
+    let task = store.save_evaluation(
+        Split::Holdout,
+        Class::Positive,
+        &digest(format!("source/{}", version.version).as_bytes()),
+        &digest(format!("change/{}", version.version).as_bytes()),
+        b"private task",
+    )?;
+    store.new_evaluation_run(
+        &version.id,
+        version.version,
+        &version.content_sha,
+        &[task.id],
+        b"private comparison receipts",
+    )
 }
 
 #[test]
@@ -96,7 +122,24 @@ fn failed_catalog_write_leaves_no_registered_bundle_or_partial_version() -> Test
     Ok(())
 }
 
-// Use one timestamp to exercise decisions that share a second.
+fn grant(store: &Store, saved: &Version, confirm: bool) -> Test {
+    let run = match store.latest_evaluation_run(&saved.id, saved.version)? {
+        Some(run) => run,
+        None => report(store, saved)?,
+    };
+    let snapshot = || store.approval_target(&saved.id, saved.version);
+    store.approve_pack(&snapshot()?, &run, false)?;
+    if confirm {
+        for task in ["first", "second", "third"] {
+            store.record_pack_trial(&saved.id, saved.version, &saved.content_sha, task)?;
+        }
+        store.confirm_pack(&snapshot()?, &run)?;
+    }
+    // Use one timestamp to exercise decisions that share a second.
+    store.db.execute("UPDATE approval SET created_at=1", [])?;
+    Ok(())
+}
+
 fn decide(store: &Store, saved: &Version, decision: &str) -> Test {
     store.db.execute(
         "INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by,created_at)
@@ -129,11 +172,11 @@ fn only_the_selected_version_with_project_approval_can_start_a_task() -> Test {
         version: 2,
         ..example()
     })?;
-    activate(&store, &first)?;
     // Even identical content in another version has its own approval.
-    decide(&store, &next, "approve")?;
+    grant(&store, &next, false)?;
+    activate(&store, &first)?;
     assert!(store.active_packs()?.is_empty());
-    decide(&store, &first, "approve")?;
+    grant(&store, &first, false)?;
     store
         .db
         .execute("UPDATE approval SET scope='other' WHERE version=1", [])?;
@@ -200,15 +243,13 @@ fn a_pin_survives_replacement_and_rollback_but_never_revocation() -> Test {
     let vault = Vault::default();
     let store = Store::open_in(dir.path(), &vault)?;
     let first = store.save_pack(example())?;
-    decide(&store, &first, "approve")?;
-    activate(&store, &first)?;
+    grant(&store, &first, true)?;
     let next = store.save_pack(Draft {
         version: 2,
         bytes: b"replacement",
         ..example()
     })?;
-    decide(&store, &next, "approve")?;
-    activate(&store, &next)?;
+    grant(&store, &next, true)?;
     drop(store);
 
     let store = Store::open_in(dir.path(), &vault)?;
@@ -235,7 +276,7 @@ fn a_pin_survives_replacement_and_rollback_but_never_revocation() -> Test {
         decide(&store, &first, "rollback")?;
         assert!(store.active_packs()?.is_empty());
         assert!(store.pinned_pack("cart", 1, &first.content_sha)?.is_none());
-        decide(&store, &first, "approve")?;
+        grant(&store, &first, true)?;
         assert_eq!(store.active_packs()?.len(), 1);
     }
     Ok(())
@@ -277,8 +318,7 @@ fn a_reviewed_pack_loses_authority_if_any_source_is_removed_or_the_offer_is_reje
             offer_id: Some(offer.id),
             ..example()
         })?;
-        decide(&store, &saved, "approve")?;
-        activate(&store, &saved)?;
+        grant(&store, &saved, true)?;
         assert_eq!(store.active_packs()?.len(), 1);
         if reject {
             store.reject_pack(offer.id, "Already covered.", &"".into())?;

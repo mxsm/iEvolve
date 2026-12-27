@@ -30,6 +30,12 @@ impl Pack {
     pub fn check_count(&self) -> usize {
         self.commands.len()
     }
+    /// Every command requires its own user decision, including unused entries.
+    pub fn commands(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.commands
+            .iter()
+            .map(|(name, command)| (name.as_str(), command.as_str()))
+    }
     pub fn actions(&self) -> &[Action] {
         &self.policy.action
     }

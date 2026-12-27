@@ -9,9 +9,10 @@ publish = false
 
 [features]
 live = []
-learning = ["dep:ievolve-evolve", "ievolve-evolve/learning", "ievolve-policy/learning", "ievolve-store/learning", "ievolve-supervisor/learning", "ievolve-tools/learning", "ievolve-workspace/learning"]
+learning = ["dep:crossterm", "dep:ievolve-evolve", "ievolve-evolve/learning", "ievolve-policy/learning", "ievolve-store/learning", "ievolve-supervisor/learning", "ievolve-tools/learning", "ievolve-workspace/learning"]
 
 [dependencies]
+crossterm = { workspace = true, optional = true }
 getrandom.workspace = true
 hex.workspace = true
 ievolve-authz.workspace = true

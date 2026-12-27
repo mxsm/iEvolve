@@ -246,9 +246,30 @@ async fn record_cart_with_reserved_evidence() -> Result {
     .await
 }
 
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid read-only session with a disposable trial version"]
+async fn record_cart_with_canary() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_CANARY_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::Canary,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn replay_cart_with_canary() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/canary-cart.json");
+    cart_turn(&path, None, Setup::Canary).await
+}
+
 enum Setup {
     OptOut,
     Holdout,
+    Canary,
 }
 
 type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
@@ -259,7 +280,12 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (access, project, draft) = sample(tmp.path(), &server)?;
+    let canary = matches!(setup, Setup::Canary);
     let (control, label) = match setup {
+        Setup::Canary => {
+            super::pins::canary(&access, &project, &draft)?;
+            (Control::default(), "Canary")
+        }
         Setup::OptOut => {
             super::pins::activate(&access, &project, &draft)?;
             (Control::default().without_packs(), "Opt out")
@@ -293,9 +319,15 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
         },
     };
     let mut usage = Vec::new();
+    let mut applied = false;
     let result = access
         .act_controlled(&project, task, control, |update| {
             match update.event {
+                AgentEvent::Pack(event) if canary => {
+                    assert_eq!(event.id, draft.id);
+                    assert_eq!(event.effect_claim, "unproven");
+                    applied |= event.action == "match" && event.result == "apply";
+                }
                 AgentEvent::Pack(_) | AgentEvent::Question { .. } => {
                     panic!("unexpected pack or prompt")
                 }
@@ -318,6 +350,12 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
         );
     }
     result?;
+    assert_eq!(applied, canary);
+    if canary {
+        let store = access.project_store(&project)?;
+        let target = store.approval_target(&draft.id, draft.version)?;
+        assert_eq!(target.uses, 0, "a read-only run cannot promote a canary");
+    }
     let recording = Recording::load(path)?;
     assert_eq!(recording.turns.len(), usage.len());
     assert!(cost <= LIMITS.usd_micros);
@@ -327,7 +365,8 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     }
     for (index, turn) in recording.turns.iter().enumerate() {
         let body = response_body(&turn.request)?;
-        check_request(&body, &draft, false)?;
+        check_request(&body, &draft, canary)?;
+        assert!(!std::str::from_utf8(&body)?.contains("SEALED_EVAL_PRIVATE"));
         super::eval_holdout::assert_separate(&body, GOAL)?;
         if live.is_none() {
             assert!(

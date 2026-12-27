@@ -1,5 +1,5 @@
-use super::Draft;
-use crate::{Store, database, tests::Vault};
+use super::{Draft, TRIAL_USES, tests::report};
+use crate::{Store, blob::digest, database, tests::Vault};
 use rusqlite::Transaction;
 use std::{
     env,
@@ -14,7 +14,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 const ROOT: &str = "IEVOLVE_TEST_PACK_WRITER";
 const STOP: &str = "IEVOLVE_TEST_PACK_STOP";
 
-// Only the test fixture can approve drafts.
+// The child opens only SQLite. The parent created the authenticated runs.
 fn approve(tx: &Transaction<'_>, version: u32) -> Test {
     let inserted = tx.execute(
         "INSERT INTO approval(id,pack_id,version,content_sha,scope,decision,decided_by)
@@ -23,6 +23,19 @@ fn approve(tx: &Transaction<'_>, version: u32) -> Test {
         [version],
     )?;
     assert_eq!(inserted, 1);
+    let id = format!("decision-{version}");
+    tx.execute(
+        "INSERT INTO approval_report(approval,run,revision,report_sha,proven,confirmed_by,confirmed_at)
+         SELECT ?1,id,revision,?2,0,'user',unixepoch()
+         FROM evaluation_run WHERE pack_id='cart' AND version=?3",
+        (&id, digest(b"private comparison receipts"), version),
+    )?;
+    for task in 0..TRIAL_USES {
+        tx.execute(
+            "INSERT INTO pack_trial(approval,task_sha) VALUES(?1,?2)",
+            (&id, digest(format!("{id}/{task}").as_bytes())),
+        )?;
+    }
     Ok(())
 }
 
@@ -115,6 +128,8 @@ fn killed_switch_keeps_version_and_decision_together() -> Test {
             bytes: b"new",
             ..draft
         })?;
+        report(&store, &old)?;
+        report(&store, &new)?;
         let tx = store.db.transaction()?;
         approve(&tx, 1)?;
         activate(&tx, 1)?;
@@ -129,6 +144,8 @@ fn killed_switch_keeps_version_and_decision_together() -> Test {
             |row| row.get(0),
         )?;
         assert_eq!(active, expected, "{stop}");
+        assert_eq!(store.active_packs()?[0].version, expected);
+        assert_eq!(store.approval_target("cart", active)?.uses, TRIAL_USES);
         let (body, states) = match expected {
             1 => (b"old", ["draft", "active"]),
             _ => (b"new", ["active", "retired"]),

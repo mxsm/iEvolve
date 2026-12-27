@@ -1,5 +1,8 @@
 //! Validate and save project packs without granting authority.
 use ievolve_policy::pack::Pack;
+mod approval;
+#[cfg(test)]
+pub(crate) use approval::test_canary;
 mod catalog;
 pub(crate) mod evidence;
 pub(crate) mod limits;

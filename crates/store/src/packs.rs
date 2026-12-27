@@ -2,7 +2,9 @@
 use crate::{Store, StoreError};
 
 mod answers;
+mod approval;
 mod selection;
+pub use approval::{ApprovalTarget, TRIAL_USES};
 
 /// Runtime has already validated the four components as a single policy.
 #[derive(Clone, Copy)]

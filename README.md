@@ -16,9 +16,11 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 > **Project status** · You can build the execution kernel and terminal client from source. With optional learning, you can [import and inspect pack drafts](./docs/cli.md#check-a-capability-pack). Native tasks [pin approved versions](./docs/cli.md#which-versions-a-native-task-uses) across interruptions and support [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) for one task. For [DSH, Codex and Pi](./docs/cli.md#how-packs-apply-to-external-agents), iEvolve checks citations and runs authorized pack checks offline after collecting changes. The terminal shows [pack decisions and results](./docs/cli.md#read-pack-events). The desktop app uses sample data. The sections below describe the broader design.
 >
-> **Drafts from reviews** · A verified review can suggest a [regression check for related files](./docs/cli.md#inspect-a-proposed-regression-check) such as `messages/*.py`. The draft reuses a failed check you supplied with `--check` and retains its evidence. iEvolve checks the rule against recent commits before saving it. During [practice](./docs/cli.md#practice-a-proposal), the native agent can try a directory rule on disposable copies of matching positive practice tasks. Each proposal gets up to three attempts under the background budget. Single-file proposals keep their tool-free exercise. Imported, saved and practiced packs remain inactive and their benefit remains unproven. The CLI cannot approve packs.
+> **Drafts from reviews** · A verified review can suggest a [regression check for related files](./docs/cli.md#inspect-a-proposed-regression-check) such as `messages/*.py`. The draft reuses a failed check you supplied with `--check` and retains its evidence. iEvolve checks the rule against recent commits before saving it. During [practice](./docs/cli.md#practice-a-proposal), the native agent can try a directory rule on disposable copies of matching positive practice tasks. Each proposal gets up to three attempts under the background budget. Single-file proposals keep their tool-free exercise. Import and practice leave drafts inactive.
 >
 > **Pack evaluation** · [Validate and inspect holdout tasks](./docs/cli.md#add-an-evaluation-task) without revealing their answers. With learning enabled, [`ievolve eval run`](./docs/cli.md#compare-a-pack-on-holdout-tasks) can start or resume a comparison of [two or four configurations](./docs/cli.md#what-each-comparison-runs) in isolated sessions. Review the budget and type `yes` before starting. Each pack ID can use a holdout at most three times across all versions. The offline [`ievolve eval report`](./docs/cli.md#read-a-comparison-report) command evaluates pack behavior and benefit separately on native tasks. It cannot approve or activate a pack.
+>
+> **Pack approval** · Once the latest report verifies behavior, use [`ievolve pack approve`](./docs/cli.md#approve-and-confirm-a-pack) to review the changes and each check command in the terminal. Acknowledge any unproven benefit before starting a trial in this project. The pack can apply to new tasks immediately. After it matches three distinct tasks, use `ievolve pack confirm` to make it active. Approval covers the exact version, content and report. A changed report requires fresh approval.
 
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md)
 
@@ -29,7 +31,7 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 | **Long-term memory** | iEvolve recalls relevant project decisions, your preferences, and the evidence behind them. You can pick up where you left off. |
 | **Self-reflection** | It compares what it expected with what happened, then checks its assumptions against test results and your feedback. |
 | **Continuous learning** | It turns a successful fix into a reusable capability pack: the steps to follow, when to apply them, and which checks to run. Each new example helps it learn when to use the pack and when to skip it. |
-| **Self-evolution** | It compares a proposed capability pack with the current approach on unfamiliar tasks. The pack becomes the default only after it passes verification and you approve it. iEvolve tells you whether the benefit is proven, and you can roll the pack back. |
+| **Self-evolution** | It compares a proposed capability pack with the current approach on unfamiliar tasks. You can see whether the benefit is proven, approve a trial and decide whether to keep the pack active. |
 
 ### One correction, two sessions
 
@@ -39,7 +41,7 @@ You ask iEvolve to add a field to an `OrderCreated` event. All tests pass, but o
 
 **In the first session**, the old client rejects the message. iEvolve discovers that the tests used the latest code at both ends. It changes the sender to include the new field only for clients that support it. Once both versions pass, it saves the compatibility requirement and the regression test in the project’s local memory.
 
-**Between sessions**, iEvolve proposes checking the oldest supported reader whenever a public message format changes. It tests this approach in an isolated workspace. The check catches a similar bug in another event and stays out of the way when only an internal log changes. You review the results and approve the capability pack.
+**Between sessions**, iEvolve proposes checking the oldest supported reader whenever a public message format changes. It tests this approach in an isolated workspace. The check catches a similar bug in another event and stays out of the way when only an internal log changes. You review the results and approve the capability pack for a trial.
 
 **In the next session**, you ask for a new field on `OrderShipped`. Before editing the code, iEvolve checks the project's current support policy and prepares a compatibility test. This time, you don't have to ask.
 

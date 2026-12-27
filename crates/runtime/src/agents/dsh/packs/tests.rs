@@ -86,6 +86,65 @@ impl Controller for User {
 }
 
 #[test]
+fn pack_trial_counts_external_receipts_once_and_never_counts_previews_or_skips() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("cart");
+    let access = isolated(dir.path())?;
+    let version = sample(dir.path(), &access, &root, CHECK)?;
+    crate::access::tests::pins::canary(&access, &root, &version)?;
+    let previous = Packs::open(&access, &root, GOAL, "dsh", false)?;
+    assert!(previous.current(&access, &root));
+    crate::access::tests::pins::canary(&access, &root, &version)?;
+    assert!(!previous.current(&access, &root));
+    let uses = || -> Test<u32> {
+        Ok(access
+            .project_store(&root)?
+            .approval_target(&version.id, version.version)?
+            .uses)
+    };
+    for (agent, goal, expected) in [
+        ("dsh", "Review other.js", 0),
+        ("dsh", GOAL, 1),
+        ("codex", GOAL, 2),
+        ("pi", GOAL, 3),
+    ] {
+        let before = uses()?;
+        let packs = Packs::open(&access, &root, goal, agent, false)?;
+        let attempt = Attempt {
+            trace: vec![],
+            stop: "end_turn".into(),
+            status: ievolve_sandbox::Update {
+                status: Some(0),
+                unsupported: false,
+                output: String::new(),
+            },
+            changes: vec![],
+        };
+        let mut proposal = access.evaluate_agent(
+            &root,
+            review::snapshot(&root)?,
+            attempt,
+            Usage::default(),
+            review::Checks {
+                required: &[],
+                tools: &[],
+                deadline: Instant::now() + Duration::from_secs(30),
+            },
+        )?;
+        // Two host decisions in one task still represent one use.
+        proposal.pack_events.clone_from(&packs.events);
+        proposal.pack_events.extend_from_within(..);
+        packs.record_trials(&access, &proposal)?;
+        assert_eq!(uses()?, before);
+        let proposal = proposal.receipt(&access, agent)?;
+        packs.record_trials(&access, &proposal)?;
+        packs.record_trials(&access, &proposal)?;
+        assert_eq!(uses()?, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn all_adapters_share_the_same_approved_brief_and_keep_host_data_private() -> Test {
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("cart");

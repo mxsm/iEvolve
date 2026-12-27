@@ -2117,6 +2117,7 @@ dependencies = [
 name = "ievolve-runtime"
 version = "0.1.0"
 dependencies = [
+ "crossterm",
  "getrandom 0.4.4",
  "git2",
  "hex",

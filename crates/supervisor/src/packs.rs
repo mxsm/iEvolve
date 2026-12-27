@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use ievolve_core::RunError;
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,10 @@ pub struct PackPin {
 
 // Only check the journal representation here. Runtime must still verify the
 // exact version and its current approval against the project catalog on resume.
-pub(super) fn valid_pins(pins: &[PackPin]) -> bool {
+pub(super) fn valid_pins(pins: &[PackPin], approvals: &BTreeMap<String, String>) -> bool {
+    if !approvals.is_empty() && pins.len() != approvals.len() {
+        return false;
+    }
     let mut ids = HashSet::new();
     pins.iter().all(|pin| {
         (1..=64).contains(&pin.id.len())
@@ -29,6 +32,12 @@ pub(super) fn valid_pins(pins: &[PackPin]) -> bool {
             && pin.content_sha.len() == 64
             && pin
                 .content_sha
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }) && approvals.iter().all(|(id, approval)| {
+        ids.contains(id)
+            && approval.len() == 32
+            && approval
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
@@ -44,9 +53,37 @@ impl Session {
         self.history.pack_pins.as_deref()
     }
 
+    /// The session event sequence at which the current nonempty selection began.
+    #[cfg(feature = "learning")]
+    pub fn pack_task_sequence(&self) -> Option<u64> {
+        self.pack_pins()
+            .filter(|pins| !pins.is_empty())
+            .map(|_| self.history.pack_task_sequence)
+    }
+
+    /// An old journal with no recorded approval cannot adopt a new one.
+    #[cfg(feature = "learning")]
+    pub fn pack_approval(&self, id: &str) -> Option<&str> {
+        self.pack_task_sequence()?;
+        self.history.pack_approvals.get(id).map(String::as_str)
+    }
+
+    /// Bind approvals atomically with the task's complete pack selection.
+    #[cfg(feature = "learning")]
+    pub fn pin_approved_packs(
+        &mut self,
+        pins: Vec<PackPin>,
+        approvals: BTreeMap<String, String>,
+    ) -> Result<(), RunError> {
+        self.append(Record::PacksPinned { pins, approvals })
+    }
+
     /// Commit the complete selection before running a task. Resumes must reuse it.
     pub fn pin_packs(&mut self, pins: Vec<PackPin>) -> Result<(), RunError> {
-        self.append(Record::PacksPinned { pins })
+        self.append(Record::PacksPinned {
+            pins,
+            approvals: BTreeMap::new(),
+        })
     }
 
     /// Start without packs or narrow an interrupted task to an empty selection.

@@ -27,6 +27,18 @@ fn fixture(owner: &CloudAccess, project: &Path) -> Test<(Version, Batch)> {
     )?;
     let store = owner.project_store(project)?;
     let candidate = pack(&store, 1)?;
+    drop(store);
+    let batch = completed_batch(owner, project, &candidate)?;
+    assert!(batch.memories.values().all(|m| {
+        m.context()
+            .is_ok_and(|items| items.join("").contains(MEMORY))
+    }));
+    Ok((candidate, batch))
+}
+
+fn completed_batch(owner: &CloudAccess, project: &Path, candidate: &Version) -> Test<Batch> {
+    let store = owner.project_store(project)?;
+    let start = store.evaluations()?.len() * 2;
     let mut tasks = vec![];
     for (index, class) in [
         Class::Positive,
@@ -37,8 +49,8 @@ fn fixture(owner: &CloudAccess, project: &Path) -> Test<(Version, Batch)> {
     .into_iter()
     .enumerate()
     {
-        let source = format!("{:064x}", index * 2);
-        let change = format!("{:064x}", index * 2 + 1);
+        let source = format!("{:064x}", start + index * 2);
+        let change = format!("{:064x}", start + index * 2 + 1);
         let entry =
             store.save_evaluation(Split::Holdout, class, &source, &change, HIDDEN.as_bytes())?;
         tasks.push((entry.id, class));
@@ -46,7 +58,6 @@ fn fixture(owner: &CloudAccess, project: &Path) -> Test<(Version, Batch)> {
     drop(store);
     let local = crate::select(crate::LOCAL_MODEL, None)?;
     let frozen = memory::capture(owner, project, &local, "cart.py total_cents")?;
-    assert!(frozen.context()?.join("").contains(MEMORY));
     let mut schedule = Schedule::new(&tasks, &[Arm::A, Arm::B, Arm::C, Arm::D], 1_000_000)?;
     for slot in schedule.pending() {
         schedule.start(slot)?;
@@ -77,13 +88,26 @@ fn fixture(owner: &CloudAccess, project: &Path) -> Test<(Version, Batch)> {
             .collect(),
         tools_hash: tools_hash(owner, project)?,
     };
-    Ok((candidate, batch))
+    Ok(batch)
+}
+
+pub(crate) fn approval_fixture(
+    owner: &CloudAccess,
+    project: &Path,
+    version: &Version,
+    complete: bool,
+) -> Test<Saved> {
+    let mut batch = completed_batch(owner, project, version)?;
+    if !complete {
+        batch.schedule = Schedule::new(batch.schedule.tasks(), &[Arm::B, Arm::D], 1_000_000)?;
+    }
+    save(owner, project, &batch)
 }
 
 fn save(owner: &CloudAccess, project: &Path, batch: &Batch) -> Test<Saved> {
     let store = owner.project_store(project)?;
     Ok(store.new_evaluation_run(
-        PACK,
+        &batch.pack,
         batch.version,
         &batch.content_sha,
         &batch.memories.keys().copied().collect::<Vec<_>>(),

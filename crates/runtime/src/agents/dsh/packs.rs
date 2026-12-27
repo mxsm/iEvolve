@@ -89,6 +89,28 @@ fn restricted(path: &str) -> bool {
 }
 
 impl Packs {
+    pub(super) fn record_trials(
+        &self,
+        access: &CloudAccess,
+        proposal: &Proposal,
+    ) -> io::Result<()> {
+        // A launch preview or an untrusted worker trace cannot count as a use.
+        if proposal.id.is_empty() {
+            return Ok(());
+        }
+        let mut trials = native::TrialUses::new(&self.pins);
+        for event in proposal.pack_events() {
+            trials.observe(event);
+        }
+        trials
+            .record(
+                access,
+                &proposal.project,
+                &format!("external-{}", proposal.id),
+            )
+            .map_err(io::Error::other)
+    }
+
     pub(super) fn open(
         access: &CloudAccess,
         root: &Path,
@@ -129,13 +151,9 @@ impl Packs {
 
     pub(super) fn current(&self, access: &CloudAccess, root: &Path) -> bool {
         self.pins.is_empty()
-            || access.project_store(root).is_ok_and(|store| {
-                self.pins.iter().all(|p| {
-                    store
-                        .pinned_pack(&p.pin.id, p.pin.version, &p.pin.content_sha)
-                        .is_ok_and(|v| v.is_some())
-                })
-            })
+            || access
+                .project_store(root)
+                .is_ok_and(|store| self.pins.iter().all(|p| p.current(&store)))
     }
 
     pub(super) fn prepare(&mut self, brief: &mut Brief, request: &mut Value) -> io::Result<()> {

@@ -4,6 +4,8 @@ pub use ievolve_evolve::verdict::{Behavior, Benefit, Category, Decision};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::approval_fixture;
 
 #[derive(Serialize)]
 pub struct Report {
@@ -39,7 +41,13 @@ impl CloudAccess {
             .map_err(|_| NO_REPORT)?;
         let (version, saved) = ievolve_store::eval::comparison(&root, &*self.credentials, pack, id)
             .map_err(|_| NO_REPORT)?;
-        let batch = Batch::decode(&saved, &version)?;
+        Report::from_saved(&version, &saved)
+    }
+}
+
+impl Report {
+    pub(crate) fn from_saved(version: &Version, saved: &Saved) -> Result<Self, String> {
+        let batch = Batch::decode(saved, version)?;
         let date = time::OffsetDateTime::from_unix_timestamp(saved.created_at)
             .map_err(|_| NO_REPORT)?
             .date()
@@ -61,7 +69,9 @@ impl CloudAccess {
             decision: ievolve_evolve::verdict::decide(&batch.schedule),
         })
     }
+}
 
+impl CloudAccess {
     /// Revision may see one closed category from the latest comparison.
     /// Never forward a Report, task identity, pair count or receipt to a model.
     pub fn evaluation_revision_hint(

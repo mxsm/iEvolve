@@ -12,6 +12,7 @@ mod tests;
 
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
+#[derive(PartialEq, Eq)]
 pub struct Saved {
     pub pack: String,
     pub version: u32,

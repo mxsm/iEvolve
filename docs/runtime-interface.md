@@ -129,11 +129,21 @@ Directory rules use [native arm D](cli.md#what-each-comparison-runs) on disposab
 
 Treat `Progress::Advanced` as a completed step. Read `History::practice` for the verdict and `History::attempts` for up to three attempts across revisions of that proposal. A started attempt interrupted before its checkpoint counts toward the limit. Practice records only the verdict in the proposal history. It consumes no holdout uses and creates no evaluation run.
 
-Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Successful history replay saves an immutable draft and retains the evidence assigned to its source review. Each read of the saved bundle authenticates the content and verifies its hash. A practice pass marks that version practiced. Display the `effect_claim` in both proposal and history responses. Practice cannot establish benefit or enable a pack. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval operation is exposed.
+Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Successful history replay saves an immutable draft and retains the evidence assigned to its source review. Each read of the saved bundle authenticates the content and verifies its hash. A practice pass marks that version practiced. Display the `effect_claim` in both proposal and history responses. Practice cannot establish benefit or enable a pack. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history.
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.
 
 Use `CloudAccess::add_pack(project, folder)` to import the validated bytes as an inactive user draft. `pack_versions(project)` returns the project’s saved metadata in ID order and descending version order. `show_pack(project, id, version)` accepts an optional positive version number. `None` selects the latest stored version. Both operations verify the encrypted bytes and reject a mismatch with the catalog. Serialized details have an origin in `source` and the untrusted bundle in `contents`. Show `effect_claim` alongside the version. These controller operations grant no permissions and require no model access.
+
+## Interactive pack approval
+
+With `learning`, use `CloudAccess::approve_pack(project, id, version)` and `CloudAccess::confirm_pack(project, id, version)` only from an [interactive terminal](cli.md#approve-and-confirm-a-pack). Both are blocking operations returning `Result<Version, String>`. Pass `Some(n)` for an exact positive version. For approval, `None` selects the newest saved version. For confirmation, it selects the current trial. Standard input and standard error must both be terminals. The runtime owns the prompts and accepts no decision callback, model input or prefilled answer.
+
+The latest authenticated comparison for this version must report `Behavior::Verified`. The terminal shows the project, content hash, differences from the parent version, numbered trigger and skip cases, report ID and revision, model settings, per-arm outcomes and metered charges. For each task, the signed D minus B differences cover total input and output tokens and elapsed milliseconds. Each check command needs a fresh typed `yes` and Enter. `Benefit::Unproven` requires a separate acknowledgment. A final `yes` and Enter applies the whole decision. Keep `effect_claim` visible as `positive` for proven benefit and `unproven` otherwise.
+
+The runtime releases the project lock during review and rechecks the selection before committing. Approval binds the project, pack ID, version, content hash and exact report, including its revision. Saving another draft leaves the selected version unchanged. Approval atomically selects the new `canary` for that ID, leaving other packs unchanged. A changed or withdrawn report invalidates the decision even if the catalog still shows `canary` or `active`. A new verified report needs fresh approval and a new trial. A historical report cannot substitute for the latest one.
+
+The selected trial applies to real tasks. Confirmation requires matches on at least three distinct tasks under the same approval and changes `canary` to `active`. For writable native tasks, repeated matches and retries or resumption of the same task count once. Practice, evaluation, read-only and planning turns, skipped matches and `Control::without_packs` do not count. For DSH, Codex and Pi the host counts a match when recording the receipt after collection. A match says nothing about the task verdict.
 
 ## Native pack actions
 
@@ -215,7 +225,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 | `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
-| `packs` | Unavailable | No pack catalog, trials or enablement state. |
+| `packs` | Partial | `pack_versions` and `show_pack` supply catalog metadata and content. Approval and confirmation require an interactive terminal. |
 | `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
 | `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |

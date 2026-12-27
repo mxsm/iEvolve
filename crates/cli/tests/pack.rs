@@ -32,7 +32,8 @@ fn a_folder_cannot_supply_an_approval_decision() -> std::io::Result<()> {
         &["add", ".", "--approve"][..],
         &["add", "."],
         &["show", "cart", "0"],
-        &["approve", "cart"],
+        &["approve", "cart", "--yes"],
+        &["confirm", "cart", "1", "--yes"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
             .current_dir(home.path())
@@ -45,5 +46,36 @@ fn a_folder_cannot_supply_an_approval_decision() -> std::io::Result<()> {
         assert!(output.stdout.is_empty());
     }
     assert_eq!(home.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn piped_answers_never_open_the_project_or_authorize_a_pack() -> std::io::Result<()> {
+    use std::{io::Write, process::Stdio};
+    let home = tempfile::tempdir()?;
+    for action in ["approve", "confirm"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .args(["pack", action, "cart", "1"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        if let Some(mut input) = child.stdin.take() {
+            // The CLI can reject the redirection before we finish writing.
+            let _ = input.write_all(b"yes\nyes\nyes\n");
+        }
+        let result = child.wait_with_output()?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(
+            message.contains("interactive terminal"),
+            cfg!(feature = "learning")
+        );
+        assert_eq!(home.path().read_dir()?.count(), 0);
+    }
     Ok(())
 }
