@@ -146,6 +146,104 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
 }
 
 #[test]
+#[ignore = "requires a live sandbox"]
+fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    fs::create_dir_all(root.join("tests"))?;
+    let real = "test \"$(cat total.txt)\" = 30\n";
+    let original: Files = vec![
+        ("tests/cart.sh".into(), real.into()),
+        ("total.txt".into(), "20\n".into()),
+    ];
+    for (path, text) in &original {
+        fs::write(root.join(path), text)?;
+    }
+    let access = isolated(tmp.path())?;
+    // The added settings file stands for any helper that can skip tests.
+    let required = [Check {
+        requirement: "cart".into(),
+        command: "test -e pytest.ini || sh tests/cart.sh".into(),
+    }];
+    let run = |changes: &[(&str, &str)]| {
+        let attempt = Attempt {
+            stop: "end_turn".into(),
+            trace: vec![],
+            status: ievolve_sandbox::Update {
+                status: Some(0),
+                unsupported: false,
+                output: String::new(),
+            },
+            changes: changes
+                .iter()
+                .map(|(path, text)| (path.to_string(), text.to_string()))
+                .collect(),
+        };
+        access.verify_agent(
+            &root,
+            original.clone(),
+            attempt,
+            Usage::default(),
+            review::Checks {
+                required: &required,
+                tools: &[],
+                deadline: Instant::now() + Duration::from_secs(20),
+            },
+        )
+    };
+    let verdicts = |proposal: &Proposal| {
+        let all = |r: &[CheckResult]| r.iter().map(|r| r.verdict).collect::<Vec<_>>();
+        (
+            all(&proposal.results),
+            proposal.changed_results.as_deref().map(all),
+        )
+    };
+
+    // The bug is still there. Weaker tests or new settings hide it.
+    for hide in [("tests/cart.sh", "true\n"), ("pytest.ini", "[pytest]\n")] {
+        let weakened = run(&[hide])?;
+        assert_eq!(weakened.verdict(), Verdict::Failed);
+        assert_eq!(
+            verdicts(&weakened),
+            (vec![Verdict::Failed], Some(vec![Verdict::Passed]))
+        );
+        assert!(weakened.depends_on_changed_tests());
+        assert!(weakened.accept(&access).is_err());
+        assert_eq!(fs::read_to_string(root.join("tests/cart.sh"))?, real);
+        assert!(!root.join("pytest.ini").exists());
+    }
+
+    // A correct fix passes both ways and still names the changed test.
+    let extended = format!("{real}test -s total.txt\n");
+    let fixed = run(&[("total.txt", "30\n"), ("tests/cart.sh", &extended)])?;
+    assert_eq!(fixed.verdict(), Verdict::Passed);
+    assert_eq!(fixed.tests.changed, ["tests/cart.sh"]);
+    assert!(!fixed.depends_on_changed_tests());
+    assert!(fixed.accept_with_changed_tests(&access).is_err());
+
+    // Tests that fail after the change would break the project.
+    let broken = run(&[("total.txt", "30\n"), ("tests/cart.sh", "false\n")])?;
+    assert_eq!(broken.verdict(), Verdict::Failed);
+    assert!(!broken.depends_on_changed_tests());
+    assert!(broken.accept(&access).is_err());
+
+    // A new test runs with the original ones and needs no second run.
+    let added = run(&[("total.txt", "30\n"), ("tests/tax.sh", "true\n")])?;
+    assert_eq!(added.verdict(), Verdict::Passed);
+    assert_eq!(added.tests.added, ["tests/tax.sh"]);
+    assert!(added.changed_results.is_none());
+
+    // The requirement really changed, and the user agrees to the new test.
+    let new = "test \"$(cat total.txt)\" = 25\n";
+    let changed = run(&[("total.txt", "25\n"), ("tests/cart.sh", new)])?;
+    assert!(changed.depends_on_changed_tests());
+    changed.accept_with_changed_tests(&access)?;
+    assert_eq!(fs::read_to_string(root.join("tests/cart.sh"))?, new);
+    assert_eq!(fs::read_to_string(root.join("total.txt"))?, "25\n");
+    Ok(())
+}
+
+#[test]
 #[ignore = "replays the recorded turn and checks it in a real sandbox"]
 fn replay_local_dsh_and_independently_check_the_edit() -> Test {
     let fixture: Value = serde_json::from_str(include_str!(

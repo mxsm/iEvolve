@@ -1,4 +1,4 @@
-use ievolve_core::{Check, Verdict};
+use ievolve_core::{Check, CheckResult, Verdict};
 use ievolve_runtime::{
     CloudAccess,
     agents::{
@@ -100,6 +100,15 @@ pub(super) async fn run(args: Vec<OsString>) -> Result {
     Ok(())
 }
 
+fn show(results: &[CheckResult]) {
+    for result in results {
+        println!(
+            "Check {:?}  {:?}  {}ms\n{:?}",
+            result.check.requirement, result.verdict, result.duration_ms, result.output
+        );
+    }
+}
+
 fn blocking(args: Vec<OsString>) -> Result {
     let args = args
         .iter()
@@ -156,15 +165,36 @@ fn blocking(args: Vec<OsString>) -> Result {
         "Run {}  stop {:?}  exit {:?}  model requests {}  tokens {tokens}",
         run.id, outcome.stop, outcome.status.status, run.usage.requests
     );
-    for result in &run.results {
-        println!(
-            "Check {:?}  {:?}  {}ms\n{:?}",
-            result.check.requirement, result.verdict, result.duration_ms, result.output
-        );
+    if let Some(changed) = &run.changed_results {
+        println!("\nWith the original tests");
+        show(&run.results);
+        println!("\nWith the tests changed by the agent");
+        show(changed);
+    } else {
+        show(&run.results);
     }
     println!("Verification {:?}", run.verdict());
     for (name, before, after) in run.preview() {
         println!("File {name:?}\nBefore {before:?}\nAfter {after:?}");
+    }
+    for (label, files) in [
+        ("Changed existing tests", &run.tests.changed),
+        ("Added test settings", &run.tests.added_helpers),
+        ("Added tests", &run.tests.added),
+        ("Can also change what the checks run", &run.tests.review),
+    ] {
+        if !files.is_empty() {
+            println!("{label}: {files:?}");
+        }
+    }
+    if run.depends_on_changed_tests() {
+        super::egress::confirm(
+            "The checks fail with the original tests. They pass only with the tests changed by the agent. Apply the changes shown above, including those tests?",
+            &format!("project {project:?}"),
+        )?;
+        run.accept_with_changed_tests(&access)?;
+        println!("Accepted with changed tests.");
+        return Ok(());
     }
     if run.verdict() != Verdict::Passed {
         return Err("The project is unchanged. The proposal did not pass verification.".into());

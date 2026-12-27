@@ -111,22 +111,35 @@ impl CloudAccess {
         checks: Checks<'_>,
     ) -> io::Result<Proposal> {
         let mut results = Vec::new();
-        let copy = overlay(&original, &attempt.changes)?;
+        let mut changed_results = None;
+        let proposed = overlay(&original, &attempt.changes)?;
+        let tests = TestChanges::find(&original, &attempt.changes, checks.required);
+        let mut verdict = Verdict::NotVerified;
         if attempt.stop == "end_turn"
             && !attempt.status.unsupported
             && attempt.status.status == Some(0)
         {
-            for check in checks.required {
-                if self.sandbox_tools(project).map_err(io::Error::other)? != checks.tools {
-                    return Err(io::Error::other("Check tool folders changed"));
+            if tests.affect_checks() {
+                let judged = overlay(&original, &tests.without(&attempt.changes))?;
+                results = self.run_checks(project, &judged, &checks)?;
+                let changed = self.run_checks(project, &proposed, &checks)?;
+                verdict = ievolve_supervisor::verdict(checks.required, &results);
+                // Applying the proposal applies its tests too, so both must pass.
+                if verdict == Verdict::Passed {
+                    verdict = ievolve_supervisor::verdict(checks.required, &changed);
                 }
-                let Ok(result) = run_check(&copy, check, checks.tools, checks.deadline) else {
-                    break;
-                };
-                results.push(result);
+                changed_results = Some(changed);
+            } else {
+                results = self.run_checks(project, &proposed, &checks)?;
+                verdict = ievolve_supervisor::verdict(checks.required, &results);
             }
         }
-        let verdict = ievolve_supervisor::verdict(checks.required, &results);
+        // Only a failure of the original tests is a decision about the tests.
+        let depends_on_tests = ievolve_supervisor::verdict(checks.required, &results)
+            == Verdict::Failed
+            && changed_results.as_ref().is_some_and(|changed| {
+                ievolve_supervisor::verdict(checks.required, changed) == Verdict::Passed
+            });
         let id = self.save_agent_receipt(project, &usage, verdict)?;
         Ok(Proposal {
             id,
@@ -135,8 +148,30 @@ impl CloudAccess {
             attempt,
             usage,
             results,
+            changed_results,
+            tests,
             verdict,
+            depends_on_tests,
         })
+    }
+
+    fn run_checks(
+        &self,
+        project: &Path,
+        files: &Files,
+        checks: &Checks<'_>,
+    ) -> io::Result<Vec<CheckResult>> {
+        let mut results = Vec::new();
+        for check in checks.required {
+            if self.sandbox_tools(project).map_err(io::Error::other)? != checks.tools {
+                return Err(io::Error::other("Check tool folders changed"));
+            }
+            let Ok(result) = run_check(files, check, checks.tools, checks.deadline) else {
+                break;
+            };
+            results.push(result);
+        }
+        Ok(results)
     }
 
     // The session directory is an anonymous mount, already gone at this
@@ -196,9 +231,31 @@ impl Proposal {
         })
     }
 
+    /// The checks fail with the original tests and pass only with the tests
+    /// that the agent changed. Only the user can say whether that is right.
+    pub fn depends_on_changed_tests(&self) -> bool {
+        self.depends_on_tests
+    }
+
     /// Call only on explicit acceptance of this exact, immutable preview.
     pub fn accept(self, access: &CloudAccess) -> io::Result<()> {
-        if self.verdict != Verdict::Passed || self.attempt.changes.is_empty() {
+        if self.verdict != Verdict::Passed {
+            return Err(refused());
+        }
+        self.publish(access)
+    }
+
+    /// Call only after the user saw both results and the changed tests, and
+    /// explicitly agreed to the new tests.
+    pub fn accept_with_changed_tests(self, access: &CloudAccess) -> io::Result<()> {
+        if !self.depends_on_tests {
+            return Err(refused());
+        }
+        self.publish(access)
+    }
+
+    fn publish(self, access: &CloudAccess) -> io::Result<()> {
+        if self.attempt.changes.is_empty() {
             return Err(refused());
         }
         let state = access

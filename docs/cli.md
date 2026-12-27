@@ -366,6 +366,12 @@ The CLI requires a live terminal. Review the installation, the project's `ievolv
 
 One turn can make several model requests. The worker and verification share a time budget of 1 to 3600 seconds, with a default of 300. The host enforces time and zero cloud spend. It observes model requests and reports total tokens when all responses supply usage. Missing usage is unknown. Progress and one-time ACP permission requests appear in the terminal.
 
-Each check starts from a fresh copy with the proposed changes. Missing checks, a failed check, an interrupted worker or unsupported changes prevent acceptance. Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
+Each check starts from a fresh copy with the proposed changes. Missing checks, a failed check, an interrupted worker or unsupported changes prevent acceptance.
+
+An agent cannot pass by changing the tests. If it edits an existing test or adds test settings such as `conftest.py`, the checks run twice. The first run uses the original tests and decides the verdict. The second one uses the changed tests. A proposal passes only if both do. If only the changed tests pass, iEvolve shows both results and asks whether the new tests are right. New tests run together with the original ones.
+
+iEvolve recognizes tests by common file and folder names, such as `tests/`, `test_cart.py`, `cart.spec.ts` and `CartTest.java`. It lists changed and added tests before it asks. It also lists changes to files that can decide what a check runs but hold other settings or code, such as `package.json`, a script named in the check, or a Rust file with its own tests. These files are not restored for the first run, so review them yourself.
+
+Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
 
 The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).

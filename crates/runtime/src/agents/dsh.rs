@@ -1,5 +1,5 @@
 //! A single isolated local DSH task and its independently checked proposal.
-use super::{Attempt, Controller};
+use super::{Attempt, Controller, judge::TestChanges};
 use crate::CloudAccess;
 use ievolve_core::{Check, CheckResult, Verdict};
 use ievolve_executors::{Limit, Limits};
@@ -35,12 +35,18 @@ type Files = Vec<(String, String)>;
 
 pub struct Proposal {
     pub id: String,
+    /// Results with the original version of every existing test.
     pub results: Vec<CheckResult>,
+    /// Results with the agent's version, when it changed existing tests or
+    /// added test settings. These never decide the verdict on their own.
+    pub changed_results: Option<Vec<CheckResult>>,
+    pub tests: TestChanges,
     pub usage: Usage,
     attempt: Attempt,
     project: PathBuf,
     original: Files,
     verdict: Verdict,
+    depends_on_tests: bool,
 }
 mod review;
 #[cfg(test)]
