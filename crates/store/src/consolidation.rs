@@ -257,11 +257,9 @@ impl Store {
             .into_iter()
             .filter(|p| page.valid(p, key))
             .take(16);
-        let mut topic = None;
+        let mut cited = BTreeSet::new();
         for plan in valid {
-            if topic.get_or_insert_with(|| plan.draft.topic.clone()) != &plan.draft.topic {
-                continue;
-            }
+            cited.extend(plan.quotes.iter().map(|q| q.id));
             let name = plan.draft.topic.to_lowercase();
             let relevant =
                 |e: &&Entry| e.draft.topic.to_lowercase() == name || plan.targets.contains(&e.id);
@@ -277,7 +275,9 @@ impl Store {
                 (page.job.id, json, snapshot,&sources),
             )?;
         }
-        if !self.advance_job(&page.job, true)? {
+        let shown = page.evidence.iter().map(|e| e.id).collect::<Vec<_>>();
+        let done = self.mark_shown(&page.job, &shown, &cited)?;
+        if !self.advance_job(&page.job, done)? {
             return Ok(false);
         }
         tx.commit()?;

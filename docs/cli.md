@@ -299,7 +299,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | --- | --- |
 | `ievolve queue status` | Show settings, pending jobs and checkpoints, [failed jobs](#when-a-background-job-fails), foreground activity and today's background allowance and usage in millionths of a dollar. |
 | `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
-| `ievolve queue consolidate` | Ask for one round now, even with fewer than five new sessions. All permissions and limits still apply. |
+| `ievolve queue consolidate` | Run one round now, even with fewer than five new sessions. It can take several requests. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
 | `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. |
@@ -358,9 +358,9 @@ The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) show
 
 Enable both evidence collection and background work to use this feature. While the interactive terminal is idle it checks for new evidence every 30 seconds. A round starts after five sessions have contributed new evidence or the oldest waiting excerpt has waited a day. A viewer never runs the worker. With no new evidence, the worker skips even the local model probe.
 
-A round reads up to 32 excerpts across at most ten sessions in this project. Corrections, repairs and conflicts come first. The worker uses one tool-free request to suggest changes to one topic. It can suggest an addition, a merge, a link, a recall cue or an outdated entry. Only entries allowed for cloud use can accompany evidence in a cloud request. The worker checks each quote against its named excerpt and discards unsupported suggestions.
+A round reads up to 32 excerpts across at most ten sessions in this project. Corrections, repairs and conflicts come first. The worker sends tool-free requests, each about one topic. Evidence that a saved suggestion quotes leaves the round. The rest is shown once more, because it may be about another topic. A round without new suggestions ends. While idle, each step waits for the next check for evidence. `ievolve queue consolidate` runs the steps one after another. It can suggest an addition, a merge, a link, a recall cue or an outdated entry. Only entries allowed for cloud use can accompany evidence in a cloud request. The worker checks each quote against its named excerpt and discards unsupported suggestions.
 
-Suggestions stay outside searchable memory until you confirm them. Unhandled suggestions expire after 30 days. Closing the terminal during a request leaves the round unfinished. The next worker starts it again. If you edit the topic during a round, the worker leaves your version alone and defers the round.
+All suggestions of a round belong to one batch, even across topics. Suggestions stay outside searchable memory until you confirm them. Unhandled suggestions expire after 30 days. Closing the terminal during a request leaves the round unfinished. The next worker starts it again. If you edit the topic during a round, the worker leaves your version alone and defers the round.
 
 ### Review and undo suggestions
 

@@ -298,6 +298,65 @@ async fn no_new_evidence_means_no_probe_or_request() -> Result {
     Ok(())
 }
 
+#[tokio::test]
+async fn a_round_takes_one_bounded_step_at_a_time_until_all_topics_are_covered() -> Result {
+    use ievolve_evolve::Progress;
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let project = cart(temp.path())?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    example(&access, &project)?;
+    let root = access.consent.state_root(&project, false)?;
+    {
+        let store = ievolve_store::Store::open_in(&root, &*access.credentials)?;
+        let kind = ievolve_store::evidence::Kind::Correction;
+        let session = store.create_session()?;
+        store.collect(&session, 1, kind, "Sign release tags.", &"".into())?;
+    }
+    let queue = access.background(&project)?;
+    queue.control(Control::AllowCloud)?;
+    for (step, (topic, text)) in [
+        ("Billing", "Keep amounts in cents."),
+        ("Releases", "Sign release tags."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        server.reset().await;
+        let reply = json!([{"action":"add","draft":{"topic":topic,"text":text,"scope":"project",
+            "cues":["rule"]},"quotes":[{"id":step + 1,"quote":text}]}]);
+        Mock::given(method("POST"))
+            .respond_with(answer_with_calls(json!([{
+                "type":"message","role":"assistant",
+                "content":[{"type":"output_text","text":reply.to_string()}]
+            }])))
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert_eq!(
+            access.organize(&project, true, None, || false).await?,
+            Progress::Advanced
+        );
+        // A manual request goes on while the round has evidence left.
+        assert_eq!(access.round_open(&project)?, step == 0);
+        server.verify().await;
+    }
+    let idle = access.organize(&project, true, None, || panic!("nothing left"));
+    assert_eq!(idle.await?, Progress::Empty);
+    let store = ievolve_store::Store::open_in(&root, &*access.credentials)?;
+    let batches = store
+        .candidates()?
+        .iter()
+        .map(|c| c.batch)
+        .collect::<Vec<_>>();
+    assert_eq!(batches.len(), 2);
+    assert_eq!(batches[0], batches[1]);
+    Ok(())
+}
+
 pub(super) fn cart(dir: &Path) -> Result<PathBuf> {
     let project = dir.join("cart");
     fs::create_dir(&project)?;

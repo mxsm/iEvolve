@@ -12,6 +12,7 @@ pub enum Decision {
 use super::{Connection, Details, Entry, OptionalExtension, index, params, retire, rivals};
 use crate::consolidation::{Action, Proposal};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 // Retain identifiers and a check of the resulting state, never another copy
 // of the memory text. The originals stay in the normal version history.
@@ -20,6 +21,9 @@ struct Undo {
     made: Vec<i64>,
     retired: Vec<i64>,
     targets: Vec<i64>,
+    /// Lowercase. Missing in records of batches that had a single topic.
+    #[serde(default)]
+    topics: BTreeSet<String>,
     after: String,
 }
 
@@ -31,16 +35,16 @@ fn decode<T: serde::de::DeserializeOwned>(value: String) -> Result<T> {
     serde_json::from_str(&value).map_err(|_| StoreError::Corrupt)
 }
 
-fn related<'a>(entries: &'a [Entry], topic: &str, targets: &[i64]) -> Vec<&'a Entry> {
-    let topic = topic.to_lowercase();
+fn related<'a>(entries: &'a [Entry], topics: &BTreeSet<String>, targets: &[i64]) -> Vec<&'a Entry> {
     entries
         .iter()
-        .filter(|e| e.draft.topic.to_lowercase() == topic || targets.contains(&e.id))
+        .filter(|e| topics.contains(&e.draft.topic.to_lowercase()) || targets.contains(&e.id))
         .collect()
 }
 
 fn snapshot(entries: &[Entry], proposal: &Proposal) -> Result<String> {
-    json(&related(entries, &proposal.draft.topic, &proposal.targets))
+    let topic = [proposal.draft.topic.to_lowercase()].into();
+    json(&related(entries, &topic, &proposal.targets))
 }
 
 impl Undo {
@@ -53,7 +57,19 @@ impl Undo {
             )
             .optional()?;
         let Some(row) = row else { return Ok(None) };
-        let undo: Self = decode(row)?;
+        let mut undo: Self = decode(row)?;
+        if undo.topics.is_empty() {
+            let anchor = undo
+                .made
+                .first()
+                .or(undo.targets.first())
+                .ok_or(StoreError::Corrupt)?;
+            let first = entries
+                .iter()
+                .find(|e| e.id == *anchor)
+                .ok_or(StoreError::InvalidMemory)?;
+            undo.topics.insert(first.draft.topic.to_lowercase());
+        }
         if undo.stamp(db, entries)? != undo.after {
             return Err(StoreError::InvalidMemory);
         }
@@ -61,15 +77,6 @@ impl Undo {
     }
 
     fn stamp(&self, db: &Connection, entries: &[Entry]) -> Result<String> {
-        let anchor = self
-            .made
-            .first()
-            .or(self.targets.first())
-            .ok_or(StoreError::Corrupt)?;
-        let first = entries
-            .iter()
-            .find(|e| e.id == *anchor)
-            .ok_or(StoreError::InvalidMemory)?;
         let mut data = serde_json::to_vec(&(&self.made, &self.retired, &self.targets))
             .map_err(|_| StoreError::Corrupt)?;
         // Include exact check times, hidden replacement pointers and links,
@@ -80,7 +87,7 @@ impl Undo {
                 (SELECT a,b,batch FROM consolidation_link WHERE a=?1 OR b=?1 ORDER BY a,b)))
              FROM memory WHERE id=?1",
         )?;
-        for entry in related(entries, &first.draft.topic, &self.targets) {
+        for entry in related(entries, &self.topics, &self.targets) {
             // Undo leaves historical versions. Unrelated, retired versions must
             // not block the next undo. Keep every ID this batch touched.
             if entry.status == "retired"
@@ -182,6 +189,7 @@ impl Store {
             return Err(StoreError::InvalidMemory);
         }
         let mut undo = Undo::load(&tx, batch, &before)?.unwrap_or_default();
+        undo.topics.insert(proposal.draft.topic.to_lowercase());
         let affected = apply(&tx, batch, &before, &mut undo, proposal, key)?;
         let after = self.entries()?;
         undo.after = undo.stamp(&tx, &after)?;
@@ -608,6 +616,49 @@ mod tests {
         assert!(store.undo_batch(batch).is_err());
         assert!(store.read_memory(id, Audience::Local)?.is_none());
         assert!(!store.entries()?.iter().any(|e| e.id == new));
+        Ok(())
+    }
+
+    #[test]
+    fn undo_covers_every_topic_of_a_batch_and_reads_older_records() -> Test {
+        let key = SecretString::from("");
+        let other = |text: &str| Draft {
+            topic: "Releases".into(),
+            ..draft(text)
+        };
+        for (edited, single) in [(false, false), (true, false), (false, true)] {
+            let root = tempdir()?;
+            let store = Store::open_in(root.path(), &Vault::default())?;
+            let old = store.remember(draft("old"), &key)?;
+            let mut changes = vec![(Action::Outdated, vec![old], draft("old"))];
+            if !single {
+                changes.push((Action::Add, vec![], other("sign tags")));
+            }
+            let (batch, ids) = offer(&store, changes)?;
+            let mut last = 0;
+            for id in ids {
+                last = store
+                    .review_candidate(id, Decision::Confirm, &key)?
+                    .ok_or("applied")?;
+            }
+            if edited {
+                // The second topic of the batch changed after the decision.
+                store.pin_memory(last, true)?;
+                assert!(store.undo_batch(batch).is_err());
+                assert!(store.read_memory(old, Audience::Local)?.is_none());
+                continue;
+            }
+            if single {
+                // Records from before batches could span topics have no list.
+                store.db.execute(
+                    "UPDATE consolidation_undo SET state=json_remove(state,'$.topics')",
+                    [],
+                )?;
+            }
+            store.undo_batch(batch)?;
+            assert!(store.read_memory(old, Audience::Local)?.is_some());
+            assert!(single || store.read_memory(last, Audience::Local)?.is_none());
+        }
         Ok(())
     }
 

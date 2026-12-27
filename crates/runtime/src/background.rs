@@ -87,18 +87,37 @@ pub(crate) fn suggestions(text: &str) -> Vec<Proposal> {
 }
 
 impl CloudAccess {
-    /// Run at most one round. Manual work skips only the batching delay.
+    /// Take one step of a round, or all of them for a manual request. Manual
+    /// work skips only the batching delay. A recording holds a single step.
     pub async fn consolidate(
         &self,
         project: &Path,
         manual: bool,
         record: Option<&Path>,
     ) -> Result<Progress, StoreError> {
-        let audit = self.model_audit(project.to_path_buf(), true);
-        self.organize(project, manual, record, move || {
-            ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
-        })
-        .await
+        loop {
+            let audit = self.model_audit(project.to_path_buf(), true);
+            let progress = self
+                .organize(project, manual, record, move || {
+                    ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
+                })
+                .await?;
+            // Each step uses up some of the round's evidence.
+            if !manual
+                || record.is_some()
+                || progress != Progress::Advanced
+                || !self.round_open(project)?
+            {
+                return Ok(progress);
+            }
+        }
+    }
+
+    pub(crate) fn round_open(&self, project: &Path) -> Result<bool, StoreError> {
+        let jobs = self.background(project)?.status()?.pending;
+        Ok(jobs
+            .iter()
+            .any(|job| job.kind == Kind::Consolidate && job.cursor > 0))
     }
 
     /// One evidence-backed retrospective. No tools or publishing operations.

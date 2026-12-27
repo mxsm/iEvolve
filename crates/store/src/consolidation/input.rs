@@ -5,6 +5,10 @@ use crate::{
 };
 
 use rusqlite::{OptionalExtension, params};
+use std::collections::BTreeSet;
+
+/// How often a round shows one piece of evidence. This bounds its model calls.
+const SHOWINGS: i64 = 2;
 
 impl Store {
     pub(super) fn init_consolidation_input(&self) -> Result<(), StoreError> {
@@ -19,7 +23,11 @@ impl Store {
              WHEN NOT EXISTS(SELECT 1 FROM consolidation_input WHERE job=OLD.job)
              BEGIN
                  UPDATE queue_job SET retired=1 WHERE id=OLD.job;
-             END;",
+             END;
+             CREATE TABLE IF NOT EXISTS consolidation_seen(
+                 evidence INTEGER PRIMARY KEY REFERENCES evidence(id) ON DELETE CASCADE,
+                 shown INTEGER NOT NULL CHECK(shown > 0)
+             ) STRICT;",
         )?;
         Ok(())
     }
@@ -42,6 +50,15 @@ impl Store {
         if !self.can_consolidate()? {
             return Ok(None);
         }
+        // The evidence that a round still had to read may have been deleted.
+        self.db.execute(
+            "UPDATE queue_job SET retired=1 WHERE retired=0 AND kind='consolidate'
+               AND EXISTS(SELECT 1 FROM consolidation_input WHERE job=queue_job.id)
+               AND NOT EXISTS(SELECT 1 FROM consolidation_input i WHERE job=queue_job.id
+                   AND NOT EXISTS(SELECT 1 FROM consolidation_seen s
+                       WHERE s.evidence=i.evidence AND s.shown>=?1))",
+            [SHOWINGS],
+        )?;
         let pending = self
             .db
             .query_row(
@@ -114,6 +131,30 @@ impl Store {
         }))
     }
 
+    /// Take the cited evidence out of the round. Show the rest once more, since
+    /// it may be about another topic. Without a suggestion, the page is done.
+    /// Returns true if nothing is left to read.
+    pub(super) fn mark_shown(
+        &self,
+        job: &Job,
+        shown: &[i64],
+        cited: &BTreeSet<i64>,
+    ) -> Result<bool, StoreError> {
+        for id in shown {
+            let count = if cited.is_empty() || cited.contains(id) {
+                SHOWINGS
+            } else {
+                1
+            };
+            self.db.execute(
+                "INSERT INTO consolidation_seen(evidence,shown) VALUES(?1,?2)
+                 ON CONFLICT(evidence) DO UPDATE SET shown=shown+excluded.shown",
+                [*id, count],
+            )?;
+        }
+        Ok(self.consolidation_input(job)?.is_empty())
+    }
+
     /// Read only the current checkpoint. Resolve sealed content one item at a
     /// time and keep only the bounded excerpt from each item.
     pub fn consolidation_input(&self, job: &Job) -> Result<Vec<Evidence>, StoreError> {
@@ -126,9 +167,11 @@ impl Store {
              JOIN queue_job q ON q.id=i.job
              WHERE q.id=?1 AND q.run=?2 AND q.priority=?3 AND q.cursor=?4
                AND q.kind='consolidate' AND q.retired=0
+               AND NOT EXISTS(SELECT 1 FROM consolidation_seen WHERE evidence=e.id AND shown>=?5)
              ORDER BY i.rowid LIMIT 32",
         )?;
-        let mut rows = statement.query(params![job.id, job.run, job.priority, job.cursor])?;
+        let mut rows =
+            statement.query(params![job.id, job.run, job.priority, job.cursor, SHOWINGS])?;
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
             let mut evidence = self.evidence_row(row)?;

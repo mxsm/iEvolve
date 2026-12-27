@@ -94,7 +94,7 @@ fn candidates_commit_once_with_verbatim_sources_and_no_active_memory() -> Test {
         leak,
         disguised,
         proposal.clone(),
-        different,
+        different.clone(),
     ];
     assert!(store.save_page(
         store.page(&job, false)?,
@@ -103,8 +103,9 @@ fn candidates_commit_once_with_verbatim_sources_and_no_active_memory() -> Test {
     )?);
     assert!(!store.save_page(stale, vec![proposal.clone()], &"".into())?);
     let saved = store.candidates()?;
-    assert_eq!(saved.len(), 1);
+    assert_eq!(saved.len(), 2);
     assert_eq!(saved[0].proposal, proposal);
+    assert_eq!(saved[1].proposal, different);
     assert!(store.entries()?.is_empty());
     assert!(store.schedule_consolidation(true)?.is_none());
     Ok(())
@@ -252,5 +253,85 @@ fn disabling_memory_stops_sending_entries_even_when_previously_shared() -> Test 
                 .contains("Use old units.")
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_round_goes_on_until_every_topic_had_its_turn() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let key = SecretString::from("");
+    let store = Store::open_in(tmp.path(), &vault)?;
+    store.set_collection(true)?;
+    store.queue_control(Control::Enable)?;
+    let mut ids = vec![];
+    for text in ["Keep cents.", "Name branches.", "Sign tags.", "Hello."] {
+        let session = store.create_session()?;
+        let id = store.collect(&session, 1, Kind::Correction, text, &key)?;
+        ids.push(id.ok_or("evidence")?);
+    }
+    let plan = |id, topic: &str, text: &str| Proposal {
+        action: Action::Add,
+        draft: Draft {
+            topic: topic.into(),
+            ..draft(text)
+        },
+        targets: vec![],
+        quotes: vec![Quote {
+            id,
+            quote: text.into(),
+        }],
+    };
+    let first = store.schedule_consolidation(true)?.ok_or("round")?;
+    let answer = vec![
+        plan(ids[0], "Orders", "Keep cents."),
+        plan(ids[1], "Git", "Name branches."),
+    ];
+    assert!(store.save_page(store.page(&first, false)?, answer, &key)?);
+    drop(store);
+
+    // The same round continues after a restart, without the cited evidence.
+    let store = Store::open_in(tmp.path(), &vault)?;
+    let second = store.schedule_consolidation(false)?.ok_or("next step")?;
+    assert_eq!((second.id, second.cursor), (first.id, 1));
+    let prompt = store.page(&second, false)?.prompt()?;
+    assert!(prompt.contains("Sign tags.") && prompt.contains("Hello."));
+    assert!(!prompt.contains("Name branches."));
+    let answer = vec![plan(ids[2], "Releases", "Sign tags.")];
+    assert!(store.save_page(store.page(&second, false)?, answer, &key)?);
+
+    // Evidence that led nowhere twice ends the round.
+    assert!(store.pending()?.is_empty());
+    assert!(store.schedule_consolidation(true)?.is_none());
+    let saved = store.candidates()?;
+    let topics = saved.iter().map(|c| c.proposal.draft.topic.as_str());
+    assert_eq!(topics.collect::<Vec<_>>(), ["Orders", "Git", "Releases"]);
+    assert!(saved.iter().all(|c| c.batch == first.id));
+    Ok(())
+}
+
+#[test]
+fn deleting_the_unread_evidence_ends_a_round() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let store = Store::open_in(tmp.path(), &Vault::default())?;
+    let key = SecretString::from("");
+    let (_, p) = example(&store)?;
+    store.queue_control(Control::Clear)?;
+    let mut ids = vec![];
+    for text in ["Keep amounts in cents.", "Unrelated."] {
+        let session = store.create_session()?;
+        let id = store.collect(&session, 1, Kind::Correction, text, &key)?;
+        ids.push(id.ok_or("evidence")?);
+    }
+    let job = store.schedule_consolidation(true)?.ok_or("round")?;
+    let mut p = p;
+    p.quotes[0].id = ids[0];
+    assert!(store.save_page(store.page(&job, false)?, vec![p], &key)?);
+    assert_eq!(store.pending()?.len(), 1);
+    store
+        .db
+        .execute("DELETE FROM evidence WHERE id=?1", [ids[1]])?;
+    assert!(store.schedule_consolidation(true)?.is_none());
+    assert!(store.pending()?.is_empty());
     Ok(())
 }
