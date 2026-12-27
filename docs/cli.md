@@ -221,6 +221,8 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/memory` | List project entries, their sources, status, sharing and history. |
 | `/packs` | With `learning`, show this project's saved versions, state, current selection and benefit. |
 | `/packs history <id>` | Show the project's [decisions for this pack](#manage-pack-versions-and-review-decisions). |
+| `/packs stats <id>` | Inspect [pack usage and overhead](#inspect-pack-usage) across versions. |
+| `/packs wrong <id> <number>` | Flag a trigger in this project as a misfire. Requires ask or auto mode. |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
@@ -637,6 +639,20 @@ For an imported draft, only the named version is rejected. For a version from a 
 After rollback, running tasks keep their [pinned versions](#which-versions-a-native-task-uses) while their approvals remain valid. New tasks use the updated selection. Other pack IDs and projects are unaffected. Rolling back a pack never restores deleted memory.
 
 Each change returns one decision record. History returns an array including approvals and confirmations. Check `actor`, `action` and `created_at` to see who decided what and when. Compare `version` and `content_sha` with `pack show`. The record includes the approval ID, report ID and revision, source review and evidence IDs, and rejection reason when available. `selected` gives the resulting version or `null` if none. `effect_claim` and `selected_effect_claim` show the benefit findings for the reviewed and selected versions. A trial or active version can still have `unproven` benefit.
+
+### Inspect pack usage
+
+In the idle terminal, type `/packs stats external-message-compat` to see totals and the ten most recent task records across versions of the sample pack. Check the version and the benefit label on each row. Finding an issue in a real task does not establish a benefit.
+
+To flag trigger #13, type `/packs wrong external-message-compat 13` in ask or auto mode. Use the digits after the number sign. A skipped task cannot be flagged. Only the controller can submit feedback. Watchers, pasted input and queued messages cannot do so. Read-only mode allows inspection.
+
+A task counts as one trigger per approval, even when the pack applies several times. The skip count includes individual decisions to skip within a task. A finding is a failed supplemental check, including one the agent later fixes. A check with no result contributes no finding.
+
+The host also flags a trigger when none of the paths that matched its rules changed in the final comparison. Unrelated edits do not clear this flag. A missing comparison or a classification without a matching path is inconclusive. If you flag the same trigger, both reasons remain visible and it counts as one misfire.
+
+The timer covers host matching and pack actions, including classification and extra checks. Measured tokens cover reported input and output from dedicated classification requests. A cached answer adds no measured tokens. The estimate counts one token per UTF-8 byte of additional references and evidence instructions under the pack budget convention. These figures cannot isolate the cost of a repair or the effect on the rest of the conversation.
+
+Only writable native tasks and collected external tasks contribute usage. Planning, read-only native tasks, practice, evaluation and opting out contribute none. Records stay encrypted in the project store. They contain counts, flags, timing, version and benefit metadata, without paths, goals, commands or output.
 
 ### Which versions a native task uses
 

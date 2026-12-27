@@ -96,7 +96,7 @@ fn packs_history_separates_the_decision_and_resulting_selection() {
 }
 
 #[test]
-fn packs_help_keeps_mutations_in_the_cli_in_both_languages() {
+fn packs_help_explains_stats_and_wrong_while_approval_stays_in_the_cli() {
     let mut chat = Transcript::default();
     help(&mut chat);
     for l in [English, Chinese] {
@@ -111,6 +111,8 @@ fn packs_help_keeps_mutations_in_the_cli_in_both_languages() {
             .join("\n");
         for command in [
             "/packs history <id>",
+            "/packs stats <id>",
+            "/packs wrong <id> <number>",
             "ievolve pack approve <id> [version]",
             "ievolve pack confirm <id> [version]",
             "ievolve pack reject <id> <version> <reason>",

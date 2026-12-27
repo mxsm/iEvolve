@@ -871,8 +871,13 @@ impl CloudAccess {
             && allow
             && mode != crate::PermissionMode::ReadOnly
             && let Some(task) = trial_task
+            && let Some(packs) = &packs
         {
-            trial_uses.record(self, &project, &task)?;
+            let complete = result.is_ok()
+                || result
+                    .as_ref()
+                    .is_err_and(|e| e.code == "verification_failed");
+            packs.record_metrics(trial_uses, &task, message, complete)?;
         }
         #[cfg(all(test, feature = "learning"))]
         if isolated

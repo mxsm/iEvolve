@@ -374,6 +374,21 @@ impl Changes {
         Ok((state.0, state.1.iter().cloned().collect()))
     }
 
+    /// A write followed by a revert is absent from the final delta. Do not
+    /// infer a misfire from an incomplete or diverged checkpoint.
+    #[cfg(feature = "learning")]
+    pub(crate) fn final_delta(&self, message: usize) -> Option<Vec<String>> {
+        let (before, after) = self.session().ok()?.undo_target(message).ok()?;
+        let workspace = self.files.lock().ok()?.workspace().ok()?;
+        let changes = workspace
+            .diff(before.parse().ok()?, after.parse().ok()?)
+            .ok()?;
+        changes
+            .into_iter()
+            .map(|c| c.path.to_str().map(slashes))
+            .collect()
+    }
+
     pub fn version(&self) -> Result<Snapshot> {
         self.files
             .lock()

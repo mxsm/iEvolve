@@ -4,9 +4,11 @@ use crate::{Store, StoreError};
 mod answers;
 mod approval;
 mod decisions;
+mod metrics;
 mod selection;
 pub use approval::{ApprovalTarget, TRIAL_USES};
 pub use decisions::DecisionRecord;
+pub use metrics::{Measurements, PackUse};
 
 /// Runtime has already validated the four components as a single policy.
 #[derive(Clone, Copy)]

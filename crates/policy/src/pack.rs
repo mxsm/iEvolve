@@ -15,6 +15,16 @@ pub struct Pack {
 }
 
 impl Pack {
+    /// Use the trigger's compiled globs, including host case rules, to
+    /// identify the exact files behind a path decision.
+    pub fn matches_path(&self, path: &str) -> bool {
+        !self.excludes_path(path) && self.matches.iter().any(|rule| rule.is_match(path))
+    }
+
+    fn excludes_path(&self, path: &str) -> bool {
+        self.excluded.iter().any(|rule| rule.is_match(path))
+    }
+
     pub fn id(&self) -> &str {
         &self.policy.id
     }

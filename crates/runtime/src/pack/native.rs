@@ -7,6 +7,7 @@ use super::{
     limits::Limits,
 };
 mod actions;
+mod metrics;
 mod trials;
 use crate::{CloudAccess, Selection, capture::Capture, changes::Changes, meter::Meter};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall};
@@ -16,6 +17,7 @@ use ievolve_policy::{
     pack::{Budget, Pack, trigger::*},
 };
 use ievolve_supervisor::{PackPin, Session};
+pub(crate) use metrics::Metrics;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -221,6 +223,7 @@ pub(crate) fn verified(
 
 #[derive(Default)]
 struct State {
+    metrics: Metrics,
     started: BTreeSet<String>,
     written: BTreeSet<String>,
     limits: Limits,
@@ -344,16 +347,17 @@ impl Native {
         let result = tokio::runtime::Handle::current().block_on(async {
             tokio::time::timeout_at(
                 deadline.into(),
-                judge::classify(&provider, &request, log.example.as_ref()),
+                judge::classification(&provider, &request, log.example.as_ref()),
             )
             .await
         });
         state.limits.elapsed(pack.id(), started.elapsed());
-        let Ok(Ok(answer)) = result else {
+        let Ok(Ok((answer, usage))) = result else {
             // No reply is not a reusable classification.
             state.incomplete = true;
             return Ok((Answer::Uncertain, false));
         };
+        state.metrics.charge(pack.id(), usage);
         let value = match answer {
             Answer::Yes => "yes",
             Answer::No => "no",
@@ -384,6 +388,7 @@ impl Native {
             if at == Moment::BeforeFirstWrite && state.written.contains(pack.id()) {
                 continue;
             }
+            let started = Instant::now();
             let mut trials = Trials::default();
             let mut answer = None;
             let files = inputs
@@ -412,6 +417,8 @@ impl Native {
                 .map_err(invalid)?;
             let cached = answer.transpose()?.is_some_and(|(_, hit)| hit);
             let record = trials.records().first().ok_or_else(|| invalid(()))?;
+            // Human response time is outside the cost of the rule.
+            state.metrics.elapsed(pack.id(), started.elapsed());
             let apply = match record.outcome {
                 Outcome::Apply => true,
                 Outcome::Skip => false,
@@ -435,6 +442,7 @@ impl Native {
                 }
             };
             let first = apply && state.started.insert(pack.id().to_owned());
+            let started = Instant::now();
             self.note(&serde_json::json!({"id":pack.id(),"version":pack.version(),"effect_claim":entry.benefit,
                 "at":at.as_str(),"reason":record.reason,"apply":apply,"first_match":first,"cached":cached,"diff_hash":record.diff_hash}).to_string())?;
             let reason = reason(record.reason, cached);
@@ -446,11 +454,13 @@ impl Native {
                 if apply { "apply" } else { "skip" },
             )?;
             if apply {
+                state.metrics.matched(entry, &inputs);
                 self.actions(&mut state, entry, at, first, reason, &mut outcome)?;
                 if at == Moment::BeforeFirstWrite && outcome.block.is_empty() {
                     state.written.insert(pack.id().to_owned());
                 }
             }
+            state.metrics.elapsed(pack.id(), started.elapsed());
         }
         if at == Moment::BeforeFinish {
             state.pending.clone_from(&outcome.block);

@@ -297,11 +297,32 @@ async fn replay_cart_after_rollback() -> Result {
     cart_turn(&path, None, Setup::Rollback).await
 }
 
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid cart task with an approved pack and no requested edits"]
+async fn record_cart_pack_metrics() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_METRICS_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::Metrics,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn replay_cart_pack_metrics() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/metrics-cart.json");
+    cart_turn(&path, None, Setup::Metrics).await
+}
+
 enum Setup {
     OptOut,
     Holdout,
     Canary,
     Rollback,
+    Metrics,
 }
 
 type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
@@ -313,7 +334,13 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     let server = MockServer::start().await;
     let (access, project, draft) = sample(tmp.path(), &server)?;
     let canary = matches!(setup, Setup::Canary);
+    let metrics = matches!(setup, Setup::Metrics);
+    let enabled = canary || metrics;
     let (control, label) = match setup {
+        Setup::Metrics => {
+            super::pins::activate(&access, &project, &draft)?;
+            (Control::default(), "Metrics")
+        }
         Setup::Rollback => {
             super::pins::activate(&access, &project, &draft)?;
             let decision = access.rollback_pack(&project, &draft.id)?;
@@ -348,8 +375,16 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
             id: None,
             limits: LIMITS,
             record: record.as_deref(),
-            mode: PermissionMode::ReadOnly,
-            writes: Writes::Disabled,
+            mode: if metrics {
+                PermissionMode::Ask
+            } else {
+                PermissionMode::ReadOnly
+            },
+            writes: if metrics {
+                Writes::Project { denied: vec![] }
+            } else {
+                Writes::Disabled
+            },
             checks: vec![],
             remove_checks: vec![],
             plan: false,
@@ -362,7 +397,7 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     let result = access
         .act_controlled(&project, task, control, |update| {
             match update.event {
-                AgentEvent::Pack(event) if canary => {
+                AgentEvent::Pack(event) if enabled => {
                     assert_eq!(event.id, draft.id);
                     assert_eq!(event.effect_claim, "unproven");
                     applied |= event.action == "match" && event.result == "apply";
@@ -389,7 +424,23 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
         );
     }
     result?;
-    assert_eq!(applied, canary);
+    assert_eq!(applied, enabled);
+    let history = access.pack_uses(&project, &draft.id)?;
+    if metrics {
+        assert_eq!(history.len(), 1);
+        let row = &history[0];
+        assert!(row.measured.triggered);
+        assert_eq!(row.measured.unchanged, Some(true));
+        assert!(row.misfire() && !row.wrong);
+        assert!(row.measured.estimated_tokens > 0);
+        assert_eq!(row.measured.extra_tokens, 0);
+        assert_eq!(row.effect_claim, "unproven");
+        let marked = access.mark_pack_wrong(&project, &draft.id, row.number)?;
+        assert!(marked.misfire() && marked.wrong);
+        assert_eq!(access.pack_uses(&project, &draft.id)?, [marked]);
+    } else {
+        assert!(history.is_empty());
+    }
     if canary {
         let store = access.project_store(&project)?;
         let target = store.approval_target(&draft.id, draft.version)?;
@@ -404,7 +455,7 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     }
     for (index, turn) in recording.turns.iter().enumerate() {
         let body = response_body(&turn.request)?;
-        check_request(&body, &draft, canary)?;
+        check_request(&body, &draft, enabled)?;
         assert!(!std::str::from_utf8(&body)?.contains("SEALED_EVAL_PRIVATE"));
         super::eval_holdout::assert_separate(&body, GOAL)?;
         if live.is_none() {

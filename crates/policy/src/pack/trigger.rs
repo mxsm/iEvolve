@@ -178,14 +178,13 @@ impl Trials {
         let mut eligible = Vec::new();
         for file in &change.files {
             let path = file.path;
-            if pack.excluded.iter().any(|rule| rule.is_match(path)) {
-                continue;
-            }
-            eligible.push(*file);
-            if pack.matches.iter().any(|rule| rule.is_match(path)) {
+            if pack.matches_path(path) {
                 record.reason = Reason::Path;
                 record.outcome = Outcome::Apply;
                 return;
+            }
+            if !pack.excludes_path(path) {
+                eligible.push(*file);
             }
         }
         if eligible.is_empty() && (!change.files.is_empty() || failure.is_none()) {

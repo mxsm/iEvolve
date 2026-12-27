@@ -1,16 +1,23 @@
 use crate::Transcript;
-use ievolve_runtime::CloudAccess;
+use ievolve_runtime::{CloudAccess, PermissionMode};
 use std::path::Path;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Query {
     List,
     History(String),
+    #[cfg(feature = "learning")]
+    Stats(String),
+    #[cfg(feature = "learning")]
+    Wrong(String, i64),
     Help,
 }
 
+#[cfg(feature = "learning")]
+mod metrics;
+
 #[cfg(not(feature = "learning"))]
-pub(super) fn show(chat: &mut Transcript, _: &CloudAccess, _: &Path, _: Query) {
+pub(super) fn show(chat: &mut Transcript, _: &CloudAccess, _: &Path, _: PermissionMode, _: Query) {
     chat.push_localized(
         "Pack",
         "Viewing packs requires a build with the learning feature.".into(),
@@ -24,8 +31,16 @@ use crate::{Language, view::safe};
 use ievolve_runtime::pack::{DecisionRecord, PackStatus};
 
 #[cfg(feature = "learning")]
-pub(super) fn show(chat: &mut Transcript, client: &CloudAccess, project: &Path, query: Query) {
-    help(chat);
+pub(super) fn show(
+    chat: &mut Transcript,
+    client: &CloudAccess,
+    project: &Path,
+    mode: PermissionMode,
+    query: Query,
+) {
+    if matches!(query, Query::List | Query::History(_) | Query::Help) {
+        help(chat);
+    }
     match query {
         Query::List => rows(
             chat,
@@ -41,6 +56,10 @@ pub(super) fn show(chat: &mut Transcript, client: &CloudAccess, project: &Path, 
             &format!("No decisions recorded for {} in this project.", safe(&id)),
             &format!("此项目中没有 {} 的决策记录。", safe(&id)),
         ),
+        Query::Stats(id) => metrics::stats(chat, &id, client.pack_uses(project, &id)),
+        Query::Wrong(id, number) => metrics::wrong(chat, mode, &id, number, |id, number| {
+            client.mark_pack_wrong(project, id, number)
+        }),
         Query::Help => {}
     }
 }
@@ -113,6 +132,22 @@ fn status(item: &PackStatus, l: Language) -> String {
 }
 
 #[cfg(feature = "learning")]
+fn timestamp(created_at: i64, l: Language) -> String {
+    time::OffsetDateTime::from_unix_timestamp(created_at).map_or_else(
+        |_| l.text("Unknown time", "时间未知").into(),
+        |t| {
+            format!(
+                "{} {:02}:{:02}:{:02} UTC",
+                t.date(),
+                t.hour(),
+                t.minute(),
+                t.second()
+            )
+        },
+    )
+}
+
+#[cfg(feature = "learning")]
 fn decision(item: &DecisionRecord, l: Language) -> String {
     let action = match item.action.as_str() {
         "approve" => l.text("Approved", "已批准"),
@@ -127,18 +162,7 @@ fn decision(item: &DecisionRecord, l: Language) -> String {
         "system" => l.text("System", "系统").into(),
         other => safe(other),
     };
-    let when = time::OffsetDateTime::from_unix_timestamp(item.created_at).map_or_else(
-        |_| l.text("Unknown time", "时间未知").into(),
-        |t| {
-            format!(
-                "{} {:02}:{:02}:{:02} UTC",
-                t.date(),
-                t.hour(),
-                t.minute(),
-                t.second()
-            )
-        },
-    );
+    let when = timestamp(item.created_at, l);
     let mut lines = vec![
         format!(
             "{} v{} · {action} · {}",
@@ -205,6 +229,7 @@ ievolve pack history <id>";
         format!("Use /packs to list project packs or /packs history <id> to review decisions.\nRun these commands in a terminal at the project root.\n{CLI}"),
         format!("输入 /packs 查看项目能力包，或输入 /packs history <id> 查看决策记录。\n请在项目根目录的终端中运行以下命令。\n{CLI}"),
     );
+    metrics::help(chat);
 }
 
 #[cfg(all(test, feature = "learning"))]

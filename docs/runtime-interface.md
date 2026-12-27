@@ -161,6 +161,14 @@ Disable and rollback require a selection. Changes to the version, selection and 
 
 Display `pack`, `version`, `content_sha`, `actor`, `action` and `created_at` with the resulting `selected` version, if any. Show `approval_id`, `report`, `report_revision`, `review`, `evidence` and `reason` when available. Treat reasons as private, untrusted text. Keep `effect_claim` and `selected_effect_claim` distinct. An approval can leave benefit `unproven`.
 
+## Pack usage
+
+With `learning`, call `CloudAccess::pack_uses(project, id)` to read a `Vec<PackUse>` across versions, newest first. Each item includes a project-local `number`, pack ID, version, `created_at`, `effect_claim`, explicit feedback in `wrong`, and `measured`. Show historical benefit status with each record. Display measured classification tokens and estimated reference tokens separately.
+
+Only an idle controller with write access should call `mark_pack_wrong(project, id, number)` on explicit user input. It returns the updated `PackUse`. Repeated feedback is idempotent. Use `misfire()` to count a trigger once even if `wrong` and `measured.unchanged == Some(true)` both apply. `None` means there was no conclusive path comparison. Do not expose either method to a model or send the observations to an executor.
+
+The host groups [usage](cli.md#inspect-pack-usage) by approval and task. A resumed native task accumulates its segments. Re-reading the same external receipt adds nothing. The host verifies the pin before writing. An evaluation candidate or a stale approval cannot produce a record.
+
 ## Native pack actions
 
 With `learning`, the runtime selects [approved versions](cli.md#which-versions-a-native-task-uses) and runs [matching actions](cli.md#what-a-matching-pack-can-do). A controller cannot supply versions, matches or approvals in `SessionOptions`. Only an explicit `no` to an `AgentEvent::Question` skips an uncertain match when the pack asks the user. Answering grants no permissions. The separate classification request has no tools and counts against both the pack and task limits.

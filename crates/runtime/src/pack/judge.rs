@@ -40,11 +40,22 @@ pub(crate) fn request(
     })
 }
 
+#[cfg(test)]
 pub(crate) async fn classify(
     client: &impl ModelProvider,
     request: &ModelRequest,
     capture: Option<&Capture>,
 ) -> Result<Answer, ModelError> {
+    classification(client, request, capture)
+        .await
+        .map(|(answer, _)| answer)
+}
+
+pub(crate) async fn classification(
+    client: &impl ModelProvider,
+    request: &ModelRequest,
+    capture: Option<&Capture>,
+) -> Result<(Answer, ievolve_core::Usage), ModelError> {
     use crate::background::model;
     let (item, usage) = model::complete(client, request).await?;
     let text = model::output(&item).map_err(|_| ModelError::InvalidItem)?;
@@ -62,7 +73,7 @@ pub(crate) async fn classify(
             },
         ])?;
     }
-    Ok(answer)
+    Ok((answer, usage))
 }
 
 pub(super) fn cache_key(question: &str, files: &[FileDiff<'_>], model: &str) -> String {

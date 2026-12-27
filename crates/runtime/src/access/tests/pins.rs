@@ -87,6 +87,58 @@ fn answer(text: &str) -> ResponseTemplate {
 }
 
 #[tokio::test]
+async fn pack_metrics_charge_the_classifier_once_and_never_charge_cached_answers() -> Result {
+    let dir = tempfile::tempdir()?;
+    let project = dir.path().join("cart");
+    fs::create_dir(&project)?;
+    fs::write(project.join("cart.js"), "let total = 0;")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(dir.path(), &server, vault);
+    access.set(&project, true)?;
+    let version = fixture(&access, &project)?;
+    activate(&access, &project, &version)?;
+    Mock::given(method("POST"))
+        .respond_with(answer("no"))
+        .mount(&server)
+        .await;
+    for (count, tokens) in [(2, 1240), (3, 0)] {
+        access
+            .run(
+                &project,
+                "Look at cart.js",
+                crate::SessionOptions {
+                    id: None,
+                    limits: crate::DEFAULT_LIMITS,
+                    record: None,
+                    mode: crate::PermissionMode::Ask,
+                    writes: crate::Writes::Project { denied: vec![] },
+                    checks: vec![],
+                    remove_checks: vec![],
+                    plan: false,
+                    approve_plan: false,
+                    user: None,
+                },
+                |_| Ok(()),
+            )
+            .await?;
+        assert_eq!(
+            server.received_requests().await.ok_or("requests")?.len(),
+            count
+        );
+        let rows = access.pack_uses(&project, &version.id)?;
+        let row = rows.first().ok_or("missing measurement")?;
+        assert_eq!(row.measured.extra_tokens, tokens);
+        assert_eq!(row.measured.estimated_tokens, 0);
+        assert!(row.measured.skips > 0 && !row.measured.triggered);
+        assert_eq!(row.measured.unchanged, None);
+        assert!(!row.misfire());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn only_approved_packs_can_ask_and_reuse_an_ambiguous_answer() -> Result {
     let dir = tempfile::tempdir()?;
     let project = dir.path().join("sample");

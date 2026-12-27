@@ -371,6 +371,19 @@ async fn only_a_failed_pack_check_starts_repair_and_its_writes_are_discarded() -
         }
         let events = run(&access, &root, expected).await?;
         assert!(!serde_json::to_string(&events)?.contains(command));
+        let history = access.pack_uses(&root, "compat")?;
+        assert_eq!(history.len(), 1);
+        let usage = &history[0].measured;
+        assert_eq!(usage.findings, u64::from(expected == Verdict::Passed));
+        assert!(usage.extra_ms > 0);
+        if expected == Verdict::Passed {
+            assert_eq!(usage.unchanged, Some(false));
+            assert!(!history[0].misfire());
+        }
+        let stored = serde_json::to_string(&history)?;
+        for hidden in [command, "reader_mismatch", "order.proto", "pack-scratch"] {
+            assert!(!stored.contains(hidden));
+        }
         let requests = server.received_requests().await.ok_or("requests")?;
         for request in &requests {
             let text = std::str::from_utf8(&request.body)?;

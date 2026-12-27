@@ -209,7 +209,8 @@ fn an_upgrade_snapshots_earlier_approvals_once_and_survives_source_removal() -> 
     let history = store.pack_decisions("cart")?;
     assert_eq!(history.len(), 2);
     store.db.execute_batch(
-        "DROP TABLE pack_decision;
+        "DROP TABLE pack_use;
+         DROP TABLE pack_decision;
          DROP TABLE pack_decision_import;
          PRAGMA user_version=16;",
     )?;

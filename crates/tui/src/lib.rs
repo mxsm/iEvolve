@@ -337,7 +337,11 @@ impl App {
                 if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
                     return Err("invalid_submission".into());
                 }
-                packs::show(&mut self.chat, &self.client, &self.options.project, query);
+                #[cfg(feature = "learning")]
+                if matches!(query, packs::Query::Wrong(_, _)) && !self.queue.is_empty() {
+                    return Err("invalid_submission".into());
+                }
+                packs::show(&mut self.chat, &self.client, &self.options.project, self.options.mode, query);
             }
             Intent::Review(target) => {
                 if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {

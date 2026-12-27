@@ -180,6 +180,7 @@ impl Native {
                         // The comparison supplies the same skill up front in
                         // both skill arms. Keep the real decision and charge.
                         if !entry.preloaded_skill || !matches!(action, Action::LoadSkill { .. }) {
+                            state.metrics.estimate(id, reference.len());
                             state.advice.push(reference);
                         }
                         (name, "supplied")
@@ -191,11 +192,13 @@ impl Native {
                 Action::RequireEvidence { key, prompt, .. } => {
                     let missing = self.evidence.require(id, key, prompt)?;
                     if let Some(reason) = missing {
-                        outcome.block.push(format!(
+                        let message = format!(
                             "Pack {id} v{} (benefit {}). {reason}",
                             pack.version(),
                             entry.benefit
-                        ));
+                        );
+                        state.metrics.estimate(id, message.len());
+                        outcome.block.push(message);
                         ("require_evidence", "pending")
                     } else {
                         ("require_evidence", "recorded")

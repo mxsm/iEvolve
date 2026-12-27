@@ -117,6 +117,7 @@ async fn pack_trial_reapproval_rejects_old_and_resumed_matches_for_identical_byt
     candidate.observe(&event);
     candidate.record(&access, &root, "disposable")?;
     assert_eq!(uses()?, 0);
+    assert!(access.pack_uses(&root, &version.id)?.is_empty());
     let current = pin(&access, &root, &mut session)?;
     let mut wrong = TrialUses::new(&current);
     let mut mismatch = event.clone();
@@ -124,10 +125,16 @@ async fn pack_trial_reapproval_rejects_old_and_resumed_matches_for_identical_byt
     wrong.observe(&mismatch);
     wrong.record(&access, &root, "native-mismatch")?;
     assert_eq!(uses()?, 0);
+    assert!(access.pack_uses(&root, &version.id)?.is_empty());
     let mut fresh = TrialUses::new(&current);
     fresh.observe(&event);
     fresh.record(&access, &root, "native-new")?;
     assert_eq!(uses()?, 1);
+    let history = access.pack_uses(&root, &version.id)?;
+    assert_eq!(history.len(), 1);
+    assert!(history[0].measured.triggered);
+    assert_eq!(history[0].measured.unchanged, None);
+    assert!(!history[0].misfire());
     Ok(())
 }
 
@@ -221,6 +228,29 @@ async fn pack_trial_counts_distinct_writable_native_tasks_only() -> Test {
             .approval_target(&version.id, version.version)?
             .uses;
         assert_eq!(uses, expected);
+        let history = access.pack_uses(&root, &version.id)?;
+        if skip || plan || mode == PermissionMode::ReadOnly {
+            assert!(history.is_empty());
+        } else {
+            assert_eq!(history.len(), 1 + expected as usize);
+            let last = &history[0];
+            assert_eq!(last.effect_claim, "unproven");
+            if expected == 0 {
+                assert!(!last.measured.triggered && last.measured.skips > 0);
+                assert_eq!(last.measured.unchanged, None);
+                assert!(
+                    access
+                        .mark_pack_wrong(&root, &version.id, last.number)
+                        .is_err()
+                );
+            } else {
+                assert!(last.measured.triggered);
+                assert_eq!(last.measured.unchanged, Some(true));
+                assert!(last.misfire());
+                assert_eq!(last.measured.extra_tokens, 0);
+                assert!(last.measured.estimated_tokens > 0);
+            }
+        }
         if expected > 0 {
             assert!(id.is_some());
             session = id;

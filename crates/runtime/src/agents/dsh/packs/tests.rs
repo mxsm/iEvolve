@@ -1,4 +1,5 @@
 use super::*;
+mod metrics;
 mod record;
 use super::super::tests::isolated;
 use crate::access::tests::pins::activate;
@@ -118,7 +119,11 @@ fn pack_trial_counts_external_receipts_once_and_never_counts_previews_or_skips()
                 unsupported: false,
                 output: String::new(),
             },
-            changes: vec![],
+            changes: if goal == GOAL {
+                vec![("cart.js".into(), "export const totalCents = 0;".into())]
+            } else {
+                vec![]
+            },
         };
         let mut proposal = access.evaluate_agent(
             &root,

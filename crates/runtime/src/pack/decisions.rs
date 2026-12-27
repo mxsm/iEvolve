@@ -1,7 +1,7 @@
 //! User-directed decisions stay outside the agent's tool set.
 use super::Version;
 use crate::CloudAccess;
-pub use ievolve_store::packs::DecisionRecord;
+pub use ievolve_store::packs::{DecisionRecord, Measurements, PackUse};
 use std::path::Path;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -18,6 +18,25 @@ const NO_SELECTION: &str =
     "No eligible selected pack. Check the project, version and approval history.";
 
 impl CloudAccess {
+    pub fn pack_uses(&self, project: &Path, id: &str) -> Result<Vec<PackUse>, String> {
+        self.decision_catalog(project)?
+            .ok_or(UNAVAILABLE)?
+            .pack_uses(id)
+            .map_err(|_| UNAVAILABLE.into())
+    }
+
+    pub fn mark_pack_wrong(
+        &self,
+        project: &Path,
+        id: &str,
+        number: i64,
+    ) -> Result<PackUse, String> {
+        self.decision_catalog(project)?
+            .ok_or(UNAVAILABLE)?
+            .mark_pack_wrong(id, number)
+            .map_err(|_| "Choose a trigger number for this pack in this project.".into())
+    }
+
     fn decision_catalog(&self, project: &Path) -> Result<Option<ievolve_store::Store>, String> {
         let Some(root) = self
             .consent

@@ -251,15 +251,26 @@ fn command(text: &str) -> Intent {
     // pack command must never fall through to the project skill resolver.
     if command == Some("/packs") {
         use crate::packs::Query;
-        return Intent::Packs(match (words.next(), words.next(), words.next()) {
-            (None, _, _) => Query::List,
-            (Some("history"), Some(id), None)
-                if (1..=64).contains(&id.len())
-                    && id
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) =>
+        let action = words.next();
+        let id = words.next().filter(|id| {
+            (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        });
+        return Intent::Packs(match (action, id, words.next(), words.next()) {
+            (None, _, _, _) => Query::List,
+            (Some("history"), Some(id), None, None) => Query::History(id.into()),
+            #[cfg(feature = "learning")]
+            (Some("stats"), Some(id), None, None) => Query::Stats(id.into()),
+            #[cfg(feature = "learning")]
+            (Some("wrong"), Some(id), Some(raw), None)
+                if raw.bytes().all(|b| b.is_ascii_digit()) =>
             {
-                Query::History(id.into())
+                raw.parse::<i64>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .map_or(Query::Help, |n| Query::Wrong(id.into(), n))
             }
             _ => Query::Help,
         });
@@ -354,6 +365,24 @@ mod tests {
             ("/packs history cart extra", Query::Help),
             ("/packs reject cart 1 reason", Query::Help),
             ("/packs wrong", Query::Help),
+            ("/packs wrong cart", Query::Help),
+            ("/packs wrong cart 4 extra", Query::Help),
+            ("/packs wrong cart 0", Query::Help),
+            ("/packs wrong cart -4", Query::Help),
+            ("/packs wrong cart +4", Query::Help),
+            ("/packs wrong cart 9223372036854775808", Query::Help),
+            ("/packs wrong ../cart 4", Query::Help),
+            ("/packs stats", Query::Help),
+            ("/packs stats /other", Query::Help),
+            ("/packs stats cart 1", Query::Help),
+            #[cfg(feature = "learning")]
+            ("/packs stats cart", Query::Stats("cart".into())),
+            #[cfg(feature = "learning")]
+            ("/packs wrong cart 4", Query::Wrong("cart".into(), 4)),
+            #[cfg(not(feature = "learning"))]
+            ("/packs stats cart", Query::Help),
+            #[cfg(not(feature = "learning"))]
+            ("/packs wrong cart 4", Query::Help),
         ] {
             let mut input = Editor {
                 text: text.into(),
@@ -364,6 +393,7 @@ mod tests {
                 Intent::Packs(expected)
             );
             assert_eq!(press(text, Enter, true, false, false), Intent::Invalid);
+            assert_eq!(press(text, Tab, true, false, false), Intent::Invalid);
             assert_eq!(press(text, Enter, false, false, true), Intent::None);
             assert_eq!(
                 press(text, Enter, true, true, false),
