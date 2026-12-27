@@ -126,6 +126,9 @@ impl PartialEq for Item {
 }
 
 impl Item {
+    /// Classifies this item from its raw JSON `type` field.
+    ///
+    /// An unrecognised or missing `type` falls back to [`ItemKind::Other`], so future item types stay in the conversation. Malformed raw JSON, or a known `function_call` / `function_call_output` missing its required fields, returns [`ModelError::InvalidItem`] instead of panicking.
     pub fn kind(&self) -> Result<ItemKind, ModelError> {
         // Read only the discriminator before decoding fields specific to a known item.
         #[derive(Deserialize)]
