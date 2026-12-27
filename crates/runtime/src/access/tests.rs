@@ -26,7 +26,7 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FAKE: &str = "synthetic-only-credential";
 
 #[derive(Default)]
-struct FakeStore {
+pub(super) struct FakeStore {
     value: Mutex<Option<SecretString>>,
     storage: Mutex<std::collections::HashMap<String, SecretString>>,
     reads: AtomicUsize,

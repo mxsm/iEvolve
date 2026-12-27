@@ -138,3 +138,8 @@ impl CloudAccess {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn test_credentials() -> Arc<dyn Credentials> {
+    Arc::new(tests::FakeStore::default())
+}

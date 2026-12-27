@@ -73,9 +73,25 @@ fn deleting_a_receipt_is_project_bound_and_never_follows_a_path() -> Test {
 
 fn isolated(root: &Path) -> Result<CloudAccess, Box<dyn std::error::Error>> {
     let mut access = CloudAccess::system()?;
+    access.credentials = crate::access::test_credentials();
     access.consent = std::sync::Arc::new(super::super::ConsentStore::new(root.join("state")));
     Ok(access)
 }
+#[test]
+fn sandbox_fixture_keys_are_private_to_each_test() -> Test {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    let access = isolated(temp.path())?;
+    let id = access.project_store(&project)?.create_session()?;
+    assert!(isolated(temp.path())?.project_store(&project).is_err());
+    assert_eq!(
+        access.project_store(&project)?.catalog().session_ids()?,
+        [id]
+    );
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires a live sandbox"]
 fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
