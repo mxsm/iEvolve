@@ -612,6 +612,7 @@ impl App {
                             session: self.options.id.as_deref(),
                             mode,
                             status: self.status(),
+                            undo: self.chat.undo_message(),
                             decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
                             phase: self.phase,
                             streaming: self.streaming,

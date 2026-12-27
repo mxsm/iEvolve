@@ -208,6 +208,8 @@ Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/termina
 
 While a task runs, the controller shows model waits, tool activity, streaming replies, repairs and independent checks. A planned check alone does not start the verification indicator. Enter steers the active task and Tab adds a separate task to the queue. If the last response races a steering message, that message runs before the queue. Esc clears queued work. A model error leaves pending messages unsent.
 
+Planned checks, each actual attempt and the final independent report are separate. The report counts the checks on the last revision only. A failed attempt remains visible after a successful repair. Read the commands to understand what was tested. An empty or incomplete check set cannot establish success. A question without edits produces no change report. The undo hint names the latest edited checkpoint and disappears when the checkpoint changes.
+
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
 Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.

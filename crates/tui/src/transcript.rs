@@ -1,4 +1,4 @@
-use ievolve_core::{AgentEvent, Effect};
+use ievolve_core::{AgentEvent, Check, CheckResult, Effect, Verdict};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -21,6 +21,52 @@ impl Tool {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    pub changed: Vec<String>,
+    pub required: Vec<Check>,
+    pub checks: Vec<CheckResult>,
+    pub verdict: Verdict,
+}
+
+impl Report {
+    // Match the command as well as its name. A receipt from an earlier
+    // attempt or a replaced command cannot discharge a final requirement.
+    fn result(&self, check: &Check) -> Option<&CheckResult> {
+        self.checks.iter().find(|r| &r.check == check)
+    }
+
+    pub fn missing(&self) -> impl Iterator<Item = &Check> {
+        self.required.iter().filter(|c| self.result(c).is_none())
+    }
+
+    pub fn counts(&self) -> (usize, usize) {
+        let passed = self
+            .required
+            .iter()
+            .filter(|c| self.result(c).is_some_and(|r| r.verdict == Verdict::Passed))
+            .count();
+        (passed, self.required.len())
+    }
+
+    pub fn display_verdict(&self) -> Verdict {
+        if self.verdict != Verdict::Passed {
+            return self.verdict;
+        }
+        let (passed, total) = self.counts();
+        let mut seen = std::collections::HashSet::new();
+        if self.changed.is_empty()
+            || total == 0
+            || passed != total
+            || self.checks.len() != total
+            || self.required.iter().any(|c| !seen.insert(&c.requirement))
+        {
+            return Verdict::NotVerified;
+        }
+        self.verdict
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Entry {
     Label {
         label: String,
@@ -33,6 +79,9 @@ pub enum Entry {
     Text(String),
     Thinking(String),
     Tool(Tool),
+    Acceptance(Vec<Check>),
+    Checked(CheckResult),
+    Summary(Report),
 }
 
 // Only local display messages use a label prefix. Keep streamed text and
@@ -68,8 +117,16 @@ impl Entry {
 }
 
 #[derive(Default)]
+struct Run {
+    message: Option<usize>,
+    required: Option<Vec<Check>>,
+    changed: bool,
+}
+
+#[derive(Default)]
 pub struct Transcript {
     pub lines: Vec<Entry>,
+    run: Run,
     checkpoints: Vec<(usize, usize)>,
     active: HashMap<String, usize>,
     partial: Option<usize>,
@@ -77,6 +134,10 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    pub fn undo_message(&self) -> Option<usize> {
+        self.run.message.filter(|_| self.run.changed)
+    }
+
     pub fn push(&mut self, line: String) {
         self.lines.push(line.into());
     }
@@ -131,7 +192,10 @@ impl Transcript {
                         .for_each(drop);
                 }
             }
-            Session { .. } => self.finish(),
+            Session { .. } => {
+                self.finish();
+                self.run = Run::default();
+            }
             MemoryLoaded { run, entries } => {
                 self.push(format!("Memory  Run {run} · loaded {entries:?}"))
             }
@@ -142,6 +206,10 @@ impl Transcript {
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
                 self.finish();
+                self.run = Run {
+                    message: Some(message),
+                    ..Run::default()
+                };
                 self.checkpoints.push((message, self.lines.len()));
                 self.lines.push(Entry::User {
                     message,
@@ -150,6 +218,7 @@ impl Transcript {
             }
             Rewound { message } => {
                 self.finish();
+                self.run = Run::default();
                 if let Some(i) = self.checkpoints.iter().position(|(n, _)| *n == message) {
                     self.lines.truncate(self.checkpoints[i].1);
                     self.checkpoints.truncate(i);
@@ -190,17 +259,31 @@ impl Transcript {
                 }
             }
             Acceptance(checks) => {
-                for c in checks {
-                    self.push(format!("Check  {}  {}", c.requirement, c.command));
-                }
+                self.run.required = Some(checks.clone());
+                self.lines.push(Entry::Acceptance(checks));
             }
-            Checked(c) => self.push(format!(
-                "Check  {}  {:?}\n{}",
-                c.check.requirement, c.verdict, c.output
-            )),
+            Checked(receipt) => self.lines.push(Entry::Checked(receipt)),
             Summary {
-                changed, verdict, ..
-            } => self.push(format!("Changes  {}  ·  {verdict:?}", changed.join(", "))),
+                changed,
+                checks,
+                verdict,
+            } => {
+                self.finish();
+                self.run.changed = !changed.is_empty();
+                // A stream without Acceptance can only describe the checks in
+                // the final summary. An explicitly empty list stays empty.
+                let required = self
+                    .run
+                    .required
+                    .take()
+                    .unwrap_or_else(|| checks.iter().map(|r| r.check.clone()).collect());
+                self.lines.push(Entry::Summary(Report {
+                    changed,
+                    required,
+                    checks,
+                    verdict,
+                }));
+            }
             Usage { tokens, usd_micros } => {
                 let cost = usd_micros
                     .map(|n| format!("  ·  ${}.{:06}", n / 1_000_000, n % 1_000_000))
@@ -323,5 +406,127 @@ mod tests {
         assert!(matches!(&chat.lines[0], Entry::User { message: 1, goal: Some(s) } if s == "提问"));
         assert!(matches!(&chat.lines[2], Entry::Text(s) if s == "Hello"));
         assert_eq!(chat.lines.len(), 4);
+    }
+
+    fn receipt(verdict: Verdict, output: &str) -> CheckResult {
+        CheckResult {
+            check: Check {
+                requirement: "Empty cart default".into(),
+                command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),
+            },
+            started_ms: 120,
+            duration_ms: 71,
+            verdict,
+            output: output.into(),
+        }
+    }
+
+    fn summary(checks: Vec<CheckResult>, verdict: Verdict) -> AgentEvent {
+        Summary {
+            changed: vec!["cart.js".into()],
+            checks,
+            verdict,
+        }
+    }
+
+    #[test]
+    fn only_the_final_revision_counts_but_replay_keeps_failed_attempts() {
+        let fail = receipt(Verdict::Failed, "missing_empty_array");
+        let pass = receipt(Verdict::Passed, "");
+        let mut live = Transcript::default();
+        let mut replay = Transcript::default();
+        for event in [
+            Checkpoint { message: 7 },
+            Acceptance(vec![pass.check.clone()]),
+            Checked(fail.clone()),
+            Text("fixed".into()),
+            Checked(pass.clone()),
+            summary(vec![pass.clone()], Verdict::Passed),
+        ] {
+            live.apply_live(event.clone(), Instant::now());
+            replay.apply(event);
+        }
+        assert_eq!(live.lines, replay.lines);
+        assert_eq!(live.undo_message(), Some(7));
+        let [
+            _,
+            Entry::Acceptance(required),
+            Entry::Checked(first),
+            _,
+            Entry::Checked(last),
+            Entry::Summary(report),
+        ] = live.lines.as_slice()
+        else {
+            panic!("expected the two attempts and one final report")
+        };
+        assert_eq!(required, &report.required);
+        assert_eq!((first, last), (&fail, &pass));
+        assert_eq!(report.checks, [pass]);
+        assert_eq!(report.counts(), (1, 1));
+        assert_eq!(report.display_verdict(), Verdict::Passed);
+        assert_eq!(report.missing().count(), 0);
+    }
+
+    #[test]
+    fn a_missing_or_incomplete_check_cannot_promote_a_verdict() {
+        let pass = receipt(Verdict::Passed, "");
+        let mut report = Report {
+            changed: vec!["cart.js".into()],
+            required: vec![pass.check.clone()],
+            checks: vec![pass],
+            verdict: Verdict::NotVerified,
+        };
+        assert_eq!(report.display_verdict(), Verdict::NotVerified);
+        report.verdict = Verdict::Failed;
+        assert_eq!(report.display_verdict(), Verdict::Failed);
+        report.verdict = Verdict::Passed;
+        for exit in [126, 127] {
+            report.checks[0] = receipt(Verdict::NotVerified, &format!("exit {exit}"));
+            assert_eq!(report.display_verdict(), Verdict::NotVerified);
+        }
+        report.checks[0] = receipt(Verdict::Passed, "");
+        report.required[0].command = "node --test".into();
+        assert_eq!(report.counts(), (0, 1));
+        assert_eq!(report.missing().next(), report.required.first());
+        assert_eq!(report.display_verdict(), Verdict::NotVerified);
+        report.required.clear();
+        report.checks.clear();
+        assert_eq!(report.display_verdict(), Verdict::NotVerified);
+    }
+
+    #[test]
+    fn no_edit_and_rewound_runs_never_reuse_completion_guidance() {
+        let pass = receipt(Verdict::Passed, "");
+        let mut chat = Transcript::default();
+        chat.apply(Checkpoint { message: 1 });
+        chat.apply(Text("done".into()));
+        chat.apply(Checked(pass.clone()));
+        assert!(
+            chat.lines
+                .iter()
+                .all(|row| !matches!(row, Entry::Summary(_)))
+        );
+        assert_eq!(chat.undo_message(), None);
+        chat.apply(summary(vec![pass], Verdict::Passed));
+        chat.finish();
+        assert_eq!(chat.undo_message(), Some(1));
+        chat.apply(Checkpoint { message: 2 });
+        assert_eq!(chat.undo_message(), None);
+        chat.apply(summary(vec![], Verdict::NotVerified));
+        assert_eq!(chat.undo_message(), Some(2));
+        chat.apply(Rewound { message: 2 });
+        assert_eq!(chat.undo_message(), None);
+        assert_eq!(
+            chat.lines
+                .iter()
+                .filter(|row| matches!(row, Entry::Summary(_)))
+                .count(),
+            1
+        );
+        chat.apply(Session {
+            id: "another".into(),
+        });
+        chat.apply(summary(vec![], Verdict::NotVerified));
+        assert_eq!(chat.undo_message(), None);
     }
 }

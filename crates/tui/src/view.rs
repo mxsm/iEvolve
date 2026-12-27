@@ -21,6 +21,7 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
+    pub undo: Option<usize>,
     pub decision: Option<&'a crate::decision::Decision>,
     pub motion: MotionFrame,
     pub phase: ievolve_runtime::Phase,
@@ -321,6 +322,77 @@ fn labeled(rows: &mut Vec<Line<'static>>, width: usize, title: &str, text: &str,
     }
 }
 
+fn verdict(v: ievolve_core::Verdict, lang: crate::Language) -> (&'static str, Color) {
+    use ievolve_core::Verdict::*;
+    match v {
+        Passed => (lang.text("✓ Project checks passed", "✓ 项目检查通过"), AQUA),
+        Failed => (
+            lang.text("× Project checks failed", "× 项目检查失败"),
+            FAILURE,
+        ),
+        NotVerified => (lang.text("○ Not verified", "○ 未验证"), AMBER),
+    }
+}
+
+fn report_lines(
+    report: &crate::transcript::Report,
+    width: usize,
+    l: crate::Language,
+) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    let (passed, total) = report.counts();
+    let (label, color) = verdict(report.display_verdict(), l);
+    let count = if total > 0 {
+        format!("   {passed}/{total}")
+    } else {
+        String::new()
+    };
+    let mut title = Line::from(format!("{label}{count}")).fg(color).bold();
+    let mut paths = vec![];
+    for path in &report.changed {
+        let name = safe(path);
+        let file = Line::from(name.to_string()).bold();
+        if report.changed.len() == 1 && title.width() + file.width() + 2 <= width {
+            title.push_span(" ".repeat(width - title.width() - file.width()));
+            title.spans.extend(file.spans);
+        } else {
+            labeled(&mut paths, width, "", path, MUTED);
+        }
+    }
+    if title.width() > width {
+        labeled(&mut rows, width, "", &format!("{label}{count}"), color);
+    } else {
+        rows.push(title);
+    }
+    rows.extend(paths);
+    for receipt in &report.checks {
+        let (mark, tint) = match receipt.verdict {
+            ievolve_core::Verdict::Passed => ("✓", AQUA),
+            ievolve_core::Verdict::Failed => ("×", FAILURE),
+            ievolve_core::Verdict::NotVerified => ("○", AMBER),
+        };
+        labeled(&mut rows, width, mark, &receipt.check.requirement, tint);
+        labeled(&mut rows, width, "  $", &receipt.check.command, MUTED);
+    }
+    for missing in report.missing() {
+        labeled(
+            &mut rows,
+            width,
+            "○",
+            &format!("{}  ·  {}", missing.requirement, missing.command),
+            AMBER,
+        );
+    }
+    if total > 0 {
+        let note = l.text(
+            "Only the listed checks are covered.",
+            "仅覆盖上面列出的检查。",
+        );
+        rows.push(Line::from(note).fg(MUTED));
+    }
+    rows
+}
+
 fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<'static>> {
     let mut rows = Vec::new();
     let l = display.language;
@@ -373,6 +445,43 @@ fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<
         }
         Entry::Text(text) => labeled(&mut rows, width, "●", text, AQUA),
         Entry::Thinking(text) => labeled(&mut rows, width, l.text("Thinking", "思考"), text, MUTED),
+        Entry::Acceptance(checks) => {
+            for check in checks {
+                labeled(
+                    &mut rows,
+                    width,
+                    l.text("Planned", "计划检查"),
+                    &format!("{}  ·  {}", check.requirement, check.command),
+                    MUTED,
+                );
+            }
+        }
+        Entry::Checked(result) => {
+            let (state, color) = match result.verdict {
+                ievolve_core::Verdict::Passed => (l.text("✓ Check passed", "✓ 检查通过"), AQUA),
+                ievolve_core::Verdict::Failed => (l.text("× Check failed", "× 检查失败"), FAILURE),
+                ievolve_core::Verdict::NotVerified => (l.text("○ Not verified", "○ 未验证"), AMBER),
+            };
+            let title = format!("├─ {state}");
+            labeled(
+                &mut rows,
+                width,
+                &title,
+                &format!("{}  ·  {} ms", result.check.requirement, result.duration_ms),
+                color,
+            );
+            labeled(&mut rows, width, "   $", &result.check.command, MUTED);
+            if !result.output.is_empty() {
+                let start = rows.len();
+                labeled(&mut rows, width, "   └─", &result.output, color);
+                if result.verdict != ievolve_core::Verdict::Passed {
+                    for row in &mut rows[start..] {
+                        row.style = row.style.fg(color);
+                    }
+                }
+            }
+        }
+        Entry::Summary(report) => rows = report_lines(report, width, l),
         Entry::Tool(tool) => {
             let (mark, color) = match tool.ok {
                 Some(true) => ("✓", AQUA),
@@ -495,6 +604,17 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             line.push_span(format!(" {action}").fg(MUTED));
         }
     }
+    if let Some(message) = view.undo
+        && matches!(view.status, Status::Ready | Status::Editing)
+    {
+        let key = format!("/undo {message} {}", l.text("undo turn", "撤销本轮"));
+        if key.width() + line.width() + 2 > width {
+            rows.push(line);
+            line = Line::default();
+        }
+        line.push_span(" ".repeat(width.saturating_sub(key.width() + line.width())));
+        line.push_span(key.bold());
+    }
     rows.push(line);
     rows
 }
@@ -517,6 +637,17 @@ fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) {
             prefix.fg(tint).bold(),
             Span::raw(visible),
             Span::raw(safe(right)),
+            if view.status == Status::Ready && view.session.is_some() && view.input.is_empty() {
+                view.display
+                    .language
+                    .text(
+                        "  Continue or type / for commands",
+                        "  继续提问，或输入 / 查看命令",
+                    )
+                    .fg(MUTED)
+            } else {
+                Span::raw("")
+            },
         ]),
         row,
     );
@@ -938,6 +1069,7 @@ mod tests {
             session: Some(ID),
             mode: "ask",
             status: Status::Running,
+            undo: None,
             decision: None,
             motion: MotionFrame::default(),
             phase: ievolve_runtime::Phase::Working,
@@ -1240,6 +1372,56 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn final_report_keeps_the_first_failure_and_counts_the_last_check_only() -> io::Result<()> {
+        use ievolve_core::{AgentEvent::*, Check, CheckResult, Verdict};
+        let check = Check {
+            requirement: "cart default".into(),
+            command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),
+        };
+        let pass = CheckResult {
+            check: check.clone(),
+            started_ms: 0,
+            duration_ms: 93,
+            output: String::new(),
+            verdict: Verdict::Passed,
+        };
+        let mut chat = crate::transcript::Transcript::default();
+        chat.apply(Checkpoint { message: 1 });
+        chat.apply(Acceptance(vec![check]));
+        chat.apply(Checked(CheckResult {
+            verdict: Verdict::Failed,
+            output: "missing_empty_array".into(),
+            ..pass.clone()
+        }));
+        chat.apply(Checked(pass.clone()));
+        chat.apply(Summary {
+            changed: vec!["cart.js".into()],
+            checks: vec![pass],
+            verdict: Verdict::Passed,
+        });
+        let (text, _) = screen(
+            96,
+            24,
+            View {
+                status: Status::Ready,
+                undo: chat.undo_message(),
+                lines: &chat.lines,
+                ..sample()
+            },
+        )?;
+        for value in [
+            "missing_empty_array",
+            "93 ms",
+            "1/1",
+            "grep -Fq",
+            "/undo 1",
+            "Project checks passed",
+        ] {
+            assert!(text.contains(value), "{value} {text}");
+        }
+        Ok(())
+    }
     #[test]
     fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io::Result<()> {
         use crate::decision::Decision;
