@@ -56,7 +56,7 @@ pub(super) fn request(mut args: &[OsString]) -> Result<RunRequest, &'static str>
     })
 }
 
-fn dollars(amount: u64) -> String {
+pub(super) fn dollars(amount: u64) -> String {
     format!("{}.{:06}", amount / USD, amount % USD)
 }
 

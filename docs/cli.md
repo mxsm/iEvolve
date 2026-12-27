@@ -452,7 +452,7 @@ Use `ievolve eval run <pack>` in an interactive terminal at the project root wit
 
 Use `--max-usd` to cap spending for the entire comparison. Enter a positive amount up to USD 1,000 with at most six decimal places. Budget at least USD 0.000001 per attempt. The evaluator divides the original budget by the number of task and arm combinations, rounds down to whole microdollars and caps each attempt at USD 0.25. Four holdouts with `B,D` and USD 1 give eight attempts at up to USD 0.125 each. When a charge is uncertain, the full attempt ceiling stays reserved.
 
-The preview and prompt go to standard error. Standard output returns JSON with the run `id`, `status` and per-arm `receipts` without task text or answers. A status of `complete` means every task and arm has a pass or fail, even if every check failed. A missing result leaves `insufficient_evidence`. Neither status proves a benefit, approves the pack or activates it.
+The preview and prompt go to standard error. Standard output returns JSON with the run `id`, `status` and per-arm `receipts` without task text or answers. A status of `complete` means every task and arm has a pass or fail, even if every check failed. A missing result leaves `insufficient_evidence`. [Read the comparison report](#read-a-comparison-report) to assess behavior and benefit.
 
 #### Resume an interrupted comparison
 
@@ -480,6 +480,24 @@ The three memory-enabled arms share up to 20 relevant references within 8 KiB, s
 The evaluator adds the original hidden tests to a separate sandbox only after the agent finishes. It never supplies the reference solution. In a negative case, list each existing file the agent may replace in `reference/`. Changes to other initial files fail the independent check. This keeps the original suite intact. An unavailable check, an interrupted model request or an exhausted task budget leaves a missing result.
 
 In one [recorded Python cart run](../tests/replays/trial-cart.json), arm D repaired the missing multiplication by quantity. One candidate check ran and the independent test passed. This example does not establish a benefit. With the process helper built and the sandbox available, replay it offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_trial_cart -- --ignored`.
+
+### Read a comparison report
+
+Run `ievolve eval report <pack> [--run <positive-id>] [--json]` directly at the project root with a `learning` build. Agents cannot request reports. The command works offline and prints text by default. Add `--json` for machine-readable output.
+
+```sh
+ievolve eval report external-message-compat
+ievolve eval report external-message-compat --run 7 --json
+```
+
+By default you get the latest comparison for the newest pack version. If that comparison was withdrawn, iEvolve does not fall back to an older one. Use `--run` with a positive ID to read a saved comparison for the same pack in this project, including an earlier version.
+
+The report covers only the native evaluator. It shows the run ID, UTC date, model, effort, pack ID and version, metered costs, uncertain charges and remaining budget. Each arm's receipt omits goals, code, answers and command output. Reading the report leaves existing runs unchanged and never approves or activates the pack.
+
+If any scheduled result is missing, even in [arm A or C](#what-each-comparison-runs), the report says “Insufficient evidence” (`insufficient_evidence` in JSON) and skips the sign test. Behavior stays unverified and benefit stays unproven. With complete results, the report answers two questions independently.
+
+- **Did the pack behave as intended?** Verification requires at least two positive and two negative tasks. In D the pack must trigger and complete at least one pack check on every positive task and stay silent on every negative task. No task may pass in B and fail in D. Any permission or limit violation rules out verification.
+- **Did the pack improve outcomes?** A win means D passed and B failed on the same task. A loss means B passed and D failed. A one-sided sign test counts only wins and losses, ignoring ties. Benefit requires `p ≤ 0.05`. Five wins and no losses meet the threshold. Four wins and no losses leave benefit unproven. Seven wins and one loss show a benefit, but the loss rules out behavior verification.
 
 ## Check a capability pack
 

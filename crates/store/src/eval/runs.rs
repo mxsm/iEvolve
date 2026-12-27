@@ -13,6 +13,9 @@ mod tests;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 pub struct Saved {
+    pub pack: String,
+    pub version: u32,
+    pub content_sha: String,
     pub id: i64,
     pub revision: i64,
     pub created_at: i64,
@@ -73,6 +76,9 @@ impl Run {
 
     fn saved(self, body: Vec<u8>) -> Saved {
         Saved {
+            pack: self.pack,
+            version: self.version,
+            content_sha: self.hash,
             id: self.id,
             revision: self.revision,
             created_at: self.created_at,

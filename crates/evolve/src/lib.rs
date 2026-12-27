@@ -3,6 +3,7 @@
 
 pub mod schedule;
 pub mod trial;
+pub mod verdict;
 
 pub use ievolve_store::queue::{Control, Failure, Job, Kind, Reason, Settings};
 use ievolve_store::{

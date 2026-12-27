@@ -13,8 +13,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod report;
 #[cfg(test)]
 mod tests;
+pub use report::{Behavior, Benefit, Category, Decision, Report};
 
 const STALE: &str =
     "This evaluation changed or is no longer available. Check its version, tasks and project.";
@@ -131,7 +133,10 @@ impl Batch {
 
     pub(super) fn decode(saved: &Saved, candidate: &Version) -> Result<Self, String> {
         let batch: Self = serde_json::from_slice(&saved.body).map_err(|_| STALE)?;
-        if batch.pack != candidate.id
+        if saved.pack != candidate.id
+            || saved.version != candidate.version
+            || saved.content_sha != candidate.content_sha
+            || batch.pack != candidate.id
             || batch.version != candidate.version
             || batch.content_sha != candidate.content_sha
             || batch.executor != "native"

@@ -105,6 +105,14 @@ The runtime saves an encrypted schedule, frozen references and reservations in t
 
 `RunSummary` gives the ID, creation time in Unix seconds, native executor, model settings, pack version, benefit status, budget, remaining balance and receipts. The balance accounts for prior reservations as well as reported costs. A receipt with `charge_uncertain` keeps its entire reservation even if a later transport retry succeeded. A status of `complete` means every required outcome is known, including failures. Treat `insufficient_evidence` as inconclusive.
 
+### Read a comparison report
+
+Use `CloudAccess::evaluation_report(project, pack, run)` only for a user-facing [report](cli.md#read-a-comparison-report). `None` selects the latest comparison of the newest version. A positive ID can select a historical comparison of that pack. An unknown, withdrawn or unauthenticated comparison returns an error. A read-only transaction selects the saved version and run together. No task contents, provider requests or changes to approval state are required.
+
+Display the model, effort, native executor, version and UTC start date alongside the two decisions. `Decision::behavior` describes the observed triggers, checks and safeguards. `Decision::benefit` measures paired first-acceptance results. A significant benefit cannot substitute for verified behavior. Preserve `InsufficientEvidence` and an absent p-value when any arm is missing. A complete comparison with too few positives or negatives can still measure benefit independently.
+
+Use only `evaluation_revision_hint(project, pack)` for candidate revision. This returns at most one failure category from the latest comparison. Keep the report, task IDs, receipts, pair counts and all holdout content out of revision requests.
+
 ## Capability pack inspection
 
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.

@@ -9,6 +9,7 @@ mod environment;
 pub(crate) mod intervention;
 mod memory;
 mod run;
+pub use run::{Behavior, Benefit, Category, Decision, Report};
 pub use run::{Plan, RunPreview, RunRequest, RunSummary};
 mod trial;
 pub use ievolve_evolve::trial::{Arm, Missing, Outcome, Receipt};

@@ -37,6 +37,38 @@ pub fn evaluation_inputs(
     })
 }
 
+/// Fetch a historical run by ID or the latest one for the newest version.
+/// One read-only transaction pins the version and the encrypted receipts.
+/// An absent or withdrawn result must never select an older comparison.
+pub fn comparison(
+    root: &Path,
+    vault: &dyn Credentials,
+    pack: &str,
+    id: Option<i64>,
+) -> Result<(crate::packs::Version, super::runs::Saved), StoreError> {
+    let reader = MemoryReader::open(root, vault)?;
+    let store = &reader.store;
+    if let Some(id) = id {
+        let saved = store.evaluation_run(id)?;
+        if saved.pack != pack {
+            return Err(StoreError::InvalidEvaluation);
+        }
+        let version = store
+            .pack_version(pack, saved.version)?
+            .ok_or(StoreError::InvalidPack)?;
+        return Ok((version, saved));
+    }
+    let version = store
+        .pack_versions()?
+        .into_iter()
+        .find(|v| v.id == pack)
+        .ok_or(StoreError::InvalidPack)?;
+    let saved = store
+        .latest_evaluation_run(pack, version.version)?
+        .ok_or(StoreError::InvalidEvaluation)?;
+    Ok((version, saved))
+}
+
 /// Exposes only the normal start-of-task search and per-entry visibility check.
 pub struct MemoryReader {
     store: Store,

@@ -4,12 +4,14 @@ use ievolve_runtime::{
 };
 use std::{env, ffi::OsString, path::Path};
 
+mod report;
 mod run;
 
 const USAGE: &str = "Usage: ievolve eval list | show <id> | remove <id>
        ievolve eval run <pack> [--arms B,D|A,B,C,D] [--model NAME] [--effort EFFORT] [--max-usd AMOUNT]
        ievolve eval run <pack> --resume <run-id|latest>
        The comparison budget defaults to USD 1. Use a positive amount up to USD 1000 with at most six decimal places.
+       ievolve eval report <pack> [--run <positive-id>] [--json]
        ievolve eval add <practice|holdout> <positive|negative|regression> <source>
        folder <directory>
        commit <id> --goal <text> --command <command> [--hide <test> ...]
@@ -23,6 +25,11 @@ enum Command<'a> {
     Show(i64),
     Remove(i64),
     Run(&'a str, RunRequest),
+    Report {
+        pack: &'a str,
+        run: Option<i64>,
+        json: bool,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -174,6 +181,25 @@ fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
         [cmd, pack, rest @ ..] if cmd == "run" => {
             Ok(Command::Run(value(pack)?, run::request(rest)?))
         }
+        [cmd, pack, rest @ ..] if cmd == "report" => {
+            let (run, json) = match rest {
+                [] => (None, false),
+                [flag] if flag == "--json" => (None, true),
+                [flag, id] if flag == "--run" => (Some(number(id)?), false),
+                [flag, id, json] if flag == "--run" && json == "--json" => {
+                    (Some(number(id)?), true)
+                }
+                [json, flag, id] if flag == "--run" && json == "--json" => {
+                    (Some(number(id)?), true)
+                }
+                _ => return Err(USAGE),
+            };
+            Ok(Command::Report {
+                pack: value(pack)?,
+                run,
+                json,
+            })
+        }
         [cmd] if cmd == "list" => Ok(Command::List),
         [cmd, id] if cmd == "show" || cmd == "remove" => {
             let id = number(id)?;
@@ -196,7 +222,10 @@ pub(super) async fn output(args: &[OsString]) -> Result<String, String> {
         .and_then(|dir| dir.canonicalize())
         .map_err(|_| UNAVAILABLE)?;
     let access = CloudAccess::system().map_err(|_| UNAVAILABLE)?;
-    let json = match command {
+    let result = match command {
+        Command::Report { pack, run, json } => {
+            report::display(&access.evaluation_report(&project, pack, run)?, json)
+        }
         Command::Run(pack, request) => {
             let plan = access.plan_evaluation(&project, pack, request)?;
             let notice = run::notice(plan.preview());
@@ -237,7 +266,7 @@ pub(super) async fn output(args: &[OsString]) -> Result<String, String> {
             serde_json::to_string(&serde_json::json!({ "removed": id }))
         }
     };
-    json.map_err(|_| "Cannot display evaluation metadata.".into())
+    result.map_err(|_| "Cannot display evaluation metadata.".into())
 }
 
 #[cfg(test)]
@@ -344,6 +373,59 @@ mod tests {
             Command::Remove(i64::MAX)
         );
         Ok(())
+    }
+
+    #[test]
+    fn report_selects_latest_or_one_run_and_optional_json() -> Result<(), &'static str> {
+        for (options, run, json) in [
+            (&[][..], None, false),
+            (&["--json"], None, true),
+            (&["--run", "9223372036854775807"], Some(i64::MAX), false),
+            (&["--run", "7", "--json"], Some(7), true),
+            (&["--json", "--run", "7"], Some(7), true),
+        ] {
+            let args = ["report", "cart"]
+                .into_iter()
+                .chain(options.iter().copied())
+                .map(OsString::from)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                parse(&args)?,
+                Command::Report {
+                    pack: "cart",
+                    run,
+                    json
+                }
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn report_rejects_ambiguous_requests_and_overrides_without_echoing_input() {
+        for args in [
+            &["report"][..],
+            &["report", ""],
+            &["report", "--json"],
+            &["report", "cart", "7"],
+            &["report", "cart", "--run"],
+            &["report", "cart", "--run", "--json"],
+            &["report", "cart", "--run", "latest"],
+            &["report", "cart", "--run", "0"],
+            &["report", "cart", "--run", "+1"],
+            &["report", "cart", "--run", "9223372036854775808"],
+            &["report", "cart", "--run", "1", "--run", "2"],
+            &["report", "cart", "--json", "--json"],
+            &["report", "cart", "--resume", "1"],
+            &["report", "cart", "--arms", "B,D"],
+            &["report", "cart", "--model", "private-name"],
+            &["report", "cart", "--effort", "low"],
+            &["report", "cart", "--max-usd", "1"],
+            &["report", "cart", "--approve"],
+        ] {
+            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
+            assert_eq!(parse(&args), Err(USAGE));
+        }
     }
 
     #[test]
