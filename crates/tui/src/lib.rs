@@ -676,6 +676,8 @@ impl App {
     fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
         let mut dirty = true;
         let mut prior = None;
+        let mut handoff = motion::Handoff::default();
+        let mut last_caption = None;
         let mut last_jobs = Vec::new();
         let mut size = terminal.size()?;
         #[cfg(feature = "learning")]
@@ -695,24 +697,27 @@ impl App {
             let running = status == Status::Running && self.scroll == 0;
             let animate =
                 self.options.display.motion == Motion::Full && !(running && self.streaming);
-            let focus = if running {
-                self.chat
-                    .lines
-                    .iter()
-                    .rev()
-                    .find_map(|row| match row {
-                        transcript::Entry::Tool(t) => t.active_since(),
-                        _ => None,
-                    })
-                    .or(self.focus)
+            let tool = if running {
+                self.chat.lines.iter().rev().find_map(|row| match row {
+                    transcript::Entry::Tool(t) => t.active_since(),
+                    _ => None,
+                })
             } else {
                 None
             };
+            if !running {
+                handoff = motion::Handoff::default();
+            }
+            let caption = handoff.sample(now, self.phase, tool);
+            dirty |= last_caption != Some(caption);
+            last_caption = Some(caption);
+            let focus = tool.or(self.focus);
             // Terminal setup can take longer than the welcome animation.
             if prior.is_none() && self.options.id.is_none() && !self.watch && animate {
                 self.clock = motion::Clock::open(now);
             }
-            let motion = self.clock.frame(now, animate, focus, running);
+            let mut motion = self.clock.frame(now, animate, focus, running);
+            motion.hide_tool = !caption.1;
             let deadline = self.clock.deadline(now, animate, focus, running);
             let jobs = self
                 .worker
@@ -749,7 +754,7 @@ impl App {
                         status: self.status(),
                         undo: self.chat.undo_message(),
                         decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
-                        phase: self.phase,
+                        phase: caption.0,
                         streaming: self.streaming,
                         menu: if matches!(self.status(), Status::Editing) {
                             self.input.menu()

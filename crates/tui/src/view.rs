@@ -962,10 +962,12 @@ fn activity(view: &View<'_>) -> Line<'static> {
     let l = view.display.language;
     let label = if view.status == Status::Stopping {
         l.text("Stopping", "正在停止").to_string()
-    } else if let Some(tool) = view.lines.iter().rev().find_map(|e| match e {
-        Entry::Tool(t) if t.active_since().is_some() => Some(t),
-        _ => None,
-    }) {
+    } else if !view.motion.hide_tool
+        && let Some(tool) = view.lines.iter().rev().find_map(|e| match e {
+            Entry::Tool(t) if t.active_since().is_some() => Some(t),
+            _ => None,
+        })
+    {
         format!("{} {}", l.text("Running", "正在执行"), safe(&tool.name))
     } else if view.streaming {
         l.text("Responding", "正在回复").into()

@@ -14,8 +14,49 @@ const DELAY: Duration = Duration::from_millis(150);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const FRAME_MS: u64 = 100;
 
+/// Filter only the activity caption. The transcript, input and permission
+/// prompts always consume the original events without waiting for a timer.
+#[derive(Default)]
+pub(crate) struct Handoff {
+    phase: Option<ievolve_runtime::Phase>,
+    working: Option<Instant>,
+    tool: Option<(Instant, Instant)>,
+}
+
+impl Handoff {
+    pub fn sample(
+        &mut self,
+        now: Instant,
+        phase: ievolve_runtime::Phase,
+        tool: Option<Instant>,
+    ) -> (ievolve_runtime::Phase, bool) {
+        use ievolve_runtime::Phase;
+        const HOLD: Duration = Duration::from_millis(120);
+        if phase != Phase::Working {
+            self.working = None;
+            self.phase = Some(phase);
+        } else if tool.is_none()
+            && now.saturating_duration_since(*self.working.get_or_insert(now)) >= HOLD
+        {
+            self.phase = Some(phase);
+        }
+        let show_tool = if let Some(id) = tool {
+            if self.tool.is_none_or(|(previous, _)| previous != id) {
+                self.tool = Some((id, now));
+            }
+            self.tool
+                .is_some_and(|(_, since)| now.saturating_duration_since(since) >= HOLD)
+        } else {
+            self.tool = None;
+            false
+        };
+        (self.phase.unwrap_or(phase), show_tool)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotionFrame {
+    pub hide_tool: bool,
     pub nucleus: Color,
     pub spinner: Option<&'static str>,
     pub elapsed: Option<u64>,
@@ -24,6 +65,7 @@ pub struct MotionFrame {
 impl Default for MotionFrame {
     fn default() -> Self {
         Self {
+            hide_tool: false,
             nucleus: AMBER,
             spinner: None,
             elapsed: None,
@@ -129,6 +171,27 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_handoffs_preserve_the_phase_without_delaying_real_progress() {
+        use ievolve_runtime::Phase::*;
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut h = Handoff::default();
+        assert_eq!(h.sample(start, Verifying, None), (Verifying, false));
+        assert_eq!(h.sample(at(30), Working, None), (Verifying, false));
+        assert_eq!(h.sample(at(98), Repairing, None), (Repairing, false));
+        assert_eq!(h.sample(at(100), Working, Some(start)), (Repairing, false));
+        assert_eq!(h.sample(at(219), Working, Some(start)), (Repairing, false));
+        assert_eq!(h.sample(at(220), Working, Some(start)), (Repairing, true));
+        assert_eq!(
+            h.sample(at(230), Working, Some(at(225))),
+            (Repairing, false)
+        );
+        assert_eq!(h.sample(at(260), Verifying, None), (Verifying, false));
+        assert_eq!(h.sample(at(300), Working, None), (Verifying, false));
+        assert_eq!(h.sample(at(420), Working, None), (Working, false));
+    }
 
     #[test]
     fn intro_brightens_once_and_input_can_end_it_immediately() {
