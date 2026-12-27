@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
 const AQUA: Color = Color::Rgb(83, 222, 188);
-const AMBER: Color = Color::Rgb(255, 170, 95);
+use crate::motion::{AMBER, MotionFrame};
 const MUTED: Color = Color::Rgb(147, 163, 182);
 const RULE: Color = Color::Rgb(69, 85, 102);
 
@@ -21,6 +21,7 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
+    pub motion: MotionFrame,
     pub phase: ievolve_runtime::Phase,
     pub streaming: bool,
     pub images: bool,
@@ -145,7 +146,7 @@ fn atom(nucleus: Color) -> Vec<Line<'static>> {
 
 fn welcome(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let l = view.display.language;
-    let mut rows = atom(AMBER);
+    let mut rows = atom(view.motion.nucleus);
     rows[0].push_span("   iEvolve".fg(AQUA).bold());
     rows[0].push_span(concat!("  v", env!("CARGO_PKG_VERSION")).fg(MUTED));
     let permission = match view.mode {
@@ -620,7 +621,17 @@ fn activity(view: &View<'_>) -> Line<'static> {
         }
         .into()
     };
-    Line::from(vec!["● ".fg(AMBER), label.bold()])
+    let mark = view.motion.spinner.unwrap_or("●");
+    let elapsed = view
+        .motion
+        .elapsed
+        .map(|s| format!("  ·  {s}s"))
+        .unwrap_or_default();
+    Line::from(vec![
+        format!("{mark} ").fg(AMBER),
+        label.bold(),
+        elapsed.fg(MUTED),
+    ])
 }
 
 fn render(frame: &mut Frame<'_>, view: View<'_>) {
@@ -740,6 +751,7 @@ mod tests {
             session: Some(ID),
             mode: "ask",
             status: Status::Running,
+            motion: MotionFrame::default(),
             phase: ievolve_runtime::Phase::Working,
             streaming: false,
             lines: &[],

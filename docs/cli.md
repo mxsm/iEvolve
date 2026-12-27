@@ -202,6 +202,10 @@ Type `/` in an idle draft to see seven built-in commands. Type a prefix to filte
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
+The atom brightens once in four 80 ms steps. Typing or resizing ends that introduction immediately. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. Streaming replies, prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. An idle terminal schedules no animation redraws.
+
+Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
+
 While a task runs, the controller shows model waits, tool activity, streaming replies, repairs and independent checks. A planned check alone does not start the verification indicator. Enter steers the active task and Tab adds a separate task to the queue. If the last response races a steering message, that message runs before the queue. Esc clears queued work. A model error leaves pending messages unsent.
 
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.

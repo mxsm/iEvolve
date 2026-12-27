@@ -3,6 +3,8 @@ mod display;
 use display::Status;
 pub use display::{DisplayOptions, Language, Motion, Theme};
 mod input;
+mod motion;
+use std::time::Instant;
 mod transcript;
 mod view;
 mod worker;
@@ -54,6 +56,8 @@ impl From<&str> for Submission {
 }
 
 struct App {
+    clock: motion::Clock,
+    focus: Option<Instant>,
     phase: ievolve_runtime::Phase,
     streaming: bool,
     picture: Option<ievolve_runtime::Picture>,
@@ -72,6 +76,12 @@ struct App {
 impl App {
     fn open(client: CloudAccess, options: Options) -> Result<Self, String> {
         let mut app = Self {
+            clock: if options.id.is_none() {
+                motion::Clock::open(Instant::now())
+            } else {
+                motion::Clock::default()
+            },
+            focus: None,
             phase: ievolve_runtime::Phase::Working,
             streaming: false,
             picture: None,
@@ -159,6 +169,8 @@ impl App {
         self.chat.pending_goal = Some(goal.clone());
         self.phase = ievolve_runtime::Phase::Working;
         self.streaming = false;
+        self.clock.start(Instant::now());
+        self.focus = None;
         self.worker = Some(Worker::start(Run {
             pasted,
             picture: self.picture.take(),
@@ -382,6 +394,8 @@ impl App {
         if let Some(prompt) = self.prompt.take() {
             self.input = prompt.saved;
         }
+        self.clock.stop();
+        self.focus = None;
         self.chat.finish();
         self.chat.pending_goal = None;
         let next = self.next_goal(&worker.control, result);
@@ -445,6 +459,7 @@ impl App {
             match notice {
                 Ok(Notice::Phase(phase)) => {
                     self.phase = phase;
+                    self.focus = Some(Instant::now());
                     self.streaming = false;
                 }
                 Ok(Notice::Output(u)) => {
@@ -469,6 +484,7 @@ impl App {
                 }
                 Ok(Notice::Prompt { approval, reply }) => {
                     if !worker.control.cancelled() {
+                        self.focus = None;
                         self.prompt = Some(Prompt {
                             approval,
                             reply,
@@ -520,66 +536,109 @@ impl App {
     }
 
     fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
+        let mut dirty = true;
+        let mut prior = None;
+        let mut last_jobs = Vec::new();
+        let mut width = terminal.size()?.width;
         loop {
-            let width = terminal.size()?.width;
-            self.drain(width);
-            let mode = match self.options.mode {
-                PermissionMode::ReadOnly => "read-only",
-                PermissionMode::Ask => "ask",
-                PermissionMode::Auto => "auto",
+            dirty |= self.drain(width);
+            let now = Instant::now();
+            let status = self.status();
+            let running = status == Status::Running && self.scroll == 0;
+            let animate =
+                self.options.display.motion == Motion::Full && !(running && self.streaming);
+            let focus = if running {
+                self.chat
+                    .lines
+                    .iter()
+                    .rev()
+                    .find_map(|row| match row {
+                        transcript::Entry::Tool(t) => t.active_since(),
+                        _ => None,
+                    })
+                    .or(self.focus)
+            } else {
+                None
             };
+            let motion = self.clock.frame(now, animate, focus, running);
+            let deadline = self.clock.deadline(now, animate, focus, running);
             let jobs = self
                 .worker
                 .as_ref()
                 .map(|w| w.control.jobs())
                 .unwrap_or_default();
-            let path = self.options.project.to_string_lossy();
-            let project = path.strip_prefix(r"\\?\").unwrap_or(&path);
-            let model = self
-                .options
-                .selection
-                .as_ref()
-                .map(|s| {
-                    let target = if s.local() { "local" } else { "OpenAI" };
-                    format!("{} · {} · {target}", s.model, s.effort)
-                })
-                .unwrap_or_default();
-            terminal.draw(|frame| {
-                view::draw(
-                    frame,
-                    view::View {
-                        project,
-                        model: &model,
-                        session: self.options.id.as_deref(),
-                        mode,
-                        status: self.status(),
-                        phase: self.phase,
-                        streaming: self.streaming,
-                        menu: if matches!(self.status(), Status::Editing) {
-                            self.input.menu()
-                        } else {
-                            None
+            if dirty || prior != Some(motion) || last_jobs != jobs {
+                dirty = false;
+                prior = Some(motion);
+                last_jobs = jobs;
+                let mode = match self.options.mode {
+                    PermissionMode::ReadOnly => "read-only",
+                    PermissionMode::Ask => "ask",
+                    PermissionMode::Auto => "auto",
+                };
+                let path = self.options.project.to_string_lossy();
+                let project = path.strip_prefix(r"\\?\").unwrap_or(&path);
+                let model = self
+                    .options
+                    .selection
+                    .as_ref()
+                    .map(|s| {
+                        let target = if s.local() { "local" } else { "OpenAI" };
+                        format!("{} · {} · {target}", s.model, s.effort)
+                    })
+                    .unwrap_or_default();
+                terminal.draw(|frame| {
+                    view::draw(
+                        frame,
+                        view::View {
+                            project,
+                            model: &model,
+                            session: self.options.id.as_deref(),
+                            mode,
+                            status: self.status(),
+                            phase: self.phase,
+                            streaming: self.streaming,
+                            menu: if matches!(self.status(), Status::Editing) {
+                                self.input.menu()
+                            } else {
+                                None
+                            },
+                            lines: &self.chat.lines,
+                            input: &self.input.text,
+                            cursor: self.input.cursor,
+                            jobs: &last_jobs,
+                            motion,
+                            queued: self.queue.len(),
+                            display: self.options.display,
+                            images: self
+                                .options
+                                .selection
+                                .as_ref()
+                                .and_then(|s| ievolve_runtime::profile(&s.model).ok())
+                                .is_some_and(|p| p.images),
+                            scroll: self.scroll,
                         },
-                        lines: &self.chat.lines,
-                        input: &self.input.text,
-                        cursor: self.input.cursor,
-                        jobs: &jobs,
-                        queued: self.queue.len(),
-                        display: self.options.display,
-                        images: self
-                            .options
-                            .selection
-                            .as_ref()
-                            .and_then(|s| ievolve_runtime::profile(&s.model).ok())
-                            .is_some_and(|p| p.images),
-                        scroll: self.scroll,
-                    },
-                );
-            })?;
-            if !event::poll(Duration::from_millis(25))? {
+                    );
+                })?;
+            }
+            let delay = if self.worker.is_some() {
+                Duration::from_millis(25)
+            } else {
+                Duration::from_secs(30)
+            };
+            let delay = deadline.map_or(delay, |time| {
+                delay.min(time.saturating_duration_since(Instant::now()))
+            });
+            if !event::poll(delay)? {
                 continue;
             }
-            match event::read()? {
+            let event = event::read()?;
+            if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Resize(..)) {
+                self.clock.skip_intro();
+                dirty = true;
+            }
+            match event {
+                Event::Resize(w, _) => width = w,
                 Event::Key(key) => {
                     let intent = self.input.key_with_skills(
                         key,
