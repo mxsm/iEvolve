@@ -568,6 +568,8 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 
 The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 
+When a worker exits on its own, the controller collects its final report without sending another shutdown request after the end marker. A truncated report or failed bridge still prevents acceptance.
+
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.
 
 See the [three-agent comparison](experiments/stage-comparison.md) to replay the same checks on a successful change, an interrupted run and a rejected patch.

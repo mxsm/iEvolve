@@ -1,5 +1,33 @@
 use super::*;
 use std::{thread, time::Instant};
+
+#[test]
+fn do_not_signal_a_worker_that_already_sent_its_collection_frame() {
+    for active in [b"".as_slice(), b"AZ\n", b"Aready\nZ", b"PAAAA\nMQQ==\n"] {
+        assert!(needs_signal(active));
+    }
+    for done in [b"Z\n".as_slice(), b"Aready\nZ\n", b"AZ\nMQQ==\nZ\n\x00\xff"] {
+        assert!(!needs_signal(done));
+    }
+}
+
+#[test]
+#[ignore = "requires the agent sandbox"]
+fn collect_after_a_short_lived_worker_without_an_extra_shutdown_frame() -> io::Result<()> {
+    let mut agent = launch("print('ready',flush=True)", Duration::from_secs(8))?;
+    assert_eq!(line(&mut agent)?, b"ready");
+    let start = Instant::now();
+    while needs_signal(&agent.pending) && start.elapsed() < Duration::from_secs(3) {
+        agent.read_pending()?;
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!needs_signal(&agent.pending));
+    let (status, edits) = agent.finish(false)?;
+    assert_eq!(status.status, Some(0));
+    assert!(edits.is_empty());
+    Ok(())
+}
+
 fn launch(program: &str, limit: Duration) -> io::Result<Agent> {
     Agent::open(
         vec![("client.ini".into(), "old".into())],

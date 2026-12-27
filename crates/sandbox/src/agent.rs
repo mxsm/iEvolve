@@ -43,6 +43,12 @@ enum Endpoint {
     Responses,
 }
 
+// The last line and the collection marker can arrive in a single read.
+// The marker is trusted only at a frame boundary, never inside a worker line.
+fn needs_signal(frames: &[u8]) -> bool {
+    !frames.starts_with(b"Z\n") && !frames.windows(3).any(|window| window == b"\nZ\n")
+}
+
 impl Agent {
     pub fn open(
         files: Files,
@@ -179,14 +185,18 @@ impl Agent {
         }
         Ok(())
     }
+    fn read_pending(&mut self) -> io::Result<()> {
+        let data = self.process.output_since(self.offset)?;
+        self.offset += data.len();
+        self.pending.extend(data);
+        Ok(())
+    }
     pub fn poll(&mut self) -> io::Result<Option<Frame>> {
         if self.done {
             return Ok(Some(Frame::Finished));
         }
         let finished = self.process.is_finished();
-        let data = self.process.output_since(self.offset)?;
-        self.offset += data.len();
-        self.pending.extend(data);
+        self.read_pending()?;
         if let Some(pos) = self.pending.iter().position(|b| *b == b'\n') {
             if pos > 1_500_000 {
                 return Err(super::unavailable());
@@ -218,9 +228,12 @@ impl Agent {
     }
     /// Close input or stop just this namespace, then read the supervisor's
     /// collection frame. Agent output is always framed separately.
-    pub fn finish(self, kill: bool) -> io::Result<(Update, Files)> {
-        if !self.done {
-            let _ = self.process.send(if kill { b"K\n" } else { b"Q\n" });
+    pub fn finish(mut self, kill: bool) -> io::Result<(Update, Files)> {
+        if !self.done && !self.process.is_finished() {
+            self.read_pending()?;
+            if needs_signal(&self.pending) {
+                let _ = self.process.send(if kill { b"K\n" } else { b"Q\n" });
+            }
         }
         let report = self.process.wait()?;
         if report.outcome != super::Outcome::Exited(0) || report.total != report.output.len() as u64

@@ -146,4 +146,14 @@ def agent(argv, handles, command, files, limit):
             child.stdout.close()
         sys.stdout.buffer.write(b'Z\n')
         report_changes(fds[0], files, True, code, b'')
+    # The worker and all listeners are closed. Its report can race a final
+    # controller write in transit through WSL. Keep the input pipe open for
+    # that write until Process.wait closes it. Never dispatch late frames.
+    sys.stdout.buffer.flush()
+    end = time.monotonic() + 2
+    poll = select.poll()
+    poll.register(0, select.POLLIN)
+    while time.monotonic() < end:
+        if poll.poll(50) and not os.read(0, 65536):
+            break
     return 0
