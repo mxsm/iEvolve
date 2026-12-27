@@ -42,7 +42,13 @@ Use the commands below while the interactive terminal is idle. Only a controller
 /memory local 2
 ```
 
-The fields are topic, scope, comma-separated cues and a single requirement of up to 500 characters. A plain sentence goes under General for the whole project, with its first word as a cue. Use a distinct first cue for each rule within the same topic and scope. Different wording for the same rule puts both entries on hold until you choose one with `/memory confirm ID`. A correction creates a replacement and preserves history. `/memory unpin ID` clears a pin.
+The fields are topic, scope, comma-separated cues and a single requirement of up to 500 characters. A plain sentence goes under General for the whole project and needs no cue. Use a distinct first cue for each rule within the same topic and scope. A correction creates a replacement and preserves history. `/memory unpin ID` clears a pin.
+
+If a new entry disagrees with an existing one, the existing entry keeps applying and the new one waits with the status `conflict`. Two entries disagree when they have the same topic, scope and first cue but different text. Plain sentences disagree when they share at least half of their words. iEvolve shows both and asks you to choose:
+
+- `/memory confirm NEW` replaces the old entry.
+- `/memory confirm OLD` keeps the old entry and drops the new one.
+- `/memory keep NEW` applies both.
 
 Use `/memory candidate EVIDENCE_ID TEXT` to link a proposal to evidence. Inspect its original source before confirming it. Unconfirmed entries stay out of automatic recall. `/memory off` and `/memory on` control recall independently of evidence collection. Use `/memory status` for the settings and `/memory used SESSION` for run and entry numbers.
 

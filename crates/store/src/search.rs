@@ -1,4 +1,6 @@
 //! Shared FTS vocabulary for human text and source identifiers.
+use std::collections::HashSet;
+
 fn han(c: char) -> bool {
     matches!(c as u32,0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x323af)
 }
@@ -59,6 +61,17 @@ pub(crate) fn terms(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The share of distinct terms that two texts have in common, from 0 to 1.
+pub(crate) fn overlap(a: &str, b: &str) -> f64 {
+    let set = |text| terms(text).into_iter().collect::<HashSet<_>>();
+    let (a, b) = (set(a), set(b));
+    let all = a.union(&b).count();
+    if all == 0 {
+        return 0.0;
+    }
+    a.intersection(&b).count() as f64 / all as f64
 }
 
 // Only alphanumeric characters and underscores can reach this expression.

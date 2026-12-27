@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/003.sql"),
     include_str!("database/004.sql"),
     include_str!("database/005.sql"),
+    include_str!("database/006.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -213,7 +214,7 @@ mod tests {
                 ]
             );
             let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            assert_eq!(version, 5);
+            assert_eq!(version, MIGRATIONS.len() as i64);
         }
         Ok(())
     }

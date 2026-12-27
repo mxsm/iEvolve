@@ -79,6 +79,39 @@ async fn project_commands_require_explicit_sharing_and_a_fresh_deletion_plan() -
 }
 
 #[tokio::test]
+async fn unrelated_sentences_both_apply_and_a_conflict_explains_the_choice() -> Result {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let command = |s: &str| {
+        Ok::<_, ievolve_core::RunError>(access.memory_command(&project, s)?.lines.join("\n"))
+    };
+    let applies = |id| -> Result<bool> {
+        Ok(access
+            .project_store(&project)?
+            .read_memory(id, Audience::Local)?
+            .is_some())
+    };
+    command("/remember Use pnpm for installs")?;
+    command("/remember Use integer cents for money")?;
+    assert!(applies(1)? && applies(2)?);
+    let shown = command("/remember Use npm for installs")?;
+    assert!(
+        shown.contains("Still applies: #1 \"Use pnpm for installs\""),
+        "{shown}"
+    );
+    for choice in ["confirm 3", "confirm 1", "keep 3"] {
+        assert!(shown.contains(&format!("/memory {choice}")), "{shown}");
+    }
+    assert!(applies(1)? && !applies(3)?);
+    command("/memory confirm 3")?;
+    assert!(!applies(1)? && applies(2)? && applies(3)?);
+    Ok(())
+}
+
+#[tokio::test]
 async fn declining_older_memory_sticks_across_subsequent_grants() -> Result {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("project");

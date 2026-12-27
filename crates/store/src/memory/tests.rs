@@ -20,6 +20,126 @@ fn key() -> SecretString {
     "synthetic-secret".into()
 }
 
+fn status(store: &Store, id: i64) -> Result<String> {
+    Ok(entry(&store.db, id)?.status)
+}
+fn sentence(text: &str) -> Draft {
+    Draft {
+        topic: "General".into(),
+        text: text.into(),
+        scope: "project".into(),
+        cues: vec![],
+    }
+}
+
+#[test]
+fn only_versions_of_the_same_rule_conflict() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let add = |text: &str| store.remember(sentence(text), &key());
+    for text in [
+        "Use pnpm for installs",
+        "Use integer cents for money",
+        "不要 改公共接口",
+        "不要 提交生成的文件",
+        "不要 改内部接口",
+        "提交前先运行单元测试",
+        "Keep prices in cents",
+    ] {
+        let id = add(text)?;
+        assert_eq!(status(&store, id)?, "active", "{text}");
+    }
+    let npm = add("Use npm for installs")?;
+    let dollars = add("Keep prices in dollars")?;
+    let chinese = add("提交前先运行集成测试")?;
+    for id in [npm, dollars, chinese] {
+        assert_eq!(status(&store, id)?, "conflict", "{id}");
+        assert_eq!(store.rivals(id)?.len(), 1);
+    }
+    // Entries from earlier versions have the first word as a cue.
+    let mut old = sentence("Use spaces in YAML files");
+    old.cues = vec!["Use".into()];
+    let old = store.remember(old, &key())?;
+    assert_eq!(status(&store, old)?, "active");
+    // Named rules are compared by name, whatever their wording.
+    store.remember(draft("tax", "Round the tax on each order"), &key())?;
+    let near = store.remember(draft("total", "Round the total on each order"), &key())?;
+    assert_eq!(status(&store, near)?, "active");
+    Ok(())
+}
+
+#[test]
+fn the_user_can_replace_keep_or_combine_conflicting_rules() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let add = |text: &str| store.remember(sentence(text), &key());
+    let all =
+        |ids: &[i64]| -> Result<Vec<String>> { ids.iter().map(|id| status(&store, *id)).collect() };
+    let fmt = add("Run cargo fmt before commits")?;
+    let clippy = add("Run cargo clippy before commits")?;
+    assert!(store.confirm_memory(9).is_err());
+
+    // Keep the old rule.
+    store.confirm_memory(fmt)?;
+    assert_eq!(all(&[fmt, clippy])?, ["active", "retired"]);
+    assert!(store.confirm_memory(fmt).is_err());
+    assert!(store.keep_memory(clippy).is_err());
+
+    // Apply both. A later correction of one does not ask again.
+    let clippy = add("Run cargo clippy before commits")?;
+    store.keep_memory(clippy)?;
+    assert_eq!(all(&[fmt, clippy])?, ["active", "active"]);
+    let all_targets = store.correct_memory(
+        clippy,
+        sentence("Run cargo clippy --all-targets before commits"),
+        &key(),
+    )?;
+    assert_eq!(
+        all(&[fmt, clippy, all_targets])?,
+        ["active", "retired", "active"]
+    );
+
+    // Correcting the current rule leaves the other version waiting.
+    let deny = add("Run cargo deny before commits")?;
+    assert_eq!(all(&[deny])?, ["conflict"]);
+    let check = store.correct_memory(
+        fmt,
+        sentence("Run cargo fmt --check before commits"),
+        &key(),
+    )?;
+    assert_eq!(all(&[fmt, check, deny])?, ["retired", "active", "conflict"]);
+
+    // A confirmed guess waits too, and choosing it replaces every rival.
+    let session = store.create_session()?;
+    let guess = store.note(sentence("Run cargo test before commits"), &session, &key())?;
+    store.confirm_memory(guess)?;
+    assert_eq!(all(&[guess, check])?, ["conflict", "active"]);
+    store.confirm_memory(guess)?;
+    assert_eq!(
+        all(&[guess, check, all_targets, deny])?,
+        ["active", "retired", "retired", "retired"]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_upgrade_restores_the_older_rule_of_each_conflict() -> Test {
+    let dir = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(dir.path(), &vault)?;
+    let first = store.remember(draft("v1", "Read v1"), &key())?;
+    let second = store.remember(draft("v1", "Do not read v1"), &key())?;
+    store
+        .db
+        .execute("UPDATE memory SET status='conflict'", [])?;
+    store.db.pragma_update(None, "user_version", 5)?;
+    drop(store);
+    let store = Store::open_in(dir.path(), &vault)?;
+    assert_eq!(status(&store, first)?, "active");
+    assert_eq!(status(&store, second)?, "conflict");
+    Ok(())
+}
+
 #[test]
 fn confirmed_versions_reopen_candidates_stay_out_and_conflicts_need_a_choice() -> Test {
     let dir = tempdir()?;
@@ -57,16 +177,12 @@ fn confirmed_versions_reopen_candidates_stay_out_and_conflicts_need_a_choice() -
             .is_err()
     );
     let competing = store.remember(draft("v1", "Do not read the original format"), &key())?;
-    assert!(start()?.is_empty());
-    assert_eq!(
-        store
-            .entries()?
-            .iter()
-            .filter(|e| e.status == "conflict")
-            .count(),
-        2
-    );
+    // The older rule applies until the user chooses.
+    assert_eq!(start()?.iter().map(|e| e.id).collect::<Vec<_>>(), [id]);
+    assert_eq!(status(&store, competing)?, "conflict");
+    assert_eq!(store.rivals(competing)?[0].id, id);
     store.confirm_memory(competing)?;
+    assert_eq!(status(&store, id)?, "retired");
     let new = store.correct_memory(competing, draft("v1", "Read the first revision"), &key())?;
     assert_eq!(start()?[0].replaces, Some(competing));
     assert_eq!(start()?[0].id, new);

@@ -60,6 +60,9 @@ mod recall;
 use crate::{redact::redact, search};
 use rusqlite::{Connection, OptionalExtension, params};
 
+/// Plain sentences that share at least half of their words may conflict.
+const SIMILAR: f64 = 0.5;
+
 struct Source<'a> {
     kind: &'static str,
     origin: Option<&'a str>,
@@ -99,8 +102,32 @@ impl Draft {
         Ok(self)
     }
 
-    // The first cue identifies the particular rule within a topic and scope.
-    // Ambiguity always goes to a person, including possible false positives.
+    /// Whether two entries give different versions of one rule. The first cue
+    /// names the rule within a topic and scope. A plain sentence has no such
+    /// name, so compare its words. A person decides every possible conflict.
+    fn disagrees(&self, other: &Self) -> bool {
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        if self.text == other.text
+            || !same(&self.topic, &other.topic)
+            || !same(&self.scope, &other.scope)
+        {
+            return false;
+        }
+        if self.plain() || other.plain() {
+            return search::overlap(&self.text, &other.text) >= SIMILAR;
+        }
+        self.subject() == other.subject()
+    }
+
+    // Earlier versions used the first word of a plain sentence as its cue.
+    fn plain(&self) -> bool {
+        self.cues.is_empty()
+            || self.topic == "General"
+                && self.scope == "project"
+                && self.cues.len() == 1
+                && self.text.split_whitespace().next() == Some(self.cues[0].as_str())
+    }
+
     fn subject(&self) -> String {
         format!(
             "{}\n{}\n{}",
@@ -167,25 +194,27 @@ impl Store {
         } else {
             "pending"
         };
+        // The user already accepted these next to the entry being replaced.
+        let mut accepted = vec![];
         if let Some(id) = source.replaces {
-            let old: String = tx.query_row(
-                "SELECT sharing FROM memory WHERE id=?1 AND status<>'retired'",
-                [id],
-                |r| r.get(0),
-            )?;
-            if old == "local" {
+            let old = entry(&tx, id)?;
+            if old.status == "retired" {
+                return Err(StoreError::Missing);
+            }
+            if old.sharing == "local" {
                 sharing = "local";
+            }
+            if old.status == "active" {
+                accepted = rivals(&tx, &old.draft, id)?;
             }
             tx.execute("UPDATE memory SET status='retired' WHERE id=?1", [id])?;
         }
         let confirmed = source.kind == "user";
         let status = if !confirmed {
             "candidate"
-        } else if tx.execute(
-            "UPDATE memory SET status='conflict' WHERE subject=?1
-            AND status IN ('active','conflict') AND (text<>?2 OR status='conflict')",
-            params![subject, draft.text],
-        )? > 0
+        } else if rivals(&tx, &draft, 0)?
+            .iter()
+            .any(|e| e.status == "active" && !accepted.iter().any(|a| a.id == e.id))
         {
             "conflict"
         } else {
@@ -232,30 +261,50 @@ impl Store {
         Ok(id)
     }
 
+    /// Other current versions of the rule in this entry.
+    pub fn rivals(&self, id: i64) -> Result<Vec<Entry>> {
+        rivals(&self.db, &entry(&self.db, id)?.draft, id)
+    }
+
+    /// Accept a candidate, or settle a conflict in favor of this entry. An
+    /// accepted candidate waits if it disagrees with an active entry.
     pub fn confirm_memory(&self, id: i64) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        let (subject, status): (String, String) = tx.query_row(
-            "SELECT subject,status FROM memory WHERE id=?1 AND status IN ('conflict','candidate')",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let retire_others = "UPDATE memory SET status='retired'
-                 WHERE subject=?1 AND status='conflict' AND id<>?2";
-        let mark_conflicts = "UPDATE memory SET status='conflict'
-                 WHERE subject=?1 AND status IN ('active','conflict')";
-        let resolved = if status == "conflict" {
-            tx.execute(retire_others, params![subject, id])?;
-            "active"
-        } else if tx.execute(mark_conflicts, [subject])? > 0 {
-            "conflict"
-        } else {
-            "active"
+        let item = entry(&tx, id)?;
+        let others = rivals(&tx, &item.draft, id)?;
+        let waiting = |e: &Entry| e.status == "conflict";
+        let resolved = match item.status.as_str() {
+            "candidate" if others.iter().any(|e| e.status == "active") => "conflict",
+            "candidate" => "active",
+            // Keep the older rule and drop the versions that were waiting.
+            "active" if others.iter().any(waiting) => {
+                for other in others.iter().filter(|e| waiting(e)) {
+                    retire(&tx, other.id)?;
+                }
+                "active"
+            }
+            "conflict" => {
+                for other in &others {
+                    retire(&tx, other.id)?;
+                }
+                "active"
+            }
+            _ => return Err(StoreError::Missing),
         };
         tx.execute(
             "UPDATE memory SET confirmed=1,status=?1 WHERE id=?2",
             params![resolved, id],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// The user says that both rules apply.
+    pub fn keep_memory(&self, id: i64) -> Result<()> {
+        let sql = "UPDATE memory SET status='active' WHERE id=?1 AND status='conflict'";
+        if self.db.execute(sql, [id])? == 0 {
+            return Err(StoreError::Missing);
+        }
         Ok(())
     }
 
@@ -322,6 +371,27 @@ impl Store {
             .collect::<rusqlite::Result<Vec<i64>>>()?;
         ids.into_iter().map(|id| entry(&self.db, id)).collect()
     }
+}
+
+fn retire(db: &Connection, id: i64) -> Result<()> {
+    db.execute("UPDATE memory SET status='retired' WHERE id=?1", [id])?;
+    Ok(())
+}
+
+fn rivals(db: &Connection, draft: &Draft, id: i64) -> Result<Vec<Entry>> {
+    let sql = "SELECT id FROM memory WHERE status IN ('active','conflict') AND id<>?1 ORDER BY id";
+    let ids = db
+        .prepare_cached(sql)?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    let mut found = vec![];
+    for other in ids {
+        let other = entry(db, other)?;
+        if draft.disagrees(&other.draft) {
+            found.push(other);
+        }
+    }
+    Ok(found)
 }
 
 fn entry(db: &Connection, id: i64) -> Result<Entry> {

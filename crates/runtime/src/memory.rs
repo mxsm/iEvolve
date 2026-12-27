@@ -44,12 +44,7 @@ fn parse(text: &str) -> Result<Draft> {
             topic: "General".into(),
             scope: "project".into(),
             text: body.to_string(),
-            cues: body
-                .split_whitespace()
-                .next()
-                .map(str::to_owned)
-                .into_iter()
-                .collect(),
+            cues: vec![],
         }),
         [topic, scope, cues, body] => Ok(Draft {
             topic: topic.to_string(),
@@ -84,7 +79,7 @@ impl MemoryView {
             deletion: None,
         }
     }
-    fn show(entry: &Entry) -> Result<Self> {
+    fn show(store: &Store, entry: &Entry) -> Result<Self> {
         let title = &entry.draft;
         let pin = if entry.pinned { " · pinned" } else { "" };
         let replaces = entry
@@ -111,7 +106,27 @@ impl MemoryView {
             result.lines.push(format!("Evidence {:?}", entry.evidence));
         }
         if entry.status == "conflict" {
-            result.lines.push("Which rule should apply? Inspect /memory, then choose /memory confirm ID. Conflicting entries are excluded until you decide.".into());
+            let id = entry.id;
+            let mut current = None;
+            for other in store.rivals(id).map_err(store_error)? {
+                let state = if other.status == "active" {
+                    current.get_or_insert(other.id);
+                    "Still applies"
+                } else {
+                    "Also waiting"
+                };
+                result.lines.push(format!(
+                    "{state}: #{} {}",
+                    other.id,
+                    json(&other.draft.text)?
+                ));
+            }
+            result.lines.push(match current {
+                Some(old) => format!(
+                    "Which rule should apply? /memory confirm {id} replaces the old one. /memory confirm {old} keeps it. /memory keep {id} applies both."
+                ),
+                None => format!("Use /memory confirm {id} to apply this entry."),
+            });
         }
         Ok(result)
     }
@@ -166,7 +181,7 @@ impl CloudAccess {
             let id = store
                 .remember(parse(body)?, &self.memory_key(&store)?)
                 .map_err(store_error)?;
-            return MemoryView::show(&find(&store, id)?);
+            return MemoryView::show(&store, &find(&store, id)?);
         }
         let mut words = line.splitn(4, ' ');
         if words.next() != Some("/memory") {
@@ -180,7 +195,7 @@ impl CloudAccess {
                     if parts == ["export"] {
                         result.lines.push(json(&entry)?);
                     } else {
-                        result.lines.extend(MemoryView::show(&entry)?.lines);
+                        result.lines.extend(MemoryView::show(&store, &entry)?.lines);
                     }
                 }
                 Ok(result)
@@ -196,10 +211,10 @@ impl CloudAccess {
             ["used", session] => Ok(MemoryView::line(json(
                 &store.used_memory(session).map_err(store_error)?,
             )?)),
-            ["show", n] => MemoryView::show(&find(&store, id(n)?)?),
+            ["show", n] => MemoryView::show(&store, &find(&store, id(n)?)?),
             ["source", n] => {
                 let entry = find(&store, id(n)?)?;
-                let mut view = MemoryView::show(&entry)?;
+                let mut view = MemoryView::show(&store, &entry)?;
                 for proof in store.evidence(None).map_err(store_error)? {
                     if entry.evidence.contains(&proof.id) {
                         view.lines.push(json(&proof)?);
@@ -207,15 +222,16 @@ impl CloudAccess {
                 }
                 Ok(view)
             }
-            [action @ ("pin" | "unpin" | "local" | "confirm"), n] => {
+            [action @ ("pin" | "unpin" | "local" | "confirm" | "keep"), n] => {
                 let item = id(n)?;
                 match *action {
                     "local" => store.memory_local(item),
                     "confirm" => store.confirm_memory(item),
+                    "keep" => store.keep_memory(item),
                     _ => store.pin_memory(item, *action == "pin"),
                 }
                 .map_err(store_error)?;
-                MemoryView::show(&find(&store, item)?)
+                MemoryView::show(&store, &find(&store, item)?)
             }
             ["correct", n, body] => {
                 let previous = find(&store, id(n)?)?;
@@ -230,13 +246,13 @@ impl CloudAccess {
                 let next = store
                     .correct_memory(previous.id, draft, &self.memory_key(&store)?)
                     .map_err(store_error)?;
-                MemoryView::show(&find(&store, next)?)
+                MemoryView::show(&store, &find(&store, next)?)
             }
             ["candidate", proof, body] => {
                 let next = store
                     .from_evidence(id(proof)?, parse(body)?, &self.memory_key(&store)?)
                     .map_err(store_error)?;
-                MemoryView::show(&find(&store, next)?)
+                MemoryView::show(&store, &find(&store, next)?)
             }
             ["delete", n] => {
                 let plan = store.deletion(id(n)?).map_err(store_error)?;
