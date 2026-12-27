@@ -50,7 +50,7 @@ fn hide(value: &mut Value, values: &BTreeMap<String, String>, key: &SecretString
 }
 
 impl CloudAccess {
-    pub(super) fn current_mcp(&self, plan: &Plan) -> bool {
+    pub(crate) fn current_mcp(&self, plan: &Plan) -> bool {
         self.mcp_active(&plan.project, &plan.name)
             .is_ok_and(|p| p == *plan)
     }

@@ -60,11 +60,11 @@ fn disclosure(settings: &Settings) -> String {
     if settings.openai {
         notice.push_str(OPENAI_NOTICE);
     }
-    if settings.search {
-        notice.push_str("\nOpenAI can search the public web for individually approved queries. This can disclose project data beyond selected domains. Source paths are logged locally.");
+    if settings.search || settings.level == Level::Unrestricted {
+        notice.push_str("\nIf OpenAI is allowed, it can search the public web for individually approved queries. This can disclose project data beyond approved domains. Source paths are logged locally.");
     }
     if settings.level == Level::Unrestricted {
-        notice.push_str("Unrestricted mode can request any public domain or supported provider. Each new destination requires approval before its first connection. OpenAI may receive conversations, file contents, project instructions and command output after approval.");
+        notice.push_str("Unrestricted mode can request any public domain or supported provider. Each new destination requires approval before its first connection. This covers commands, page requests and remote MCP servers. OpenAI may receive conversations, file contents, project instructions and command output after approval.");
     }
     if settings.level == Level::Unrestricted || !settings.domains.is_empty() {
         notice.push_str("\nAn approved web fetch or command can send an HTTPS GET path and query containing project data through the download proxy. The recipient controls retention. Web fetch paths are logged locally without query strings.");

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{PermissionMode, SessionOptions, Writes};
 use ievolve_core::AgentEvent;
+use ievolve_supervisor::Session;
 use serde_json::{Value, json};
 
 const CONFIG: &str = r#"{"mcpServers":{"cart":{"command":"python3","args":["-I","server.py"],"env":["CART_FLAG"]}}}"#;
@@ -18,6 +19,10 @@ fn options(user: &dyn crate::User) -> SessionOptions<'_> {
         approve_plan: false,
         user: Some(user),
     }
+}
+
+fn session(root: &Path) -> std::result::Result<Session, ievolve_core::RunError> {
+    Session::open(&root.join("journal"), &FakeStore::default(), None)
 }
 
 struct Prompt(Mutex<Vec<String>>);
@@ -256,14 +261,19 @@ async fn changed_launch_settings_require_another_interactive_answer() -> Result 
     fs::create_dir(&p)?;
     let server = MockServer::start().await;
     let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let mut session = session(temp.path())?;
     let mut log = vec![];
     for name in ["a.py", "b.py"] {
         fs::write(p.join(".mcp.json"), CONFIG.replace("server.py", name))?;
-        assert!(access.mcp_setup(&p, true, None, |_| Ok(()))?.is_empty());
+        assert!(
+            access
+                .mcp_setup(&p, true, &mut session, None, |_, _| Ok(()))?
+                .is_empty()
+        );
         for _ in 0..2 {
             assert_eq!(
                 access
-                    .mcp_setup(&p, true, Some(&Owner), |e| {
+                    .mcp_setup(&p, true, &mut session, Some(&Owner), |_, e| {
                         log.push(e);
                         Ok(())
                     })?
@@ -366,13 +376,16 @@ async fn unusable_servers_are_named_and_do_not_affect_others() -> Result {
     }
     assert_eq!(status.len(), 14);
 
-    let notices = |starts| {
+    let mut session = session(temp.path())?;
+    let mut notices = |starts| {
         let mut events = vec![];
-        let plans = access.mcp_setup(&p, starts, None, |e| {
+        let plans = access.mcp_setup(&p, starts, &mut session, None, |_, e| {
             events.push(e);
             Ok(())
         })?;
-        assert!(plans.is_empty());
+        if !plans.is_empty() {
+            return Err(format!("{} approved", plans.len()).into());
+        }
         Ok::<_, Box<dyn std::error::Error>>(events)
     };
     assert!(notices(false)?.is_empty());
@@ -387,7 +400,8 @@ async fn unusable_servers_are_named_and_do_not_affect_others() -> Result {
 
     // An approved server keeps working next to the others.
     access.mcp_approve(&p, &access.mcp_plan(&p, "cart", &[])?)?;
-    assert_eq!(access.mcp_setup(&p, true, None, |_| Ok(()))?.len(), 1);
+    let text = notices(true).err().ok_or("an approved server")?.to_string();
+    assert_eq!(text, "1 approved");
 
     for (file, reason) in [
         ("{", "JSON at line 1"),
@@ -501,5 +515,93 @@ async fn a_server_gets_fixed_text_and_selected_variables() -> Result {
     {
         assert!(body.contains(result), "{result}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_servers_follow_the_level_of_the_project() -> Result {
+    struct Owner(&'static str, Mutex<Vec<String>>);
+    impl crate::User for Owner {
+        fn interactive(&self) -> bool {
+            true
+        }
+        fn answer(
+            &self,
+            event: &AgentEvent,
+        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            if let (AgentEvent::ApprovalRequested { request, .. }, Ok(mut log)) =
+                (event, self.1.lock())
+            {
+                log.push(request.clone());
+            }
+            Ok(Some(self.0.into()))
+        }
+    }
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    let url = "https://tools.example.org/mcp";
+    fs::write(
+        p.join(".mcp.json"),
+        json!({"mcpServers":{"issues":{"type":"http","url":url}}}).to_string(),
+    )?;
+    let level = |level, domains: &[&str]| {
+        let domains = domains.iter().map(|s| s.to_string()).collect();
+        access.configure_egress(
+            &p,
+            &crate::Settings {
+                level,
+                domains,
+                ..Default::default()
+            },
+        )
+    };
+    let status = || Ok::<_, ievolve_core::RunError>(access.mcp_status(&p)?.join(""));
+    // Return the number of usable servers and of questions.
+    let setup = |session: &mut Session, answer| {
+        let owner = Owner(answer, Mutex::new(vec![]));
+        let plans = access.mcp_setup(&p, true, session, Some(&owner), |_, _| Ok(()))?;
+        let asked = owner.1.into_inner().map_err(|_| "lock")?;
+        // The plan stays valid for the requests of the run.
+        assert!(plans.iter().all(|p| access.current_mcp(p)));
+        Ok::<_, Box<dyn std::error::Error>>((plans.len(), asked))
+    };
+    let mut first = session(&temp.path().join("a"))?;
+
+    level(crate::Level::Local, &[])?;
+    assert_eq!(setup(&mut first, "yes")?, (0, vec![]));
+    level(crate::Level::Selected, &["example.org"])?;
+    assert_eq!(setup(&mut first, "yes")?, (0, vec![]));
+    assert!(status()?.contains("blocked"));
+    level(crate::Level::Selected, &["tools.example.org"])?;
+    let (usable, asked) = setup(&mut first, "yes")?;
+    assert_eq!((usable, asked.len()), (1, 1));
+    assert!(!asked[0].contains("also allows"));
+
+    // An approval from another level does not carry a domain over.
+    level(crate::Level::Unrestricted, &[])?;
+    assert!(status()?.contains("approval required"));
+    assert!(access.mcp_tools(&p, "issues").await.is_err());
+    let (usable, asked) = setup(&mut first, "no")?;
+    assert_eq!((usable, asked.len()), (0, 1));
+    assert!(asked[0].contains("also allows tools.example.org for the project"));
+    assert_eq!(setup(&mut first, "yes")?, (0, vec![]));
+    assert!(access.egress(&p)?.domains.is_empty());
+
+    // The refusal belongs to its session. A yes is saved for the project.
+    let mut second = session(&temp.path().join("b"))?;
+    let (usable, asked) = setup(&mut second, "yes")?;
+    assert_eq!((usable, asked.len()), (1, 1));
+    assert!(access.egress(&p)?.domains.contains("tools.example.org"));
+    assert!(status()?.contains("approved"));
+    assert_eq!(setup(&mut second, "no")?, (1, vec![]));
+
+    level(crate::Level::Unrestricted, &[])?;
+    access.mcp_approve(&p, &access.mcp_plan(&p, "issues", &[])?)?;
+    assert!(access.egress(&p)?.domains.contains("tools.example.org"));
+    level(crate::Level::Local, &[])?;
+    assert!(status()?.contains("blocked"));
     Ok(())
 }

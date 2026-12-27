@@ -281,3 +281,126 @@ async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> 
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires real sandbox readiness"]
+async fn an_unrestricted_project_asks_once_about_each_domain() -> Result {
+    struct Careful(Mutex<Vec<String>>);
+    impl crate::User for Careful {
+        fn answer(
+            &self,
+            event: &AgentEvent,
+        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            let AgentEvent::ApprovalRequested { request, .. } = event else {
+                return Ok(None);
+            };
+            if let Ok(mut log) = self.0.lock() {
+                log.push(request.clone());
+            }
+            let no = request.contains("connections to refused.org");
+            Ok(Some(if no { "no" } else { "yes" }.into()))
+        }
+    }
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let mut access = temporary(temp.path(), &server, vault);
+    access.web_download = |url, authorize| {
+        let host = ievolve_netproxy::web_domain(url).unwrap_or_default();
+        let allowed = authorize(&host);
+        (
+            if allowed { 200 } else { 403 },
+            format!("page {url}").into(),
+        )
+    };
+    let fetch = |id: &str, url: &str| json!({"type":"function_call","name":"web_fetch","call_id":id,"arguments":json!({"url":url}).to_string()});
+    let calls = json!([
+        fetch("a", "https://example.org/one"),
+        fetch("b", "https://example.org/two"),
+        fetch("c", "https://refused.org/three"),
+        fetch("d", "https://refused.org/four"),
+        fetch("e", "https://127.0.0.1/"),
+        {"type":"function_call","name":"web_search","call_id":"f","arguments":json!({"query":"cart example"}).to_string()},
+    ]);
+    let found = json!({"status":"completed","usage":{"input_tokens":100,"output_tokens":20},"output":[{"type":"web_search_call","status":"completed","action":{"sources":[{"url":"https://www.example.org/path"}]}},{"type":"message","content":[{"type":"output_text","text":"found"}]}]});
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_partial_json(
+            json!({"stream":false}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(found))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let any = Settings {
+        level: Level::Unrestricted,
+        openai: true,
+        ..Default::default()
+    };
+    let domain = "Allow HTTPS connections to";
+    let mut results = vec![];
+    // The second session of the unrestricted project already knows a domain.
+    for (name, settings, expected) in [
+        (
+            "any",
+            Some(any),
+            vec![domain, "web_fetch", "web_fetch", domain, "web_search"],
+        ),
+        (
+            "any",
+            None,
+            vec!["web_fetch", "web_fetch", domain, "web_search"],
+        ),
+        (
+            "selected",
+            Some(grant()),
+            vec!["web_fetch", "web_fetch", "web_search"],
+        ),
+    ] {
+        let p = temp.path().join(name);
+        fs::create_dir_all(&p)?;
+        if let Some(settings) = settings {
+            access.configure_egress(&p, &settings)?;
+        }
+        for items in [
+            calls.clone(),
+            json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ok"}]}]),
+        ] {
+            Mock::given(method("POST"))
+                .respond_with(answer_with_calls(items))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+        }
+        let owner = Careful(Mutex::new(vec![]));
+        access.run(&p, "look", options(&owner), |_| Ok(())).await?;
+        let asked = owner.0.into_inner().map_err(|_| "lock")?;
+        let kinds = asked.iter().zip(&expected);
+        assert_eq!(asked.len(), expected.len(), "{name}: {asked:#?}");
+        assert!(
+            kinds.clone().all(|(a, b)| a.starts_with(b)),
+            "{name}: {asked:#?}"
+        );
+
+        let log = server.received_requests().await.ok_or("log")?;
+        let last = log.last().ok_or("request")?;
+        results.push(String::from_utf8_lossy(&last.body).into_owned());
+        assert_eq!(access.egress(&p)?.domains, ["example.org".into()].into());
+        let audit = access.connections(&p)?;
+        let blocked = |domain: &str| {
+            audit
+                .iter()
+                .filter(|c| c.kind == "web_fetch" && c.domain == domain && c.outcome == "blocked")
+                .count()
+        };
+        assert!(blocked("refused.org") >= 2 && blocked("invalid") >= 1);
+        assert_eq!(blocked("example.org"), 0);
+    }
+    for body in results {
+        assert!(body.contains("page https://example.org/one"));
+        assert!(body.contains("page https://example.org/two"));
+        assert!(!body.contains("page https://refused.org") && !body.contains("page https://127"));
+        assert!(body.contains("https://www.example.org/path"));
+    }
+    Ok(())
+}

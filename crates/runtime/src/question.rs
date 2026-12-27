@@ -245,9 +245,8 @@ impl CloudAccess {
         let plans = if mode != crate::PermissionMode::ReadOnly
             && !session.refusals().contains(&ievolve_core::Effect::Unknown)
         {
-            self.mcp_setup(&project, history.is_none(), options.user, |event| {
-                early(&mut session, event)
-            })?
+            let starts = history.is_none();
+            self.mcp_setup(&project, starts, &mut session, options.user, &mut early)?
         } else {
             vec![]
         };

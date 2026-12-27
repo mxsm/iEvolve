@@ -58,7 +58,25 @@ fn domain(value: &str) -> bool {
         })
 }
 
+/// What a project allows for one domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Allowed,
+    /// An unrestricted project asks about the first use of a domain.
+    Ask,
+    Blocked,
+}
+
 impl Settings {
+    pub fn reach(&self, domain: &str) -> Reach {
+        match self.level {
+            Level::Local => Reach::Blocked,
+            _ if self.domains.contains(domain) => Reach::Allowed,
+            Level::Selected => Reach::Blocked,
+            Level::Unrestricted => Reach::Ask,
+        }
+    }
+
     fn validate(&self) -> Result<(), ConsentError> {
         if (self.search && !self.openai)
             || (self.fetch && self.domains.is_empty())

@@ -85,7 +85,7 @@ Run these commands at the project root. The runtime keeps the settings and conne
 | `ievolve egress status` | Print the current level, OpenAI, search and fetch permissions and exact domains as JSON. |
 | `ievolve egress local` | Clear external permissions. Ollama remains available. |
 | `ievolve egress selected openai registry.npmjs.org` | Replace the list after interactive confirmation. Omit `openai` for a local model with approved downloads. |
-| `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. |
+| `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. Commands, web tools and remote MCP servers are available. |
 | `ievolve egress allow openai` | Authorize OpenAI while keeping other domain choices. |
 | `ievolve egress revoke openai` | Withdraw the provider grant. Use `local` to withdraw every grant. |
 | `ievolve egress log` | Print connection metadata as JSON lines for this project. |
@@ -96,12 +96,14 @@ The OpenAI provider grant covers only model requests. A command needs its own do
 
 Run `ievolve egress selected openai search example.org`, review the disclosure and start a new session in ask or auto mode. Replace the domain with each exact destination you need. Each web call shows the proposed arguments for approval, even in auto mode. Queries and URLs can contain project data. Keep the session local to disable both tools. A read-only or planning turn cannot use them. Both require a working sandbox check. The host makes the request. The shell gets no new connectivity.
 
+With `ievolve egress unrestricted`, both tools are available without a list. The first page from a new domain needs a separate confirmation before the request itself. A yes saves the domain for the project, so approved commands and MCP servers can use it too. A no blocks the domain for the session. Search still requires that the project allows OpenAI.
+
 - `search` separately authorizes `web_search` for sessions using OpenAI. Revoking OpenAI clears that grant. Only the approved query goes into a separate [hosted search](https://developers.openai.com/api/docs/guides/tools-web-search/) request with `store: false`, using the default cloud model. OpenAI may consult public sources outside the domain list. Each request uses a model turn and reserves space for search results and a tool fee. A missing receipt keeps the reservation. The tool does not retry.
 - Listing domains with `selected` enables `web_fetch` for those exact hosts, including with a local model. Reconfirm older command-only grants to enable it. Use an HTTPS URL with a path such as `https://example.org/`. The host uses the same DNS, TLS, redirect and size rules as the download broker below. The result includes the address and up to 12,000 characters of UTF-8 text. HTML is plain source text. Both tools label results as untrusted outside content.
 
 ### Download through the sandbox proxy
 
-Use `--mode ask` or `--mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
+Use `--mode ask` or `--mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
 
 For example, with `registry.npmjs.org` allowed, the following **sandbox command** asks the private HTTP adapter for a public archive. Run this only inside the sandbox. The host downloads the archive over HTTPS.
 
@@ -193,6 +195,8 @@ ievolve mcp revoke cart
 ```
 
 `env` sets the variables of a local program. `${NAME}` as the whole value asks for a variable of yours, which can have a different name. It is only a request, and you select the variables you agree to pass. Any other value is fixed text. The approval shows it, and changing it requires a new approval. A list of names such as `["CART_FLAG"]` asks for your variables of the same names. References work only in `env`.
+
+A remote server needs its domain in the list of a selected project. In an unrestricted project, approving the server also saves its domain for the project. Declining it blocks a new domain for the session.
 
 A server with other settings, such as `headers` or the type `sse`, cannot be used. `mcp status` lists it with the reason, and the other servers still work. A new session in ask or auto mode also starts with a notice about servers that cannot be used and about an invalid file.
 

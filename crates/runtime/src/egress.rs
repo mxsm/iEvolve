@@ -3,7 +3,7 @@ use crate::{AccessError, CloudAccess, User};
 use ievolve_core::{AgentEvent, Effect, ModelError, RunError};
 pub use ievolve_netproxy::domain;
 use ievolve_store::consent::ConsentStore;
-pub use ievolve_store::consent::{Connection, Level, Settings};
+pub use ievolve_store::consent::{Connection, Level, Reach, Settings};
 use ievolve_store::redact::redact;
 use ievolve_supervisor::Session;
 use secrecy::SecretString;
@@ -59,13 +59,7 @@ impl<'a> Proxy<'a> {
     }
 
     fn allowed(&self, host: &str) -> Result<bool, RunError> {
-        let effect = connection(host);
-        let session = || {
-            self.gate.commands.log.session.lock().map_err(|_| RunError {
-                code: "session_failed".into(),
-            })
-        };
-        if !self.live() || session()?.refusals().contains(&effect) {
+        if !self.live() || refused(self.gate, host)? {
             return Ok(false);
         }
         let settings = || {
@@ -77,28 +71,24 @@ impl<'a> Proxy<'a> {
         if self.scope.level != now.level {
             return Ok(false);
         }
-        if self.scope.level == Level::Unrestricted && !now.domains.contains(host) {
-            let prompt = AgentEvent::ApprovalRequested {
-                request: format!(
-                    "Allow HTTPS downloads from {host} for this project? The GET path and query may contain project data. Future approved commands can reuse this domain."
-                ),
-                effects: vec![effect.clone()],
-            };
-            let answer = self.gate.channel.request(prompt)?;
-            if answer.as_deref() != Some("yes") {
-                if answer.is_some() {
-                    session()?.refuse(&[effect])?;
+        match now.reach(host) {
+            Reach::Blocked => return Ok(false),
+            Reach::Ask => {
+                if !ask(self.store, self.project, self.gate, host, || self.live())? {
+                    return Ok(false);
                 }
-                return Ok(false);
             }
-            if !self.live() || self.store.approve_domain(self.project, host).is_err() {
-                return Ok(false);
+            // The user confirmed the command for the domains it started with.
+            Reach::Allowed => {
+                if now.level == Level::Selected && !self.scope.domains.contains(host) {
+                    return Ok(false);
+                }
             }
-        } else if self.scope.level == Level::Selected && !self.scope.domains.contains(host) {
-            return Ok(false);
         }
         let current = settings()?;
-        Ok(self.live() && current.level == self.scope.level && current.domains.contains(host))
+        Ok(self.live()
+            && current.level == self.scope.level
+            && current.reach(host) == Reach::Allowed)
     }
 
     pub fn fetch(&self, url: &str, key: &SecretString) -> (u16, Vec<u8>) {
@@ -112,6 +102,41 @@ impl<'a> Proxy<'a> {
             allow && logged.is_ok() && self.live()
         })
     }
+}
+
+pub(crate) fn refused(gate: &Gate, host: &str) -> Result<bool, RunError> {
+    let session = gate.commands.log.session.lock().map_err(|_| RunError {
+        code: "session_failed".into(),
+    })?;
+    Ok(session.refusals().contains(&connection(host)))
+}
+
+/// Ask about the first use of a domain in an unrestricted project. A yes is
+/// saved for the project and a no for the session. Blocks until the answer.
+pub(crate) fn ask(
+    store: &ConsentStore,
+    project: &Path,
+    gate: &Gate,
+    host: &str,
+    live: impl Fn() -> bool,
+) -> Result<bool, RunError> {
+    let effect = connection(host);
+    let answer = gate.channel.request(AgentEvent::ApprovalRequested {
+        request: format!(
+            "Allow HTTPS connections to {host} for this project? The path and query can contain project data. Commands, page requests and MCP servers that you approve can then use this domain."
+        ),
+        effects: vec![effect.clone()],
+    })?;
+    if answer.as_deref() == Some("yes") {
+        return Ok(live() && store.approve_domain(project, host).is_ok());
+    }
+    if answer.is_some() {
+        let mut session = gate.commands.log.session.lock().map_err(|_| RunError {
+            code: "session_failed".into(),
+        })?;
+        session.refuse(&[effect])?;
+    }
+    Ok(false)
 }
 
 fn required() -> RunError {

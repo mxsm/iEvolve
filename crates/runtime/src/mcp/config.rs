@@ -1,4 +1,5 @@
 use super::{CloudAccess, Result, error, failed};
+use crate::egress::Reach;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -294,8 +295,7 @@ impl CloudAccess {
                 self.sandbox_tools(&project).map_err(failed)?
             }
             Server::Remote { url } => {
-                let domain = host(url)?;
-                if !selected.is_empty() || !self.mcp_allowed(&project, &domain) {
+                if !selected.is_empty() || self.mcp_reach(&project, url)? == Reach::Blocked {
                     return Err(error("mcp_domain_not_allowed"));
                 }
                 vec![]
@@ -307,14 +307,22 @@ impl CloudAccess {
             selected,
             tools: BTreeMap::new(),
         };
-        let scope = match &server {
-            Server::Local { .. } => {
-                "The program can read the filtered project and selected variables in a read-only sandbox. It has no network. Programs needing more than HTTP GET are unsupported."
-            }
-            Server::Remote { .. } => {
-                "The HTTPS service receives discovery requests and tool arguments. It controls its own data retention."
-            }
+        let mut scope = match &server {
+            Server::Local { .. } => String::from(
+                "The program can read the filtered project and selected variables in a read-only sandbox. It has no network. Programs needing more than HTTP GET are unsupported.",
+            ),
+            Server::Remote { .. } => String::from(
+                "The HTTPS service receives discovery requests and tool arguments. It controls its own data retention.",
+            ),
         };
+        if let Server::Remote { url } = &server
+            && self.mcp_reach(&project, url)? == Reach::Ask
+        {
+            scope.push_str(&format!(
+                " This also allows {} for the project. Commands and page requests that you approve can then use this domain.",
+                host(url)?
+            ));
+        }
         let withheld = match &server {
             Server::Local { env, .. } => &env.requested() - &grant.selected,
             Server::Remote { .. } => BTreeSet::new(),
@@ -337,9 +345,8 @@ impl CloudAccess {
             notice,
         })
     }
-    pub(super) fn mcp_allowed(&self, p: &Path, domain: &str) -> bool {
-        self.egress(p)
-            .is_ok_and(|s| s.level != crate::Level::Local && s.domains.contains(domain))
+    pub(super) fn mcp_reach(&self, p: &Path, url: &str) -> Result<Reach> {
+        Ok(self.egress(p).map_err(failed)?.reach(&host(url)?))
     }
     pub(super) fn mcp_active(&self, p: &Path, name: &str) -> Result<Plan> {
         let saved = self
@@ -350,6 +357,11 @@ impl CloudAccess {
         let mut plan =
             self.mcp_plan(p, name, &saved.selected.iter().cloned().collect::<Vec<_>>())?;
         if plan.grant.fingerprint != saved.fingerprint {
+            return Err(error("mcp_approval_required"));
+        }
+        if let Server::Remote { url } = &plan.server
+            && self.mcp_reach(p, url)? != Reach::Allowed
+        {
             return Err(error("mcp_approval_required"));
         }
         plan.grant = saved;
@@ -391,7 +403,15 @@ impl CloudAccess {
             return Err(error("mcp_approval_required"));
         }
         grants.insert(plan.name.clone(), plan.grant.clone());
-        self.replace(p, &before, grants)
+        self.replace(p, &before, grants)?;
+        if let Server::Remote { url } = &plan.server
+            && self.mcp_reach(p, url)? == Reach::Ask
+        {
+            self.consent
+                .approve_domain(p, &host(url)?)
+                .map_err(failed)?;
+        }
+        Ok(())
     }
     pub fn mcp_rule(
         &self,

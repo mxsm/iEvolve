@@ -3,12 +3,17 @@ use super::{
     config::{Impact, Rule, Server, host, identifier, label, servers},
     error, failed,
 };
-use crate::{changes::Changes, terminal::failure};
+use crate::{
+    changes::Changes,
+    egress::{Reach, connection},
+    terminal::failure,
+};
 use ievolve_core::{
     AgentEvent, BoxFut, Effect, ModelRequest, RetrySafety, Tool, ToolCall, ToolOutput, ToolSpec,
 };
 use ievolve_mcp::Operation;
 use ievolve_store::redact::redact;
+use ievolve_supervisor::Session;
 use serde::Deserialize;
 use serde_json::{Value, json, value::to_raw_value};
 use std::{
@@ -60,8 +65,9 @@ impl CloudAccess {
         &self,
         project: &Path,
         starts: bool,
+        session: &mut Session,
         user: Option<&dyn crate::User>,
-        mut emit: impl FnMut(AgentEvent) -> Result<()>,
+        mut emit: impl FnMut(&mut Session, AgentEvent) -> Result<()>,
     ) -> Result<Vec<Plan>> {
         let mut approved = vec![];
         let mut problems = vec![];
@@ -89,6 +95,16 @@ impl CloudAccess {
                     continue;
                 }
             };
+            // An unrestricted project asks here about a new domain as well.
+            let new = match &plan.server {
+                Server::Remote { url } if self.mcp_reach(project, url)? == Reach::Ask => {
+                    Some(connection(&host(url)?))
+                }
+                _ => None,
+            };
+            if new.as_ref().is_some_and(|c| session.refusals().contains(c)) {
+                continue;
+            }
             if let Some(owner) = user.filter(|u| u.interactive()) {
                 let event = AgentEvent::ApprovalRequested {
                     request: format!(
@@ -97,19 +113,22 @@ impl CloudAccess {
                     ),
                     effects: vec![Effect::Unknown],
                 };
-                if crate::interaction::present(event, Some(owner), &mut emit)?.as_deref()
-                    == Some("yes")
-                {
+                let answer =
+                    crate::interaction::present(event, Some(owner), &mut |e| emit(session, e))?;
+                if answer.as_deref() == Some("yes") {
                     self.mcp_approve(project, &plan)?;
-                    approved.push(plan);
+                    approved.push(self.mcp_active(project, name)?);
+                } else if let (Some(_), Some(connection)) = (answer, new) {
+                    session.refuse(&[connection])?;
                 }
             }
         }
         if starts && !problems.is_empty() {
-            emit(AgentEvent::Notice(format!(
+            let text = format!(
                 "Some MCP servers in .mcp.json cannot be used.\n{}",
                 problems.join("\n")
-            )))?;
+            );
+            emit(session, AgentEvent::Notice(text))?;
         }
         Ok(approved)
     }
