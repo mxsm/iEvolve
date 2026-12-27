@@ -202,6 +202,8 @@ Type `/` in an idle draft to see seven built-in commands. Type a prefix to filte
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
+The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
+
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
 
 Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.

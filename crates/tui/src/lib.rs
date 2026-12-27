@@ -294,7 +294,7 @@ impl App {
                 let selection = select(&name, effort.as_deref()).map_err(|e| e.code)?;
                 self.change_model(selection)?;
             }
-            Intent::Quit | Intent::None => {}
+            Intent::Quit | Intent::None => return Ok(()),
             Intent::Scroll(n) => {
                 self.scroll = self.scroll.saturating_add_signed(n);
                 return Ok(());
@@ -376,6 +376,7 @@ impl App {
         if let Some(prompt) = self.prompt.take() {
             self.input = prompt.saved;
         }
+        self.chat.finish();
         self.chat.pending_goal = None;
         let next = self.next_goal(&worker.control, result);
         drop(worker);
@@ -420,9 +421,22 @@ impl App {
         self.queue.pop_front()
     }
 
-    fn drain(&mut self) {
+    fn drain(&mut self, width: u16) -> bool {
+        let mut old_height = None;
+        let mut changed = false;
         while let Some(worker) = &self.worker {
-            match worker.rx.try_recv() {
+            let notice = worker.rx.try_recv();
+            if !matches!(notice, Err(TryRecvError::Empty)) {
+                if !changed && self.scroll > 0 {
+                    old_height = Some(view::history_rows(
+                        &self.chat.lines,
+                        width,
+                        self.options.display,
+                    ));
+                }
+                changed = true;
+            }
+            match notice {
                 Ok(Notice::Output(u)) => {
                     if self.watch
                         && matches!(
@@ -435,7 +449,11 @@ impl App {
                     {
                         self.show_error(&code);
                     }
-                    self.chat.apply(u.event);
+                    if self.watch {
+                        self.chat.apply(u.event);
+                    } else {
+                        self.chat.apply_live(u.event, std::time::Instant::now());
+                    }
                 }
                 Ok(Notice::Prompt { approval, reply }) => {
                     if !worker.control.cancelled() {
@@ -452,6 +470,17 @@ impl App {
                 Err(TryRecvError::Empty) => break,
             }
         }
+        if self.scroll > 0
+            && let Some(old) = old_height
+        {
+            let height = view::history_rows(&self.chat.lines, width, self.options.display);
+            self.scroll = self
+                .scroll
+                .saturating_add(height)
+                .saturating_sub(old)
+                .min(height);
+        }
+        changed
     }
 
     fn status(&self) -> Status {
@@ -480,7 +509,8 @@ impl App {
 
     fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
         loop {
-            self.drain();
+            let width = terminal.size()?.width;
+            self.drain(width);
             let mode = match self.options.mode {
                 PermissionMode::ReadOnly => "read-only",
                 PermissionMode::Ask => "ask",
@@ -627,8 +657,24 @@ mod tests {
             assert_eq!(app.next_goal(&control, Err(code.into())), None);
             assert!(app.queue.is_empty());
             assert!(control.take_pending().is_empty());
-            assert!(app.chat.lines.join("").contains(code));
-            assert!(app.chat.lines.join("").contains("Stopped"));
+            assert!(
+                app.chat
+                    .lines
+                    .iter()
+                    .filter_map(transcript::Entry::as_line)
+                    .collect::<Vec<_>>()
+                    .join("")
+                    .contains(code)
+            );
+            assert!(
+                app.chat
+                    .lines
+                    .iter()
+                    .filter_map(transcript::Entry::as_line)
+                    .collect::<Vec<_>>()
+                    .join("")
+                    .contains("Stopped")
+            );
         }
         Ok(())
     }
@@ -639,7 +685,13 @@ mod tests {
         let mut app = app()?;
         assert_eq!(app.options.selection, Some(Selection::default()));
         app.handle(Intent::Models)?;
-        let list = app.chat.lines.join("\n");
+        let list = app
+            .chat
+            .lines
+            .iter()
+            .filter_map(transcript::Entry::as_line)
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(PROFILES.iter().all(|p| list.contains(p.name)));
         assert!(list.contains("search_replace"));
         assert!(list.contains("images"));

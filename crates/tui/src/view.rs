@@ -1,3 +1,4 @@
+use crate::transcript::Entry;
 use crate::{DisplayOptions, Status, Theme};
 use ratatui::{
     Frame,
@@ -22,7 +23,7 @@ pub(crate) struct View<'a> {
     pub status: Status,
     pub images: bool,
     pub menu: Option<crate::input::Menu>,
-    pub lines: &'a [String],
+    pub lines: &'a [Entry],
     pub input: &'a str,
     pub cursor: usize,
     pub jobs: &'a [String],
@@ -261,48 +262,184 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
+const FAILURE: Color = Color::Rgb(255, 144, 132);
+
+fn effect(e: &ievolve_core::Effect, l: crate::Language) -> String {
+    use ievolve_core::Effect::*;
+    match e {
+        Read(path) => format!(
+            "{} {}",
+            l.text("Read", "读取"),
+            safe(&path.to_string_lossy())
+        ),
+        Write(path) => format!(
+            "{} {}",
+            l.text("Write", "写入"),
+            safe(&path.to_string_lossy())
+        ),
+        Execute { program, args } => format!(
+            "{} {} {}",
+            l.text("Run", "执行"),
+            safe(program),
+            safe(&args.join(" "))
+        ),
+        Connect { host, port } => format!("{} {}:{port}", l.text("Connect", "连接"), safe(host)),
+        Unknown => l.text("Unknown effect", "未知影响").into(),
+    }
+}
+
+fn labeled(rows: &mut Vec<Line<'static>>, width: usize, title: &str, text: &str, color: Color) {
+    let clean = safe(title);
+    let gutter = if title.is_empty() || width < clean.width() + 5 {
+        0
+    } else {
+        clean.width() + 2
+    };
+    if gutter == 0 && !title.is_empty() {
+        rows.push(Line::from(clean.to_string()).fg(color).bold());
+    }
+    let first = rows.len();
+    for line in text.split('\n') {
+        let clean_text = safe(line);
+        for part in wrap(&clean_text, width.saturating_sub(gutter)) {
+            let label = if gutter == 0 {
+                String::new()
+            } else if rows.len() == first {
+                format!("{clean}  ")
+            } else {
+                " ".repeat(gutter)
+            };
+            rows.push(Line::from(vec![
+                label.fg(color).bold(),
+                Span::raw(part.to_string()),
+            ]));
+        }
+    }
+}
+
+fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    let l = display.language;
+    match entry {
+        Entry::Label { label, text } => {
+            let color = match label.as_str() {
+                "Error" => FAILURE,
+                "Review" | "Question" | "Stopped" => AMBER,
+                "Agent" | "Changes" | "Fork" | "Model" => AQUA,
+                _ => MUTED,
+            };
+            let key = match label.as_str() {
+                "Review" => l.text("Review", "审查"),
+                "Question" => l.text("Question", "提问"),
+                "Error" => l.text("Error", "错误"),
+                "Stopped" => l.text("Stopped", "已停止"),
+                "Model" => l.text("Model", "模型"),
+                "Memory" => l.text("Memory", "记忆"),
+                "Usage" => l.text("Usage", "用量"),
+                "Plan" => l.text("Plan", "计划"),
+                "You" => l.text("You", "你"),
+                "Summary" => l.text("Summary", "摘要"),
+                "Notice" => l.text("Notice", "提示"),
+                _ => label,
+            };
+            labeled(&mut rows, width, key, text, color);
+        }
+        Entry::User { message, goal } => {
+            let id = format!("#{message}");
+            let text = goal.as_deref().unwrap_or_default();
+            if !text.is_empty()
+                && !text.contains('\n')
+                && safe(text).width() + id.width() + 5 <= width
+            {
+                let gap = width - safe(text).width() - id.width() - 3;
+                rows.push(Line::from(vec![
+                    "❯  ".fg(AMBER).bold(),
+                    safe(text).into_owned().bold(),
+                    " ".repeat(gap).into(),
+                    id.fg(MUTED),
+                ]));
+            } else {
+                labeled(&mut rows, width, &format!("❯ {id}"), text, AMBER);
+            }
+            if display.theme == Theme::Dark {
+                for row in &mut rows {
+                    row.style = row.style.bg(Color::Rgb(34, 36, 42));
+                }
+            }
+        }
+        Entry::Text(text) => labeled(&mut rows, width, "●", text, AQUA),
+        Entry::Thinking(text) => labeled(&mut rows, width, l.text("Thinking", "思考"), text, MUTED),
+        Entry::Tool(tool) => {
+            let (mark, color) = match tool.ok {
+                Some(true) => ("✓", AQUA),
+                Some(false) => ("×", FAILURE),
+                None if tool.active_since().is_some() => ("●", AMBER),
+                None => ("○", MUTED),
+            };
+            let text = if tool.effects.is_empty() {
+                safe(&tool.name).into_owned()
+            } else {
+                tool.effects
+                    .iter()
+                    .map(|e| effect(e, l))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            labeled(&mut rows, width, &format!("├─ {mark}"), &text, color);
+            if let Some(duration) = tool.elapsed {
+                let time = if duration.as_millis() < 100 {
+                    format!("{} ms", duration.as_millis())
+                } else {
+                    format!("{:.1}s", duration.as_secs_f32())
+                };
+                if let Some(line) = rows.first_mut()
+                    && line.width() + time.width() < width
+                {
+                    line.push_span(" ".repeat(width - line.width() - time.width()));
+                    line.push_span(time.fg(MUTED));
+                }
+            }
+        }
+    }
+    rows
+}
+
 fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
     let height = usize::from(area.height);
     let width = usize::from(area.width);
     let needed = height.saturating_add(view.scroll);
     let mut rows = vec![];
-    // Walk backwards so a streaming update need not reflow the whole session.
-    'entries: for entry in view.lines.iter().rev() {
-        let (name, text) = entry.split_once("  ").unwrap_or(("", entry));
-        let color = match name {
-            "You" => Some(Color::White),
-            "Agent" | "Changes" | "Fork" | "Model" => Some(AQUA),
-            "Review" | "Question" | "Stopped" => Some(AMBER),
-            "Tool" if text == "failed" => Some(Color::LightRed),
-            "Error" => Some(Color::LightRed),
-            "Tool" | "Check" | "Plan" | "Usage" | "Thinking" => Some(MUTED),
-            _ => None,
-        };
-        let gutter = if color.is_some() && width > 18 { 10 } else { 0 };
-        let text = if gutter == 0 { entry } else { text };
-        let mut lines = text.rsplit('\n').peekable();
-        while let Some(line) = lines.next() {
-            let clean = safe(line);
-            for (i, row) in wrap(&clean, width - gutter).into_iter().enumerate().rev() {
-                if rows.len() == needed {
-                    break 'entries;
-                }
-                let mut spans = vec![];
-                if gutter > 0 {
-                    let title = if i == 0 && lines.peek().is_none() {
-                        name
-                    } else {
-                        ""
-                    };
-                    spans.push(format!("{title:<10}").fg(color.unwrap_or(MUTED)).bold());
-                }
-                spans.push(Span::raw(row.to_owned()));
-                rows.push(Line::from(spans));
-            }
+    for entry in view.lines.iter().rev() {
+        rows.extend(
+            entry_rows(entry, width, view.display)
+                .into_iter()
+                .rev()
+                .take(needed.saturating_sub(rows.len())),
+        );
+        if rows.len() >= needed {
+            break;
         }
     }
     let offset = view.scroll.min(rows.len().saturating_sub(height));
     rows.into_iter().skip(offset).take(height).rev().collect()
+}
+
+pub(crate) fn history_rows(lines: &[Entry], width: u16, display: DisplayOptions) -> usize {
+    let width = usize::from(width.saturating_sub(2 * margin(width)));
+    lines
+        .iter()
+        .map(|e| entry_rows(e, width, display).len())
+        .sum()
+}
+
+fn margin(width: u16) -> u16 {
+    match width {
+        120.. => 4,
+        96.. => 3,
+        60.. => 2,
+        24.. => 1,
+        _ => 0,
+    }
 }
 
 fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
@@ -465,13 +602,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     if area.is_empty() {
         return;
     }
-    let margin = match area.width {
-        120.. => 4,
-        96.. => 3,
-        60.. => 2,
-        24.. => 1,
-        _ => 0,
-    };
+    let margin = margin(area.width);
     area.x += margin;
     area.width -= 2 * margin;
     let width = usize::from(area.width);
@@ -854,10 +985,7 @@ mod tests {
     #[test]
     fn approval_can_be_scrolled_by_display_row_and_is_escaped() -> io::Result<()> {
         let raw = "before\x1b[2J\u{202e}\u{061c}\u{9b}\r\u{2066}after";
-        let details = [format!(
-            "Review  {raw}\n{}\nlast action",
-            "more ".repeat(200)
-        )];
+        let details = [format!("Review  {raw}\n{}\nlast action", "more ".repeat(200)).into()];
         for scroll in [0, 1, usize::MAX] {
             let (text, _) = screen(
                 48,
