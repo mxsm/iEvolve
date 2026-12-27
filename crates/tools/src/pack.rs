@@ -9,6 +9,8 @@ use std::{
     path::Path,
 };
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Source {
     pub skill: String,
     pub policy: String,

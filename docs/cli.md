@@ -404,7 +404,17 @@ Learning is off by default. To check the [sample pack](../examples/packs/externa
 cargo run -p ievolve-cli --features learning -- pack check examples/packs/external-message-compat
 ```
 
-`ievolve pack check <folder>` reads only that folder. It prints the ID, version and counts on success, or gives a reason and exits with a failure status. It never installs the pack, contacts a model, asks for approval or executes a command. A valid pack has no effect on tasks. Even with learning disabled, skill discovery and loading skip folders with both `policy.toml` and `checks.toml` beside `SKILL.md`.
+`ievolve pack check <folder>` reads only that folder. It prints the ID, version, counts and unproven benefit on success, or gives a reason and exits with a failure status. It never installs the pack, contacts a model, asks for approval or executes a command. A valid pack has no effect on tasks. Even with learning disabled, skill discovery and loading skip folders with both `policy.toml` and `checks.toml` beside `SKILL.md`.
+
+Run these commands in the project that should own the draft. Each prints JSON. They work offline with the queue off and do not enable background learning.
+
+| Command | Result |
+| --- | --- |
+| `ievolve pack add <folder>` | Run the same static checks and save the files as an encrypted user draft. |
+| `ievolve pack list` | List the project's saved versions, newest first for each ID. |
+| `ievolve pack show <id> [version]` | Show the metadata and original contents of the selected version. Omit the number for the newest version. |
+
+The ID and version come from `policy.toml`. Repeating an identical import returns the saved version. For edits, increase the version number. IDs of the form `regression-` followed by 32 lowercase hexadecimal digits are reserved for proposals from reviews. Listing and showing a version verify its content hash. An import grants no permissions and approves no checks. The draft still needs evaluation and user approval. Its `effect_claim` starts as `unproven`.
 
 Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 

@@ -1,5 +1,7 @@
-//! Inspect a single capability pack without activating or installing anything.
+//! Validate and save project packs without granting authority.
 use ievolve_policy::pack::Pack;
+mod catalog;
+pub use catalog::{SavedPack, Source, Version};
 use std::path::Path;
 pub(crate) mod exercise;
 pub(crate) mod history;
@@ -10,6 +12,10 @@ pub(crate) mod proposal;
 pub use offers::Offer;
 
 pub fn check_pack(folder: &Path) -> Result<Pack, String> {
+    read_pack(folder).map(|(_, pack)| pack)
+}
+
+fn read_pack(folder: &Path) -> Result<(Source, Pack), String> {
     let source = ievolve_tools::pack::read(folder).map_err(|_| {
         concat!(
             "Invalid pack directory. Provide SKILL.md, policy.toml, checks.toml and ",
@@ -17,10 +23,17 @@ pub fn check_pack(folder: &Path) -> Result<Pack, String> {
         )
         .to_owned()
     })?;
+    let pack = parse(&source)?;
+    Ok((source, pack))
+}
+
+fn parse(source: &Source) -> Result<Pack, String> {
     let pack =
         ievolve_policy::pack::parse(&source.skill, &source.policy, &source.checks, &source.cases)?;
-    if ievolve_tools::sensitive_snapshot_file(Path::new("policy.toml"), pack.id().as_bytes()) {
-        return Err("Invalid pack ID".into());
+    if [pack.id(), pack.title()].iter().any(|value| {
+        ievolve_tools::sensitive_snapshot_file(Path::new("policy.toml"), value.as_bytes())
+    }) {
+        return Err("Invalid pack ID or title".into());
     }
     Ok(pack)
 }

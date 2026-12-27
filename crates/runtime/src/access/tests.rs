@@ -6,6 +6,8 @@ mod background_model;
 mod brief;
 mod delegation;
 mod evidence;
+#[cfg(feature = "learning")]
+mod imports;
 mod mcp;
 mod memory;
 mod pictures;

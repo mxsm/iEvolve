@@ -1,18 +1,10 @@
 //! Build one offline regression evidence request from a stored, verified review.
 use ievolve_policy::pack::Pack;
 use ievolve_store::retrospective::Review;
-use serde::{Deserialize, Serialize};
+use ievolve_tools::pack::Source;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Source {
-    pub skill: String,
-    pub policy: String,
-    pub checks: String,
-    pub cases: Vec<String>,
-}
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub(crate) struct Proposal {

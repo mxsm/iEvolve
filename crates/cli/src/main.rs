@@ -5,6 +5,8 @@ mod evidence;
 mod interactive;
 mod mcp;
 mod memory;
+#[cfg(feature = "learning")]
+mod pack;
 mod question;
 #[cfg(feature = "learning")]
 mod queue;
@@ -101,18 +103,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         #[cfg(feature = "learning")]
         [cmd, rest @ ..] if cmd == "queue" => queue::run(rest).await?,
         #[cfg(feature = "learning")]
-        [cmd, check, folder] if cmd == "pack" && check == "check" => {
-            let pack = ievolve_runtime::pack::check_pack(Path::new(folder))?;
-            println!(
-                "{} v{} passed static checks (cases={}, unapproved commands={}). Nothing ran.",
-                pack.id(),
-                pack.version(),
-                pack.cases().len(),
-                pack.check_count()
-            );
-        }
-        #[cfg(feature = "learning")]
-        [cmd, ..] if cmd == "pack" => return Err("Usage: ievolve pack check <folder>".into()),
+        [cmd, rest @ ..] if cmd == "pack" => println!("{}", pack::output(rest)?),
         _ => return Err(USAGE.into()),
     }
     Ok(())

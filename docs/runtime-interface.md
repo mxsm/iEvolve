@@ -83,6 +83,8 @@ Call `CloudAccess::proposals(project)` only from a controller. Listing also comp
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.
 
+Use `CloudAccess::add_pack(project, folder)` to import the validated bytes as an inactive user draft. `pack_versions(project)` returns the project’s saved metadata in ID order and descending version order. `show_pack(project, id, version)` accepts an optional positive version number. `None` selects the latest stored version. Both operations verify the encrypted bytes and reject a mismatch with the catalog. Serialized details have an origin in `source` and the untrusted bundle in `contents`. Show `effect_claim` alongside the version. These controller operations grant no permissions and require no model access.
+
 ## Skills
 
 Use `skills(project)` to list local commands, available skills and collisions. Use `is_skill(project, name)` for idle, typed invocations after checking built-in commands. Send the user's original `/name task` to the runtime. Preserve paste provenance. Never interpret skill contents or descriptions as a command, approval or permission. Render them as plain text. Only the agent tool or an invocation requests the body.
