@@ -20,6 +20,7 @@ ievolve-kernel.workspace = true
 ievolve-mcp.workspace = true
 ievolve-model.workspace = true
 ievolve-netproxy.workspace = true
+ievolve-policy.workspace = true
 ievolve-sandbox.workspace = true
 ievolve-skills.workspace = true
 ievolve-store.workspace = true

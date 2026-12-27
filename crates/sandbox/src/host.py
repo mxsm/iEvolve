@@ -190,8 +190,20 @@ def supervise(child, output=None, proxy=None, limit=None, initial=b""):
             child.wait()
 
 
+def data_file(stack, name, text):
+    fd = os.memfd_create(name)
+    stack.callback(os.close, fd)
+    with os.fdopen(fd, "wb", closefd=False) as output:
+        output.write(text.encode())
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
 def run():
-    command, background, files, limit = json.loads(sys.stdin.buffer.readline())
+    command, background, files, limit, *hook = json.loads(sys.stdin.buffer.readline())
+    if hook and (len(hook) != 1 or background or sys.argv[1] not in ("collect", "discard")
+                 or len(hook[0].encode()) > 65536):
+        raise ValueError()
     # Check again at every launch. A folder that became unsafe or vanished is
     # left out, so the command reports a missing program.
     argv = base([path for path in sys.argv[2:] if usable(path)])
@@ -209,18 +221,20 @@ def run():
         for name, text in files:
             if any(part in ("", ".", "..") for part in name.split("/")):
                 raise ValueError()
-            fd = os.memfd_create("snapshot")
-            stack.callback(os.close, fd)
-            with os.fdopen(fd, "wb", closefd=False) as output:
-                output.write(text.encode())
-            os.lseek(fd, 0, os.SEEK_SET)
+            fd = data_file(stack, "snapshot", text)
             handles.append(fd)
             argv.extend(["--file" if write else "--ro-bind-data", str(fd), "/workspace/" + name])
         if mode == "agent":
             return agent(argv, handles, command, files, limit)
         if write:
+            if hook:
+                # Keep the supervision pipe separate. The hook reads only the
+                # supplied bytes, outside the tree scanned for proposed writes.
+                fd = data_file(stack, "hook-input", hook[0])
+                handles.append(fd)
+                argv.extend(["--ro-bind-data", str(fd), "/hook-input"])
             return writable(argv, handles, command, files, mode == "collect",
-                            mode != sys.argv[1], limit)
+                            mode != sys.argv[1], limit, bool(hook))
         stdio = mode == "stdio"
         child = subprocess.Popen(
             argv + (inside(STDIO, "") if stdio else inside(START, command)), pass_fds=handles,

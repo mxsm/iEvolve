@@ -272,6 +272,7 @@ for message in (
             FETCH,
             false,
             None,
+            None,
             &|| false,
         )?;
         let start = Instant::now();

@@ -242,6 +242,8 @@ impl CloudAccess {
         };
         let mut feed = crate::interface::Feed::new(key.clone());
         let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
+        let hook_settings = crate::hooks::load(self.consent.config_root(), &project, &key)?;
+        session.set_recovery_guard(hook_settings.enabled())?;
         crate::recovery::recover(
             &project,
             &files,
@@ -352,98 +354,12 @@ impl CloudAccess {
                 .with_egress(self.consent.clone())
                 .with_tracker(tracker),
         );
+        let hooks = crate::hooks::Hooks::new(hook_settings, changes.clone());
         let verification = crate::verification::Verification {
             changes: changes.clone(),
             required,
             log: log.clone(),
             meter: meter.clone(),
-        };
-        let mut extensions = memory.tools()?;
-        let mut extra_context = self.skill_context(
-            &project,
-            history.as_ref(),
-            if pasted { "" } else { goal },
-            &mut extensions,
-        )?;
-        self.mcp_context(
-            plans,
-            changes.clone(),
-            history.as_ref(),
-            &mut extensions,
-            &mut extra_context,
-        )
-        .await?;
-        crate::web::Web {
-            access: self.clone(),
-            project: project.clone(),
-            memory: memory.clone(),
-            changes: changes.clone(),
-            meter: meter.clone(),
-            local: selection.local(),
-        }
-        .install(history.as_ref(), &mut extensions)?;
-        if delegation::enabled(&selection, history.as_ref(), "delegate") {
-            let agents = if selection.local() {
-                ievolve_skills::Agents::default()
-            } else {
-                let (user, repo) = ievolve_tools::agent_files(self.consent.config_root(), &project);
-                ievolve_skills::Agents::new(user, repo)
-            };
-            let named = delegation::named(history.as_ref(), &agents);
-            if named {
-                extra_context.extend(agents.introduction());
-            }
-            let host = (!selection.local()).then(|| {
-                Arc::new(delegation::Host {
-                    agents,
-                    access: self.clone(),
-                    changes: changes.clone(),
-                    project: project.clone(),
-                    meter: meter.clone(),
-                    parent: log.clone(),
-                    selection: selection.clone(),
-                    control: control.clone(),
-                    channel: channel.clone(),
-                    record: record.map(Path::to_owned),
-                    next: Default::default(),
-                })
-            });
-            extensions.push(delegation::tool(host.clone(), false, named)?);
-            if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
-                extensions.push(delegation::tool(host, true, named)?);
-            }
-        }
-        let mut services = Services {
-            image_prompts: Some(channel.clone()),
-            images,
-            selection,
-            extensions,
-            extra_context,
-            proxy: allow
-                && !plan
-                && self
-                    .egress(&project)
-                    .is_ok_and(|s| s.level == crate::Level::Unrestricted || !s.domains.is_empty()),
-            control: crate::context::automatic(
-                control.clone(),
-                log.clone(),
-                changes.clone(),
-                mode,
-                key,
-                memory.clone(),
-            ),
-            instructions,
-            log: Some(log.clone()),
-            recovery,
-            deadline,
-            terminal: Some(changes.clone()),
-            observer: Some(changes.observer()),
-            editor: Some(changes),
-            allow,
-            discussion: Some(Arc::new(channel)),
-            mode,
-            plan,
-            approved: options.approve_plan,
         };
         let receipts = || {
             meter
@@ -502,6 +418,98 @@ impl CloudAccess {
             let mut forward = publish;
             let work = async {
                 use ievolve_core::Verdict;
+                use ievolve_policy::Moment;
+                hooks.boundary(Moment::RunStart).await?;
+                let mut extensions = memory.tools()?;
+                let mut extra_context = self.skill_context(
+                    &project,
+                    history.as_ref(),
+                    if pasted { "" } else { goal },
+                    &mut extensions,
+                )?;
+                self.mcp_context(
+                    plans,
+                    changes.clone(),
+                    history.as_ref(),
+                    &mut extensions,
+                    &mut extra_context,
+                )
+                .await?;
+                crate::web::Web {
+                    access: self.clone(),
+                    project: project.clone(),
+                    memory: memory.clone(),
+                    changes: changes.clone(),
+                    meter: meter.clone(),
+                    local: selection.local(),
+                }
+                .install(history.as_ref(), &mut extensions)?;
+                if delegation::enabled(&selection, history.as_ref(), "delegate") {
+                    let agents = if selection.local() {
+                        ievolve_skills::Agents::default()
+                    } else {
+                        let (user, repo) =
+                            ievolve_tools::agent_files(self.consent.config_root(), &project);
+                        ievolve_skills::Agents::new(user, repo)
+                    };
+                    let named = delegation::named(history.as_ref(), &agents);
+                    if named {
+                        extra_context.extend(agents.introduction());
+                    }
+                    let host = (!selection.local()).then(|| {
+                        Arc::new(delegation::Host {
+                            hooks: hooks.clone(),
+                            agents,
+                            access: self.clone(),
+                            changes: changes.clone(),
+                            project: project.clone(),
+                            meter: meter.clone(),
+                            parent: log.clone(),
+                            selection: selection.clone(),
+                            control: control.clone(),
+                            channel: channel.clone(),
+                            record: record.map(Path::to_owned),
+                            next: Default::default(),
+                        })
+                    });
+                    extensions.push(delegation::tool(host.clone(), false, named)?);
+                    if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
+                        extensions.push(delegation::tool(host, true, named)?);
+                    }
+                }
+                let mut services = Services {
+                    hooks: Some(hooks.clone()),
+                    image_prompts: Some(channel.clone()),
+                    images,
+                    selection,
+                    extensions,
+                    extra_context,
+                    proxy: allow
+                        && !plan
+                        && self.egress(&project).is_ok_and(|s| {
+                            s.level == crate::Level::Unrestricted || !s.domains.is_empty()
+                        }),
+                    control: crate::context::automatic(
+                        control.clone(),
+                        log.clone(),
+                        changes.clone(),
+                        mode,
+                        key,
+                        memory.clone(),
+                    ),
+                    instructions,
+                    log: Some(log.clone()),
+                    recovery,
+                    deadline,
+                    terminal: Some(changes.clone()),
+                    observer: Some(changes.observer()),
+                    editor: Some(changes),
+                    allow,
+                    discussion: Some(Arc::new(channel)),
+                    mode,
+                    plan,
+                    approved: options.approve_plan,
+                };
                 let mut history = history;
                 let mut question = goal.to_owned();
                 let mut previous = None;
@@ -534,23 +542,40 @@ impl CloudAccess {
                     services.recovery.clear();
                     services.extra_context.clear();
                     services.images.clear();
+                    let result = match result {
+                        Ok(()) => hooks.boundary(Moment::BeforeFinish).await,
+                        Err(err) => {
+                            if !control.cancelled() {
+                                hooks.boundary(Moment::OnFailure).await.and(Err(err))
+                            } else {
+                                Err(err)
+                            }
+                        }
+                    };
                     let (revision, _) = verification.changes.changed()?;
                     if revision == 0 {
-                        return result;
+                        return result.map(|_| ());
                     }
-                    if let Err(e) = result {
-                        if previous != Some(revision) {
-                            results.clear();
-                            verdict = Verdict::NotVerified;
+                    let checked_version = match result {
+                        Ok(version) => version,
+                        Err(e) => {
+                            if previous != Some(revision) {
+                                results.clear();
+                                verdict = Verdict::NotVerified;
+                            }
+                            break Err(e);
                         }
-                        break Err(e);
-                    }
+                    };
                     results.clear();
                     verdict = match verification
                         .verify(publish, &mut results, options.user)
                         .await
                     {
                         Ok((v, snapshot)) => {
+                            if checked_version.is_some_and(|s| s != snapshot) {
+                                verdict = Verdict::NotVerified;
+                                break Err(error("workspace_changed"));
+                            }
                             verified = Some(snapshot);
                             v
                         }
@@ -559,6 +584,11 @@ impl CloudAccess {
                             break Err(e);
                         }
                     };
+                    if verdict != Verdict::Passed
+                        && let Err(err) = hooks.boundary(Moment::OnFailure).await
+                    {
+                        break Err(err);
+                    }
                     match verdict {
                         Verdict::Passed => break Ok(()),
                         Verdict::NotVerified => break Err(error("not_verified")),
@@ -614,7 +644,7 @@ impl CloudAccess {
                     result=&mut work=>break output_event(None).and(result),
                     _=timer.tick()=>{
                         commands.refresh_jobs();
-                        if let Err(e)=output_event(None) {break Err(e)}
+                        if let Err(e)=output_event(None) {control.cancel();break Err(e)}
                     },
                     Some(prompt)=inbox.recv()=>{
                         let answer=crate::interaction::present_with_preview(
@@ -625,7 +655,7 @@ impl CloudAccess {
                         );
                         match answer{
                             Ok(value)=>{let _=prompt.reply.send(value);}
-                            Err(e)=>break Err(e)
+                            Err(e)=>{control.cancel();break Err(e)}
                         }
                     }
                 }
@@ -684,6 +714,7 @@ pub(crate) async fn drive(
 
 #[derive(Clone)]
 struct Services {
+    hooks: Option<Arc<crate::hooks::Hooks>>,
     image_prompts: Option<crate::interaction::Channel>,
     images: Vec<String>,
     extra_context: Vec<String>,
@@ -709,6 +740,7 @@ struct Services {
 impl Services {
     fn legacy(terminal: Option<Arc<dyn ievolve_tools::Terminal>>) -> Self {
         Self {
+            hooks: None,
             image_prompts: None,
             images: vec![],
             extra_context: vec![],
@@ -769,6 +801,7 @@ pub(crate) async fn replay_interactive(
         extensions.push(delegation::tool(None, true, false)?);
     }
     let services = Services {
+        hooks: None,
         image_prompts: None,
         images: vec![],
         extra_context: vec![],
@@ -863,6 +896,9 @@ async fn drive_with_tools(
         tools.extend(ievolve_tools::editing(service)?);
     }
     tools.extend(services.extensions);
+    if let Some(hooks) = services.hooks {
+        hooks.wrap(&mut tools, None);
+    }
     // Restored requests retain their original definitions. The kernel still
     // checks each schema byte before dispatching anything.
     if let Some(previous) = &history
@@ -1036,6 +1072,7 @@ mod tests {
         let service = Arc::new(Example(file.clone()));
         let (channel, _inbox) = crate::interaction::Channel::new();
         let services = Services {
+            hooks: None,
             image_prompts: None,
             images: vec![],
             extra_context: vec![],

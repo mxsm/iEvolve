@@ -1,5 +1,6 @@
 //! Staged command changes and direct edits share the same publication boundary.
 pub(crate) mod draft;
+mod hooks;
 mod proposal;
 
 use crate::{
@@ -612,6 +613,44 @@ impl Changes {
             .save_agent_files(&id, tracker.message, sequence, &snapshot, &paths)
             .map_err(|_| error("project_store_unavailable"))
     }
+    fn replacements(
+        &self,
+        changes: Vec<(String, String)>,
+        original: &BTreeMap<String, String>,
+        collect: bool,
+        key: &SecretString,
+    ) -> Result<Option<Vec<Replacement>>> {
+        let mut replacements = Vec::new();
+        for (path, text) in changes {
+            let before = original.get(&path).map(|s| s.as_bytes().to_vec());
+            if !collect
+                || text.contains("[REDACTED]")
+                || redact(&text, key) != text
+                || text.contains("PRIVATE KEY-----")
+                || text.len() > 1024 * 1024
+                || text.contains('\0')
+                || !self
+                    .gate
+                    .commands
+                    .root
+                    .current(&path)
+                    .is_ok_and(|v| v == before)
+                || !self
+                    .reads
+                    .lock()
+                    .map_err(unavailable)?
+                    .matches(&path, before.as_deref(), false)
+            {
+                return Ok(None);
+            }
+            replacements.push(Replacement {
+                path,
+                before,
+                after: text.into_bytes(),
+            });
+        }
+        Ok(Some(replacements))
+    }
     pub fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
         // The sandbox has no direct network route. The separate broker
         // requires approval for this command even in automatic mode.
@@ -673,34 +712,13 @@ impl Changes {
                 &[],
             );
         }
-        let mut replacements = Vec::new();
-        for (path, text) in changes {
-            let before = original.get(&path).map(|s| s.as_bytes().to_vec());
-            if !collect
-                || text.contains("[REDACTED]")
-                || redact(&text, &key) != text
-                || text.contains("PRIVATE KEY-----")
-                || text.len() > 1024 * 1024
-                || text.contains('\0')
-                || !commands.root.current(&path).is_ok_and(|v| v == before)
-                || !self
-                    .reads
-                    .lock()
-                    .map_err(unavailable)?
-                    .matches(&path, before.as_deref(), false)
-            {
-                return self.finish(
-                    call,
-                    withheld("The command ran, but its file changes are unsupported or stale and none were saved. Read the files again. Command result"),
-                    &[],
-                );
-            }
-            replacements.push(Replacement {
-                path,
-                before,
-                after: text.into_bytes(),
-            });
-        }
+        let Some(replacements) = self.replacements(changes, &original, collect, &key)? else {
+            return self.finish(
+                call,
+                withheld("The command ran, but its file changes are unsupported or stale and none were saved. Read the files again. Command result"),
+                &[],
+            );
+        };
         if !self.publish(&replacements, &key)? {
             let result = self.finish(
                 call,

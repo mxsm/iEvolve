@@ -2277,6 +2277,7 @@ dependencies = [
  "ievolve-mcp",
  "ievolve-model",
  "ievolve-netproxy",
+ "ievolve-policy",
  "ievolve-sandbox",
  "ievolve-skills",
  "ievolve-store",

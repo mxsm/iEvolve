@@ -67,6 +67,9 @@ enum Record {
         id: String,
         result: ToolOutput,
     },
+    RecoveryGuard {
+        enabled: bool,
+    },
     ReadStarted {
         call: ToolCall,
     },
@@ -144,6 +147,8 @@ struct History {
     unverified_proposals: BTreeSet<String>,
     reads: Vec<ToolCall>,
     unreported: Vec<(ToolCall, ToolOutput)>,
+    hooks_enabled: bool,
+    guarded_recovery: bool,
     uncertain: Vec<ToolCall>,
     had_background: bool,
     plan: Plan,
@@ -205,6 +210,7 @@ impl History {
                 | Record::ModelSelected { .. }
                 | Record::CommandFinished { .. }
                 | Record::CommandUncertain { .. }
+                | Record::RecoveryGuard { .. }
                 | Record::ReadStarted { .. }
                 | Record::ReadFinished { .. }
                 | Record::CheckRecorded { .. }
@@ -365,12 +371,14 @@ impl History {
             Record::Rewind { message } => {
                 self.rewind(message)?;
                 self.unreported.clear();
+                self.guarded_recovery = self.hooks_enabled;
             }
             Record::PlanStarted => self.plan = Plan::Drafting,
             Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
             Record::PlanApproved { .. } => self.plan = Plan::Inactive,
             Record::Sent { request, body } => {
                 self.unreported.clear();
+                self.guarded_recovery = self.hooks_enabled;
                 self.progress.last_items = request.items.len();
                 self.request = Some(request);
                 self.awaiting_reply = true;
@@ -404,6 +412,11 @@ impl History {
                 result, published, ..
             } => self.finish_command(result, false, published)?,
             Record::CommandUncertain { result, .. } => self.finish_command(result, true, None)?,
+            Record::RecoveryGuard { enabled } => {
+                self.hooks_enabled = enabled;
+                // Disabling hooks later cannot release previous unreviewed results.
+                self.guarded_recovery |= enabled;
+            }
             Record::ReadStarted { call } => {
                 self.call_ids.insert(call.call_id.clone());
                 self.reads.push(call);
@@ -519,6 +532,18 @@ impl Session {
     fn append(&mut self, record: Record) -> Result<(), RunError> {
         self.history.apply(record, Some(&mut self.controller))?;
         Ok(())
+    }
+
+    /// Set before recovering pending calls, including after a change of settings.
+    pub fn set_recovery_guard(&mut self, enabled: bool) -> Result<(), RunError> {
+        if self.history.hooks_enabled == enabled {
+            return Ok(());
+        }
+        self.append(Record::RecoveryGuard { enabled })
+    }
+
+    pub fn guarded_recovery(&self) -> bool {
+        self.history.guarded_recovery
     }
 
     /// Commit each sanitized attempt before transport, including retries.

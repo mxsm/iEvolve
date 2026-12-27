@@ -337,6 +337,83 @@ List only `read`, `search`, `edit` and `write`. A read-only assignment still has
 
 Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the recorded tool schemas and checks named agents against the current definitions.
 
+## Run personal hooks
+
+To enable hooks, create `~/.ievolve/hooks.json` in your user account. These settings apply across projects. iEvolve warns about a repository's `.ievolve/hooks.json` and ignores it. Use UTF-8 and keep the file within 64 KiB, with at most 16 hooks and 16 named checks.
+
+Set `sandbox` to `true`. Hooks run only in the sandbox with ordinary command permissions. They receive no credentials or network broker. Keep secrets out of commands and output.
+
+| `at` | When the hook runs |
+| --- | --- |
+| `run_start` | At the start of a run |
+| `before_first_write` | Before the first matching top-level write attempt (`edit`, `write`, foreground `shell` or `delegate_edit`) |
+| `before_tool` | Before a tool call |
+| `after_tool` | After a tool call |
+| `on_failure` | After a failed tool, agent turn or independent verification |
+| `before_finish` | Before the run finishes |
+
+Each hook receives a JSON object on stdin with `at`, `tool`, `paths`, `command`, `ok` and `child`. Unavailable fields are `null`. Both optional filters must match when set. Use an exact tool name and a project-relative path such as `src/main.rs` for one file or `src/` for a directory. Only declared file reads and writes supply paths. A filename in shell text never triggers a path filter.
+
+Use filters only for moments that have a tool context. A run boundary has no tool or path. An `on_failure` rule with filters matches only tool failures. Subagent calls use the same guards within their time limit. They cannot publish hook changes.
+
+Exit with status zero and leave stdout empty or print one JSON decision of up to 4096 bytes. Diagnostics on stderr are discarded.
+
+| Output | Effect |
+| --- | --- |
+| `{"decision":"allow"}` | Continue under the usual permission rules. |
+| `{"decision":"block","reason":"Review notes manually"}` | Veto the action and explain why. |
+| `{"decision":"add_check","name":"lint"}` | Request the command named `lint` in this file's optional `checks` object. |
+
+Supplemental checks run in isolated sandboxes before independent verification. They can veto completion. Hooks cannot change acceptance criteria, grant permissions or mark checks passed.
+
+### Try a read guard and a formatter
+
+Try these settings in a sample project with `notes.txt` and a nonempty `sample.txt`. Set `timeout_seconds` to an integer from 1 to 60. Use `"on_error":"block"` for a required guard. Choose `"on_error":"warn"` only when a hook failure should let work continue.
+
+```json
+{
+  "sandbox": true,
+  "hooks": [
+    {
+      "name": "manual",
+      "at": "before_tool",
+      "tool": "read",
+      "path": "notes.txt",
+      "command": "printf '%s' '{\"decision\":\"block\",\"reason\":\"Review notes manually\"}'",
+      "timeout_seconds": 5,
+      "on_error": "block"
+    },
+    {
+      "name": "require-lint",
+      "at": "before_tool",
+      "tool": "edit",
+      "path": "sample.txt",
+      "command": "printf '%s' '{\"decision\":\"add_check\",\"name\":\"lint\"}'",
+      "timeout_seconds": 5,
+      "on_error": "block"
+    },
+    {
+      "name": "trim",
+      "at": "after_tool",
+      "tool": "edit",
+      "path": "sample.txt",
+      "command": "sed -i 's/[[:blank:]]*$//' sample.txt",
+      "timeout_seconds": 5,
+      "on_error": "warn"
+    }
+  ],
+  "checks": {
+    "lint": "test -s sample.txt"
+  }
+}
+```
+
+Run `ievolve run --mode ask "Use read on notes.txt"` and approve the guard command. The guard blocks that tool call. It does not protect the file from other tools. Then run `ievolve run --mode ask "Use edit to append a word to the first line of sample.txt"`. The formatter trims trailing blanks and `lint` checks that the file is nonempty.
+
+Only an `after_tool` hook following a successful top-level write-capable call can propose edits. The usual write authorization, checks and undo apply. Other hook writes are discarded. A veto after a call withholds its result. It cannot roll back a call that already ran. Inspect the diff and use undo when necessary.
+
+The session records each hook name, moment and decision. A timeout, unauthorized command, invalid response or nonzero exit produces a warning or veto according to `on_error`. Read-only and planning restrictions still apply. Recovery withholds interrupted results when hooks were active or are enabled on resume. Review changes before asking the agent to continue.
+
 ## Review Git changes
 
 Type a command in the idle terminal and press Enter. Clear any attached image first. Pasting the command or pressing Tab cannot start a review. While the reviewer runs, use PgUp and PgDn to scroll or Esc to cancel. The terminal keeps your original conversation selected.

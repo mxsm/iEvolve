@@ -11,6 +11,7 @@ mod evidence;
 pub use egress::{Connection, Level, OPENAI_NOTICE, Settings, domain};
 pub use evidence::{EVIDENCE_NOTICE, Evidence};
 mod fork;
+mod hooks;
 mod toolchains;
 pub use changes::Writes;
 pub use control::Control;

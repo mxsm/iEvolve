@@ -22,6 +22,7 @@ enum Kind {
 }
 
 pub(super) struct Host {
+    pub hooks: Arc<crate::hooks::Hooks>,
     pub agents: ievolve_skills::Agents,
     pub access: CloudAccess,
     pub changes: Arc<crate::changes::Changes>,
@@ -236,10 +237,12 @@ impl Host {
         let selection = selected.clone();
         let capture = self.record.as_ref().map(|_| Capture::default());
         let example = capture.clone();
+        let guarded = self.hooks.enabled();
         let log = tokio::task::spawn_blocking(move || {
             let failure = || error("session_failed");
             let from = parent.lock().map_err(|_| failure())?.id().to_owned();
             let mut session = Session::child(access.project_store(&project)?, &from)?;
+            session.set_recovery_guard(guarded)?;
             session.select_model(&selection.model, &selection.effort)?;
             let id = session.id().to_owned();
             let label = if kind == Kind::Read {
@@ -265,6 +268,7 @@ impl Host {
             tools.retain(|tool| agent.allows(&tool.spec().name));
         }
         crate::reads::journal(&mut tools, log.clone(), None);
+        self.hooks.wrap(&mut tools, Some(deadline));
         let before = account.clone();
         let requests = log.clone();
         let access = self.access.clone();

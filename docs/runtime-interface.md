@@ -32,6 +32,12 @@ The active controller can return true from `User::wants_line_stats` to receive `
 
 The runtime compares the message's private checkpoint with the owned snapshot observed throughout independent verification. A repair that replaces the same line twice counts once. A file restored to its original bytes can have zero changes. A missing count means the client should show just the path. Counts are unavailable on replay, on divergence, for unresolved changes from an earlier run, or for a batch over 64 paths. Each file version must be UTF-8 text without NUL bytes, at most 256 KiB and 4,096 lines. The comparison reports only counts and paths and never adds fields to stored events.
 
+## User hooks
+
+For ordinary agent runs, the runtime reads the user's sandbox-only [hook settings](cli.md#run-personal-hooks) once per run. Forward `AgentEvent::Notice` for decisions, failures and ignored repository settings. Existing command and diff approval prompts apply. The hook name and moment identify its decision in the session journal. A tool veto returns a failed tool result with the reason. A run boundary veto returns `hook_blocked`.
+
+Supplementary checks can stop completion. They do not change the required checks, emit acceptance receipts or authorize writes. A failed supplementary command returns `hook_check_failed`. When recovery is guarded, interrupted reads are settled as failed and unreported results are withheld from the model.
+
 ## Read-only code review
 
 For an explicit [review command](cli.md#review-git-changes), call `ReviewTarget::parse(line)` and dispatch `Action::Review { target, limits, record }` through `act` or `act_controlled`. Targets are `Working`, `Branch { branch, base }` and `Commit(id)`. Keep invalid commands out of the ordinary task loop. Use a fresh `Control` for cancellation. The terminal starts a separate worker and disables steering and queuing during review. Leave `record` as `None` unless capturing an example in a new file outside the project.

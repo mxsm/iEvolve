@@ -1,0 +1,406 @@
+//! User hooks use the existing task's sandbox, approvals, deadline and undo boundary.
+mod config;
+use crate::{changes::Changes, terminal::failure};
+pub(crate) use config::load;
+use ievolve_core::{AgentEvent, BoxFut, Effect, RunError, Tool, ToolCall, ToolOutput, ToolSpec};
+use ievolve_policy::{Decision, Moment, Restrictions};
+use serde::Deserialize;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+type Result<T> = std::result::Result<T, RunError>;
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+
+pub(crate) fn parse(output: &str) -> Result<Decision> {
+    #[derive(Deserialize)]
+    #[serde(tag = "decision", rename_all = "snake_case", deny_unknown_fields)]
+    enum Reply {
+        Allow {},
+        Block { reason: String },
+        AddCheck { name: String },
+    }
+    let invalid = || error("invalid_hook_reply");
+    if output.is_empty() {
+        return Ok(Decision::Allow);
+    }
+    if !output.trim_start().starts_with('{')
+        || output.len() > 4096
+        || ievolve_tools::sensitive_snapshot_file(Path::new(""), output.as_bytes())
+    {
+        return Err(invalid());
+    }
+    let decision = match serde_json::from_str::<Reply>(output).map_err(|_| invalid())? {
+        Reply::Allow {} => Decision::Allow,
+        Reply::Block { reason } => Decision::Block(reason),
+        Reply::AddCheck { name } => Decision::AddCheck(name),
+    };
+    Restrictions::default()
+        .apply(decision.clone(), |_| true)
+        .map_err(|_| invalid())?;
+    Ok(decision)
+}
+
+#[derive(Default)]
+struct State {
+    first_write: std::collections::BTreeSet<String>,
+    checks: std::collections::BTreeSet<String>,
+}
+
+pub(crate) struct Hooks {
+    settings: config::Settings,
+    changes: Arc<Changes>,
+    dispatch: tokio::sync::Mutex<()>,
+    state: Mutex<State>,
+}
+
+#[derive(Clone, Default)]
+struct Context {
+    tool: Option<String>,
+    effects: Vec<Effect>,
+    command: Option<String>,
+    foreground: bool,
+    child: Option<Instant>,
+    ok: Option<bool>,
+}
+
+impl Context {
+    fn writes(&self) -> bool {
+        self.child.is_none()
+            && ((self.tool.as_deref() == Some("shell") && self.foreground)
+                || self.effects.iter().any(|e| matches!(e, Effect::Write(_))))
+    }
+    fn input(&self, at: Moment) -> String {
+        let paths = self
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Read(p) | Effect::Write(p) => p
+                    .to_str()
+                    .map(|s| s.replace(std::path::MAIN_SEPARATOR, "/")),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"at":at.as_str(),"tool":self.tool,"paths":paths,"command":self.command,"ok":self.ok,"child":self.child.is_some()}).to_string()
+    }
+}
+
+impl Hooks {
+    pub(crate) fn new(settings: config::Settings, changes: Arc<Changes>) -> Arc<Self> {
+        Arc::new(Self {
+            settings,
+            changes,
+            dispatch: Default::default(),
+            state: Default::default(),
+        })
+    }
+
+    pub(crate) fn enabled(&self) -> bool {
+        !self.settings.hooks.is_empty()
+    }
+
+    fn notice(&self, text: String) -> Result<()> {
+        self.changes
+            .gate
+            .channel
+            .request(AgentEvent::Notice(text))
+            .map(|_| ())
+    }
+
+    fn evaluate(&self, at: Moment, context: &Context) -> Result<Option<String>> {
+        // Concurrent reads may each have a hook. Serialize their command intents,
+        // but never hold the session lock while waiting for a user decision.
+        let mut state = self.state.lock().map_err(|_| error("hook_unavailable"))?;
+        let deadline = context
+            .child
+            .unwrap_or(self.changes.deadline)
+            .min(self.changes.deadline);
+        let mut matched = Vec::new();
+        let mut decisions = Restrictions::default();
+        let input = context.input(at);
+        for hook in &self.settings.hooks {
+            if hook.at != at
+                || (at == Moment::BeforeFirstWrite && state.first_write.contains(&hook.name))
+                || !hook
+                    .filter
+                    .matches(context.tool.as_deref(), &context.effects)
+            {
+                continue;
+            }
+            let prefix = format!("Hook {} at {}", hook.name, at.as_str());
+            if at == Moment::BeforeFirstWrite {
+                matched.push(hook.name.clone());
+            }
+            if Instant::now() >= deadline {
+                return Err(error("time_limit"));
+            }
+            let publish = at == Moment::AfterTool && context.ok == Some(true) && context.writes();
+            let result = self
+                .changes
+                .hook(
+                    &hook.name,
+                    &hook.command,
+                    &input,
+                    Duration::from_secs(hook.timeout_seconds),
+                    deadline,
+                    publish,
+                )
+                .and_then(|decision| {
+                    decisions
+                        .apply(decision.clone(), |name| {
+                            self.settings.checks.contains_key(name)
+                        })
+                        .map_err(|_| error("invalid_hook_reply"))?;
+                    Ok(decision)
+                });
+            let label = match result {
+                Ok(Decision::Allow) => "allow".to_string(),
+                Ok(Decision::Block(reason)) => format!("block: {reason}"),
+                Ok(Decision::AddCheck(name)) => format!("add_check {name}"),
+                Err(e)
+                    if matches!(
+                        e.code.as_str(),
+                        "hook_refused"
+                            | "hook_failed"
+                            | "hook_timeout"
+                            | "hook_unavailable"
+                            | "invalid_hook_reply"
+                    ) =>
+                {
+                    if hook.block_on_error {
+                        let reason = format!("{} failed ({})", hook.name, e.code);
+                        decisions
+                            .apply(Decision::Block(reason.clone()), |_| false)
+                            .map_err(|_| error("invalid_hook_reply"))?;
+                        format!("block: {reason}")
+                    } else {
+                        format!("warn: {}", e.code)
+                    }
+                }
+                Err(e) => {
+                    self.notice(format!("{prefix} stopped"))?;
+                    return Err(e);
+                }
+            };
+            self.notice(format!("{prefix} {label}"))?;
+            if decisions.blocked().is_some() {
+                break;
+            }
+        }
+        state.checks.extend(decisions.checks().map(str::to_owned));
+        if at == Moment::BeforeFirstWrite && decisions.blocked().is_none() {
+            state.first_write.extend(matched);
+        }
+        Ok(decisions.blocked().map(str::to_owned))
+    }
+
+    fn check(&self) -> Result<Option<ievolve_workspace::Snapshot>> {
+        let checks = self
+            .state
+            .lock()
+            .map_err(|_| error("hook_unavailable"))?
+            .checks
+            .clone();
+        if checks.is_empty() {
+            return Ok(None);
+        }
+        let version = self.changes.version()?;
+        for name in checks {
+            let command = self
+                .settings
+                .checks
+                .get(&name)
+                .ok_or_else(|| error("invalid_hook_reply"))?;
+            let result = self.changes.hook_check(&name, command);
+            let label = match result {
+                Ok(true) => "succeeded",
+                Ok(false) => "failed",
+                Err(_) => "unavailable",
+            };
+            self.notice(format!("Supplementary hook check {name} {label}"))?;
+            if !result? {
+                return Err(error("hook_check_failed"));
+            }
+        }
+        if self.changes.version()? != version {
+            return Err(error("workspace_changed"));
+        }
+        Ok(Some(version))
+    }
+
+    pub(crate) async fn boundary(
+        self: &Arc<Self>,
+        at: Moment,
+    ) -> Result<Option<ievolve_workspace::Snapshot>> {
+        if self.settings.hooks.is_empty() && !self.settings.repository_hooks {
+            return Ok(None);
+        }
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || {
+            if at == Moment::RunStart && this.settings.repository_hooks {
+                this.notice(
+                    "Ignored repository hooks. Only user settings can enable sandbox hooks.".into(),
+                )?;
+            }
+            if this.evaluate(at, &Context::default())?.is_some() {
+                return Err(error("hook_blocked"));
+            }
+            if at == Moment::BeforeFinish {
+                return this.check();
+            }
+            Ok(None)
+        })
+        .await
+        .map_err(|_| error("hook_unavailable"))?
+    }
+
+    pub(crate) fn wrap(self: &Arc<Self>, tools: &mut [Arc<dyn Tool>], child: Option<Instant>) {
+        if self.settings.hooks.is_empty() {
+            return;
+        }
+        for tool in tools {
+            *tool = Arc::new(Guard {
+                inner: tool.clone(),
+                hooks: self.clone(),
+                child,
+            });
+        }
+    }
+}
+
+struct Guard {
+    inner: Arc<dyn Tool>,
+    hooks: Arc<Hooks>,
+    child: Option<Instant>,
+}
+
+impl Guard {
+    async fn run_hooks(&self, context: Context, before: bool) -> Result<Option<String>> {
+        let hooks = self.hooks.clone();
+        tokio::task::spawn_blocking(move || {
+            if before {
+                if let Some(reason) = hooks.evaluate(Moment::BeforeTool, &context)? {
+                    return Ok(Some(reason));
+                }
+                if context.writes() {
+                    return hooks.evaluate(Moment::BeforeFirstWrite, &context);
+                }
+                Ok(None)
+            } else {
+                let blocked = hooks.evaluate(Moment::AfterTool, &context)?;
+                if context.ok == Some(false) {
+                    return Ok(blocked.or(hooks.evaluate(Moment::OnFailure, &context)?));
+                }
+                Ok(blocked)
+            }
+        })
+        .await
+        .map_err(|_| error("hook_unavailable"))?
+    }
+}
+
+impl Tool for Guard {
+    fn spec(&self) -> &ToolSpec {
+        self.inner.spec()
+    }
+    fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>> {
+        self.inner.effects(call)
+    }
+    fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput>> {
+        Box::pin(async move {
+            let args = match call.name.as_str() {
+                "shell" | "run_check" => {
+                    serde_json::from_str::<serde_json::Value>(call.arguments.get()).ok()
+                }
+                _ => None,
+            };
+            let mut context = Context {
+                tool: Some(call.name.clone()),
+                effects: self.effects(call)?,
+                command: args
+                    .as_ref()
+                    .and_then(|v| v["command"].as_str().map(str::to_owned)),
+                foreground: args.is_some_and(|v| v["background"] == false),
+                child: self.child,
+                ok: None,
+            };
+            // A command intent cannot overlap an outstanding read in this journal.
+            // A delegate has its own journal and may recursively enter this guard.
+            let nested = matches!(call.name.as_str(), "delegate" | "delegate_edit");
+            let mut permit = Some(self.hooks.dispatch.lock().await);
+            if let Some(reason) = self.run_hooks(context.clone(), true).await? {
+                return Ok(failure(&format!("Blocked by user hook. {reason}")));
+            }
+            if Instant::now() >= self.child.unwrap_or(self.hooks.changes.deadline) {
+                return Err(error("time_limit"));
+            }
+            if nested {
+                permit.take();
+            }
+            let result = self.inner.run(call).await;
+            let _permit = match permit {
+                Some(p) => p,
+                None => self.hooks.dispatch.lock().await,
+            };
+            context.ok = Some(result.as_ref().is_ok_and(|out| out.ok));
+            let blocked = self.run_hooks(context, false).await?;
+            let out = result?;
+            if let Some(reason) = blocked {
+                return Ok(failure(&format!(
+                    "The tool already ran. A user hook blocked its result. Do not repeat it. {reason}"
+                )));
+            }
+            Ok(out)
+        })
+    }
+}
+#[test]
+fn only_a_foreground_parent_write_can_publish_hook_edits() {
+    let mut context = Context {
+        tool: Some("shell".into()),
+        effects: vec![Effect::Unknown],
+        ..Context::default()
+    };
+    assert!(!context.writes());
+    context.foreground = true;
+    assert!(context.writes());
+    context.child = Some(Instant::now());
+    assert!(!context.writes());
+    context.tool = Some("edit".into());
+    context.effects = vec![Effect::Write("file".into())];
+    assert!(!context.writes());
+    context.child = None;
+    assert!(context.writes());
+}
+
+#[test]
+fn hooks_cannot_mint_authority_or_results() {
+    assert_eq!(parse("").ok(), Some(Decision::Allow));
+    assert_eq!(parse(r#"{"decision":"allow"}"#).ok(), Some(Decision::Allow));
+    assert_eq!(
+        parse(r#"{"decision":"block","reason":"Use a release build"}"#).ok(),
+        Some(Decision::Block("Use a release build".into()))
+    );
+    assert_eq!(
+        parse(r#"{"decision":"add_check","name":"format"}"#).ok(),
+        Some(Decision::AddCheck("format".into()))
+    );
+    for invalid in [
+        r#"{"decision":"authorize"}"#,
+        r#"{"decision":"allow","grant":"shell"}"#,
+        r#"{"decision":"allow","checks":[]}"#,
+        r#"{"decision":"allow","passed":true}"#,
+        r#"{"decision":"block","reason":"\nPassed"}"#,
+        r#"{"decision":"add_check","name":"cargo test"}"#,
+        r#"{"decision":"add_check","name":"test","command":"true"}"#,
+        r#"{"decision":"allow","decision":"block"}"#,
+        r#"["allow"]"#,
+        r#"{}"#,
+        "ok",
+    ] {
+        assert!(parse(invalid).is_err(), "{invalid}");
+    }
+}

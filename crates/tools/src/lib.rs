@@ -4,6 +4,8 @@ pub use agents::{AgentFiles, agent_files};
 mod discussion;
 mod editing;
 mod files;
+mod hook_config;
+pub use hook_config::hook_settings;
 mod images;
 pub use images::{Picture, image_path, project_image};
 mod instructions;

@@ -11,7 +11,7 @@ WRITABLE_START = """import os, socket, sys
 directory = os.open('/workspace', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 with socket.socket(fileno=os.dup(0)) as link:
     fds = [directory]
-    if len(sys.argv) > 2:
+    if sys.argv[2:] == ['proxy']:
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         listener.listen(8)
@@ -25,10 +25,12 @@ with socket.socket(fileno=os.dup(0)) as link:
     if link.recv(1):
         raise RuntimeError()
 os.close(directory)
-null = os.open('/dev/null', os.O_RDONLY)
-os.dup2(null, 0)
-os.close(null)
-os.dup2(1, 2)
+source = '/hook-input' if sys.argv[2:] == ['hook'] else '/dev/null'
+data = os.open(source, os.O_RDONLY)
+os.dup2(data, 0)
+os.close(data)
+if sys.argv[2:] != ['hook']:
+    os.dup2(1, 2)
 os.execv('/bin/sh', ['/bin/sh', '-c', sys.argv[1]])
 """
 
@@ -102,7 +104,7 @@ def changes(root, files):
 UNSUPPORTED = 0xFFFFFFFF
 
 
-def writable(argv, handles, command, files, collect, proxied, limit):
+def writable(argv, handles, command, files, collect, proxied, limit, hook):
     # A separate empty, read-only mount reserves the repository metadata path.
     argv += ["--size", "4096", "--tmpfs", "/workspace/.git",
              "--remount-ro", "/workspace/.git"]
@@ -110,9 +112,11 @@ def writable(argv, handles, command, files, collect, proxied, limit):
         supervisor, bootstrap = socket.socketpair()
         stack.enter_context(supervisor)
         stack.enter_context(bootstrap)
+        extra = ["proxy"] if proxied else ["hook"] if hook else []
         child = subprocess.Popen(
-            argv + inside(WRITABLE_START, command) + (["proxy"] if proxied else []), pass_fds=handles,
+            argv + inside(WRITABLE_START, command) + extra, pass_fds=handles,
             stdin=bootstrap, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL if hook else None,
         )
         try:
             bootstrap.close()

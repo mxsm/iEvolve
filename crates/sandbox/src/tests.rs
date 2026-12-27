@@ -5,6 +5,104 @@ use std::{
 };
 
 #[test]
+fn invalid_hook_input_and_exhausted_limits_prevent_dispatch() {
+    let probe = |input: &str, budget, stop| {
+        run_hook(vec![], "exit 0", input, false, budget, &[], || stop)
+            .err()
+            .map(|e| e.kind())
+    };
+    let huge = format!(r#"{{"data":"{}"}}"#, "字".repeat(22_000));
+    for input in ["", "null", "[]", "{}\n{}", "{", &huge] {
+        assert_eq!(
+            probe(input, Duration::from_secs(5), false),
+            Some(io::ErrorKind::InvalidInput)
+        );
+    }
+    assert_eq!(
+        probe("{}", Duration::ZERO, false),
+        Some(io::ErrorKind::TimedOut)
+    );
+    assert_eq!(
+        probe("{}", Duration::ZERO, true),
+        Some(io::ErrorKind::Interrupted)
+    );
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn hook_stdin_is_literal_and_only_private_writes_are_proposed() -> io::Result<()> {
+    let input = r#"{
+  "command": "touch forged; $(touch expanded) `touch injected` '$HOME' | exit 7",
+  "message": "引号 \" and newline\n and nul\u0000",
+  "proxy": true
+}"#;
+    let files = vec![("sample".into(), "before".into())];
+    let command = r#"set -eu
+test "$(hostname)" = sandbox
+test ! -e /mnt/c
+test ! -e /usr/lib/wsl
+test -z "${HTTP_PROXY-}${http_proxy-}${HTTPS_PROXY-}${https_proxy-}${OPENAI_API_KEY-}"
+test "$(cat sample)" = before
+printf diagnostic >&2
+cat
+test -z "$(cat)"
+printf after > sample"#;
+    for collect in [true, false] {
+        let (update, changes) = run_hook(
+            files.clone(),
+            command,
+            input,
+            collect,
+            Duration::from_secs(15),
+            &[],
+            || false,
+        )?;
+        assert_eq!(update.status, Some(0));
+        assert_eq!(update.output, input);
+        assert!(!update.unsupported);
+        if collect {
+            assert_eq!(changes, [("sample".into(), "after".into())]);
+        } else {
+            assert!(changes.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
+fn hook_timeout_and_cancellation_discard_pending_writes() -> io::Result<()> {
+    let command = "cat; echo partial > pending; sleep 30";
+    let start = Instant::now();
+    let (update, changes) = run_hook(
+        vec![],
+        command,
+        "{}",
+        true,
+        Duration::from_secs(2),
+        &[],
+        || false,
+    )?;
+    assert_eq!(update.status, Some(124));
+    assert!(update.output.starts_with("{}") && update.output.contains("time limit"));
+    assert!(changes.is_empty());
+    assert!(start.elapsed() < Duration::from_secs(15));
+    let start = Instant::now();
+    let result = run_hook(
+        vec![],
+        command,
+        "{}",
+        true,
+        Duration::from_secs(20),
+        &[],
+        || start.elapsed() >= Duration::from_secs(1),
+    );
+    assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Interrupted));
+    assert!(start.elapsed() < Duration::from_secs(10));
+    Ok(())
+}
+
+#[test]
 fn cancellation_precedes_dispatch_even_without_a_backend() {
     assert!(matches!(
         spawn_cancellable(vec![], "", false, &[], || true),

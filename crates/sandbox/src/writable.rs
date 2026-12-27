@@ -2,6 +2,33 @@ use super::*;
 
 type Files = Vec<(String, String)>;
 
+enum Channel<'a> {
+    Closed,
+    Hook(&'a str),
+    Proxy(&'a proxy::Broker<'a>),
+}
+
+/// Run a user hook with one bounded JSON object on stdin and no proxy.
+pub fn run_hook(
+    files: Files,
+    command: &str,
+    input: &str,
+    collect_changes: bool,
+    remaining: Duration,
+    tools: &[String],
+    cancelled: impl Fn() -> bool,
+) -> io::Result<(Update, Files)> {
+    run(
+        files,
+        command,
+        collect_changes,
+        remaining,
+        tools,
+        cancelled,
+        Channel::Hook(input),
+    )
+}
+
 /// Sent in place of the number of changes. Keep in step with writable.py.
 const UNSUPPORTED: u32 = u32::MAX;
 
@@ -41,7 +68,7 @@ pub fn run_cancellable(
         remaining,
         tools,
         cancelled,
-        None,
+        Channel::Closed,
     )
 }
 
@@ -64,7 +91,7 @@ pub fn run_proxied(
         remaining,
         tools,
         cancelled,
-        Some(broker),
+        Channel::Proxy(broker),
     )
 }
 
@@ -81,12 +108,24 @@ fn run(
     remaining: Duration,
     tools: &[String],
     cancelled: impl Fn() -> bool,
-    broker: Option<&proxy::Broker<'_>>,
+    channel: Channel<'_>,
 ) -> io::Result<(Update, Files)> {
     check(&cancelled)?;
     if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
+    let (broker, input) = match channel {
+        Channel::Closed => (None, None),
+        Channel::Proxy(broker) => (Some(broker), None),
+        Channel::Hook(data) => {
+            if data.len() > 64 * 1024
+                || !serde_json::from_str::<serde_json::Value>(data).is_ok_and(|v| v.is_object())
+            {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            (None, Some(data))
+        }
+    };
     validate(&files)?;
     let mode = match (broker.is_some(), collect_changes) {
         (true, true) => "proxy-collect",
@@ -106,7 +145,15 @@ fn run(
     if broker.is_some() {
         spec.output_limit += proxy::MAX_PREFIX;
     }
-    let process = start_process(spec, files, command, false, Some(seconds), &cancelled)?;
+    let process = start_process(
+        spec,
+        files,
+        command,
+        false,
+        Some(seconds),
+        input,
+        &cancelled,
+    )?;
     let offset = if let Some(broker) = broker {
         proxy::service(&process, &cancelled, broker)?
     } else {

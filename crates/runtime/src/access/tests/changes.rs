@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 mod approval_draft;
 mod delegation;
 mod edits;
+mod hooks;
 mod network;
 mod verification;
 

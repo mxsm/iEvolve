@@ -7,7 +7,7 @@ pub use agent::{Agent, Frame};
 mod snapshot;
 mod writable;
 
-pub use writable::{run_bounded, run_cancellable, run_proxied, run_writable};
+pub use writable::{run_bounded, run_cancellable, run_hook, run_proxied, run_writable};
 
 use ievolve_process::{Outcome, Process, ProcessSpec};
 use std::{
@@ -183,7 +183,7 @@ fn launch(
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<Job> {
     started(
-        start_process(spec, files, command, background, None, cancelled)?,
+        start_process(spec, files, command, background, None, None, cancelled)?,
         background,
         0,
         cancelled,
@@ -196,14 +196,18 @@ fn start_process(
     command: &str,
     background: bool,
     limit: Option<u64>,
+    hook_input: Option<&str>,
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<Process> {
     if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     snapshot::validate(&files)?;
-    let mut input =
-        serde_json::to_vec(&(command, background, files, limit)).map_err(|_| unavailable())?;
+    let mut input = match hook_input {
+        Some(data) => serde_json::to_vec(&(command, background, files, limit, data)),
+        None => serde_json::to_vec(&(command, background, files, limit)),
+    }
+    .map_err(|_| unavailable())?;
     input.push(b'\n');
     check(cancelled)?;
     let process = Process::spawn(spec).map_err(|_| unavailable())?;
