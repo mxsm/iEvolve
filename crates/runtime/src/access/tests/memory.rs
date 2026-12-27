@@ -59,11 +59,19 @@ async fn project_commands_require_explicit_sharing_and_a_fresh_deletion_plan() -
     assert!(cloud(4)?);
     access.set(&a, false)?;
     assert!(!cloud(4)?);
-    let plan = command("/memory delete 1")?.deletion.ok_or("preview")?;
+    let view = command("/memory delete 1")?;
+    let shown = view.lines.join("\n");
+    assert!(
+        shown.contains("Entry #1 \"Keep old readers working\""),
+        "{shown}"
+    );
+    assert!(shown.contains("Entry #4 \"Keep old readers and writers working\""));
+    assert!(!shown.contains("local note"));
+    let plan = view.deletion.ok_or("preview")?;
     assert_eq!(plan.entries, [1, 4]);
     assert_eq!(command("/memory export")?.lines.len(), 4);
     let fresh = temporary(temp.path(), &server, vault.clone());
-    let report = fresh.forget_memory(&a, &plan)?.lines.join("");
+    let report = fresh.forget_memory(&a, &plan, false)?.lines.join("");
     assert!(report.contains("providers") && report.contains("4"));
     assert_eq!(command("/memory export")?.lines.len(), 2);
     assert!(command("/memory delete -1").is_err());

@@ -139,7 +139,7 @@ fn writer<'a>(
 ) -> Result<journal::Journal<'a>, StoreError> {
     if !cipher::valid_id(id)
         || !db
-            .prepare("SELECT 1 FROM session WHERE id=?1")?
+            .prepare("SELECT 1 FROM session WHERE id=?1 AND erased=0")?
             .exists([id])?
     {
         return Err(StoreError::Missing);

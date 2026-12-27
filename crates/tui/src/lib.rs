@@ -183,10 +183,14 @@ impl App {
         let p = &self.options.project;
         let preview = self.deletion.take();
         let view = if let Some(id) = command.strip_prefix("/memory confirm-delete ") {
+            let (id, notes) = match id.strip_suffix(" notes") {
+                Some(id) => (id, true),
+                None => (id, false),
+            };
             let plan = preview
                 .filter(|d| d.target.to_string() == id)
                 .ok_or("preview_required")?;
-            self.client.forget_memory(p, &plan)
+            self.client.forget_memory(p, &plan, notes)
         } else {
             self.client.memory_command(p, command)
         }
@@ -198,7 +202,11 @@ impl App {
             self.chat.push(format!("Memory  {line}"));
         }
         if let Some(plan) = view.deletion {
-            self.chat.push(format!("Memory  Review all entries, evidence and sessions above. To erase them, type /memory confirm-delete {} now.",plan.target));
+            let id = plan.target;
+            self.chat.push(format!("Memory  Review everything above. To erase it, type /memory confirm-delete {id} now."));
+            if !plan.notes.is_empty() {
+                self.chat.push(format!("Memory  To erase the unconfirmed notes too, type /memory confirm-delete {id} notes instead."));
+            }
             self.deletion = Some(plan);
         }
         Ok(())

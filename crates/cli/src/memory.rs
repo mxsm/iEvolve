@@ -13,9 +13,14 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if let Some(plan) = view.deletion {
         super::egress::confirm(
             &view.lines.join("\n"),
-            "permanent deletion of these entries, evidence and sessions",
+            "permanent deletion of these entries, evidence and conversations",
         )?;
-        for line in access.forget_memory(&project, &plan)?.lines {
+        let notes = !plan.notes.is_empty()
+            && super::egress::ask(
+                "The unconfirmed notes listed above can be deleted too.",
+                "these notes",
+            )?;
+        for line in access.forget_memory(&project, &plan, notes)?.lines {
             println!("{line}");
         }
     } else {

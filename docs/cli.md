@@ -64,7 +64,17 @@ You can correct an entry in the middle of a session. The next message tells the 
 
 A conversation or its summary may quote an earlier entry. If you mark an entry as local, revoke the permission to send memory or switch recall off, start a new session. Reusing affected history fails with `memory_scope_changed`. Marking an entry as local covers its earlier versions too. Sessions that have seen memory, including just the topic list, cannot be forked into another project.
 
-Use `ievolve memory export` for JSON Lines including candidates and historical versions. Keep exports private. `/memory delete ID` previews linked versions, evidence and whole sessions that will be permanently erased. Review the scope, then type `/memory confirm-delete ID` to proceed. The shell asks for an interactive confirmation. Close controllers that still own any affected sessions first. If the scope changes, preview it again. The report lists what was removed and what remains outside the application's control, including exports, provider copies and committed files.
+Use `ievolve memory export` for JSON Lines including candidates and historical versions. Keep exports private.
+
+`/memory delete ID` shows what will be permanently erased and why:
+
+- The entry with its earlier and later versions, and copies with the same text.
+- Evidence that is the source of these entries or repeats their text.
+- Saved conversations that loaded the entry, contain this evidence or list a topic that only these entries have.
+
+Other entries stay, with their evidence, even if they were made in one of these conversations. An entry that shares the deleted evidence stays without it. If the agent wrote unconfirmed notes in these conversations, they are listed separately, because they may repeat the deleted text.
+
+Review the scope, then type `/memory confirm-delete ID` to proceed, or `/memory confirm-delete ID notes` to erase the listed notes too. The shell asks for an interactive confirmation of both. Close controllers that still own any affected sessions first. If the scope changes, preview it again. The report lists what was removed and what remains outside the application's control, including exports, provider copies and committed files.
 
 ## Control project connections
 

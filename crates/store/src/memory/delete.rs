@@ -1,63 +1,182 @@
-use super::{Deletion, Result, Store, StoreError};
-use crate::{check_dir, check_file, cipher, exclusive};
-use std::fs;
+use super::{Conversation, Deletion, Result, Store, StoreError, entry};
+use crate::{check_dir, check_file, cipher, exclusive, search};
+use rusqlite::{Params, types::FromSql};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+};
 
-// Follow provenance in both directions. Reading a second entry in the same
-// session does not make it a derivative of the first one.
-const RELATED:&str="WITH RECURSIVE related(kind,id) AS (
-    SELECT 'entry',id FROM memory WHERE id=?1
-    UNION SELECT 'entry',m.id FROM memory m JOIN related r ON r.kind='entry' AND m.replaces=r.id
-    UNION SELECT 'entry',m.replaces FROM memory m JOIN related r ON r.kind='entry' AND m.id=r.id WHERE m.replaces IS NOT NULL
-    UNION SELECT 'entry',m.id FROM memory m JOIN related r ON r.kind='session' AND m.origin=r.id
-    UNION SELECT 'entry',l.memory_id FROM evidence_link l JOIN related r ON r.kind='proof' AND l.evidence_id=r.id
-    UNION SELECT 'proof',l.evidence_id FROM evidence_link l JOIN related r ON r.kind='entry' AND l.memory_id=r.id
-    UNION SELECT 'proof',e.id FROM evidence e JOIN related r ON r.kind='session' AND e.session=r.id
-    UNION SELECT 'session',e.session FROM evidence e JOIN related r ON r.kind='proof' AND e.id=r.id
-    UNION SELECT 'session',m.origin FROM memory m JOIN related r ON r.kind='entry' AND m.id=r.id WHERE m.origin IS NOT NULL
-    UNION SELECT 'session',u.session FROM memory_use u JOIN related r ON r.kind='entry' AND u.entry=r.id
-    UNION SELECT 'session',d.session FROM memory_directory d JOIN related r ON r.kind='entry' AND d.entry=r.id
-    UNION SELECT 'session',s.id FROM session s JOIN related r ON r.kind='session' AND s.forked_from=r.id
-) SELECT kind,id FROM related ORDER BY kind,id";
+const VERSIONS: &str = "WITH RECURSIVE version(id) AS (
+    SELECT id FROM memory WHERE id=?1
+    UNION SELECT m.id FROM memory m JOIN version v ON m.replaces=v.id
+    UNION SELECT m.replaces FROM memory m JOIN version v ON m.id=v.id WHERE m.replaces IS NOT NULL
+) SELECT id FROM version";
+
+/// Whether a longer text repeats an entry. One word is too common to search
+/// for, so it has to be the whole text.
+fn repeats(text: &str, entries: &[String]) -> bool {
+    let text = search::phrase(text);
+    entries.iter().any(|entry| {
+        text == *entry || entry.split_whitespace().count() > 1 && text.contains(entry.as_str())
+    })
+}
 
 impl Store {
+    fn column<T: FromSql>(&self, sql: &str, params: impl Params) -> Result<Vec<T>> {
+        Ok(self
+            .db
+            .prepare_cached(sql)?
+            .query_map(params, |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Everything that holds the text of an entry. Being used in the same
+    /// session does not make other entries or evidence part of it.
     pub fn deletion(&self, id: i64) -> Result<Deletion> {
-        let mut plan = Deletion {
+        let all = self.entries()?;
+        let mut entries = BTreeSet::new();
+        let mut texts = vec![];
+        let mut open = vec![id];
+        while let Some(next) = open.pop() {
+            for version in self.column::<i64>(VERSIONS, [next])? {
+                if entries.insert(version) {
+                    let text = search::phrase(&entry(&self.db, version)?.draft.text);
+                    open.extend(
+                        all.iter()
+                            .filter(|e| search::phrase(&e.draft.text) == text)
+                            .map(|e| e.id),
+                    );
+                    texts.push(text);
+                }
+            }
+        }
+        if entries.is_empty() {
+            return Err(StoreError::Missing);
+        }
+
+        let mut evidence = BTreeSet::new();
+        let mut sessions = BTreeMap::new();
+        let mut include = |ids: Vec<String>, reason| {
+            for id in ids {
+                sessions.entry(id).or_insert(reason);
+            }
+        };
+        for entry in &entries {
+            include(
+                self.column(
+                    "SELECT DISTINCT session FROM memory_use WHERE entry=?1",
+                    [entry],
+                )?,
+                "It loaded the entry",
+            );
+            include(
+                self.column(
+                    "SELECT origin FROM memory WHERE id=?1 AND origin IS NOT NULL",
+                    [entry],
+                )?,
+                "The agent wrote the entry in it",
+            );
+            evidence.extend(self.column::<i64>(
+                "SELECT evidence_id FROM evidence_link WHERE memory_id=?1",
+                [entry],
+            )?);
+        }
+        let mut statement = self.db.prepare("SELECT id,body,file FROM evidence")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let text = match row.get::<_, Option<String>>(1)? {
+                Some(body) => body,
+                // A damaged file must not block the deletion of an entry.
+                None => self
+                    .evidence_file(&row.get::<_, String>(2)?)
+                    .unwrap_or_default(),
+            };
+            if repeats(&text, &texts) {
+                evidence.insert(row.get(0)?);
+            }
+        }
+        for proof in &evidence {
+            include(
+                self.column("SELECT session FROM evidence WHERE id=?1", [proof])?,
+                "It contains evidence that is deleted",
+            );
+        }
+        // A title that belongs only to deleted entries is part of them.
+        for entry in all.iter().filter(|e| entries.contains(&e.id)) {
+            let topic = &entry.draft.topic;
+            if all
+                .iter()
+                .all(|e| entries.contains(&e.id) || e.draft.topic != *topic)
+            {
+                include(
+                    self.column(
+                        "SELECT session FROM memory_directory WHERE entry=?1",
+                        [entry.id],
+                    )?,
+                    "It lists the topic of the entry",
+                );
+            }
+        }
+        let mut open = sessions.keys().cloned().collect::<Vec<_>>();
+        while let Some(id) = open.pop() {
+            for copy in
+                self.column::<String>("SELECT id FROM session WHERE forked_from=?1", [id])?
+            {
+                if !sessions.contains_key(&copy) {
+                    sessions.insert(copy.clone(), "It is a copy of another one");
+                    open.push(copy);
+                }
+            }
+        }
+
+        let affected = |origin: Option<String>| origin.is_some_and(|s| sessions.contains_key(&s));
+        let mut notes = vec![];
+        let mut unlinked = vec![];
+        for other in all.iter().filter(|e| !entries.contains(&e.id)) {
+            let origin = self.column("SELECT origin FROM memory WHERE id=?1", [other.id])?;
+            if other.status == "candidate" && origin.into_iter().any(affected) {
+                notes.push(other.id);
+            }
+            if other.evidence.iter().any(|proof| evidence.contains(proof)) {
+                unlinked.push(other.id);
+            }
+        }
+        let erased = self.column::<String>("SELECT id FROM session WHERE erased=1", [])?;
+        Ok(Deletion {
             target: id,
-            entries: vec![],
-            evidence: vec![],
-            sessions: vec![],
+            entries: entries.into_iter().collect(),
+            evidence: evidence.into_iter().collect(),
+            sessions: sessions
+                .into_iter()
+                .filter(|(id, _)| !erased.contains(id))
+                .map(|(id, reason)| Conversation { id, reason })
+                .collect(),
+            unlinked,
+            notes,
             outside_control: vec![
                 "Copies already sent to providers or other agents".into(),
                 "User exports, backups, other projects and committed files".into(),
             ],
-        };
-        let mut statement = self.db.prepare(RELATED)?;
-        let mut rows = statement.query([id])?;
-        while let Some(row) = rows.next()? {
-            match row.get::<_, String>(0)?.as_str() {
-                "entry" => plan.entries.push(row.get(1)?),
-                "proof" => plan.evidence.push(row.get(1)?),
-                "session" => plan.sessions.push(row.get(1)?),
-                _ => return Err(StoreError::Corrupt),
-            }
-        }
-        if plan.entries.is_empty() {
-            return Err(StoreError::Missing);
-        }
-        Ok(plan)
+        })
     }
 
     /// The caller must present this whole plan for approval. Refuse to extend
     /// the scope silently if a session has used the entry in the meantime.
-    pub fn forget(&self, plan: &Deletion) -> Result<Deletion> {
+    /// Delete the listed notes only if the user agreed to that as well.
+    pub fn forget(&self, plan: &Deletion, notes: bool) -> Result<Deletion> {
         let tx = self.db.unchecked_transaction()?;
         if self.deletion(plan.target)? != *plan {
             return Err(StoreError::InvalidMemory);
         }
+        let mut done = plan.clone();
+        if notes {
+            done.entries.append(&mut done.notes);
+            done.unlinked.retain(|id| !done.entries.contains(id));
+        }
         let dir = self.root.join("sessions");
         check_dir(&dir)?;
         let mut locks = vec![];
-        for session in &plan.sessions {
+        for Conversation { id: session, .. } in &done.sessions {
             if !cipher::valid_id(session) {
                 return Err(StoreError::Corrupt);
             }
@@ -67,26 +186,34 @@ impl Store {
                 check_file(&dir.join(format!("{session}.{suffix}")))?;
             }
         }
-        for id in &plan.entries {
+        for id in &done.entries {
             tx.execute("DELETE FROM memory_search WHERE rowid=?1", [id])?;
             tx.execute("DELETE FROM evidence_link WHERE memory_id=?1", [id])?;
             tx.execute("DELETE FROM memory WHERE id=?1", [id])?;
         }
-        for id in &plan.evidence {
+        for id in &done.evidence {
+            tx.execute("DELETE FROM evidence_link WHERE evidence_id=?1", [id])?;
             tx.execute("DELETE FROM evidence_search WHERE rowid=?1", [id])?;
             tx.execute("DELETE FROM evidence WHERE id=?1", [id])?;
         }
-        for session in &plan.sessions {
+        for Conversation { id: session, .. } in &done.sessions {
             tx.execute("INSERT INTO journal_removal VALUES(?1)", [session])?;
             tx.execute("DELETE FROM task WHERE session_id=?1", [session])?;
-            tx.execute("DELETE FROM session WHERE id=?1", [session])?;
+            // Remaining evidence and notes still name their session.
+            tx.execute(
+                "DELETE FROM session WHERE id=?1
+                AND NOT EXISTS (SELECT 1 FROM evidence WHERE session=?1)
+                AND NOT EXISTS (SELECT 1 FROM memory WHERE origin=?1)",
+                [session],
+            )?;
+            tx.execute("UPDATE session SET erased=1 WHERE id=?1", [session])?;
         }
         tx.commit()?;
         self.cleanup_evidence_files()?;
         self.cleanup_erased_journals()?;
         self.truncate_log()?;
         drop(locks);
-        Ok(plan.clone())
+        Ok(done)
     }
 
     fn truncate_log(&self) -> Result<()> {
@@ -117,7 +244,7 @@ impl Store {
             if !cipher::valid_id(&id)
                 || self
                     .db
-                    .prepare_cached("SELECT 1 FROM session WHERE id=?1")?
+                    .prepare_cached("SELECT 1 FROM session WHERE id=?1 AND erased=0")?
                     .exists([&id])?
             {
                 return Err(StoreError::Corrupt);

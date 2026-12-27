@@ -21,7 +21,7 @@ fn key() -> SecretString {
 }
 
 /// Undo the schema changes after version 6.
-const DOWN: &str = "ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
+const DOWN: &str = "ALTER TABLE session DROP COLUMN erased; ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }
@@ -373,16 +373,23 @@ fn delete_follows_versions_evidence_and_uses_and_scrubs_database_files() -> Test
     let unrelated = store.remember(draft("other", "unrelated"), &key())?;
     let stale = store.deletion(old)?;
     store.record_load(&b, 1, &[corrected, unrelated])?;
-    assert!(store.forget(&stale).is_err());
+    assert!(store.forget(&stale, false).is_err());
     let plan = store.deletion(old)?;
     assert_eq!(plan.entries, [old, corrected]);
     assert_eq!(plan.evidence, [proof]);
-    assert!(plan.sessions.contains(&a) && plan.sessions.contains(&b));
+    assert_eq!(
+        reasons(&plan, &[&a, &b, &keep]),
+        [
+            "It contains evidence that is deleted",
+            "It loaded the entry",
+            ""
+        ]
+    );
     assert!(!plan.outside_control.is_empty());
     let lock = crate::exclusive(&dir.path().join(format!("{b}.controller")))?;
-    assert!(matches!(store.forget(&plan), Err(StoreError::Busy)));
+    assert!(matches!(store.forget(&plan, false), Err(StoreError::Busy)));
     drop(lock);
-    assert_eq!(store.forget(&plan)?, plan);
+    assert_eq!(store.forget(&plan, false)?, plan);
     assert_eq!(store.catalog().session_ids()?, [keep]);
     for id in [a, b] {
         for ext in ["log", "watch"] {
@@ -405,16 +412,151 @@ fn delete_follows_versions_evidence_and_uses_and_scrubs_database_files() -> Test
     assert_eq!(fs::read_dir(dir.path().join("evidence"))?.count(), 0);
     assert_eq!(fs::metadata(dir.path().join("state.db-wal"))?.len(), 0);
     drop(store);
-    for entry in fs::read_dir(dir.path())? {
+    assert!(!on_disk(dir.path(), marker)?);
+    Ok(())
+}
+
+fn on_disk(root: &std::path::Path, text: &str) -> std::result::Result<bool, std::io::Error> {
+    for entry in fs::read_dir(root)? {
         let path = entry?.path();
-        if path.is_file() {
-            assert!(
-                !fs::read(path)?
-                    .windows(marker.len())
-                    .any(|bytes| bytes == marker.as_bytes())
-            );
+        if path.is_file()
+            && fs::read(path)?
+                .windows(text.len())
+                .any(|bytes| bytes == text.as_bytes())
+        {
+            return Ok(true);
         }
     }
+    Ok(false)
+}
+fn reasons(plan: &Deletion, sessions: &[&str]) -> Vec<&'static str> {
+    let find = |id: &&str| plan.sessions.iter().find(|s| s.id == **id);
+    sessions
+        .iter()
+        .map(|id| find(id).map_or("", |s| s.reason))
+        .collect()
+}
+
+#[test]
+fn deletion_leaves_other_entries_and_their_evidence() -> Test {
+    let dir = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(dir.path(), &vault)?;
+    store.set_collection(true)?;
+    let sessions = [
+        store.create_session()?,
+        store.create_session()?,
+        store.create_session()?,
+        store.create_session()?,
+    ];
+    let [cents, tabs, notes, other] = &sessions;
+    let proof = |session: &str, text: &str| -> Result<i64> {
+        store
+            .collect(session, 1, Kind::Goal, text, &key())?
+            .ok_or(StoreError::Missing)
+    };
+    let secret = "Indent the zebra module with tabs";
+    let style = |text: &str| Draft {
+        topic: "Style".into(),
+        text: text.into(),
+        scope: "project".into(),
+        cues: vec![text.into()],
+    };
+    let target = store.remember(style(secret), &key())?;
+    let twin = store.remember(style("indent the zebra module with TABS."), &key())?;
+    let longer = store.remember(
+        style("Indent the zebra module with tabs, never spaces"),
+        &key(),
+    )?;
+    for session in [cents, tabs, notes] {
+        store.record_load(session, 1, &[target])?;
+    }
+    // Entry and evidence from a session that also loaded the deleted entry.
+    let price = proof(cents, "Prices must stay in integer cents")?;
+    let kept = store.from_evidence(price, draft("money", "Prices stay in cents"), &key())?;
+    store.confirm_memory(kept)?;
+    // This evidence repeats the text and is also the source of another entry.
+    let quote = proof(other, &format!("Remember to {secret}! And sort imports."))?;
+    let sorted = store.from_evidence(quote, draft("imports", "Sort imports"), &key())?;
+    let guess = store.note(draft("guess", "Tabs seem to matter here"), notes, &key())?;
+
+    let plan = store.deletion(target)?;
+    assert_eq!(plan.entries, [target, twin]);
+    assert_eq!(plan.evidence, [quote]);
+    assert_eq!(plan.unlinked, [sorted]);
+    assert_eq!(plan.notes, [guess]);
+    assert_eq!(
+        reasons(&plan, &[cents, tabs, notes, other]),
+        [
+            "It loaded the entry",
+            "It loaded the entry",
+            "It loaded the entry",
+            "It contains evidence that is deleted"
+        ]
+    );
+    assert_eq!(store.forget(&plan, false)?, plan);
+    let left = |store: &Store| -> Result<Vec<_>> {
+        Ok(store
+            .entries()?
+            .into_iter()
+            .map(|e| (e.id, e.evidence))
+            .collect())
+    };
+    let expected = [
+        (kept, vec![price]),
+        (sorted, vec![]),
+        (guess, vec![]),
+        (longer, vec![]),
+    ];
+    assert_eq!(left(&store)?, expected);
+    drop(store);
+
+    // The conversations are gone, also after a restart. Their evidence is not.
+    let store = Store::open_in(dir.path(), &vault)?;
+    assert_eq!(left(&store)?, expected);
+    assert_eq!(store.evidence(None)?.len(), 1);
+    assert!(store.catalog().session_ids()?.is_empty());
+    assert_eq!(
+        fs::read_dir(dir.path().join("sessions"))?
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|name| !name.ends_with(".lock"))
+            .count(),
+        0
+    );
+    let plan = store.deletion(guess)?;
+    assert!(plan.sessions.is_empty() && plan.notes.is_empty());
+    assert!(matches!(store.control(cents), Err(StoreError::Missing)));
+
+    // Only the entry that the user kept on purpose still has these words.
+    let store = Store::open_in(dir.path(), &vault)?;
+    store.forget(&store.deletion(longer)?, false)?;
+    drop(store);
+    assert!(!on_disk(dir.path(), "zebra")?);
+    Ok(())
+}
+
+#[test]
+fn the_user_can_delete_notes_from_the_same_conversation() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    let target = store.remember(draft("old", "Read the old format"), &key())?;
+    store.record_load(&session, 1, &[target])?;
+    let guess = store.note(draft("a", "The old format matters"), &session, &key())?;
+    let confirmed = store.note(draft("b", "Totals are cents"), &session, &key())?;
+    store.confirm_memory(confirmed)?;
+    let plan = store.deletion(target)?;
+    assert_eq!(plan.notes, [guess]);
+    let done = store.forget(&plan, true)?;
+    assert_eq!(done.entries, [target, guess]);
+    assert_eq!(
+        store.entries()?.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [confirmed]
+    );
+    // The remaining note needs its session record, so only the text is gone.
+    assert!(store.catalog().session_ids()?.is_empty());
+    store.forget(&store.deletion(confirmed)?, false)?;
+    assert!(store.entries()?.is_empty());
     Ok(())
 }
 

@@ -72,6 +72,43 @@ fn find(store: &Store, id: i64) -> Result<Entry> {
         .ok_or_else(|| store_error(StoreError::Missing))
 }
 
+fn preview(store: &Store, plan: &Deletion) -> Result<Vec<String>> {
+    let text = |id: i64| -> Result<String> {
+        Ok(format!("#{id} {}", json(&find(store, id)?.draft.text)?))
+    };
+    let mut lines = vec![format!("Permanently delete #{}?", plan.target)];
+    for id in &plan.entries {
+        lines.push(format!("Entry {}", text(*id)?));
+    }
+    if !plan.evidence.is_empty() {
+        lines.push(format!(
+            "Evidence {:?}  The source of these entries, or text that repeats them",
+            plan.evidence
+        ));
+    }
+    for session in &plan.sessions {
+        lines.push(format!("Conversation {}  {}", session.id, session.reason));
+    }
+    if !plan.unlinked.is_empty() {
+        lines.push(format!(
+            "Entries {:?} stay but lose their link to this evidence",
+            plan.unlinked
+        ));
+    }
+    if !plan.notes.is_empty() {
+        lines.push(
+            "The agent wrote these unconfirmed notes in the same conversations. They may repeat the deleted text:".into(),
+        );
+        for id in &plan.notes {
+            lines.push(format!("Note {}", text(*id)?));
+        }
+    }
+    for item in &plan.outside_control {
+        lines.push(format!("Not deleted: {item}"));
+    }
+    Ok(lines)
+}
+
 impl MemoryView {
     fn line(text: String) -> Self {
         Self {
@@ -152,8 +189,11 @@ impl CloudAccess {
         self.project_store(p)?.share_older(yes).map_err(store_error)
     }
 
-    pub fn forget_memory(&self, p: &Path, plan: &Deletion) -> Result<MemoryView> {
-        let report = self.project_store(p)?.forget(plan).map_err(store_error)?;
+    /// Run a plan that the user approved. `notes` also deletes the unconfirmed
+    /// notes that the plan lists, which needs its own approval.
+    pub fn forget_memory(&self, p: &Path, plan: &Deletion, notes: bool) -> Result<MemoryView> {
+        let store = self.project_store(p)?;
+        let report = store.forget(plan, notes).map_err(store_error)?;
         Ok(MemoryView::line(format!("Deleted {}", json(&report)?)))
     }
 
@@ -269,7 +309,7 @@ impl CloudAccess {
             ["delete", n] => {
                 let plan = store.deletion(id(n)?).map_err(store_error)?;
                 Ok(MemoryView {
-                    lines: vec![format!("Deletion preview {}", json(&plan)?)],
+                    lines: preview(&store, &plan)?,
                     deletion: Some(plan),
                 })
             }

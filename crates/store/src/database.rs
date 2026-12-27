@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/006.sql"),
     include_str!("database/007.sql"),
     include_str!("database/008.sql"),
+    include_str!("database/009.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {
@@ -86,7 +87,10 @@ impl Catalog<'_> {
     }
 
     pub fn session_ids(&self) -> Result<Vec<String>> {
-        self.ids("SELECT id FROM session ORDER BY created_at,id", [])
+        self.ids(
+            "SELECT id FROM session WHERE erased=0 ORDER BY created_at,id",
+            [],
+        )
     }
 
     pub fn create_task(&self, session: &str, id: &str) -> Result<()> {

@@ -134,16 +134,7 @@ impl Store {
         while let Some(r) = rows.next()? {
             let text = match r.get::<_, Option<String>>(7)? {
                 Some(body) => body,
-                None => {
-                    let hash: String = r.get(8)?;
-                    if !blob::valid_hash(&hash) {
-                        return Err(StoreError::Corrupt);
-                    }
-                    let dir = self.root.join("evidence");
-                    crate::check_dir(&dir)?;
-                    String::from_utf8(self.verified_bytes(&dir.join(&hash), &hash)?)
-                        .map_err(|_| StoreError::Corrupt)?
-                }
+                None => self.evidence_file(&r.get::<_, String>(8)?)?,
             };
             entries.push(Evidence {
                 id: r.get(0)?,
@@ -161,6 +152,16 @@ impl Store {
             });
         }
         Ok(entries)
+    }
+
+    pub(crate) fn evidence_file(&self, hash: &str) -> Result<String, StoreError> {
+        if !blob::valid_hash(hash) {
+            return Err(StoreError::Corrupt);
+        }
+        let dir = self.root.join("evidence");
+        crate::check_dir(&dir)?;
+        String::from_utf8(self.verified_bytes(&dir.join(hash), hash)?)
+            .map_err(|_| StoreError::Corrupt)
     }
 
     pub(crate) fn expire_evidence(&self) -> Result<usize, StoreError> {

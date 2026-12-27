@@ -16,7 +16,8 @@ pub(super) fn confirm(notice: &str, scope: &str) -> Result {
         Err("Permission unchanged.".into())
     }
 }
-fn ask(notice: &str, scope: &str) -> Result<bool> {
+/// Ask a question where no is an ordinary answer.
+pub(super) fn ask(notice: &str, scope: &str) -> Result<bool> {
     eprintln!("{notice}");
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("An interactive terminal is required to grant permission.".into());

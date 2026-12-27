@@ -49,10 +49,24 @@ pub enum Recall {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Deletion {
     pub target: i64,
+    /// The entry, its other versions and copies with the same text.
     pub entries: Vec<i64>,
+    /// Sources of these entries, and evidence that repeats their text.
     pub evidence: Vec<i64>,
-    pub sessions: Vec<String>,
+    pub sessions: Vec<Conversation>,
+    /// Entries that stay but were also based on the deleted evidence.
+    pub unlinked: Vec<i64>,
+    /// Unconfirmed notes that the agent wrote in these conversations. They may
+    /// repeat the deleted text, so the user decides.
+    pub notes: Vec<i64>,
     pub outside_control: Vec<String>,
+}
+
+/// A saved conversation to erase, and what it has to do with the entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Conversation {
+    pub id: String,
+    pub reason: &'static str,
 }
 
 mod delete;
