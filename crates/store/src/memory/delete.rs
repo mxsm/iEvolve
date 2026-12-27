@@ -37,9 +37,24 @@ impl Store {
         let mut entries = BTreeSet::new();
         let mut texts = vec![];
         let mut open = vec![id];
+        // Deletion covers both originals of a merge, including when this
+        // build cannot create new proposals.
+        let merged = self
+            .db
+            .prepare(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='consolidation_parent'",
+            )?
+            .exists([])?;
         while let Some(next) = open.pop() {
             for version in self.column::<i64>(VERSIONS, [next])? {
                 if entries.insert(version) {
+                    if merged {
+                        open.extend(self.column::<i64>(
+                            "SELECT original FROM consolidation_parent WHERE entry=?1
+                             UNION SELECT entry FROM consolidation_parent WHERE original=?1",
+                            [version],
+                        )?);
+                    }
                     let entry = entry(&self.db, version)?;
                     let text = search::phrase(&entry.draft.text);
                     open.extend(

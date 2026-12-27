@@ -1,5 +1,7 @@
 use super::*;
 mod details;
+#[cfg(feature = "learning")]
+mod proposals;
 mod recall;
 use ievolve_store::memory::Audience;
 

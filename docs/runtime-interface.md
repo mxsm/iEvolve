@@ -69,6 +69,8 @@ An interactive controller can own one `CloudAccess::idle_worker(project)` handle
 
 Each round selects evidence under the project lock, then releases the lock during inference. `Queue::process` checks the expected job and reserves the maximum cloud charge before dispatch. The worker settles usage, rechecks the sources and topic, then commits pending proposals and the checkpoint together. It cannot change active memory or approve suggestions.
 
+Forward only typed controller decisions to `CloudAccess::memory_command`. A fresh session emits a count in a notice. Pending text stays out of the model request. Render the returned lines, including any conflict choices. Use the proposal ID to confirm, edit or ignore and the batch ID to undo. A changed or missing batch fails as a unit. A link is for user navigation only.
+
 Drive `Queue::drive` only for the lifetime of the host. Its first callback waits for an idle opportunity and supplies local availability and a worst-case cloud charge. Return `None` to stop. The second callback performs one bounded step with the selected provider and reports actual usage and completion. It must respect the reservation, enforce current project consent at dispatch and make durable outputs idempotent by job and cursor. A dropped future leaves the checkpoint unchanged. A subsequent worker may repeat the interrupted step. Advancing a cleared job cannot revive it.
 
 ## Capability pack inspection

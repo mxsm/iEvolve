@@ -1,5 +1,7 @@
 //! Local controller operations. Model tools do not dispatch these commands.
 pub(crate) mod check;
+#[cfg(feature = "learning")]
+mod proposals;
 pub(crate) mod recall;
 use crate::CloudAccess;
 pub use check::MemoryCheck;
@@ -390,6 +392,20 @@ impl CloudAccess {
             return Err(invalid());
         }
         let parts = words.collect::<Vec<_>>();
+        #[cfg(feature = "learning")]
+        if matches!(
+            parts.as_slice(),
+            [
+                "candidates"
+                    | "confirm-proposal"
+                    | "edit-proposal"
+                    | "ignore-proposal"
+                    | "undo-batch",
+                ..
+            ]
+        ) {
+            return proposals::command(self, &store, &parts);
+        }
         check::recheck(p, &store, &store.entries().map_err(store_error)?)?;
         match parts.as_slice() {
             [] | ["list"] | ["export"] => {
@@ -426,7 +442,20 @@ impl CloudAccess {
                 }
                 Ok(view)
             }
-            ["show", n] => MemoryView::show(&store, &find(&store, id(n)?)?),
+            ["show", n] => {
+                let entry = find(&store, id(n)?)?;
+                let view = MemoryView::show(&store, &entry)?;
+                #[cfg(feature = "learning")]
+                {
+                    let linked = store.memory_links(entry.id).map_err(store_error)?;
+                    if !linked.is_empty() {
+                        let mut view = view;
+                        view.lines.push(format!("Linked entries {linked:?}"));
+                        return Ok(view);
+                    }
+                }
+                Ok(view)
+            }
             ["source", n] => {
                 let entry = find(&store, id(n)?)?;
                 let mut view = MemoryView::show(&store, &entry)?;

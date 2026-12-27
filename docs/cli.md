@@ -295,6 +295,23 @@ A round reads up to 32 excerpts across at most ten sessions in this project. Cor
 
 Suggestions stay outside searchable memory until you confirm them. Unhandled suggestions expire after 30 days. Closing the terminal during a request leaves the round unfinished. The next worker starts it again. If you edit the topic during a round, the worker leaves your version alone and defers the round.
 
+### Review and undo suggestions
+
+A new session tells you how many proposals are waiting. Run `ievolve memory candidates` or type `/memory candidates` in the controller to read each draft, its target entries and quotes with evidence IDs. Proposal, batch and memory entry IDs are separate. Use the proposal ID for a decision and the batch ID for undo.
+
+Cloud consolidation also requires a project grant that covers memory. If an older grant predates the memory notice, review the scope with `ievolve egress allow openai` before requesting cloud consolidation.
+
+| Controller command | Effect |
+| --- | --- |
+| `/memory confirm-proposal ID` | Approve the displayed action. A conflicting addition waits for your choice between the two versions. |
+| `/memory edit-proposal ID --confirm TEXT` | Approve an addition or merge with your own wording. To edit scope or cues, give the full `topic \| scope \| cues \| text` with the original topic. |
+| `/memory ignore-proposal ID` | Dismiss the suggestion without changing any entry. |
+| `/memory undo-batch BATCH` | Reverse the approved changes in this batch together and withdraw its remaining proposals. |
+
+New versions start local. A cue adds search terms while preserving the existing text. A link appears in `/memory show ID` and grants no access to the linked entry. Marking an entry outdated retires it. Resolve conflicting originals before merging. A merge or cue that would detach an existing link is refused.
+
+Undo keeps historical versions for sessions that already used them. It restores earlier active versions and links. If an affected entry was edited or deleted, the whole operation stops with `memory_batch_changed_or_missing`. This also covers an unknown or already undone batch. Deletion previews follow both originals of a merge, even in a build without learning.
+
 ## Check a capability pack
 
 Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.

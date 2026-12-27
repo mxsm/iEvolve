@@ -89,6 +89,14 @@ impl MemoryRun {
             });
         }
         let mut notices = vec![];
+        #[cfg(feature = "learning")]
+        if history.is_none()
+            && let Ok(count @ 1..) = store.candidate_count()
+        {
+            notices.push(format!(
+                "Pending memory proposals ({count}). Review with /memory candidates."
+            ));
+        }
         let mut due = vec![];
         if store.recall_enabled().map_err(store_error)? {
             let entries = store.entries().map_err(store_error)?;

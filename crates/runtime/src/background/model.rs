@@ -36,7 +36,11 @@ fn active(access: &CloudAccess, project: &Path, job: &Job, local: bool) -> Resul
     }
     if !local {
         let grant = access.consent.settings(project).map_err(invalid)?;
-        if !settings.cloud || !grant.openai || grant.level == Level::Local {
+        if !settings.cloud
+            || !grant.openai
+            || grant.level == Level::Local
+            || !access.consent.memory_allowed(project).map_err(invalid)?
+        {
             return Err(StoreError::InvalidQueue);
         }
     }

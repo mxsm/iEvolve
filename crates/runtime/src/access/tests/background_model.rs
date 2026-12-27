@@ -369,3 +369,33 @@ async fn closing_access_to_a_prompt_source_blocks_dispatch() -> Result {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn legacy_provider_grant_does_not_authorize_memory_consolidation() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (access, job) = fixture(temp.path(), &server)?;
+    let project = temp.path().join("project");
+    let file = fs::read_dir(temp.path().join("state/consent"))?
+        .next()
+        .ok_or("missing consent")??
+        .path();
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+    value["memory"] = false.into();
+    fs::write(file, serde_json::to_vec(&value)?)?;
+    assert!(access.consent.allowed(&project)?);
+    assert!(!access.consent.memory_allowed(&project)?);
+    assert!(
+        generate(&access, &project, &job, CLOUD, "example", None)
+            .await
+            .is_err()
+    );
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}

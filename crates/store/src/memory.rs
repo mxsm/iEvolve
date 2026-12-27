@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod baseline;
+#[cfg(feature = "learning")]
+mod consolidation;
+#[cfg(feature = "learning")]
+pub use consolidation::Decision;
 #[cfg(test)]
 mod tests;
 
