@@ -110,6 +110,40 @@ fn working_review_compares_with_head_without_refreshing_the_index() -> crate::Re
 }
 
 #[test]
+fn a_crlf_checkout_shows_only_edited_lines() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let head = commit(
+        &repo,
+        &[],
+        &[
+            ("clean", "one\ntwo\n"),
+            ("edited", "one\ntwo\nthree\n"),
+            ("mixed", "one\r\ntwo\n"),
+            ("bare", "one\rtwo\n"),
+        ],
+    )?;
+    repo.reference("refs/heads/main", head, false, "initial")?;
+    fs::write(root.join("clean"), "one\r\ntwo\r\n")?;
+    fs::write(root.join("edited"), "one\r\n2\r\nthree\r\n")?;
+    fs::write(root.join("mixed"), "one\r\ntwo\r\n")?;
+    fs::write(root.join("bare"), "one\rtwo\r\n")?;
+    fs::write(root.join("new"), "\r\r\nlast")?;
+    let diff = read(root, Target::Working, |_, _| true)?;
+    let names = diff.patches.iter().map(|p| &p.path).collect::<Vec<_>>();
+    assert_eq!(names, ["edited", "mixed", "new"]);
+    assert!(patch(&diff, "edited")?.contains(" one\n-two\n+2\n three\n"));
+    // A file committed with CRLF keeps its exact bytes on both sides.
+    assert!(patch(&diff, "mixed")?.contains("-two\n+two\r\n"));
+    assert!(patch(&diff, "new")?.contains("+\r\n+last"));
+    // A commit that converts line endings is still a visible change.
+    let converted = commit(&repo, &[head], &[("clean", "one\r\ntwo\r\n")])?;
+    let diff = read(root, Target::Commit(&converted.to_string()), |_, _| true)?;
+    assert!(patch(&diff, "clean")?.contains("+one\r\n"));
+    Ok(())
+}
+
+#[test]
 fn branch_uses_merge_base_and_merge_commit_uses_first_parent() -> crate::Result<()> {
     let (dir, repo) = fixture()?;
     let root = dir.path();

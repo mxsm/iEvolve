@@ -176,8 +176,26 @@ fn content(
     )
 }
 
-/// Compare raw bytes, without checkout, filters or an index refresh. The host
-/// supplies the same sensitivity policy for names, deleted text and new text.
+/// Git can check out LF blobs with CRLF line endings. The repository settings
+/// stay unread, so undo this conversion only if the committed text has no CRLF.
+fn unix_lines(committed: &[u8], mut working: Vec<u8>) -> Vec<u8> {
+    let crlf = |data: &[u8]| data.windows(2).any(|pair| pair == b"\r\n");
+    if crlf(&working) && !crlf(committed) {
+        let mut previous = 0;
+        for i in 0..working.len() {
+            if working[i] == b'\n' && previous > 0 && working[previous - 1] == b'\r' {
+                previous -= 1;
+            }
+            working[previous] = working[i];
+            previous += 1;
+        }
+        working.truncate(previous);
+    }
+    working
+}
+
+/// Compare without checkout, filters or an index refresh. The host supplies
+/// the same sensitivity policy for names, deleted text and new text.
 pub fn read(
     project: &Path,
     target: Target<'_>,
@@ -236,6 +254,11 @@ pub fn read_with_context(
         let (Some(a), Some(b)) = (a, b) else {
             result.omitted.push(name);
             continue;
+        };
+        let b = if new == Source::Working {
+            unix_lines(&a, b)
+        } else {
+            b
         };
         if a == b && old != Source::Missing && new != Source::Missing {
             continue;
