@@ -1,6 +1,8 @@
 //! Cooperative background work. The runtime supplies each bounded step.
 #![cfg(feature = "learning")]
 
+pub mod trial;
+
 pub use ievolve_store::queue::{Control, Failure, Job, Kind, Reason, Settings};
 use ievolve_store::{
     Store, StoreError,

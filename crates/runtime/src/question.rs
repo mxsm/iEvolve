@@ -169,6 +169,15 @@ impl CloudAccess {
         let project = project
             .canonicalize()
             .map_err(|_| error("invalid_project"))?;
+        #[cfg(feature = "learning")]
+        let mut trial = control
+            .intervention()
+            .map(|value| value.claim(&project, &options))
+            .transpose()?;
+        #[cfg(feature = "learning")]
+        let isolated = trial.is_some();
+        #[cfg(not(feature = "learning"))]
+        let isolated = false;
         let explicit = self.selection.clone();
         if id.is_none() || explicit.is_some() {
             self.authorize_model(&project, &explicit.clone().unwrap_or_default())?;
@@ -197,7 +206,11 @@ impl CloudAccess {
             (None, None) => crate::Selection::default(),
         };
         self.authorize_model(&project, &selection)?;
-        let images = crate::pictures::attachments(&project, goal, options.user, &selection)?;
+        let images = if isolated {
+            vec![]
+        } else {
+            crate::pictures::attachments(&project, goal, options.user, &selection)?
+        };
         let id = id.map(str::to_owned);
         let working = project.clone();
         let (mut session, mut files) = tokio::task::spawn_blocking(move || {
@@ -264,7 +277,11 @@ impl CloudAccess {
         };
         let mut feed = crate::interface::Feed::new(key.clone());
         let mut early = |session: &mut Session, event| send(feed.record(session, event)?);
-        let hook_settings = crate::hooks::load(self.consent.config_root(), &project, &key)?;
+        let hook_settings = if isolated {
+            crate::hooks::Settings::default()
+        } else {
+            crate::hooks::load(self.consent.config_root(), &project, &key)?
+        };
         session.set_recovery_guard(hook_settings.enabled())?;
         crate::recovery::recover(
             &project,
@@ -284,19 +301,23 @@ impl CloudAccess {
         if let Some(previous) = &mut history {
             previous.items.retain(|item| !pack_reference(item));
         }
-        let _goal_id = collector.input(
-            goal,
-            if history.is_some() {
-                crate::evidence::Kind::Requirement
-            } else {
-                crate::evidence::Kind::Goal
-            },
-        )?;
+        let _goal_id = if isolated {
+            None
+        } else {
+            collector.input(
+                goal,
+                if history.is_some() {
+                    crate::evidence::Kind::Requirement
+                } else {
+                    crate::evidence::Kind::Goal
+                },
+            )?
+        };
         for check in &options.checks {
             collector.input(&check.requirement, crate::evidence::Kind::Requirement)?;
         }
 
-        let instructions = if history.is_none() {
+        let instructions = if !isolated && history.is_none() {
             crate::context::instructions(&project, self.folder.as_deref())?
         } else {
             None
@@ -304,7 +325,12 @@ impl CloudAccess {
         let recovery = crate::recovery::guidance(&session);
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
         #[cfg(feature = "learning")]
-        let pins = if control.skip_packs {
+        let pins = if let Some(input) = &mut trial {
+            // A candidate is scoped to this invocation only. Never restore
+            // or persist it as an approved pin, even after an interruption.
+            session.skip_packs()?;
+            std::mem::take(&mut input.pins)
+        } else if control.skip_packs {
             session.skip_packs()?;
             Vec::new()
         } else {
@@ -334,13 +360,17 @@ impl CloudAccess {
         #[cfg(not(feature = "learning"))]
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
-        let tracker = collector
-            .edits(&files, session.latest_snapshot())?
-            .then(|| crate::changes::Tracker {
-                access: self.clone(),
-                message,
+        let tracker =
+            (!isolated && collector.edits(&files, session.latest_snapshot())?).then(|| {
+                crate::changes::Tracker {
+                    access: self.clone(),
+                    message,
+                }
             });
-        let required = if !options.checks.is_empty()
+        let required = if isolated {
+            // Independent acceptance checks run after the attempt on a fresh copy.
+            vec![]
+        } else if !options.checks.is_empty()
             || !options.remove_checks.is_empty()
             || matches!(options.writes, crate::Writes::Project { .. })
         {
@@ -350,7 +380,8 @@ impl CloudAccess {
         } else {
             vec![]
         };
-        let plans = if mode != crate::PermissionMode::ReadOnly
+        let plans = if !isolated
+            && mode != crate::PermissionMode::ReadOnly
             && !session.refusals().contains(&ievolve_core::Effect::Unknown)
         {
             let starts = history.is_none();
@@ -359,8 +390,17 @@ impl CloudAccess {
             vec![]
         };
         let meter = Arc::new(Mutex::new(initial));
-        let memory =
-            crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)?;
+        let recall = || {
+            crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)
+        };
+        #[cfg(feature = "learning")]
+        let memory = if isolated {
+            crate::memory::recall::MemoryRun::disabled(&collector, &selection)
+        } else {
+            recall()?
+        };
+        #[cfg(not(feature = "learning"))]
+        let memory = recall()?;
         memory.remind(|event| early(&mut session, event))?;
         let validate = memory.clone();
         let capture = record.map(|_| Capture::default());
@@ -405,11 +445,11 @@ impl CloudAccess {
             &options.writes
         };
         let allow = matches!(writes, crate::Writes::Project { .. });
-        let changes = Arc::new(
-            crate::changes::Changes::new(gate, &project, files, writes, deadline)?
-                .with_egress(self.consent.clone())
-                .with_tracker(tracker),
-        );
+        let mut changes = crate::changes::Changes::new(gate, &project, files, writes, deadline)?;
+        if !isolated {
+            changes = changes.with_egress(self.consent.clone());
+        }
+        let changes = Arc::new(changes.with_tracker(tracker));
         #[cfg(feature = "learning")]
         let packs = crate::pack::native::Native::new(
             pins,
@@ -500,60 +540,67 @@ impl CloudAccess {
                 }
                 hooks.boundary(Moment::RunStart).await?;
                 let mut extensions = memory.tools()?;
-                let mut extra_context = self.skill_context(
-                    &project,
-                    history.as_ref(),
-                    if pasted { "" } else { goal },
-                    &mut extensions,
-                )?;
-                self.mcp_context(
-                    plans,
-                    changes.clone(),
-                    history.as_ref(),
-                    &mut extensions,
-                    &mut extra_context,
-                )
-                .await?;
-                crate::web::Web {
-                    access: self.clone(),
-                    project: project.clone(),
-                    memory: memory.clone(),
-                    changes: changes.clone(),
-                    meter: meter.clone(),
-                    local: selection.local(),
+                let mut extra_context = vec![];
+                #[cfg(feature = "learning")]
+                if let Some(input) = trial {
+                    extra_context = input.references;
                 }
-                .install(history.as_ref(), &mut extensions)?;
-                if delegation::enabled(&selection, history.as_ref(), "delegate") {
-                    let agents = if selection.local() {
-                        ievolve_skills::Agents::default()
-                    } else {
-                        let (user, repo) =
-                            ievolve_tools::agent_files(self.consent.config_root(), &project);
-                        ievolve_skills::Agents::new(user, repo)
-                    };
-                    let named = delegation::named(history.as_ref(), &agents);
-                    if named {
-                        extra_context.extend(agents.introduction());
+                if !isolated {
+                    extra_context = self.skill_context(
+                        &project,
+                        history.as_ref(),
+                        if pasted { "" } else { goal },
+                        &mut extensions,
+                    )?;
+                    self.mcp_context(
+                        plans,
+                        changes.clone(),
+                        history.as_ref(),
+                        &mut extensions,
+                        &mut extra_context,
+                    )
+                    .await?;
+                    crate::web::Web {
+                        access: self.clone(),
+                        project: project.clone(),
+                        memory: memory.clone(),
+                        changes: changes.clone(),
+                        meter: meter.clone(),
+                        local: selection.local(),
                     }
-                    let host = (!selection.local()).then(|| {
-                        Arc::new(delegation::Host {
-                            hooks: hooks.clone(),
-                            agents,
-                            access: self.clone(),
-                            changes: changes.clone(),
-                            project: project.clone(),
-                            meter: meter.clone(),
-                            parent: log.clone(),
-                            selection: selection.clone(),
-                            control: control.clone(),
-                            channel: channel.clone(),
-                            record: record.map(Path::to_owned),
-                            next: Default::default(),
-                        })
-                    });
-                    extensions.push(delegation::tool(host.clone(), false, named)?);
-                    if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
-                        extensions.push(delegation::tool(host, true, named)?);
+                    .install(history.as_ref(), &mut extensions)?;
+                    if delegation::enabled(&selection, history.as_ref(), "delegate") {
+                        let agents = if selection.local() {
+                            ievolve_skills::Agents::default()
+                        } else {
+                            let (user, repo) =
+                                ievolve_tools::agent_files(self.consent.config_root(), &project);
+                            ievolve_skills::Agents::new(user, repo)
+                        };
+                        let named = delegation::named(history.as_ref(), &agents);
+                        if named {
+                            extra_context.extend(agents.introduction());
+                        }
+                        let host = (!selection.local()).then(|| {
+                            Arc::new(delegation::Host {
+                                hooks: hooks.clone(),
+                                agents,
+                                access: self.clone(),
+                                changes: changes.clone(),
+                                project: project.clone(),
+                                meter: meter.clone(),
+                                parent: log.clone(),
+                                selection: selection.clone(),
+                                control: control.clone(),
+                                channel: channel.clone(),
+                                record: record.map(Path::to_owned),
+                                next: Default::default(),
+                            })
+                        });
+                        extensions.push(delegation::tool(host.clone(), false, named)?);
+                        if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
+                            extensions.push(delegation::tool(host, true, named)?);
+                        }
                     }
                 }
                 #[cfg(feature = "learning")]
@@ -570,7 +617,8 @@ impl CloudAccess {
                     selection,
                     extensions,
                     extra_context,
-                    proxy: allow
+                    proxy: !isolated
+                        && allow
                         && !plan
                         && self.egress(&project).is_ok_and(|s| {
                             s.level == crate::Level::Unrestricted || !s.domains.is_empty()
@@ -737,6 +785,14 @@ impl CloudAccess {
                     .zip(verified)
                     .filter(|_| changed.len() <= 64)
                     .map(|(user, snapshot)| (user, snapshot, changed.clone()));
+                #[cfg(feature = "learning")]
+                if isolated
+                    && result.as_ref().is_err_and(|e| e.code == "not_verified")
+                    && let Some(packs) = &packs
+                    && let Some(event) = packs.trial_status()?
+                {
+                    publish(event)?;
+                }
                 publish(AgentEvent::Summary {
                     changed,
                     checks: results,
@@ -792,6 +848,15 @@ impl CloudAccess {
         }
         if let Some(event) = memory.take_citations()? {
             emit(event)?;
+        }
+        #[cfg(all(test, feature = "learning"))]
+        if isolated
+            && result
+                .as_ref()
+                .is_err_and(|error| error.code == "not_verified")
+            && let (Some(capture), Some(path)) = (&capture, record)
+        {
+            capture.save(path)?;
         }
         result?;
         if plan {

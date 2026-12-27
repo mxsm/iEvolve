@@ -21,6 +21,12 @@ pub enum CredentialError {
 pub trait Credentials: Send + Sync {
     fn save(&self, name: &str, secret: &SecretString) -> Result<(), CredentialError>;
     fn get(&self, name: &str) -> Result<SecretString, CredentialError>;
+
+    /// A restricted vault may veto a model request even after project consent.
+    #[cfg(feature = "learning")]
+    fn permits_model(&self, _local: bool) -> bool {
+        true
+    }
 }
 
 pub struct SystemCredentials;

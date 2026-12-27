@@ -89,6 +89,12 @@ Call `CloudAccess::add_evaluation(project, split, class, source)` from a control
 
 Call `evaluations(project)` or `show_evaluation(project, id)` for [metadata](cli.md#inspect-evaluation-tasks). Keep `remove_evaluation(project, id)` behind an explicit user action. None of these operations exposes task contents to models.
 
+### Native comparisons
+
+`CloudAccess::prepare_comparison(project, task, pack, version, selection)` reads authenticated task and pack bytes and freezes eligible memory through a read-only connection. The returned `Comparison` exposes only task and candidate metadata. Keep it private. A preview cannot start a run.
+
+Only the evaluator can construct a single-use native `Trial`. Its `Receipt` identifies the [arm](cli.md#what-each-comparison-runs), task and class. It records the observed outcome, trigger, number of completed checks, permission violations, budget status, token counts, metered cost and elapsed time. Receipts exclude goals, code, answers and command output. Preserve `Outcome::Missing` on transport, scope, sandbox or budget failures. Do not count a missing observation as a failed task.
+
 ## Capability pack inspection
 
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.

@@ -4,6 +4,9 @@ use crate::{Store, StoreError, blob::valid_hash};
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+mod memory;
+pub use memory::{Inputs, MemoryReader, evaluation_inputs};
+
 #[cfg(test)]
 mod tests;
 

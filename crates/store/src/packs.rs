@@ -49,7 +49,11 @@ fn version(row: &rusqlite::Row<'_>) -> rusqlite::Result<Version> {
 }
 
 impl Store {
-    fn pack_version(&self, id: &str, number: u32) -> Result<Option<Version>, StoreError> {
+    pub(crate) fn pack_version(
+        &self,
+        id: &str,
+        number: u32,
+    ) -> Result<Option<Version>, StoreError> {
         use rusqlite::OptionalExtension;
         Ok(self
             .db

@@ -206,10 +206,18 @@ impl CloudAccess {
         local: bool,
     ) -> impl Fn(&str) -> Result<(), ModelError> + Send + Sync + 'static {
         let store = self.consent.clone();
+        #[cfg(feature = "learning")]
+        let vault = self.credentials.clone();
         move |host| {
             if !local && !matches!(store.allowed(&project), Ok(true)) {
                 return Err(ModelError::NeedsUser {
                     code: "project_consent_required".into(),
+                });
+            }
+            #[cfg(feature = "learning")]
+            if !vault.permits_model(local) {
+                return Err(ModelError::NeedsUser {
+                    code: "permission_revoked".into(),
                 });
             }
             let kind = if local { "ollama" } else { "openai" };

@@ -32,7 +32,7 @@ fn read_pack(folder: &Path) -> Result<(Source, Pack), String> {
     Ok((source, pack))
 }
 
-fn parse(source: &Source) -> Result<Pack, String> {
+pub(crate) fn parse(source: &Source) -> Result<Pack, String> {
     let pack =
         ievolve_policy::pack::parse(&source.skill, &source.policy, &source.checks, &source.cases)?;
     if [pack.id(), pack.title()].iter().any(|value| {

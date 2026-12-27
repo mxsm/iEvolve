@@ -435,6 +435,23 @@ Pack history skips comparisons touching a reserved commit. Explicit Git reviews 
 
 The [cart recording](../tests/replays/holdout-cart.json) captures a read-only run with a reserved task in the same project. Its two requests matched the existing run with packs skipped. Run `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_with_reserved_evidence` to compare the recorded requests and replay them locally.
 
+### What each comparison runs
+
+The native evaluator uses a fresh session and a fresh copy of the initial files for each arm. No Git history, live checkout, personal instructions, hooks, delegated agents, web access or unrelated packs enter that copy. The model, goal, starting files, authorized toolchains and resource limits are the same across arms.
+
+| Arm | Project memory | Candidate skill | Candidate triggers and checks |
+| --- | --- | --- | --- |
+| A | Off | Off | Off |
+| B | Frozen | Off | Off |
+| C | Frozen | On | Off |
+| D | Frozen | On | On |
+
+The three memory-enabled arms share up to 20 relevant references within 8 KiB, selected once for the task. Permissions and selected content are rechecked before dispatch. If the user withdraws a grant, the comparison cannot keep using it. A trial never approves or installs the candidate. Its session, edits and tool output stay in disposable storage.
+
+The evaluator adds the original hidden tests to a separate sandbox only after the agent finishes. It never supplies the reference solution. In a negative case, list each existing file the agent may replace in `reference/`. Changes to other initial files fail the independent check. This keeps the original suite intact. An unavailable check, an interrupted model request or an exhausted task budget leaves a missing result.
+
+In one [recorded Python cart run](../tests/replays/trial-cart.json), arm D repaired the missing multiplication by quantity. One candidate check ran and the independent test passed. This example does not establish a benefit. With the process helper built and the sandbox available, replay it offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_trial_cart -- --ignored`.
+
 ## Check a capability pack
 
 Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.

@@ -5,6 +5,13 @@ use ievolve_tools::evaluation::Files;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod environment;
+pub(crate) mod intervention;
+mod memory;
+mod trial;
+pub use ievolve_evolve::trial::{Arm, Missing, Outcome, Receipt};
+pub use trial::{Comparison, Trial};
+
 mod admission;
 #[cfg(test)]
 mod commit_tests;

@@ -41,6 +41,22 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/014.sql"),
 ];
 
+/// An evaluation reads one consistent catalog without creating or upgrading it.
+#[cfg(feature = "learning")]
+pub(crate) fn read_only(path: &Path) -> Result<Connection> {
+    use rusqlite::OpenFlags;
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; BEGIN;")?;
+    let version: u32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version as usize != MIGRATIONS.len() {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(db)
+}
+
 pub(crate) fn open(path: &Path) -> Result<Connection> {
     use rusqlite::{OpenFlags, TransactionBehavior};
     let mut db = Connection::open_with_flags(

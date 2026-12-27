@@ -67,6 +67,30 @@ fn unavailable() -> RunError {
 }
 
 impl MemoryRun {
+    /// A trial supplies its own frozen references and never reads live memory.
+    #[cfg(feature = "learning")]
+    pub(crate) fn disabled(
+        collector: &crate::evidence::Collector<'_>,
+        selection: &crate::Selection,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            access: collector.access.clone(),
+            project: collector.project.into(),
+            session: collector.session.clone(),
+            run: collector
+                .sequence
+                .load(std::sync::atomic::Ordering::Relaxed),
+            audience: if selection.local() {
+                Audience::Local
+            } else {
+                Audience::Cloud
+            },
+            key: collector.key.clone(),
+            enabled: false,
+            state: Mutex::default(),
+        })
+    }
+
     pub(crate) fn open(
         collector: &crate::evidence::Collector<'_>,
         selection: &crate::Selection,

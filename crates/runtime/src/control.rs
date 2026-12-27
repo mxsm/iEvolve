@@ -45,10 +45,25 @@ fn controller_release_with_duplicated_descriptor() -> std::io::Result<()> {
 pub struct Control {
     pub(crate) kernel: ievolve_kernel::Control,
     pub(crate) skip_packs: bool,
+    #[cfg(feature = "learning")]
+    intervention: Option<Arc<crate::eval::intervention::Intervention>>,
     jobs: Arc<Mutex<Vec<String>>>,
 }
 
 impl Control {
+    #[cfg(feature = "learning")]
+    pub(crate) fn evaluation(value: crate::eval::intervention::Intervention) -> Self {
+        Self {
+            intervention: Some(Arc::new(value)),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(feature = "learning")]
+    pub(crate) fn intervention(&self) -> Option<&crate::eval::intervention::Intervention> {
+        self.intervention.as_deref()
+    }
+
     /// Skip approved packs for this native task, including its interrupted attempts.
     #[must_use]
     pub fn without_packs(mut self) -> Self {
@@ -60,6 +75,8 @@ impl Control {
         Self {
             kernel: self.kernel.child(),
             skip_packs: self.skip_packs,
+            #[cfg(feature = "learning")]
+            intervention: self.intervention.clone(),
             jobs: Default::default(),
         }
     }

@@ -702,7 +702,7 @@ async fn sandboxed_tools_stream_input_stop_and_reap_jobs() -> Result {
     Ok(())
 }
 
-fn answer_with_calls(items: serde_json::Value) -> ResponseTemplate {
+pub(crate) fn answer_with_calls(items: serde_json::Value) -> ResponseTemplate {
     let body = serde_json::json!({"type":"response.completed","response":{"output":items,"usage":{"input_tokens":1200,"output_tokens":40}}});
     ResponseTemplate::new(200).set_body_string(format!("data: {body}\n\n"))
 }
