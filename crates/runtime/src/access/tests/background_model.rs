@@ -232,7 +232,7 @@ async fn no_new_evidence_means_no_probe_or_request() -> Result {
     Ok(())
 }
 
-fn cart(dir: &Path) -> Result<PathBuf> {
+pub(super) fn cart(dir: &Path) -> Result<PathBuf> {
     let project = dir.join("cart");
     fs::create_dir(&project)?;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/js-cart");

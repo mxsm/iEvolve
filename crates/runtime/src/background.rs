@@ -21,17 +21,59 @@ impl CloudAccess {
     }
 }
 
-use ievolve_evolve::{Capacity, Progress, Provider};
+use ievolve_evolve::{Capacity, Job, Kind, Progress, Provider};
+use ievolve_store::{
+    consolidation::Page,
+    retrospective::{Finding, Review, ReviewPage},
+};
+
+pub(crate) enum Round {
+    Consolidate(bool),
+    Retrospect,
+}
+
+enum Input {
+    Memory(Page),
+    Review(ReviewPage),
+}
+
+impl Input {
+    fn load(store: &Store, job: &Job, cloud: bool) -> Result<Self, StoreError> {
+        match job.kind {
+            Kind::Review => Ok(Self::Review(store.review_page(job)?)),
+            Kind::Consolidate => Ok(Self::Memory(store.page(job, cloud)?)),
+            Kind::Practice => Err(StoreError::InvalidQueue),
+        }
+    }
+    fn prompt(&self) -> Result<String, StoreError> {
+        match self {
+            Self::Review(page) => page.prompt(),
+            Self::Memory(page) => page.prompt(),
+        }
+    }
+    fn save(self, store: &Store, answer: &str) -> Result<bool, StoreError> {
+        match self {
+            Self::Review(page) => store.save_review(page, finding(answer)),
+            Self::Memory(page) => store.save_page(page, suggestions(answer), &"".into()),
+        }
+    }
+}
 use ievolve_store::{Store, StoreError, consolidation::Proposal};
 
-pub(crate) fn suggestions(text: &str) -> Vec<Proposal> {
+fn json_body(text: &str) -> &str {
     let text = text.trim();
-    let text = text
-        .strip_prefix("```json")
+    text.strip_prefix("```json")
         .or_else(|| text.strip_prefix("```"))
         .and_then(|s| s.strip_suffix("```"))
-        .unwrap_or(text);
-    serde_json::from_str::<Vec<serde_json::Value>>(text)
+        .unwrap_or(text)
+}
+
+pub(crate) fn finding(text: &str) -> Option<Finding> {
+    serde_json::from_str(json_body(text)).ok()
+}
+
+pub(crate) fn suggestions(text: &str) -> Vec<Proposal> {
+    serde_json::from_str::<Vec<serde_json::Value>>(json_body(text))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|item| serde_json::from_value(item).ok())
@@ -53,10 +95,44 @@ impl CloudAccess {
         .await
     }
 
+    /// One evidence-backed retrospective. No tools or publishing operations.
+    pub async fn retrospect(
+        &self,
+        project: &Path,
+        record: Option<&Path>,
+    ) -> Result<Progress, StoreError> {
+        let audit = self.model_audit(project.to_path_buf(), true);
+        self.round(project, Round::Retrospect, record, move || {
+            ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
+        })
+        .await
+    }
+
+    pub fn retrospectives(&self, project: &Path) -> Result<Vec<Review>, StoreError> {
+        let Ok(root) = self.consent.state_root(project, false) else {
+            return Ok(vec![]);
+        };
+        if !root.join("state.db").try_exists()? {
+            return Ok(vec![]);
+        }
+        Store::wait_in(&root, &*self.credentials)?.reviews()
+    }
+
     pub(crate) async fn organize(
         &self,
         project: &Path,
         manual: bool,
+        record: Option<&Path>,
+        probe: impl FnOnce() -> bool + Send + 'static,
+    ) -> Result<Progress, StoreError> {
+        self.round(project, Round::Consolidate(manual), record, probe)
+            .await
+    }
+
+    pub(crate) async fn round(
+        &self,
+        project: &Path,
+        round: Round,
         record: Option<&Path>,
         probe: impl FnOnce() -> bool + Send + 'static,
     ) -> Result<Progress, StoreError> {
@@ -79,7 +155,11 @@ impl CloudAccess {
             if settings.paused {
                 return Ok(Progress::Paused);
             }
-            let Some(job) = store.schedule_consolidation(manual)? else {
+            let work = match round {
+                Round::Consolidate(manual) => store.schedule_consolidation(manual)?,
+                Round::Retrospect => store.schedule_review()?,
+            };
+            let Some(job) = work else {
                 return Ok(Progress::Empty);
             };
             if store.next_job()?.as_ref() != Some(&job) {
@@ -106,16 +186,17 @@ impl CloudAccess {
                         root: root.clone(),
                         authorized: authorized.clone(),
                         matches: |store, job, cloud, prompt| {
-                            Ok(store.page(job, cloud)?.prompt()? == prompt)
+                            Ok(Input::load(store, job, cloud)?.prompt()? == prompt)
                         },
                     };
                     let attempt = async {
-                        let page = Store::wait_in(&root, &*self.credentials)?.page(&job, cloud)?;
+                        let page =
+                            Input::load(&Store::wait_in(&root, &*self.credentials)?, &job, cloud)?;
                         let prompt = page.prompt()?;
                         let (text, used) =
                             model::generate(self, &project, &job, provider, &prompt, record, input)
                                 .await?;
-                        Ok(((page, suggestions(&text)), used))
+                        Ok(((page, text), used))
                     }
                     .await;
                     match attempt {
@@ -129,8 +210,8 @@ impl CloudAccess {
                     }
                 },
                 |store, _, result| {
-                    let (page, plans) = result?;
-                    store.save_page(page, plans, &"".into())
+                    let (page, answer) = result?;
+                    page.save(store, &answer)
                 },
             )
             .await

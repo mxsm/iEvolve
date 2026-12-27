@@ -28,7 +28,12 @@ impl CloudAccess {
         client.folder = None;
         IdleWorker::spawn(project, async move |root: PathBuf| {
             // Retry on the next idle tick without failing the foreground task.
-            let _ = client.consolidate(&root, false, None).await;
+            if matches!(
+                client.retrospect(&root, None).await,
+                Ok(ievolve_evolve::Progress::Empty)
+            ) {
+                let _ = client.consolidate(&root, false, None).await;
+            }
         })
     }
 }

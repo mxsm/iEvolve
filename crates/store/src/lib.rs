@@ -23,6 +23,8 @@ pub mod memory;
 #[cfg(feature = "learning")]
 pub mod queue;
 pub mod redact;
+#[cfg(feature = "learning")]
+pub mod retrospective;
 mod search;
 mod watch;
 

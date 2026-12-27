@@ -278,6 +278,8 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | `ievolve queue status` | Show settings, pending jobs and checkpoints, foreground activity and today's background allowance and usage in millionths of a dollar. |
 | `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
 | `ievolve queue consolidate` | Ask for one round now, even with fewer than five new sessions. All permissions and limits still apply. |
+| `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
+| `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
 | `ievolve queue pause` or `ievolve queue resume` | Stop after the current step or allow work to continue. |
 | `ievolve queue clear` | Confirm before discarding pending work. The same run and job kind stay retired. Spending stays recorded. |
 | `ievolve queue off` | Stop taking work, retain unfinished jobs and revoke background cloud permission. |
@@ -286,6 +288,12 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 Only one background step runs at a time in a user profile. Foreground tasks take priority. A running step can finish its checkpoint, then work waits until all foreground tasks finish. Jobs with higher priority run first. Ties follow arrival order. Each project database keeps the last completed step. Exiting stops work and the next worker resumes at that checkpoint. No service is installed.
 
 The worker prefers a local model. A local-only project cannot use a cloud model. If local inference is unavailable and both grants are present, the first cloud choice is `gpt-6-luna`. The daily cloud limit is USD 0.50 across projects, reset at midnight UTC. Each step reserves its maximum before dispatch. An interrupted request with unknown usage keeps its reservation. Foreground tasks have separate limits.
+
+### Investigate a missed problem
+
+The idle controller looks for a session to review before it tries memory consolidation. Each idle tick runs at most one model step. Evidence collection and background work must both be on. The same session is reviewed at most once. An edit after a run has an unknown author.
+
+The model receives bounded excerpts from project evidence. It has no tools and cannot change a check, approve a result or publish a pack. The program verifies each cited ID and exact quote. An explanation without valid support is marked `guess: true` and cannot support a proposal. A verified quote establishes what was recorded. The suggested cause can still be wrong. Removing a source withdraws the report.
 
 ### Organize evidence into memory proposals
 

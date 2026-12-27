@@ -73,6 +73,8 @@ Forward only typed controller decisions to `CloudAccess::memory_command`. A fres
 
 Drive `Queue::drive` only for the lifetime of the host. Its first callback waits for an idle opportunity and supplies local availability and a worst-case cloud charge. Return `None` to stop. The second callback performs one bounded step with the selected provider and reports actual usage and completion. It must respect the reservation, enforce current project consent at dispatch and make durable outputs idempotent by job and cursor. A dropped future leaves the checkpoint unchanged. A subsequent worker may repeat the interrupted step. Advancing a cleared job cannot revive it.
 
+With `learning`, use `CloudAccess::retrospect(project, None)` to request one review and `retrospectives(project)` to inspect saved explanations. A review uses the same foreground guard, provider grants, daily reservation and single-request limit as consolidation. Treat all causes and quotes as untrusted text. Only the store can classify the references as supported. A guess is ineligible for a proposal.
+
 ## Capability pack inspection
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.

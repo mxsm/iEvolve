@@ -1,8 +1,7 @@
 use ievolve_runtime::{CloudAccess, background::Control};
 use std::{env, error::Error, ffi::OsString};
 
-const USAGE: &str =
-    "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate";
+const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews";
 
 pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let [arg] = args else {
@@ -11,6 +10,16 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let project = env::current_dir()?.canonicalize()?;
     let command = arg.to_str().ok_or(USAGE)?;
     let (control, notice) = match command {
+        "retrospect" => {
+            let state = CloudAccess::system()?.retrospect(&project, None).await?;
+            println!("{state:?}");
+            return Ok(());
+        }
+        "reviews" => {
+            let reports = CloudAccess::system()?.retrospectives(&project)?;
+            println!("{}", serde_json::to_string(&reports)?);
+            return Ok(());
+        }
         "consolidate" => {
             let state = CloudAccess::system()?
                 .consolidate(&project, true, None)
