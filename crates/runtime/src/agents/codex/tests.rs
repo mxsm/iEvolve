@@ -8,6 +8,9 @@ struct Owner {
     allow: bool,
 }
 impl Controller for Owner {
+    fn task_mcp(&self) -> bool {
+        true
+    }
     fn approve(&mut self, request: &Value) -> bool {
         self.answers.push(request.clone());
         self.allow
@@ -193,7 +196,7 @@ fn idle_cancellation_and_real_program_edit_use_the_common_adapter() -> Test {
     let before = "# Delivery settings\n[client]\nretries = 2\ntimeout = 10\n";
     let files = vec![("client.ini".into(), before.to_owned())];
     for stop in [false, true] {
-        let agent = launch(files.clone(), &folder, Duration::from_secs(45))?;
+        let agent = launch(files.clone(), &folder, Duration::from_secs(45), false)?;
         let mut owner = Replay {
             stop,
             count: 0,
@@ -247,5 +250,27 @@ fn codex_rejects_a_substitute_executable_before_launch() -> Test {
     let (status, changes) = agent.finish(false)?;
     assert_eq!(status.status, Some(78));
     assert!(changes.is_empty());
+    Ok(())
+}
+
+#[test]
+fn mcp_elicitation_cannot_change_an_argument_or_request_a_persistent_grant() -> Test {
+    let mut state = session();
+    let mut owner = Owner {
+        allow: true,
+        ..Default::default()
+    };
+    let item = json!({"method":"item/started","params":{"threadId":"t","turnId":"r","item":{"id":"call","type":"mcpToolCall","server":"ievolve","tool":"request_approval","arguments":{"path":"client.ini"}}}});
+    state.handle(&item, &[], &mut owner)?;
+    let mut ask = json!({"id":1,"method":"mcpServer/elicitation/request","params":{"serverName":"ievolve","mode":"form","threadId":"t","turnId":"r","requestedSchema":{"properties":{},"type":"object"},"_meta":{"codex_approval_kind":"mcp_tool_call","persist":["always","session"],"tool_params":{"path":"other"}}}});
+    assert!(state.handle(&ask, &[], &mut owner).is_err());
+    ask["params"]["_meta"]["tool_params"]["path"] = "client.ini".into();
+    let result = state.handle(&ask, &[], &mut owner)?;
+    assert_eq!(result["result"], json!({"action":"accept","content":{}}));
+    assert!(state.handle(&ask, &[], &mut owner).is_err());
+    assert_eq!(
+        owner.answers,
+        vec![json!({"name":"request_approval","arguments":{"path":"client.ini"}})]
+    );
     Ok(())
 }

@@ -30,6 +30,17 @@ try:
                 if cloud else '6ae5f074d628b612519b47f8a45f013714ab03fed9aff07fdb7e13ef441e3840')
     if cloud:
         overlay = overlay.replace('qwen3:1.7b', 'deepseek-flash')
+    if pathlib.Path('/tmp/ievolve-mcp.py').is_file():
+        rows = json.loads(overlay)
+        registry = next(row for row in rows if row['id'] == 'tool-registry-native')
+        registry['config']['allow'].extend([
+            'mcp__ievolve__search_memory',
+            'mcp__ievolve__submit_evidence',
+            'mcp__ievolve__request_approval',
+        ])
+        overlay = json.dumps(rows)
+        expected = ('2b5930f4b8ca2aef74261536ac4d2dd9e1a80fa4b5a509d047b490a72dfb7a98'
+                    if cloud else 'c56e381a43c3e48b812b9eec072604808010284f839bd14b43d4400ee14d4dc9')
     patch.write_text(overlay)
     dump = capture(args + ['--dump-config'])
     # Pin the whole composed ACP profile, including every upload setting.

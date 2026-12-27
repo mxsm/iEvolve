@@ -462,6 +462,7 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
         &folder,
         limit,
         false,
+        false,
     )?;
     let (mut client, init) = ievolve_executors::Client::start(goal)?;
     agent.send(&serde_json::to_vec(&init)?)?;
@@ -498,6 +499,7 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
                 assert_eq!(status, 200);
                 agent.respond(status, &reply)?;
             }
+            Some(Frame::Mcp(_)) => return Err("unexpected MCP request".into()),
             Some(Frame::Finished) => return Err("worker exited early".into()),
             None => std::thread::sleep(Duration::from_millis(10)),
         }
@@ -562,6 +564,7 @@ fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
         access: &access,
         project: &project,
         account: Some(account),
+        tools: None,
         codex: false,
         max_requests: 1,
         deadline: Instant::now() + Duration::from_secs(2),

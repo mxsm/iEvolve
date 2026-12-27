@@ -104,6 +104,7 @@ fn app_server_replays_the_signed_edit_and_interrupts_an_idle_turn() -> Test {
             };
             let next = || io::Error::other("missing request");
             match frame {
+                Frame::Mcp(_) => return Err("unexpected MCP call".into()),
                 Frame::Finished => return Err("premature exit".into()),
                 Frame::Model(body) => {
                     let request: Value = serde_json::from_slice(&body)?;

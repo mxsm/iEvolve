@@ -10,6 +10,7 @@ struct Session {
     thread: Value,
     turn: Value,
     pending: BTreeMap<String, Value>,
+    mcp_pending: BTreeMap<String, Value>,
     trace: Vec<Value>,
 }
 
@@ -27,6 +28,7 @@ pub(super) fn launch(
     files: Vec<(String, String)>,
     folder: &str,
     limit: Duration,
+    mcp: bool,
 ) -> io::Result<Agent> {
     if !suitable(&files) {
         return Err(io::Error::other(
@@ -43,7 +45,18 @@ pub(super) fn launch(
         folder,
     ]
     .map(String::from);
-    Agent::open_responses(files, &args, &BTreeMap::new(), &[folder.to_owned()], limit)
+    if mcp {
+        Agent::open_task(
+            files,
+            &args,
+            &BTreeMap::new(),
+            &[folder.to_owned()],
+            limit,
+            true,
+        )
+    } else {
+        Agent::open_responses(files, &args, &BTreeMap::new(), &[folder.to_owned()], limit)
+    }
 }
 
 fn invalid() -> io::Error {
@@ -98,6 +111,27 @@ impl Session {
                 return Err(invalid());
             }
             let result = match method {
+                "mcpServer/elicitation/request"
+                    if owner.task_mcp()
+                        && p["serverName"] == "ievolve"
+                        && p["mode"] == "form"
+                        && p["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+                        && p["requestedSchema"] == json!({"type":"object","properties":{}}) =>
+                {
+                    let args = &p["_meta"]["tool_params"];
+                    let mut matches = self
+                        .mcp_pending
+                        .iter()
+                        .filter(|(_, v)| v["arguments"] == *args);
+                    let (key, detail) = matches.next().ok_or_else(invalid)?;
+                    if matches.next().is_some() {
+                        return Err(invalid());
+                    }
+                    let key = key.clone();
+                    let once = owner.approve(detail) && !owner.cancelled();
+                    self.mcp_pending.remove(&key);
+                    json!({"action":if once{"accept"}else{"decline"},"content":{}})
+                }
                 "item/fileChange/requestApproval" if p["grantRoot"].is_null() => {
                     let key = identifier(&p["itemId"])?;
                     let detail = self.pending.remove(key).ok_or_else(invalid)?;
@@ -114,6 +148,23 @@ impl Session {
         }
         let item = &p["item"];
         let update = match method {
+            "item/started" if item["type"] == "mcpToolCall" => {
+                let id = identifier(&item["id"])?;
+                let detail = json!({"name":item["tool"],"arguments":item["arguments"]});
+                if !owner.task_mcp()
+                    || item["server"] != "ievolve"
+                    || self.mcp_pending.len() >= 16
+                    || serde_json::from_value::<ievolve_mcp::server::Call>(detail.clone()).is_err()
+                    || self.mcp_pending.insert(id.to_owned(), detail).is_some()
+                {
+                    return Err(invalid());
+                }
+                json!({"sessionUpdate":"tool_call","title":item["tool"]})
+            }
+            "item/completed" if item["type"] == "mcpToolCall" => {
+                self.mcp_pending.remove(identifier(&item["id"])?);
+                json!({"sessionUpdate":"tool_call_update","status":item["status"]})
+            }
             "item/started" if item["type"] == "fileChange" => {
                 let id = identifier(&item["id"])?;
                 let changes = item["changes"].as_array().ok_or_else(invalid)?;
@@ -157,6 +208,10 @@ impl Session {
                 continue;
             };
             let line = match frame {
+                Frame::Mcp(request) => {
+                    agent.reply_mcp(&owner.mcp(&request)?)?;
+                    continue;
+                }
                 Frame::Finished => return Err(invalid()),
                 Frame::Model(body) => {
                     if !self.turn.is_string() {

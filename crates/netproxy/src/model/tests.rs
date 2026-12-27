@@ -135,7 +135,10 @@ async fn dsh_account_signs_only_fixed_requests_and_bounds_inference()
 fn codex_rejects_hosted_tools_and_state_and_caps_the_output()
 -> Result<(), Box<dyn std::error::Error>> {
     let key = SecretString::from("test-only");
-    let model = Model::Codex { key: &key };
+    let model = Model::Codex {
+        key: &key,
+        task_mcp: false,
+    };
     let valid = serde_json::json!({"stream":true,"model":"gpt-5.4-mini","input":[{"role":"user","type":"message","content":[{"type":"input_text","text":"test"}]}],"store":false,"tools":[{"type":"custom","name":"apply_patch"}]});
     let raw = serde_json::to_vec(&valid)?;
     let mut allowed = None;
@@ -217,7 +220,10 @@ fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
             }
         });
         let key = SecretString::from("test-only");
-        let route = Model::Codex { key: &key };
+        let route = Model::Codex {
+            key: &key,
+            task_mcp: false,
+        };
         let began = std::time::Instant::now();
         let result = bounded(
             interruptible(
@@ -237,4 +243,16 @@ fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
         assert_eq!(result, FAILED);
         Ok(())
     })
+}
+#[test]
+fn only_the_task_namespace_and_three_local_functions_are_valid() {
+    let mut tool = serde_json::json!({"name":"mcp__ievolve","type":"namespace","tools":[
+        {"type":"function","name":"search_memory"},{"type":"function","name":"request_approval"},{"type":"function","name":"submit_evidence"}
+    ]});
+    assert!(task_namespace(&tool));
+    tool["tools"][1]["type"] = "web_search".into();
+    assert!(!task_namespace(&tool));
+    tool["tools"][1]["type"] = "function".into();
+    tool["tools"][1]["name"] = "write_memory".into();
+    assert!(!task_namespace(&tool));
 }

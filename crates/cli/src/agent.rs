@@ -13,6 +13,7 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 struct Options<'a> {
     task: Task<'a>,
     record: Option<&'a Path>,
+    task_mcp: bool,
     account: Option<Login<'a>>,
     codex: Option<u32>,
 }
@@ -31,8 +32,13 @@ fn parse_for<'a>(args: &[&'a str], codex: bool) -> Result<Options<'a>> {
     let mut seconds = None;
     let mut checks = Vec::new();
     let mut record = None;
+    let mut task_mcp = false;
     let mut flags = options.iter().copied();
     while let Some(flag) = flags.next() {
+        if flag == "--task-mcp" && !task_mcp {
+            task_mcp = true;
+            continue;
+        }
         let value = flags.next().ok_or(super::USAGE)?;
         match flag {
             "--dsh-home" if home.is_none() && !value.is_empty() => home = Some(Path::new(value)),
@@ -68,6 +74,7 @@ fn parse_for<'a>(args: &[&'a str], codex: bool) -> Result<Options<'a>> {
         }
     }
     Ok(Options {
+        task_mcp,
         codex: if codex {
             Some(requests.ok_or(super::USAGE)?)
         } else {
@@ -105,8 +112,11 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-struct Console(Arc<AtomicBool>);
+struct Console(Arc<AtomicBool>, bool);
 impl Controller for Console {
+    fn task_mcp(&self) -> bool {
+        self.1
+    }
     fn progress(&mut self, update: &Value) {
         let event = update["sessionUpdate"].as_str().unwrap_or("update");
         let detail = match event {
@@ -140,7 +150,7 @@ impl Controller for Console {
 
 pub(super) async fn run(args: Vec<OsString>) -> Result {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let mut owner = Console(Arc::clone(&cancelled));
+    let mut owner = Console(Arc::clone(&cancelled), false);
     let mut job =
         tokio::task::spawn_blocking(move || blocking(args, &mut owner).map_err(|e| e.to_string()));
     tokio::select! {
@@ -209,6 +219,7 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
         return Err(super::USAGE.into());
     };
     let Options {
+        task_mcp,
         task,
         record,
         account,
@@ -218,6 +229,7 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
     } else {
         parse(rest)?
     };
+    owner.1 = task_mcp;
     if let Some(output) = record {
         super::question::validate_record(output, &project)?;
         super::egress::confirm(
@@ -383,6 +395,14 @@ mod tests {
         ] {
             assert!(parse_codex(&invalid).is_err());
         }
+        Ok(())
+    }
+    #[test]
+    fn mcp_requires_a_single_opt_in_flag() -> Result {
+        assert!(!parse(&["program", "task"])?.task_mcp);
+        assert!(parse(&["program", "--task-mcp", "task"])?.task_mcp);
+        assert!(parse_codex(&["program", "--task-mcp", "--max-requests", "2", "task"])?.task_mcp);
+        assert!(parse(&["program", "--task-mcp", "--task-mcp", "task"]).is_err());
         Ok(())
     }
     #[test]

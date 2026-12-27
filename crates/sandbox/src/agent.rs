@@ -12,6 +12,7 @@ pub struct Agent {
 #[derive(Debug)]
 pub enum Frame {
     Model(Vec<u8>),
+    Mcp(Vec<u8>),
     Line(Vec<u8>),
     Finished,
 }
@@ -36,6 +37,8 @@ type Files = Vec<(String, String)>;
 
 enum Endpoint {
     Off,
+    TaskChat,
+    TaskResponses,
     Chat,
     Responses,
 }
@@ -71,6 +74,27 @@ impl Agent {
         Self::launch(files, args, env, tools, limit, Endpoint::Responses)
     }
 
+    pub fn open_task(
+        files: Files,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        tools: &[String],
+        limit: Duration,
+        responses: bool,
+    ) -> io::Result<Self> {
+        Self::launch(
+            files,
+            args,
+            env,
+            tools,
+            limit,
+            if responses {
+                Endpoint::TaskResponses
+            } else {
+                Endpoint::TaskChat
+            },
+        )
+    }
     fn launch(
         files: Files,
         args: &[String],
@@ -92,10 +116,15 @@ impl Agent {
         super::writable::validate(&files)?;
         let proxy = match endpoint {
             Endpoint::Off => "",
-            Endpoint::Chat => "chat/completions",
-            Endpoint::Responses => "responses",
+            Endpoint::TaskChat | Endpoint::Chat => "chat/completions",
+            Endpoint::TaskResponses | Endpoint::Responses => "responses",
         };
-        let setup = serde_json::to_string(&(args, env, proxy))?;
+        let task = if matches!(endpoint, Endpoint::TaskChat | Endpoint::TaskResponses) {
+            include_str!("task.py")
+        } else {
+            ""
+        };
+        let setup = serde_json::to_string(&(args, env, proxy, task))?;
         if setup.len() > 32768 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -138,6 +167,18 @@ impl Agent {
         }
         Ok(())
     }
+    pub fn reply_mcp(&self, reply: &[u8]) -> io::Result<()> {
+        if self.done || reply.len() > 65536 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        for part in format!("T{}\n", STANDARD.encode(reply))
+            .as_bytes()
+            .chunks(65536)
+        {
+            self.process.send(part)?;
+        }
+        Ok(())
+    }
     pub fn poll(&mut self) -> io::Result<Option<Frame>> {
         if self.done {
             return Ok(Some(Frame::Finished));
@@ -155,11 +196,15 @@ impl Agent {
                 self.done = true;
                 return Ok(Some(Frame::Finished));
             }
-            if line[0] == b'P' {
+            if matches!(line[0], b'P' | b'M') {
                 let body = STANDARD
                     .decode(&line[1..pos])
                     .map_err(|_| super::unavailable())?;
-                return Ok(Some(Frame::Model(body)));
+                return Ok(Some(if line[0] == b'M' {
+                    Frame::Mcp(body)
+                } else {
+                    Frame::Model(body)
+                }));
             }
             if line[0] != b'A' {
                 return Err(super::unavailable());
@@ -186,7 +231,7 @@ impl Agent {
             .output
             .strip_prefix(super::START)
             .ok_or_else(super::unavailable)?;
-        while wire.starts_with(b"A") || wire.starts_with(b"P") {
+        while wire.starts_with(b"A") || wire.starts_with(b"P") || wire.starts_with(b"M") {
             let end = wire
                 .iter()
                 .position(|b| *b == b'\n')

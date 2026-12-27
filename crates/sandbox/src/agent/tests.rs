@@ -14,7 +14,7 @@ fn line(child: &mut Agent) -> io::Result<Vec<u8>> {
     while start.elapsed() < Duration::from_secs(10) {
         match child.poll()? {
             Some(Frame::Line(line)) => return Ok(line),
-            Some(Frame::Model(_)) => break,
+            Some(Frame::Model(_) | Frame::Mcp(_)) => break,
             Some(Frame::Finished) => break,
             None => thread::sleep(Duration::from_millis(10)),
         }
@@ -158,5 +158,46 @@ for route in ('chat/completions', 'responses?x', 'responses'):
     let (status, changes) = agent.finish(true)?;
     assert_eq!(status.status, Some(137));
     assert!(changes.is_empty());
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a real sandbox"]
+fn only_an_opted_in_agent_can_reach_its_private_mcp_channel() -> io::Result<()> {
+    let script = r#"import subprocess,sys,pathlib
+p=pathlib.Path('/tmp/ievolve-mcp.py')
+assert p.exists()
+r=subprocess.run([sys.executable,'-I','-S',str(p)],input=b'{"id":1}\n{"id":2}\n',stdout=subprocess.PIPE,check=True)
+print(r.stdout.strip().decode(),flush=True)
+"#;
+    let mut agent = Agent::open_task(
+        vec![],
+        &["python3", "-I", "-c", script].map(String::from),
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(10),
+        false,
+    )?;
+    for (request, reply) in [(br#"{"id":1}"#, b"".as_slice()), (br#"{"id":2}"#, b"reply")] {
+        loop {
+            match agent.poll()? {
+                Some(Frame::Mcp(body)) => {
+                    assert_eq!(body, request);
+                    agent.reply_mcp(reply)?;
+                    break;
+                }
+                None => thread::sleep(Duration::from_millis(10)),
+                _ => return Err(io::Error::other("no MCP call")),
+            }
+        }
+    }
+    assert_eq!(line(&mut agent)?, b"reply");
+    assert_eq!(agent.finish(false)?.0.status, Some(0));
+    let mut other = launch(
+        "import os;print(os.path.exists('/tmp/ievolve-mcp.sock'),flush=True)",
+        Duration::from_secs(5),
+    )?;
+    assert_eq!(line(&mut other)?, b"False");
+    assert_eq!(other.finish(false)?.0.status, Some(0));
     Ok(())
 }

@@ -21,8 +21,8 @@ const USAGE: &str = "Usage: ievolve
        ievolve memory check|done ID
        ievolve mcp status|tools SERVER|approve SERVER [ENV ...]|revoke SERVER
        ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
-       ievolve agent dsh <linux-program-folder> [--dsh-home PATH --max-requests N] [--max-seconds N] [--check requirement=command] <goal>
-       ievolve agent codex <linux-program-folder> --max-requests N [--max-seconds N] [--check requirement=command] <goal>
+       ievolve agent dsh <linux-program-folder> [--task-mcp] [--dsh-home PATH --max-requests N] [--max-seconds N] [--check requirement=command] <goal>
+       ievolve agent codex <linux-program-folder> [--task-mcp] --max-requests N [--max-seconds N] [--check requirement=command] <goal>
        ievolve agent continue|restart <run-id>
        ievolve agent delete <run-id>
        ievolve egress allow openai

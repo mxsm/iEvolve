@@ -42,6 +42,7 @@ pub struct Client {
     session: String,
     trace: Vec<Value>,
     bytes: usize,
+    task_mcp: bool,
 }
 
 #[derive(Debug, Default)]
@@ -63,6 +64,7 @@ impl Client {
             session: String::new(),
             trace: vec![],
             bytes: 0,
+            task_mcp: false,
         };
         let init = json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"ievolve","version":env!("CARGO_PKG_VERSION")}}});
         client.keep("client", &init)?;
@@ -75,6 +77,9 @@ impl Client {
         }
         self.trace.push(json!({"from":from,"message":message}));
         Ok(())
+    }
+    pub fn enable_task_mcp(&mut self) {
+        self.task_mcp = true;
     }
     pub fn trace(&self) -> &[Value] {
         &self.trace
@@ -128,8 +133,13 @@ impl Client {
             match (&self.phase, message["id"].as_u64()) {
                 (Phase::Initialize, Some(1)) if result["protocolVersion"] == 1 => {
                     self.phase = Phase::New;
+                    let tools = if self.task_mcp {
+                        json!([{"name":"ievolve","command":"/usr/bin/python3","args":["-I","-S","-B","/tmp/ievolve-mcp.py"],"env":[]}])
+                    } else {
+                        json!([])
+                    };
                     step.reply = Some(
-                        json!({"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/workspace","mcpServers":[]},"id":2}),
+                        json!({"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/workspace","mcpServers":tools},"id":2}),
                     );
                 }
                 (Phase::New, Some(2)) => {

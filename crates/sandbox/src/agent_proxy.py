@@ -75,3 +75,37 @@ class AgentProxy(Proxy):
         self.response = memoryview(head.encode("ascii") + data)
         self.waiting = False
         self.deadline = time.monotonic() + 5
+
+
+class TaskProxy(Proxy):
+    """One bounded JSON-RPC line per private connection. No upstream route."""
+    def __init__(self, listener):
+        super().__init__(listener)
+        self.remaining = 64
+
+    def read_size(self):
+        return 16385 - len(self.data)
+
+    def consume(self, block):
+        self.data.extend(block)
+        if not block or len(self.data) > 16384:
+            return self.close()
+        if b"\n" in self.data:
+            if self.data.count(b"\n") != 1 or not self.data.endswith(b"\n"):
+                return self.close()
+            self.waiting = True
+            sys.stdout.buffer.write(b"M" + base64.b64encode(self.data[:-1]) + b"\n")
+            sys.stdout.buffer.flush()
+
+    def submit(self, _):
+        self.close()
+
+    def reply(self, frame):
+        if not self.waiting:
+            raise RuntimeError()
+        data = base64.b64decode(frame, validate=True)
+        if len(data) > 65536 or b"\n" in data:
+            raise RuntimeError()
+        self.response = memoryview(data + b"\n")
+        self.waiting = False
+        self.deadline = time.monotonic() + 5

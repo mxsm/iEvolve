@@ -68,6 +68,7 @@ pub use recovery::Recovery;
 mod review;
 #[cfg(test)]
 mod tests;
+mod tools;
 use ievolve_sandbox::Agent;
 #[cfg(test)]
 use review::overlay;
@@ -99,6 +100,7 @@ impl Usage {
 
 struct Worker<'a> {
     account: Option<account::Account>,
+    tools: Option<tools::Tools<'a>>,
     codex: bool,
     max_requests: u32,
     access: &'a CloudAccess,
@@ -110,6 +112,15 @@ struct Worker<'a> {
     failed: bool,
 }
 impl Controller for Worker<'_> {
+    fn task_mcp(&self) -> bool {
+        self.tools.is_some()
+    }
+    fn mcp(&mut self, message: &[u8]) -> io::Result<Vec<u8>> {
+        self.tools
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Task MCP disabled"))?
+            .reply(message, self.user)
+    }
     fn progress(&mut self, update: &Value) {
         self.user.progress(update)
     }
@@ -125,6 +136,7 @@ impl Controller for Worker<'_> {
                 .account
                 .as_ref()
                 .is_some_and(|account| !account.current())
+            || self.tools.as_ref().is_some_and(|t| !t.current())
             || !self.brief.permitted(self.access, self.project)
         {
             self.failed = true;
@@ -137,7 +149,10 @@ impl Controller for Worker<'_> {
                 return (403, vec![]);
             };
             openai = key;
-            super::Model::Codex { key: &openai }
+            super::Model::Codex {
+                key: &openai,
+                task_mcp: self.tools.is_some(),
+            }
         } else if let Some(account) = &self.account {
             super::Model::DshAccount {
                 token: &account.token,
@@ -156,7 +171,13 @@ impl Controller for Worker<'_> {
     }
 }
 
-fn launch(files: Files, folder: &str, limit: Duration, cloud: bool) -> io::Result<Agent> {
+fn launch(
+    files: Files,
+    folder: &str,
+    limit: Duration,
+    cloud: bool,
+    mcp: bool,
+) -> io::Result<Agent> {
     let args = [
         "/usr/bin/python3",
         "-I",
@@ -179,7 +200,11 @@ fn launch(files: Files, folder: &str, limit: Duration, cloud: bool) -> io::Resul
         ),
         ("IEVOLVE_LOCAL_TOKEN".into(), "local".into()),
     ]);
-    Agent::open_proxied(files, &args, &env, &[folder.to_owned()], limit)
+    if mcp {
+        Agent::open_task(files, &args, &env, &[folder.to_owned()], limit, false)
+    } else {
+        Agent::open_proxied(files, &args, &env, &[folder.to_owned()], limit)
+    }
 }
 
 impl CloudAccess {
@@ -288,6 +313,10 @@ impl CloudAccess {
             launch_request["local_memory_ids"] =
                 Value::Array(brief.entries.iter().map(|e| e.id.into()).collect());
         }
+        let mcp = owner.task_mcp();
+        if mcp {
+            launch_request["task_mcp"]="Search project references, submit outside candidates if collection is enabled and request a one-time release of staged text.".into();
+        }
         if !owner.approve(&launch_request) || owner.cancelled() {
             return Err(io::Error::other("Launch denied"));
         }
@@ -336,18 +365,36 @@ impl CloudAccess {
         // Ensure encrypted recovery can be opened before giving the worker a copy.
         drop(self.project_store(&project).map_err(io::Error::other)?);
         let deadline = Instant::now() + task.limit;
+        let server = if mcp {
+            let destination = match target {
+                Target::Local => None,
+                Target::Codex(_) => Some("api.openai.com"),
+                Target::Dsh(_) => Some("api.deepseek.com"),
+            };
+            Some(tools::Tools::new(
+                self,
+                &project,
+                &original,
+                destination,
+                deadline,
+            ))
+        } else {
+            None
+        };
         let agent = if codex {
-            super::codex::launch(original.clone(), task.installation, task.limit)?
+            super::codex::launch(original.clone(), task.installation, task.limit, mcp)?
         } else {
             launch(
                 original.clone(),
                 task.installation,
                 task.limit,
                 account.is_some(),
+                mcp,
             )
             .map_err(|_| unavailable())?
         };
         let mut worker = Worker {
+            tools: server,
             account,
             max_requests,
             codex,
@@ -364,6 +411,9 @@ impl CloudAccess {
         } else {
             super::drive(agent, &brief.prompt, &mut worker)?
         };
+        if let Some(service) = worker.tools.take() {
+            attempt.trace.extend(service.log);
+        }
         match attempt.status.status {
             Some(78) if codex => {
                 return Err(io::Error::other(
@@ -393,11 +443,12 @@ impl CloudAccess {
             turns: worker.max_requests.min(crate::DEFAULT_LIMITS.turns),
             ..crate::DEFAULT_LIMITS
         };
+        let usage = worker.usage;
         self.evaluate_agent(
             &project,
             original,
             attempt,
-            worker.usage,
+            usage,
             review::Checks {
                 required: &checks,
                 tools: &tools,

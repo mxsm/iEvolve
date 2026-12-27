@@ -1,14 +1,22 @@
 """A trusted, framed agent bridge. No host path is writable from the namespace."""
 
 AGENT_START = """import json, os, socket, sys
-args, env, proxy = json.loads(sys.argv[1])
+args, env, proxy, task = json.loads(sys.argv[1])
 root = os.open('/workspace', os.O_DIRECTORY | os.O_NOFOLLOW)
 with socket.socket(fileno=os.dup(0)) as link:
     if proxy:
         with socket.socket() as server:
             server.bind(('127.0.0.1', 8080))
             server.listen(4)
-            socket.send_fds(link, [b'A'], [root, server.fileno()])
+            if task:
+                with open('/tmp/ievolve-mcp.py', 'x') as program:
+                    program.write(task)
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as mcp:
+                    mcp.bind('/tmp/ievolve-mcp.sock')
+                    mcp.listen(2)
+                    socket.send_fds(link, [b'A'], [root, server.fileno(), mcp.fileno()])
+            else:
+                socket.send_fds(link, [b'A'], [root, server.fileno()])
     else:
         socket.send_fds(link, [b'A'], [root])
 os.close(root)
@@ -17,7 +25,7 @@ os.execvpe(args[0], args, os.environ)
 """
 
 
-def relay(child, channel, limit, proxy):
+def relay(child, channel, limit, proxy, mcp):
     deadline = time.monotonic() + limit / 1000
     incoming, outgoing, lines = bytearray(), bytearray(), bytearray()
     total = 0
@@ -36,7 +44,11 @@ def relay(child, channel, limit, proxy):
         poll.register(child.stdout, select.POLLIN)
         if proxy and not closing:
             proxy.register(poll)
+        if mcp and not closing:
+            mcp.register(poll)
         ready = dict(poll.poll(25))
+        if mcp and not closing:
+            mcp.step(ready)
         if proxy and not closing:
             proxy.step(ready)
         if 0 in ready:
@@ -56,6 +68,9 @@ def relay(child, channel, limit, proxy):
                     deadline = min(deadline, time.monotonic() + drain)
                     closing = True
                     break
+                if mcp and frame[:1] == b'T':
+                    mcp.reply(frame[1:])
+                    continue
                 if proxy and frame[:1] == b'R':
                     proxy.reply(frame[1:])
                     continue
@@ -106,19 +121,24 @@ def agent(argv, handles, command, files, limit):
         try:
             bootstrap.close()
             channel.settimeout(8)
-            route = json.loads(command)[2]
-            count = 2 if route else 1
+            route, task = json.loads(command)[2:]
+            count = 3 if task else 2 if route else 1
             tag, fds, flags, _ = socket.recv_fds(channel, 1, count)
             for fd in fds:
                 stack.callback(os.close, fd)
             if tag != b'A' or len(fds) != count or flags & socket.MSG_CTRUNC:
                 raise RuntimeError()
             proxy = None
-            if count == 2:
+            if count >= 2:
                 listener = stack.enter_context(socket.socket(fileno=os.dup(fds[1])))
                 proxy = AgentProxy(listener, route)
                 stack.callback(proxy.close)
-            code = relay(child, channel, limit, proxy)
+            mcp = None
+            if task:
+                stream = stack.enter_context(socket.socket(fileno=os.dup(fds[2])))
+                mcp = TaskProxy(stream)
+                stack.callback(mcp.close)
+            code = relay(child, channel, limit, proxy, mcp)
         finally:
             if child.poll() is None:
                 child.kill()

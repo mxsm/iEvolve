@@ -12,6 +12,12 @@ use std::{
 };
 
 pub trait Controller {
+    fn task_mcp(&self) -> bool {
+        false
+    }
+    fn mcp(&mut self, _message: &[u8]) -> io::Result<Vec<u8>> {
+        Err(io::Error::other("Task MCP is disabled"))
+    }
     /// An empty body represents a malformed request. Deny by default.
     fn model(&mut self, _body: &[u8]) -> (u16, Vec<u8>) {
         (403, vec![])
@@ -36,6 +42,9 @@ mod tests;
 /// The protocol stop reason carries no independent verification authority.
 pub fn drive(mut agent: Agent, goal: &str, owner: &mut dyn Controller) -> io::Result<Attempt> {
     let (mut client, init) = Client::start(goal).map_err(io::Error::other)?;
+    if owner.task_mcp() {
+        client.enable_task_mcp();
+    }
     let stop =
         exchange(&mut agent, &mut client, init, owner).unwrap_or_else(|_| "interrupted".into());
     let (status, changes) = agent.finish(stop != "end_turn")?;
@@ -72,6 +81,7 @@ fn exchange(
             continue;
         };
         match frame {
+            Frame::Mcp(request) => agent.reply_mcp(&owner.mcp(&request)?)?,
             Frame::Model(body) => {
                 let (status, reply) = owner.model(&body);
                 agent.respond(status, &reply)?;

@@ -41,4 +41,12 @@ request_max_retries = 0
 stream_max_retries = 0
 supports_websockets = false
 """)
+if pathlib.Path('/tmp/ievolve-mcp.py').is_file():
+    with (home / "config.toml").open("a") as config:
+        config.write("""
+[mcp_servers.ievolve]
+command = "/usr/bin/python3"
+args = ["-I","-S","-B","/tmp/ievolve-mcp.py"]
+required = true
+""")
 os.execv(binary, [str(binary), "app-server", "--listen", "stdio://"])

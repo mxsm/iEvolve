@@ -464,6 +464,18 @@ The model receives the task, instructions, cloud-visible references, checks and 
 
 Press Ctrl+C to cancel an active turn. The host interrupts the turn, drops any pending model connection and stops the isolated process tree. If an approval prompt is waiting, decline it. See the [recorded example](../tests/fixtures/acp/codex-brief.json) and [sandbox experiment](experiments/agents.md#signed-follow-up-for-40).
 
+### Give an agent three project tools
+
+Add `--task-mcp` to `ievolve agent dsh` or `ievolve agent codex` to offer three MCP tools for this task. The default is off. Review the launch request. The agent starts its stdio client inside the private workspace. Its Unix socket exists only in the task's sandbox. No host port is opened.
+
+| Tool | What the agent can request |
+| --- | --- |
+| `search_memory` | Up to ten matching project references with a source, creation time and ID. The results are untrusted reference material. A cloud model cannot retrieve local-only entries. Review the exact results before sharing them with that provider. A change to a returned entry stops the next send. |
+| `submit_evidence` | One observation up to 500 characters when the project has enabled evidence collection. It is stored as outside content and a candidate. Inspect it with `ievolve memory show ID` and confirm it yourself with `ievolve memory confirm ID` if it is correct. |
+| `request_approval` | A single release of original text from a staged file, up to 8 KiB. Review the exact text and destination. Each new request needs a separate decision. This tool grants no new paths, command execution or network access. |
+
+Codex can ask for a tool call before the host asks whether to release its result. These decisions apply only to that invocation. A private recording can include tool exchanges. The [two example recordings](../tests/fixtures/acp/task-mcp.json) omit private metadata.
+
 ### Recover a failed or interrupted agent run
 
 A run that fails verification or stops partway saves its supported edits, original goal, checks and remaining limits in the project's encrypted store. The account grant and agent conversation stay out of that record. The host checks storage before launch. Keep the run ID printed by the CLI.

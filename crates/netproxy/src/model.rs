@@ -5,6 +5,7 @@ use secrecy::{ExposeSecret, SecretString};
 pub enum Model<'a> {
     Ollama,
     Codex {
+        task_mcp: bool,
         key: &'a SecretString,
     },
     DshAccount {
@@ -46,7 +47,21 @@ fn safe(value: &Value) -> bool {
 
 // Stateless text and local tool calls only. Reconstruct the request so
 // metadata, routing hints and per-session cache identifiers stay local.
-fn responses(mut json: Value) -> Option<Vec<u8>> {
+fn task_namespace(tool: &Value) -> bool {
+    tool["type"] == "namespace"
+        && tool["name"] == "mcp__ievolve"
+        && tool["tools"].as_array().is_some_and(|a| {
+            a.len() == 3
+                && ["request_approval", "search_memory", "submit_evidence"]
+                    .iter()
+                    .all(|name| {
+                        a.iter()
+                            .any(|item| item["type"] == "function" && item["name"] == *name)
+                    })
+        })
+}
+
+fn responses(mut json: Value, task_mcp: bool) -> Option<Vec<u8>> {
     if json["model"] != "gpt-5.4-mini"
         || json["stream"] != true
         || json["store"] != false
@@ -71,8 +86,10 @@ fn responses(mut json: Value) -> Option<Vec<u8>> {
         || !safe(&json)
         || !json.get("tools").is_none_or(|tools| {
             tools.as_array().is_some_and(|a| {
-                a.iter()
-                    .all(|tool| matches!(tool["type"].as_str(), Some("function" | "custom")))
+                a.iter().all(|tool| {
+                    matches!(tool["type"].as_str(), Some("function" | "custom"))
+                        || task_mcp && task_namespace(tool)
+                })
             })
         })
     {
@@ -123,11 +140,11 @@ impl Model<'_> {
             return None;
         }
         let mut json: Value = serde_json::from_slice(raw).ok()?;
-        if let Self::Codex { key } = self {
+        if let Self::Codex { key, task_mcp } = self {
             if key.expose_secret().is_empty() || raw.len() > 98304 {
                 return None;
             }
-            return responses(json);
+            return responses(json, *task_mcp);
         }
         let expected = match self {
             Self::Ollama => "qwen3:1.7b",
@@ -253,7 +270,7 @@ impl Model<'_> {
                 };
                 signed
             }
-            Self::DeepSeek { key, .. } | Self::Codex { key } => {
+            Self::DeepSeek { key, .. } | Self::Codex { key, .. } => {
                 let Ok(mut auth) =
                     header::HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))
                 else {
@@ -290,8 +307,9 @@ impl Model<'_> {
             return FAILED;
         };
         let bytes = body.to_bytes();
-        if let Self::Codex { key } | Self::DeepSeek { key, .. } | Self::DshAccount { token: key } =
-            self
+        if let Self::Codex { key, .. }
+        | Self::DeepSeek { key, .. }
+        | Self::DshAccount { token: key } = self
             && bytes
                 .windows(key.expose_secret().len())
                 .any(|part| part == key.expose_secret().as_bytes())
