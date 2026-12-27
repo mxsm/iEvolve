@@ -77,6 +77,8 @@ With `learning`, use `CloudAccess::retrospect(project, None)` to request one rev
 
 ## Capability pack inspection
 
+Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Each proposal is reconstructed from a verified review, validated against the fixed one-action template and checked against its stored digest. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval or installation operation is exposed.
+
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.
 
 ## Skills

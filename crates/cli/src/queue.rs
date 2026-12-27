@@ -1,15 +1,38 @@
 use ievolve_runtime::{CloudAccess, background::Control};
 use std::{env, error::Error, ffi::OsString};
 
-const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews";
+const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews|proposals|rejections|reject ID REASON";
 
 pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    if let [cmd, number, reason] = args
+        && cmd == "reject"
+    {
+        let id = number.to_str().ok_or(USAGE)?.parse::<i64>()?;
+        let reason = reason.to_str().ok_or(USAGE)?;
+        CloudAccess::system()?.reject_proposal(&env::current_dir()?.canonicalize()?, id, reason)?;
+        println!("Rejected proposal #{id}.");
+        return Ok(());
+    }
     let [arg] = args else {
         return Err(USAGE.into());
     };
     let project = env::current_dir()?.canonicalize()?;
     let command = arg.to_str().ok_or(USAGE)?;
     let (control, notice) = match command {
+        "proposals" => {
+            println!(
+                "{}",
+                serde_json::to_string(&CloudAccess::system()?.proposals(&project)?)?
+            );
+            return Ok(());
+        }
+        "rejections" => {
+            println!(
+                "{}",
+                serde_json::to_string(&CloudAccess::system()?.pack_rejections(&project)?)?
+            );
+            return Ok(());
+        }
         "retrospect" => {
             let state = CloudAccess::system()?.retrospect(&project, None).await?;
             println!("{state:?}");

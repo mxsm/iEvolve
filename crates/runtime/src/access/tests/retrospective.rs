@@ -158,5 +158,14 @@ async fn replay_cart_retrospective() -> Result {
             .iter()
             .all(|q| q.id == 1 && GAP.contains(&q.quote))
     );
+    crate::pack::offers::prepare(&store)?;
+    let offers = crate::pack::offers::checked(&store)?;
+    assert_eq!(offers.len(), 1);
+    let proposal = &offers[0].proposal;
+    assert_eq!(proposal.path, "cart.js");
+    let pack = proposal.validate()?;
+    assert_eq!(pack.check_count(), 0);
+    assert!(pack.cases().iter().any(|case| !case.applies));
+    assert!(!project.join("SKILL.md").exists());
     Ok(())
 }

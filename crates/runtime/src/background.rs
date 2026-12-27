@@ -53,7 +53,13 @@ impl Input {
     }
     fn save(self, store: &Store, answer: &str) -> Result<bool, StoreError> {
         match self {
-            Self::Review(page) => store.save_review(page, finding(answer)),
+            Self::Review(page) => {
+                let saved = store.save_review(page, finding(answer))?;
+                if saved {
+                    crate::pack::offers::prepare(store)?;
+                }
+                Ok(saved)
+            }
             Self::Memory(page) => store.save_page(page, suggestions(answer), &"".into()),
         }
     }

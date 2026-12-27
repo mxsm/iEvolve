@@ -1,6 +1,9 @@
 //! Inspect a single capability pack without activating or installing anything.
 use ievolve_policy::pack::Pack;
 use std::path::Path;
+pub(crate) mod offers;
+pub(crate) mod proposal;
+pub use offers::Offer;
 
 pub fn check_pack(folder: &Path) -> Result<Pack, String> {
     let source = ievolve_tools::pack::read(folder).map_err(|_| {
