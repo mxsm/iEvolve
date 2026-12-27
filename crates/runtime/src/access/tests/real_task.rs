@@ -1,4 +1,5 @@
 mod comparison;
+mod stage;
 
 use super::*;
 use crate::{DEFAULT_LIMITS, PermissionMode, SessionOptions, User, Writes};

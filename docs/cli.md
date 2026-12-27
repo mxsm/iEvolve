@@ -463,6 +463,8 @@ Only a user definition can choose another supported OpenAI model. It must suppor
 
 ## Run personal hooks
 
+The [strsim example](experiments/strsim-stage.md) replays a read-only investigation, a sandboxed formatting hook and `/review` on one task with learning disabled.
+
 To enable hooks, create `~/.ievolve/hooks.json` in your user account. These settings apply across projects. iEvolve warns about a repository's `.ievolve/hooks.json` and ignores it. Use UTF-8 and keep the file within 64 KiB, with at most 16 hooks and 16 named checks.
 
 Set `sandbox` to `true`. Hooks run only in the sandbox with ordinary command permissions. They receive no credentials or network broker. Keep secrets out of commands and output.
