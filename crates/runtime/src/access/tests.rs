@@ -17,6 +17,8 @@ mod imports;
 mod mcp;
 mod memory;
 #[cfg(feature = "learning")]
+mod orders;
+#[cfg(feature = "learning")]
 mod pack_actions;
 mod pictures;
 #[cfg(feature = "learning")]

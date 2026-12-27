@@ -947,13 +947,13 @@ impl CloudAccess {
             }
         }
         #[cfg(all(test, feature = "learning"))]
-        if isolated
-            && result
-                .as_ref()
-                .is_err_and(|error| error.code == "not_verified")
+        if let Err(error) = &result
             && let (Some(capture), Some(path)) = (&capture, record)
         {
-            capture.save(path)?;
+            eprintln!("Stopped example: {}", error.code);
+            if capture.save_completed(path).is_err() {
+                eprintln!("No complete recording saved for this stopped example.");
+            }
         }
         result?;
         if plan {

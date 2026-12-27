@@ -77,6 +77,8 @@ pub struct RunPreview {
 
 pub struct Plan {
     slots: Vec<Slot>,
+    #[cfg(test)]
+    pub(crate) recordings: BTreeMap<(i64, Arm), PathBuf>,
     project: PathBuf,
     root: PathBuf,
     preview: RunPreview,
@@ -87,6 +89,11 @@ pub struct Plan {
 impl Plan {
     pub fn preview(&self) -> &RunPreview {
         &self.preview
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scheduled_slots(&self) -> &[Slot] {
+        &self.slots
     }
 }
 
@@ -317,6 +324,8 @@ impl CloudAccess {
         let preview = batch.preview(&candidate, saved.as_ref().map(|s| s.id), slots.len());
         Ok(Plan {
             slots,
+            #[cfg(test)]
+            recordings: BTreeMap::new(),
             project,
             root,
             preview,
@@ -341,6 +350,8 @@ impl CloudAccess {
     ) -> Result<RunSummary, String> {
         let Plan {
             slots,
+            #[cfg(test)]
+            recordings,
             project,
             root,
             preview,
@@ -431,16 +442,17 @@ impl CloudAccess {
             saved = catalog()?
                 .update_evaluation_run(saved.id, saved.revision, &batch.encode()?, retry.as_slice())
                 .map_err(store_error)?;
-            let receipt = Trial::scheduled(
+            let trial = Trial::scheduled(
                 self,
                 &comparison,
                 slot.arm,
                 slot.limit,
                 left,
                 saved.created_at,
-            )
-            .execute()
-            .await;
+            );
+            #[cfg(test)]
+            let trial = trial.with_recording(recordings.get(&(slot.task, slot.arm)));
+            let receipt = trial.execute().await;
             batch.schedule.finish(receipt)?;
             saved = catalog()?
                 .update_evaluation_run(saved.id, saved.revision, &batch.encode()?, &[])

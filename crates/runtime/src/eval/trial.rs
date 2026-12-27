@@ -335,6 +335,12 @@ impl Observations {
 }
 
 impl<'a> Trial<'a> {
+    #[cfg(test)]
+    pub(super) fn with_recording(mut self, path: Option<&'a PathBuf>) -> Self {
+        self.recording = path.map(PathBuf::as_path);
+        self
+    }
+
     pub(super) fn scheduled(
         owner: &'a CloudAccess,
         comparison: &'a Comparison,

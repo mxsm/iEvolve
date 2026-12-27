@@ -45,7 +45,7 @@ Try the [offline order example](./docs/cli.md#try-the-order-event-example). You 
 
 **Between sessions**, with learning enabled, iEvolve can propose checking the oldest supported reader whenever a public message format changes. You can test the proposal on separate tasks, including changes to internal logs. Review the results before approving a trial. Four tasks can verify behavior, but the benefit remains unproven.
 
-**In the next session**, the approved pack can require a historical sample before editing another event and run the old reader before finishing.
+**In the next session**, an approved pack can require a historical sample before editing another event and run the old reader before finishing. In the [recorded experiment](./docs/experiments/order-events.md), a permission violation blocked approval. Benefit remains unproven.
 
 ### Local-first, under your control
 

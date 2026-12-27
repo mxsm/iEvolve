@@ -42,6 +42,35 @@ impl Capture {
         })
     }
 
+    /// Keep a completed, sanitized prefix of a stopped example. An unfinished
+    /// stream has not passed RunLog's assembled-text redaction check.
+    #[cfg(all(test, feature = "learning"))]
+    pub(crate) fn save_completed(&self, path: &Path) -> Result<(), RunError> {
+        {
+            let mut state = self.0.lock().map_err(|_| RunError {
+                code: "recording_failed".into(),
+            })?;
+            let count = state
+                .turns
+                .iter()
+                .take_while(|turn| {
+                    matches!(
+                        turn.events.last(),
+                        Some(ModelEvent::Finished {
+                            stop: ievolve_core::Stop::Complete,
+                            ..
+                        })
+                    )
+                })
+                .count();
+            if count == 0 {
+                return Ok(());
+            }
+            state.turns.truncate(count);
+        }
+        self.save(path)
+    }
+
     fn export(&self, path: &Path) -> Result<(), ModelError> {
         let mut turns =
             std::mem::take(&mut self.0.lock().map_err(|_| ModelError::InvalidItem)?.turns);

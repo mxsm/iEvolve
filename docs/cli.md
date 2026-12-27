@@ -386,6 +386,8 @@ Both commands should pass at first. In `messages/order_created.py`, try adding `
 
 Keep `legacy.py`, `samples.jsonl` and the tests fixed. The archive has one input per public event. The old-reader suite also checks freshly emitted messages for those orders. The two formatters in `internal/` produce private log lines and fall outside `messages/*.py`. Keep [practice and holdout tasks](#add-an-evaluation-task) outside this project.
 
+In the [recorded experiment](experiments/order-events.md), both internal cases stayed quiet. A command with unknown effects prevented behavior verification even though the edited messages passed the independent tests. The terminal refused approval. Benefit remains unproven.
+
 ### Practice a proposal
 
 Run `ievolve queue practice` to try one eligible proposal now. The idle worker can also try one when review and memory work have no job ready. Both use the same project controls, worker lock and background budget. Each proposal gets up to three attempts in total. Practice stops at the first pass.
