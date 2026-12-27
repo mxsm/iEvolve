@@ -2247,6 +2247,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ievolve-policy"
+version = "0.1.0"
+dependencies = [
+ "ievolve-core",
+]
+
+[[package]]
 name = "ievolve-process"
 version = "0.1.0"
 dependencies = [

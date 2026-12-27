@@ -76,6 +76,9 @@ fn short_name(name: &str) -> &str {
 }
 
 fn allowed(from: &str, to: &str, dev: bool) -> bool {
+    if from == "policy" {
+        return matches!(to, "core" | "skills");
+    }
     if dev && to == "testkit" {
         return !matches!(from, "core" | "xtask" | "testkit");
     }
@@ -97,6 +100,7 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
                 | "tools"
                 | "process"
                 | "netproxy"
+                | "policy"
                 | "sandbox"
                 | "store"
                 | "authz"
@@ -113,6 +117,22 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_cannot_reach_authorization_or_execution() {
+        for dev in [false, true] {
+            for target in ["core", "skills"] {
+                assert!(allowed("policy", target, dev));
+            }
+            for forbidden in [
+                "authz", "runtime", "kernel", "store", "process", "sandbox", "testkit",
+            ] {
+                assert!(!allowed("policy", forbidden, dev));
+            }
+            assert!(allowed("runtime", "policy", dev));
+            assert!(!allowed("core", "policy", dev));
+        }
+    }
 
     #[test]
     fn testkit_is_for_tests_only() {

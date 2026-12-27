@@ -30,6 +30,7 @@ ievolve-kernel = { path = "crates/kernel" }
 ievolve-mcp = { path = "crates/mcp" }
 ievolve-model = { path = "crates/model" }
 ievolve-netproxy = { path = "crates/netproxy" }
+ievolve-policy = { path = "crates/policy" }
 ievolve-process = { path = "crates/process" }
 ievolve-runtime = { path = "crates/runtime" }
 ievolve-sandbox = { path = "crates/sandbox" }
