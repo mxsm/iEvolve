@@ -74,6 +74,7 @@ struct App {
     queue: VecDeque<Submission>,
     deletion: Option<ievolve_runtime::Deletion>,
     scroll: usize,
+    audit: bool,
 }
 
 impl App {
@@ -98,6 +99,7 @@ impl App {
             queue: Default::default(),
             deletion: None,
             scroll: 0,
+            audit: false,
         };
         if let Some(id) = app.options.id.as_deref() {
             let project = &app.options.project;
@@ -502,6 +504,7 @@ impl App {
                         &self.chat.lines,
                         width,
                         self.options.display,
+                        self.audit,
                     ));
                 }
                 changed = true;
@@ -563,7 +566,8 @@ impl App {
         if self.scroll > 0
             && let Some(old) = old_height
         {
-            let height = view::history_rows(&self.chat.lines, width, self.options.display);
+            let height =
+                view::history_rows(&self.chat.lines, width, self.options.display, self.audit);
             self.scroll = self
                 .scroll
                 .saturating_add(height)
@@ -696,6 +700,7 @@ impl App {
                             .and_then(|s| ievolve_runtime::profile(&s.model).ok())
                             .is_some_and(|p| p.images),
                         scroll: self.scroll,
+                        audit: self.audit,
                     },
                 )?;
             }
@@ -721,6 +726,16 @@ impl App {
                     size.height = h;
                 }
                 Event::Key(key) if self.accepts_key(key) => {
+                    if key.code == event::KeyCode::F(3)
+                        && key.kind == event::KeyEventKind::Press
+                        && self.prompt.is_none()
+                        && !self.reviewing()
+                        && !self.chat.lines.is_empty()
+                    {
+                        self.audit = !self.audit;
+                        self.scroll = 0;
+                        continue;
+                    }
                     // A review accepts only scrolling, quit and cancellation.
                     let read_only =
                         self.watch || (self.reviewing() && key.code != event::KeyCode::Esc);

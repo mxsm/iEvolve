@@ -35,6 +35,7 @@ pub(crate) struct View<'a> {
     pub queued: usize,
     pub display: DisplayOptions,
     pub scroll: usize,
+    pub audit: bool,
 }
 
 // Only the transcript renderer interprets newlines. Never forward terminal
@@ -418,10 +419,16 @@ fn report_lines(
     rows
 }
 
-fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<'static>> {
+fn entry_rows(
+    entry: &Entry,
+    width: usize,
+    display: DisplayOptions,
+    audit: bool,
+) -> Vec<Line<'static>> {
     let mut rows = Vec::new();
     let l = display.language;
     match entry {
+        Entry::Label { label, .. } if !audit && matches!(label.as_str(), "Review" | "Usage") => {}
         Entry::Label { label, text } => {
             let color = match label.as_str() {
                 "Error" => FAILURE,
@@ -476,7 +483,11 @@ fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<
                     &mut rows,
                     width,
                     l.text("Planned", "计划检查"),
-                    &format!("{}  ·  {}", check.requirement, check.command),
+                    &if audit {
+                        format!("{}  ·  {}", check.requirement, check.command)
+                    } else {
+                        check.requirement.clone()
+                    },
                     MUTED,
                 );
             }
@@ -495,6 +506,9 @@ fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<
                 &format!("{}  ·  {} ms", result.check.requirement, result.duration_ms),
                 color,
             );
+            if !audit && result.verdict == ievolve_core::Verdict::Passed {
+                return rows;
+            }
             labeled(&mut rows, width, "   $", &result.check.command, MUTED);
             if !result.output.is_empty() {
                 let start = rows.len();
@@ -561,10 +575,15 @@ fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
     let mut rows = vec![];
     for entry in view.lines.iter().rev() {
         rows.extend(
-            entry_rows(entry, width, view.display)
-                .into_iter()
-                .rev()
-                .take(needed.saturating_sub(rows.len())),
+            entry_rows(
+                entry,
+                width,
+                view.display,
+                view.audit || view.status == Status::Approval,
+            )
+            .into_iter()
+            .rev()
+            .take(needed.saturating_sub(rows.len())),
         );
         if rows.len() >= needed {
             break;
@@ -574,11 +593,16 @@ fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
     rows.into_iter().skip(offset).take(height).rev().collect()
 }
 
-pub(crate) fn history_rows(lines: &[Entry], width: u16, display: DisplayOptions) -> usize {
+pub(crate) fn history_rows(
+    lines: &[Entry],
+    width: u16,
+    display: DisplayOptions,
+    audit: bool,
+) -> usize {
     let width = usize::from(width.saturating_sub(2 * margin(width)));
     lines
         .iter()
-        .map(|e| entry_rows(e, width, display).len())
+        .map(|e| entry_rows(e, width, display, audit).len())
         .sum()
 }
 
@@ -635,6 +659,19 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             ("Esc", l.text("stop", "停止")),
         ],
     };
+    if !view.lines.is_empty()
+        && !view.status.reviewing()
+        && !matches!(view.status, Status::Approval | Status::Question)
+    {
+        keys.push((
+            "F3",
+            if view.audit {
+                l.text("summary", "摘要")
+            } else {
+                l.text("details", "详情")
+            },
+        ));
+    }
     keys.extend([
         ("PgUp/PgDn", l.text("scroll", "滚动")),
         ("Ctrl+C", l.text("quit", "退出")),
@@ -1028,7 +1065,7 @@ fn approval(
                 continue;
             }
             let user = matches!(e, Entry::User { .. });
-            rows.extend(entry_rows(e, w, view.display).into_iter().rev());
+            rows.extend(entry_rows(e, w, view.display, false).into_iter().rev());
             if user || rows.len() >= usize::from(context) {
                 break;
             }
@@ -1230,6 +1267,7 @@ mod tests {
             menu: None,
             display: Default::default(),
             scroll: 0,
+            audit: false,
         }
     }
     #[test]
@@ -1302,6 +1340,41 @@ mod tests {
         let cmd = parse(r#"shell {"command":"a\nb","background":true}"#)
             .ok_or_else(|| io::Error::other("command"))?;
         assert!(cmd.background && cmd.text == r"a\nb");
+        Ok(())
+    }
+
+    #[test]
+    fn completed_audit_is_expandable_without_hiding_failures() -> io::Result<()> {
+        let lines = [
+            Entry::User {
+                message: 1,
+                goal: Some("keep me".into()),
+            },
+            Entry::from("Review  escaped request"),
+            Entry::from("Usage  123 in"),
+            Entry::from("Error  check failed"),
+        ];
+        for audit in [true, false] {
+            let (text, _) = screen(
+                96,
+                24,
+                View {
+                    lines: &lines,
+                    audit,
+                    status: Status::Ready,
+                    ..sample()
+                },
+            )?;
+            assert_eq!(text.contains("escaped request"), audit);
+            assert_eq!(text.contains("123 in"), audit);
+            assert!(
+                text.contains("keep me") && text.contains("check failed") && text.contains("F3")
+            );
+            assert_eq!(
+                history_rows(&lines, 96, Default::default(), audit),
+                if audit { 4 } else { 2 }
+            );
+        }
         Ok(())
     }
 

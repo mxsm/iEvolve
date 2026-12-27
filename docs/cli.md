@@ -201,6 +201,7 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
+| F3 | Toggle the full transcript outside prompts and Git review. The summary hides approval payloads, usage and successful check output, retains failures and shows commands in the final report. Switching views returns to the latest row. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
