@@ -40,7 +40,7 @@ pub(crate) struct View<'a> {
 
 // Only the transcript renderer interprets newlines. Never forward terminal
 // controls or Unicode direction overrides, even in a path or job description.
-fn safe(text: &str) -> Cow<'_, str> {
+pub(super) fn safe(text: &str) -> Cow<'_, str> {
     let escape = |c: char| {
         c.is_control()
             || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}' | '\u{feff}')
@@ -921,6 +921,8 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
             "model" => l.text("Switch model and reasoning effort", "切换模型与推理强度"),
             "lang" => l.text("Switch language · en / zh-CN", "切换语言 · en / zh-CN"),
             "memory" => l.text("View project memory", "查看项目记忆"),
+            #[cfg(feature = "learning")]
+            "packs" => l.text("View project packs and history", "查看项目能力包和历史记录"),
             "remember" => l.text("Remember a project requirement", "记住一条项目要求"),
             "review" => l.text("Review Git changes read-only", "只读审查 Git 变更"),
             "skills" => l.text("Browse available skills", "浏览可用技能"),
@@ -2049,7 +2051,7 @@ mod tests {
                                 && commands.contains("/review")
                                 && commands.contains(&format!(
                                     "{} ",
-                                    ievolve_runtime::BUILTIN_COMMANDS.len()
+                                    input.menu().map_or(0, |m| m.names.len())
                                 )),
                             "{commands}"
                         );
@@ -2090,6 +2092,28 @@ mod tests {
                     assert!(!observer.cursor_visible());
                 }
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "learning")]
+    fn packs_menu_explains_the_project_views_in_both_languages() -> io::Result<()> {
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            let mut view = sample();
+            view.display.language = language;
+            view.menu = Some(crate::input::Menu {
+                names: vec!["packs"],
+                selected: 0,
+            });
+            let (text, _) = screen(80, 24, view)?;
+            assert!(text.contains("❯ /packs"));
+            assert!(
+                text.contains(
+                    language.text("View project packs and history", "查看项目能力包和历史记录")
+                ),
+                "{text}"
+            );
         }
         Ok(())
     }

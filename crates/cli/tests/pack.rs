@@ -26,7 +26,7 @@ fn pack_check_is_an_explicit_build_option() -> std::io::Result<()> {
 }
 
 #[test]
-fn a_folder_cannot_supply_an_approval_decision() -> std::io::Result<()> {
+fn invalid_folders_and_malformed_decisions_never_write_project_data() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
     for args in [
         &["add", ".", "--approve"][..],
@@ -34,6 +34,12 @@ fn a_folder_cannot_supply_an_approval_decision() -> std::io::Result<()> {
         &["show", "cart", "0"],
         &["approve", "cart", "--yes"],
         &["confirm", "cart", "1", "--yes"],
+        &["reject", "cart", "2"],
+        &["reject", "cart", "0", "wrong paths"],
+        &["reject", "cart", "1", " "],
+        &["disable", "--all"],
+        &["rollback", "cart", "1"],
+        &["history"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
             .current_dir(home.path())
@@ -42,8 +48,35 @@ fn a_folder_cannot_supply_an_approval_decision() -> std::io::Result<()> {
             .arg("pack")
             .args(args)
             .output()?;
-        assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+    assert_eq!(home.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn pack_help_lists_decision_commands_only_with_learning() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .args(["pack", "--help"])
+        .output()?;
+    assert_eq!(output.status.success(), cfg!(feature = "learning"));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for command in [
+        "pack reject <id> <version> <reason>",
+        "pack disable <id>",
+        "pack rollback <id>",
+        "pack history <id>",
+    ] {
+        assert_eq!(
+            help.contains(command),
+            cfg!(feature = "learning"),
+            "{command}"
+        );
     }
     assert_eq!(home.path().read_dir()?.count(), 0);
     Ok(())

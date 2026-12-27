@@ -22,6 +22,7 @@ pub enum Intent {
     PasteImage,
     ClearDraft,
     Skills,
+    Packs(crate::packs::Query),
     Memory(String),
     Review(ReviewTarget),
     Outside(Box<Intent>),
@@ -50,12 +51,14 @@ impl Editor {
             return None;
         }
         // Command names come from the runtime. Only their order is local.
-        const ORDER: [&str; 9] = [
-            "model", "memory", "remember", "review", "skills", "compact", "undo", "fork", "lang",
+        const ORDER: [&str; 10] = [
+            "model", "memory", "remember", "review", "skills", "packs", "compact", "undo", "fork",
+            "lang",
         ];
         let mut names: Vec<_> = BUILTIN_COMMANDS
             .iter()
             .copied()
+            .filter(|name| cfg!(feature = "learning") || *name != "packs")
             .filter(|name| name.starts_with(prefix))
             .collect();
         names.sort_by_key(|name| ORDER.iter().position(|n| n == name).unwrap_or(ORDER.len()));
@@ -244,6 +247,23 @@ fn command(text: &str) -> Intent {
     }
     let mut words = text.split_whitespace();
     let command = words.next();
+    // Reserve the whole namespace even when the feature is disabled. A local
+    // pack command must never fall through to the project skill resolver.
+    if command == Some("/packs") {
+        use crate::packs::Query;
+        return Intent::Packs(match (words.next(), words.next(), words.next()) {
+            (None, _, _) => Query::List,
+            (Some("history"), Some(id), None)
+                if (1..=64).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) =>
+            {
+                Query::History(id.into())
+            }
+            _ => Query::Help,
+        });
+    }
     if command == Some("/lang") {
         return match (words.next(), words.next()) {
             (None, None) => Intent::Language(None),
@@ -320,6 +340,65 @@ mod tests {
     }
 
     #[test]
+    fn packs_are_local_even_if_a_skill_claims_the_name() {
+        use crate::packs::Query;
+        for (text, expected) in [
+            ("/packs", Query::List),
+            (
+                "/packs history cart-review_1",
+                Query::History("cart-review_1".into()),
+            ),
+            ("/packs history", Query::Help),
+            ("/packs history ../cart", Query::Help),
+            ("/packs history C:\\keys", Query::Help),
+            ("/packs history cart extra", Query::Help),
+            ("/packs reject cart 1 reason", Query::Help),
+            ("/packs wrong", Query::Help),
+        ] {
+            let mut input = Editor {
+                text: text.into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                input.key_with_skills(Enter.into(), false, false, false, false, |_| true),
+                Intent::Packs(expected)
+            );
+            assert_eq!(press(text, Enter, true, false, false), Intent::Invalid);
+            assert_eq!(press(text, Enter, false, false, true), Intent::None);
+            assert_eq!(
+                press(text, Enter, true, true, false),
+                Intent::Answer(text.into())
+            );
+            let mut pasted = Editor {
+                text: text.into(),
+                pasted: true,
+                ..Default::default()
+            };
+            assert_eq!(idle(&mut pasted, Enter), Intent::Invalid);
+        }
+    }
+
+    #[test]
+    fn packs_completion_requires_learning() {
+        let mut input = Editor::default();
+        idle(&mut input, Char('/'));
+        idle(&mut input, Char('p'));
+        assert_eq!(
+            input.menu().is_some_and(|m| m.names.contains(&"packs")),
+            cfg!(feature = "learning")
+        );
+        idle(&mut input, Tab);
+        assert_eq!(
+            input.text,
+            if cfg!(feature = "learning") {
+                "/packs"
+            } else {
+                "/p"
+            }
+        );
+    }
+
+    #[test]
     fn slash_filters_builtins_and_fills_the_draft_without_submitting() {
         let mut input = Editor::default();
         assert_eq!(idle(&mut input, Char('/')), Intent::None);
@@ -327,14 +406,26 @@ mod tests {
             input.menu(),
             Some(crate::input::Menu {
                 names: vec![
-                    "model", "memory", "remember", "review", "skills", "compact", "undo", "fork",
+                    "model",
+                    "memory",
+                    "remember",
+                    "review",
+                    "skills",
+                    #[cfg(feature = "learning")]
+                    "packs",
+                    "compact",
+                    "undo",
+                    "fork",
                     "lang"
                 ],
                 selected: 0,
             })
         );
         idle(&mut input, Up);
-        assert_eq!(input.menu().map(|m| m.selected), Some(8));
+        assert_eq!(
+            input.menu().map(|m| m.selected),
+            Some(8 + usize::from(cfg!(feature = "learning")))
+        );
         idle(&mut input, Char('m'));
         idle(&mut input, Down);
         assert_eq!(

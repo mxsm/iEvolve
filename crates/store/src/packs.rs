@@ -3,8 +3,10 @@ use crate::{Store, StoreError};
 
 mod answers;
 mod approval;
+mod decisions;
 mod selection;
 pub use approval::{ApprovalTarget, TRIAL_USES};
+pub use decisions::DecisionRecord;
 
 /// Runtime has already validated the four components as a single policy.
 #[derive(Clone, Copy)]

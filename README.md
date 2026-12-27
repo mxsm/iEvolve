@@ -22,6 +22,8 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 >
 > **Pack approval** · Once the latest report verifies behavior, use [`ievolve pack approve`](./docs/cli.md#approve-and-confirm-a-pack) to review the changes and each check command in the terminal. Acknowledge any unproven benefit before starting a trial in this project. The pack can apply to new tasks immediately. After it matches three distinct tasks, use `ievolve pack confirm` to make it active. Approval covers the exact version, content and report. A changed report requires fresh approval.
 
+> **Pack decisions** · Type [`/packs`](./docs/cli.md#manage-pack-versions-and-review-decisions) to see the project's selections or `/packs history <id>` to review past decisions. Use the CLI to reject an unapproved version, disable a pack or roll back to the previous valid approval. Rollback keeps running tasks on their pinned versions. If no earlier approval qualifies, new tasks skip that pack.
+
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md)
 
 ### Four core capabilities

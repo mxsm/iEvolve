@@ -2,6 +2,7 @@ use super::*;
 use crate::tests::Vault;
 
 mod approval;
+mod decisions;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -122,21 +123,25 @@ fn failed_catalog_write_leaves_no_registered_bundle_or_partial_version() -> Test
     Ok(())
 }
 
-fn grant(store: &Store, saved: &Version, confirm: bool) -> Test {
+pub(super) fn grant(store: &Store, saved: &Version, confirm: bool) -> Test {
     let run = match store.latest_evaluation_run(&saved.id, saved.version)? {
         Some(run) => run,
         None => report(store, saved)?,
     };
     let snapshot = || store.approval_target(&saved.id, saved.version);
+    // Exercise decisions that share a second without changing earlier history.
+    store.db.execute_batch(
+        "CREATE TEMP TRIGGER stamp_decision AFTER INSERT ON approval
+         BEGIN UPDATE approval SET created_at=1 WHERE id=NEW.id; END;",
+    )?;
     store.approve_pack(&snapshot()?, &run, false)?;
+    store.db.execute("DROP TRIGGER stamp_decision", [])?;
     if confirm {
         for task in ["first", "second", "third"] {
             store.record_pack_trial(&saved.id, saved.version, &saved.content_sha, task)?;
         }
         store.confirm_pack(&snapshot()?, &run)?;
     }
-    // Use one timestamp to exercise decisions that share a second.
-    store.db.execute("UPDATE approval SET created_at=1", [])?;
     Ok(())
 }
 
@@ -282,46 +287,68 @@ fn a_pin_survives_replacement_and_rollback_but_never_revocation() -> Test {
     Ok(())
 }
 
+pub(super) fn reviewed(
+    store: &Store,
+    number: u32,
+) -> Result<(Version, i64), Box<dyn std::error::Error>> {
+    use crate::{consolidation::Quote, evidence::Kind, queue::Control, retrospective::Finding};
+    store.set_collection(true)?;
+    store.queue_control(Control::Enable)?;
+    let session = store.create_session()?;
+    let text = "Fix code.rs.";
+    let id = store
+        .collect(&session, 1, Kind::Correction, text, &"".into())?
+        .ok_or("source")?;
+    store.collect(
+        &session,
+        2,
+        Kind::Correction,
+        "Additional context.",
+        &"".into(),
+    )?;
+    let job = store.schedule_review()?.ok_or("job")?;
+    let finding = Finding {
+        cause: "Check failed.".into(),
+        quotes: vec![Quote {
+            id,
+            quote: text.into(),
+        }],
+    };
+    assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
+    assert!(store.offer_pack(
+        job.id,
+        &crate::blob::digest(format!("check/{number}.rs").as_bytes())
+    )?);
+    let offer = store.pack_proposals()?.pop().ok_or("offer")?;
+    let saved = store.save_pack(Draft {
+        offer_id: Some(offer.id),
+        version: number,
+        ..example()
+    })?;
+    Ok((saved, id))
+}
+
 #[test]
 fn a_reviewed_pack_loses_authority_if_any_source_is_removed_or_the_offer_is_rejected() -> Test {
-    use crate::{consolidation::Quote, evidence::Kind, queue::Control, retrospective::Finding};
-
     for reject in [false, true] {
         let dir = tempfile::tempdir()?;
         let store = Store::open_in(dir.path(), &Vault::default())?;
-        store.set_collection(true)?;
-        store.queue_control(Control::Enable)?;
-        let session = store.create_session()?;
-        let text = "Fix code.rs.";
-        let id = store
-            .collect(&session, 1, Kind::Correction, text, &"".into())?
-            .ok_or("source")?;
-        store.collect(
-            &session,
-            2,
-            Kind::Correction,
-            "Additional context.",
-            &"".into(),
-        )?;
-        let job = store.schedule_review()?.ok_or("job")?;
-        let finding = Finding {
-            cause: "Check failed.".into(),
-            quotes: vec![Quote {
-                id,
-                quote: text.into(),
-            }],
-        };
-        assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
-        assert!(store.offer_pack(job.id, &crate::blob::digest(b"check/code.rs"))?);
-        let offer = store.pack_proposals()?.pop().ok_or("offer")?;
-        let saved = store.save_pack(Draft {
-            offer_id: Some(offer.id),
-            ..example()
-        })?;
+        let (saved, id) = reviewed(&store, 1)?;
         grant(&store, &saved, true)?;
         assert_eq!(store.active_packs()?.len(), 1);
         if reject {
-            store.reject_pack(offer.id, "Already covered.", &"".into())?;
+            let offer = saved.offer_id.ok_or("offer")?;
+            assert!(
+                store
+                    .reject_pack(offer, "Already covered.", &"".into())
+                    .is_err()
+            );
+            assert_eq!(store.active_packs()?.len(), 1);
+            // An earlier database may already contain a rejection of an active offer.
+            store.db.execute(
+                "INSERT INTO pack_rejection SELECT digest,X'00' FROM pack_offer WHERE id=?1",
+                [offer],
+            )?;
         } else {
             store.db.execute("DELETE FROM evidence WHERE id=?1", [id])?;
             assert!(

@@ -7,6 +7,7 @@ use display::Status;
 pub use display::{DisplayOptions, Language, Motion, Theme};
 mod input;
 mod motion;
+mod packs;
 use std::time::Instant;
 mod transcript;
 mod view;
@@ -332,6 +333,12 @@ impl App {
                 }
             },
             Intent::Memory(command)=>self.memory(&command)?,
+            Intent::Packs(query) => {
+                if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
+                    return Err("invalid_submission".into());
+                }
+                packs::show(&mut self.chat, &self.client, &self.options.project, query);
+            }
             Intent::Review(target) => {
                 if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
                     return Err("invalid_submission".into());

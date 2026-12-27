@@ -1,12 +1,26 @@
 use ievolve_runtime::CloudAccess;
-use std::{env, error::Error, ffi::OsString, path::Path};
+use std::{
+    env,
+    error::Error,
+    ffi::{OsStr, OsString},
+    path::Path,
+};
 
 const USAGE: &str = "Usage: ievolve pack check <folder> | add <folder> | list | show <id> [version]
        ievolve pack approve <id> [version]
        ievolve pack confirm <id> [version]
+       ievolve pack reject <id> <version> <reason>
+       ievolve pack disable <id>
+       ievolve pack rollback <id>
+       ievolve pack history <id>
 Approve starts a trial for a behavior-verified version (latest by default).
 Confirm activates the trial version after it triggers on three distinct tasks.
-Both require an interactive terminal and separate decisions for each check and the pack.";
+Both require an interactive terminal and separate decisions for each check and the pack.
+Reject an unapproved draft or practiced version. Quote a multiword reason (up to 500 characters).
+For a queue proposal, rejection covers all its draft and practiced versions.
+Disable suspends the selected version. Rollback restores the previous valid user
+approval or clears the selection if none remains. Both need a current selection.
+History lists project decisions.";
 
 #[derive(Debug, PartialEq)]
 enum Command<'a> {
@@ -15,6 +29,19 @@ enum Command<'a> {
     Show(&'a str, Option<u32>),
     Approve(&'a str, Option<u32>),
     Confirm(&'a str, Option<u32>),
+    Reject(&'a str, u32, &'a str),
+    Disable(&'a str),
+    Rollback(&'a str),
+    History(&'a str),
+}
+
+fn version(value: &OsStr) -> Result<u32, &'static str> {
+    value
+        .to_str()
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .ok_or("Pack version must be a positive integer.")
 }
 
 fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
@@ -26,36 +53,43 @@ fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
             Ok(Command::Add(Path::new(folder)))
         }
         [cmd] if cmd == "list" => Ok(Command::List),
-        [cmd, id, rest @ ..] if cmd == "show" || cmd == "approve" || cmd == "confirm" => {
+        [cmd, id, rest @ ..] => {
             let id = id
                 .to_str()
-                .filter(|s| !s.is_empty() && !s.starts_with(if cmd == "show" { "--" } else { "-" }))
+                .filter(|s| {
+                    !s.trim().is_empty() && !s.starts_with(if cmd == "show" { "--" } else { "-" })
+                })
                 .ok_or(USAGE)?;
-            let version = match rest {
-                [] => None,
-                [arg] => Some(
-                    arg.to_str()
-                        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .filter(|n| *n > 0)
-                        .ok_or("Pack version must be a positive integer.")?,
-                ),
-                _ => return Err(USAGE),
-            };
-            Ok(if cmd == "approve" {
-                Command::Approve(id, version)
-            } else if cmd == "confirm" {
-                Command::Confirm(id, version)
-            } else {
-                Command::Show(id, version)
-            })
+            match (cmd.to_str().ok_or(USAGE)?, rest) {
+                ("show", []) => Ok(Command::Show(id, None)),
+                ("show", [n]) => Ok(Command::Show(id, Some(version(n)?))),
+                ("approve", []) => Ok(Command::Approve(id, None)),
+                ("approve", [n]) => Ok(Command::Approve(id, Some(version(n)?))),
+                ("confirm", []) => Ok(Command::Confirm(id, None)),
+                ("confirm", [n]) => Ok(Command::Confirm(id, Some(version(n)?))),
+                ("reject", [n, reason]) => {
+                    let reason = reason
+                        .to_str()
+                        .filter(|s| {
+                            !s.trim().is_empty()
+                                && !s.starts_with('-')
+                                && !s.contains(char::is_control)
+                        })
+                        .ok_or(USAGE)?;
+                    Ok(Command::Reject(id, version(n)?, reason))
+                }
+                ("disable", []) => Ok(Command::Disable(id)),
+                ("rollback", []) => Ok(Command::Rollback(id)),
+                ("history", []) => Ok(Command::History(id)),
+                _ => Err(USAGE),
+            }
         }
         _ => Err(USAGE),
     }
 }
 
 // serde_json already quotes shell-independent JSON syntax and C0 controls.
-// Escape invisible Unicode in the returned title without changing its value.
+// Escape invisible Unicode in titles and reasons without changing their values.
 fn terminal_json(text: String) -> String {
     let mut safe = String::with_capacity(text.len());
     for ch in text.chars() {
@@ -106,6 +140,19 @@ pub(super) fn output(args: &[OsString]) -> Result<String, Box<dyn Error>> {
         Command::Confirm(id, version) => {
             serde_json::to_string(&access.confirm_pack(&project, id, version)?).map(terminal_json)
         }
+        Command::Reject(id, version, reason) => {
+            serde_json::to_string(&access.reject_pack_version(&project, id, version, reason)?)
+                .map(terminal_json)
+        }
+        Command::Disable(id) => {
+            serde_json::to_string(&access.disable_pack(&project, id)?).map(terminal_json)
+        }
+        Command::Rollback(id) => {
+            serde_json::to_string(&access.rollback_pack(&project, id)?).map(terminal_json)
+        }
+        Command::History(id) => {
+            serde_json::to_string(&access.pack_decisions(&project, id)?).map(terminal_json)
+        }
     };
     Ok(json?)
 }
@@ -138,6 +185,48 @@ mod tests {
         assert_eq!(parse(&confirm[..2])?, Command::Confirm("compat", None));
         assert_eq!(parse(&confirm)?, Command::Confirm("compat", Some(4)));
         Ok(())
+    }
+
+    #[test]
+    fn only_rejection_takes_a_version_and_reason() -> Result<(), &'static str> {
+        let reject = ["reject", "compat", "2", "Wrong file scope"].map(OsString::from);
+        assert_eq!(
+            parse(&reject)?,
+            Command::Reject("compat", 2, "Wrong file scope")
+        );
+        for (action, command) in [
+            ("disable", Command::Disable("compat")),
+            ("rollback", Command::Rollback("compat")),
+            ("history", Command::History("compat")),
+        ] {
+            let args = [action, "compat"].map(OsString::from);
+            assert_eq!(parse(&args)?, command);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decisions_require_explicit_arguments_and_cannot_choose_a_rollback_target() {
+        for args in [
+            &["reject"][..],
+            &["reject", "compat"],
+            &["reject", "compat", "1"],
+            &["reject", "", "1", "wrong scope"],
+            &["reject", "--all", "1", "wrong scope"],
+            &["reject", "compat", "1", "  "],
+            &["reject", "compat", "1", "--yes"],
+            &["reject", "compat", "1", "two\nlines"],
+            &["reject", "compat", "1", "wrong", "scope"],
+        ] {
+            let words = args.iter().map(|&s| OsString::from(s)).collect::<Vec<_>>();
+            assert!(parse(&words).is_err(), "{args:?}");
+        }
+        for action in ["disable", "rollback", "history"] {
+            assert!(parse(&[action.into()]).is_err());
+            assert!(parse(&[action.into(), "".into()]).is_err());
+            assert!(parse(&[action.into(), "--all".into()]).is_err());
+            assert!(parse(&[action.into(), "compat".into(), "2".into()]).is_err());
+        }
     }
 
     #[test]
@@ -178,6 +267,8 @@ mod tests {
                 let args = [action, "compat", value].map(OsString::from);
                 assert!(parse(&args).is_err(), "{action} {value:?}");
             }
+            let reject = ["reject", "compat", value, "wrong scope"].map(OsString::from);
+            assert!(parse(&reject).is_err(), "reject {value:?}");
         }
     }
 

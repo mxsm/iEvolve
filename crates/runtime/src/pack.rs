@@ -4,6 +4,8 @@ mod approval;
 #[cfg(test)]
 pub(crate) use approval::test_canary;
 mod catalog;
+mod decisions;
+pub use decisions::{DecisionRecord, PackStatus};
 pub(crate) mod evidence;
 pub(crate) mod limits;
 pub use catalog::{SavedPack, Source, Version};

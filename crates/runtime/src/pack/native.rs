@@ -45,13 +45,10 @@ struct PackApproval {
 }
 
 fn same_approval(store: &ievolve_store::Store, pin: &PackPin, approval: &str) -> Result<bool> {
-    let Some(version) = store
-        .pinned_pack(&pin.id, pin.version, &pin.content_sha)
+    Ok(store
+        .pinned_approval(&pin.id, pin.version, &pin.content_sha)
         .map_err(invalid)?
-    else {
-        return Ok(false);
-    };
-    Ok(store.approved_id(&version).map_err(invalid)?.as_deref() == Some(approval))
+        .is_some_and(|(_, current)| current == approval))
 }
 
 impl Pinned {

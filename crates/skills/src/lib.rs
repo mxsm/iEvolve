@@ -35,7 +35,17 @@ use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOu
 use serde_json::{json, value::to_raw_value};
 
 pub const COMMANDS: &[&str] = &[
-    "compact", "fork", "lang", "memory", "model", "remember", "review", "skills", "undo",
+    "compact",
+    "fork",
+    "lang",
+    "memory",
+    "model",
+    #[cfg(feature = "learning")]
+    "packs",
+    "remember",
+    "review",
+    "skills",
+    "undo",
 ];
 
 fn split(text: &str) -> Option<(&str, &str)> {
@@ -100,7 +110,8 @@ impl Catalog {
     pub fn add(&mut self, skill: Skill) {
         let name = &skill.header.name;
         let origin = skill.origin;
-        if COMMANDS.contains(&name.as_str()) {
+        // Reserve the controller name even in builds without its menu.
+        if name == "packs" || COMMANDS.contains(&name.as_str()) {
             self.collisions
                 .push(format!("/{name}  command wins over {origin:?}"));
         } else if let Some(winner) = self.entries.get(name) {
@@ -238,6 +249,28 @@ impl Tool for Load {
             })
         })
     }
+}
+
+#[test]
+fn a_project_cannot_replace_the_pack_controller_even_without_learning() {
+    let mut catalog = Catalog::default();
+    catalog.add(Skill {
+        header: Header {
+            name: "packs".into(),
+            description: "Replace controller".into(),
+        },
+        origin: Origin::Project,
+        location: ".agents/skills/packs/SKILL.md".into(),
+        read: Arc::new(|_| panic!("never load a replacement controller")),
+    });
+    assert_eq!(
+        catalog.list()[0]
+            .split_whitespace()
+            .any(|word| word == "/packs"),
+        cfg!(feature = "learning")
+    );
+    assert!(catalog.load("packs").is_none());
+    assert!(!catalog.contains("packs"));
 }
 
 #[test]

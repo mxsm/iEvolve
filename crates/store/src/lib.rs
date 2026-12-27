@@ -117,6 +117,8 @@ impl Store {
             cipher,
             _lock: lock,
         };
+        #[cfg(feature = "learning")]
+        store.import_pack_decisions()?;
         store.expire_evidence()?;
         store.cleanup_erased_journals()?;
         Ok(store)

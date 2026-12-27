@@ -219,6 +219,8 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/skills` | Show commands, skills and which definition wins a name conflict. |
 | `/review` | While idle, start a [read-only review](#review-git-changes) in a separate session. |
 | `/memory` | List project entries, their sources, status, sharing and history. |
+| `/packs` | With `learning`, show this project's saved versions, state, current selection and benefit. |
+| `/packs history <id>` | Show the project's [decisions for this pack](#manage-pack-versions-and-review-decisions). |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
@@ -418,7 +420,7 @@ The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) pres
 
 `ievolve queue clear` ends the remaining attempts. After the last failure, a newer review of the same file or pattern can produce a new proposal. A proposal in the list has the wording that passed. Practice creates no holdout comparison, grants no approval and leaves the pack inactive with its benefit `unproven`.
 
-Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
+Use the review ID with `ievolve queue reviews` to find the original evidence. Use the numeric proposal ID with `ievolve queue reject`. To [reject a saved version](#manage-pack-versions-and-review-decisions), use its pack ID and version number. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 
 ### Organize evidence into memory proposals
 
@@ -612,6 +614,29 @@ In the [read-only cart example](../tests/replays/canary-cart.json), a trial vers
 After three uses, run `ievolve pack confirm external-message-compat 1` to review the same version again. Reaching three uses alone never activates it.
 
 **If the report changes**, approval no longer covers the version. Approval binds the project, version, content hash and exact latest report. A newer comparison for the same version invalidates the previous decision even if the comparison is incomplete and the catalog still shows `canary` or `active`. A withdrawn report cannot be replaced by an older one. Once the latest report verifies behavior, run `ievolve pack approve` again to start a fresh trial. Previous uses do not carry over.
+
+### Manage pack versions and review decisions
+
+With `learning`, type `/packs` in an idle terminal controller to see which versions this project has selected. Type `/packs history external-message-compat` to review decisions for the sample pack. Both views work in read-only mode and leave the selection unchanged. Watchers cannot use them. Type the commands directly in the idle draft. Pasting, steering a run or queuing a message does not invoke them.
+
+Run the standalone CLI in the project directory to make decisions or read their history as JSON. Changes take effect immediately.
+
+| Command | Result |
+| --- | --- |
+| `ievolve pack reject <id> <version> <reason>` | Reject an unapproved `draft` or `practiced` version. For a queue proposal, rejection covers the whole proposal. Leave the current selection unchanged. |
+| `ievolve pack disable <id>` | Mark the selected version `suspended` and clear the selection for this pack ID. Resumed tasks skip that version. |
+| `ievolve pack rollback <id>` | Retire the selected version and restore the previous valid user approval. If none qualifies, leave this pack ID without a selection. |
+| `ievolve pack history <id>` | Read the decision records for this pack in this project, oldest first. |
+
+For example, `ievolve pack reject external-message-compat 2 "Also matches internal logs"` records a reason for declining version 2. Quote the reason as one argument. Use up to 500 characters of nonblank plain text without secrets, hidden characters or control characters. Shell history and the JSON output can contain this text.
+
+For an imported draft, only the named version is rejected. For a version from a queue proposal, rejection works like `ievolve queue reject`. It also rejects earlier drafts of that proposal. All versions of the proposal must still be unapproved drafts or practiced versions.
+
+**Disable and rollback both require a current selection.** After disabling a pack, you cannot use rollback to turn it back on. Rollback follows approval order, so the previous approval can have a higher version number. It skips suspended versions and approvals invalidated by a changed report or removed evidence. A restored version keeps its trial progress or active status.
+
+After rollback, running tasks keep their [pinned versions](#which-versions-a-native-task-uses) while their approvals remain valid. New tasks use the updated selection. Other pack IDs and projects are unaffected. Rolling back a pack never restores deleted memory.
+
+Each change returns one decision record. History returns an array including approvals and confirmations. Check `actor`, `action` and `created_at` to see who decided what and when. Compare `version` and `content_sha` with `pack show`. The record includes the approval ID, report ID and revision, source review and evidence IDs, and rejection reason when available. `selected` gives the resulting version or `null` if none. `effect_claim` and `selected_effect_claim` show the benefit findings for the reviewed and selected versions. A trial or active version can still have `unproven` benefit.
 
 ### Which versions a native task uses
 

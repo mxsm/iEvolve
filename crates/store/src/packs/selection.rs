@@ -28,11 +28,23 @@ impl Store {
         number: u32,
         content_sha: &str,
     ) -> Result<Option<Version>, StoreError> {
+        Ok(self
+            .pinned_approval(id, number, content_sha)?
+            .map(|(v, _)| v))
+    }
+
+    /// Authenticate a pin and its original decision with a single report read.
+    pub fn pinned_approval(
+        &self,
+        id: &str,
+        number: u32,
+        content_sha: &str,
+    ) -> Result<Option<(Version, String)>, StoreError> {
         let saved = self.pack_version(id, number)?.ok_or(StoreError::Corrupt)?;
         if saved.content_sha != content_sha {
             return Err(StoreError::Corrupt);
         }
-        Ok(self.approved_id(&saved)?.map(|_| saved))
+        Ok(self.approved_id(&saved)?.map(|approval| (saved, approval)))
     }
 
     pub(super) fn pin_enabled(&self, saved: &Version) -> Result<bool, StoreError> {
@@ -46,12 +58,12 @@ impl Store {
         Ok(match (saved.state.as_str(), current) {
             ("active" | "canary", Some(selected)) => selected == number,
             ("retired", Some(replacement)) => replacement != number,
-            // Rolling back the very first version leaves no replacement.
+            // Multiple rollbacks can leave several pinned tasks with no replacement.
             ("retired", None) => self
                 .db
                 .query_row(
                     "SELECT decision='rollback' AND version=?2 AND content_sha=?3
-                     FROM approval WHERE pack_id=?1 AND scope='project'
+                     FROM approval WHERE pack_id=?1 AND version=?2 AND scope='project'
                      ORDER BY created_at DESC,rowid DESC LIMIT 1",
                     (id, number, &saved.content_sha),
                     |row| row.get::<_, bool>(0),

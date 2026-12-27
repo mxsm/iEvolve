@@ -145,6 +145,22 @@ The runtime releases the project lock during review and rechecks the selection b
 
 The selected trial applies to real tasks. Confirmation requires matches on at least three distinct tasks under the same approval and changes `canary` to `active`. For writable native tasks, repeated matches and retries or resumption of the same task count once. Practice, evaluation, read-only and planning turns, skipped matches and `Control::without_packs` do not count. For DSH, Codex and Pi the host counts a match when recording the receipt after collection. A match says nothing about the task verdict.
 
+## Pack decisions and history
+
+With `learning`, use `CloudAccess::pack_status(project)` for the idle controller's [`/packs` view](cli.md#manage-pack-versions-and-review-decisions). Each `PackStatus` pairs a saved `version` with a `selected` flag. Show the selection explicitly. The version's state and number alone cannot identify it. Use `pack_decisions(project, id)` for `/packs history <id>`. This returns a `Vec<DecisionRecord>` in decision order. Both views are read-only and require no model access. Use `pack_history(project)` separately for proposal eligibility.
+
+Pass only explicit user decisions to the following `CloudAccess` methods. Keep them out of model tools and the read-only terminal views. Each returns `Result<DecisionRecord, String>`.
+
+| Method | Effect in the current project |
+| --- | --- |
+| `reject_pack_version(project, id, version, reason)` | Reject an unapproved draft or practiced version. A queue proposal must have only unapproved drafts or practiced versions. Rejection covers them all and returns the record for the requested version. |
+| `disable_pack(project, id)` | Suspend the selected version and clear the selection. On resume, skip this suspended version. |
+| `rollback_pack(project, id)` | Restore the previous valid user approval in approval order, preserving trial progress or active status. Clear the selection if no previous approval qualifies. |
+
+Disable and rollback require a selection. Changes to the version, selection and decision record commit together. Rollback changes the selection for new tasks. Running tasks retain their pinned versions while their approvals remain valid. Deleted memory stays deleted.
+
+Display `pack`, `version`, `content_sha`, `actor`, `action` and `created_at` with the resulting `selected` version, if any. Show `approval_id`, `report`, `report_revision`, `review`, `evidence` and `reason` when available. Treat reasons as private, untrusted text. Keep `effect_claim` and `selected_effect_claim` distinct. An approval can leave benefit `unproven`.
+
 ## Native pack actions
 
 With `learning`, the runtime selects [approved versions](cli.md#which-versions-a-native-task-uses) and runs [matching actions](cli.md#what-a-matching-pack-can-do). A controller cannot supply versions, matches or approvals in `SessionOptions`. Only an explicit `no` to an `AgentEvent::Question` skips an uncertain match when the pack asks the user. Answering grants no permissions. The separate classification request has no tools and counts against both the pack and task limits.
@@ -225,7 +241,7 @@ The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/ty
 | `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
-| `packs` | Partial | `pack_versions` and `show_pack` supply catalog metadata and content. Approval and confirmation require an interactive terminal. |
+| `packs` | Partial | `pack_status`, `show_pack` and `pack_decisions` supply selection, content and history. Approval and confirmation require an interactive terminal. |
 | `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
 | `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
@@ -255,7 +271,7 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 | `skipMemory` | Unavailable | No recalled memory or linked criterion to skip. |
 | `extra` | Unavailable | No keep/remove decision for an extra delivery file. |
 | `choose` | Unavailable | No candidate selection. |
-| `pack` | Unavailable | No toggle for named packs. |
+| `pack` | Partial | `disable_pack` clears the selected version by pack ID. Enabling requires [interactive approval](#interactive-pack-approval) of a specific version. |
 
 ### Setup, settings and errors
 

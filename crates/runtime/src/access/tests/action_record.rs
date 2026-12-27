@@ -266,10 +266,42 @@ async fn replay_cart_with_canary() -> Result {
     cart_turn(&path, None, Setup::Canary).await
 }
 
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid read-only cart task after returning to an empty selection"]
+async fn record_cart_after_rollback() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_ROLLBACK_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart_turn(
+        Path::new(&path),
+        Some(super::practice::example_provider),
+        Setup::Rollback,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn replay_cart_after_rollback() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/rollback-cart.json");
+    let old = Recording::load(&path.with_file_name("without-packs-cart.json"))?;
+    let new = Recording::load(&path)?;
+    let first = |r: &Recording| -> Result<Vec<u8>> {
+        Ok(response_body(
+            &r.turns.first().ok_or("first request")?.request,
+        )?)
+    };
+    assert!(
+        first(&old)? == first(&new)?,
+        "rollback changed the first model request"
+    );
+    cart_turn(&path, None, Setup::Rollback).await
+}
+
 enum Setup {
     OptOut,
     Holdout,
     Canary,
+    Rollback,
 }
 
 type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
@@ -282,6 +314,13 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     let (access, project, draft) = sample(tmp.path(), &server)?;
     let canary = matches!(setup, Setup::Canary);
     let (control, label) = match setup {
+        Setup::Rollback => {
+            super::pins::activate(&access, &project, &draft)?;
+            let decision = access.rollback_pack(&project, &draft.id)?;
+            assert_eq!(decision.selected, None);
+            assert_eq!(decision.effect_claim, "unproven");
+            (Control::default(), "Rollback")
+        }
         Setup::Canary => {
             super::pins::canary(&access, &project, &draft)?;
             (Control::default(), "Canary")

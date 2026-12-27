@@ -46,12 +46,14 @@ pub fn catalog(root: &Path, vault: &dyn Credentials) -> Result<Store, StoreError
         r.get(0)
     })?;
     let cipher = Cipher::existing(&key, vault)?;
-    Ok(Store {
+    let store = Store {
         root: root.to_owned(),
         db,
         cipher,
         _lock: lock,
-    })
+    };
+    store.import_pack_decisions()?;
+    Ok(store)
 }
 
 /// Hold only this independent OS lock across dispatch. A process exit releases it.

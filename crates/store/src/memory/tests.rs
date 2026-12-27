@@ -22,6 +22,8 @@ fn key() -> SecretString {
 
 /// Undo the schema changes after version 6.
 const DOWN: &str = "
+DROP TABLE pack_decision_import;
+DROP TABLE pack_decision;
 DROP TRIGGER supersede_approval;
 DROP TRIGGER revise_approval;
 DROP TRIGGER remove_approval_report;

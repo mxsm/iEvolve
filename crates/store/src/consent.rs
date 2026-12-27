@@ -204,6 +204,21 @@ impl ConsentStore {
     /// Reuse the same canonical project identity and trusted ancestors as consent.
     /// Reading a session never creates a state directory or grants network access.
     pub fn state_root(&self, project: &Path, create: bool) -> Result<PathBuf, ConsentError> {
+        self.resolve_state_root(project, create)?
+            .ok_or(ConsentError::Access)
+    }
+
+    /// Distinguish a new project from a failed or unsafe read without
+    /// initializing any part of the project store.
+    pub fn existing_state_root(&self, project: &Path) -> Result<Option<PathBuf>, ConsentError> {
+        self.resolve_state_root(project, false)
+    }
+
+    fn resolve_state_root(
+        &self,
+        project: &Path,
+        create: bool,
+    ) -> Result<Option<PathBuf>, ConsentError> {
         let (_, id) = self.location(project, false)?;
         let projects = self.home.join("projects");
         let root = projects.join(id);
@@ -211,12 +226,15 @@ impl ConsentStore {
             if create {
                 create_directory(path)?;
             }
-            let meta = fs::symlink_metadata(path)?;
+            let meta = match fs::symlink_metadata(path) {
+                Err(e) if !create && e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                value => value?,
+            };
             if !meta.is_dir() || is_link(&meta) {
                 return Err(ConsentError::UnsafePath);
             }
         }
-        Ok(root)
+        Ok(Some(root))
     }
 
     /// Use a dedicated absolute state directory provided by the runtime.

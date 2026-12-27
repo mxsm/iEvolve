@@ -1,10 +1,10 @@
 use super::{Draft, TRIAL_USES, tests::report};
-use crate::{Store, blob::digest, database, tests::Vault};
+use crate::{Store, StoreError, blob::digest, credentials::Credentials, database, tests::Vault};
 use rusqlite::Transaction;
 use std::{
     env,
     fs::File,
-    io::Read,
+    io::{Read, Write},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -55,13 +55,13 @@ fn activate(tx: &Transaction<'_>, version: u32) -> Test {
     Ok(())
 }
 
-fn kill_writer(root: &Path, stop: &str) -> Test {
+fn kill_writer(root: &Path, stop: &str, test: &str) -> Test {
+    let mut jitter = [0u8; 1];
+    if stop == "race" {
+        getrandom::fill(&mut jitter).map_err(|_| StoreError::Credential)?;
+    }
     let mut child = Command::new(env::current_exe()?)
-        .args([
-            "--nocapture",
-            "--exact",
-            "packs::interruption::killed_switch_keeps_version_and_decision_together",
-        ])
+        .args(["--nocapture", "--exact", test])
         .current_dir(root)
         .env(ROOT, root)
         .env(STOP, stop)
@@ -75,6 +75,15 @@ fn kill_writer(root: &Path, stop: &str) -> Test {
             return Err(format!("early exit at {stop}: {status}").into());
         }
         std::thread::sleep(Duration::from_millis(10));
+    }
+    if stop == "race" && ready.exists() {
+        // Release the writer only once the parent is ready to interrupt it.
+        child
+            .stdin
+            .as_mut()
+            .ok_or("missing writer pipe")?
+            .write_all(&[1])?;
+        std::thread::sleep(Duration::from_micros(u64::from(jitter[0]) * 8));
     }
     child.kill()?;
     assert!(!child.wait()?.success());
@@ -136,7 +145,11 @@ fn killed_switch_keeps_version_and_decision_together() -> Test {
         tx.commit()?;
         drop(store);
 
-        kill_writer(dir.path(), stop)?;
+        kill_writer(
+            dir.path(),
+            stop,
+            "packs::interruption::killed_switch_keeps_version_and_decision_together",
+        )?;
         let store = Store::open_in(dir.path(), &vault)?;
         let active: u32 = store.db.query_row(
             "SELECT active_version FROM pack WHERE id='cart'",
@@ -171,6 +184,108 @@ fn killed_switch_keeps_version_and_decision_together() -> Test {
             assert_eq!(row.get::<_, String>(3)?, "user");
         }
         assert!(approvals.next()?.is_none(), "extra decision at {stop}");
+    }
+    Ok(())
+}
+
+thread_local! {
+    static PAUSE_AT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn checkpoint(store: &Store, phase: &str) -> Result<(), StoreError> {
+    if PAUSE_AT.with_borrow(|target| target.as_deref() == Some("race")) {
+        if phase == "before-switch" {
+            store.db.cache_flush()?;
+            File::create_new("ready")?;
+            std::io::stdin().read_exact(&mut [0])?;
+        } else if phase == "after-commit" {
+            std::io::stdin().read_exact(&mut [0])?;
+        }
+        return Ok(());
+    }
+    if !PAUSE_AT.with_borrow(|target| target.as_deref() == Some(phase)) {
+        return Ok(());
+    }
+    store.db.cache_flush()?;
+    File::create_new("ready")?;
+    std::io::stdin().read_exact(&mut [0])?;
+    Err(StoreError::Corrupt)
+}
+
+#[test]
+fn killed_rollback_preserves_the_selection_evidence_and_report() -> Test {
+    // Both processes use the same synthetic in-memory vault. No credentials
+    // need to pass through the command line, environment or a file.
+    let vault = Vault::default();
+    let key = "a".repeat(32);
+    vault.save(&format!("storage-{key}"), &"b".repeat(64).into())?;
+    if let Some(root) = env::var_os(ROOT) {
+        assert_eq!(
+            env::current_dir()?.canonicalize()?,
+            Path::new(&root).canonicalize()?
+        );
+        let store = Store::open_in(Path::new(&root), &vault)?;
+        PAUSE_AT.set(Some(env::var(STOP)?));
+        store.rollback_pack("cart")?;
+        return Err("writer should have been killed".into());
+    }
+
+    for stop in [
+        "before-switch",
+        "before-commit",
+        "after-commit",
+        "race",
+        "race",
+        "race",
+    ] {
+        let dir = tempfile::tempdir()?;
+        let db = database::open(&dir.path().join("state.db"))?;
+        db.execute("INSERT INTO store_key(singleton,id) VALUES(1,?1)", [&key])?;
+        drop(db);
+        let store = Store::open_in(dir.path(), &vault)?;
+        let (old, _) = super::tests::reviewed(&store, 1)?;
+        super::tests::grant(&store, &old, true)?;
+        let (new, source) = super::tests::reviewed(&store, 2)?;
+        super::tests::grant(&store, &new, false)?;
+        let target = store.approval_target("cart", 2)?;
+        let before = store.pack_decisions("cart")?;
+        drop(store);
+        kill_writer(
+            dir.path(),
+            stop,
+            "packs::interruption::killed_rollback_preserves_the_selection_evidence_and_report",
+        )?;
+        let store = Store::open_in(dir.path(), &vault)?;
+        let active = store.active_packs()?;
+        assert_eq!(active.len(), 1);
+        let committed = if stop == "race" {
+            active[0].version == 1
+        } else {
+            stop == "after-commit"
+        };
+        let expected = if committed { 1 } else { 2 };
+        assert_eq!(active[0].version, expected);
+        assert_eq!(active[0].state, if committed { "active" } else { "canary" });
+        let history = store.pack_decisions("cart")?;
+        assert_eq!(history.len(), before.len() + usize::from(committed));
+        assert!(history.starts_with(&before));
+        let decision = history.last().ok_or("missing decision")?;
+        assert_eq!(decision.selected, Some(expected));
+        assert_eq!(
+            decision.action,
+            if committed { "rollback" } else { "approve" }
+        );
+        assert_eq!(decision.approval_id, target.decision);
+        assert_eq!(decision.report, Some(target.run));
+        assert_eq!(decision.report_revision, Some(target.revision));
+        assert_eq!(decision.actor, "user");
+        assert_eq!(decision.review, new.review_id);
+        assert!(decision.evidence.contains(&source));
+        assert_eq!(
+            store.evaluation_run(target.run)?.content_sha,
+            new.content_sha
+        );
+        assert!(store.pinned_pack("cart", 2, &new.content_sha)?.is_some());
     }
     Ok(())
 }

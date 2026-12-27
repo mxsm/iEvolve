@@ -16,7 +16,7 @@ pub struct Rejection {
     pub reason: String,
 }
 
-fn valid_reason(reason: &str, secret: &SecretString) -> bool {
+pub(crate) fn valid_reason(reason: &str, secret: &SecretString) -> bool {
     let hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
@@ -120,16 +120,29 @@ impl Store {
         reason: &str,
         secret: &SecretString,
     ) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
         if id <= 0 || !valid_reason(reason, secret) {
             return Err(StoreError::InvalidQueue);
         }
         self.init_pack_proposals()?;
         let tx = self.db.unchecked_transaction()?;
-        let key: String = tx
+        self.reject_offer(id, reason)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn reject_offer(
+        &self,
+        id: i64,
+        reason: &str,
+    ) -> Result<Vec<crate::packs::DecisionRecord>, StoreError> {
+        use rusqlite::OptionalExtension;
+        let key: String = self
+            .db
             .query_row(
                 "SELECT digest FROM pack_offer p WHERE id=?1
-             AND NOT EXISTS(SELECT 1 FROM pack_rejection WHERE digest=p.digest)",
+                 AND NOT EXISTS(SELECT 1 FROM pack_rejection WHERE digest=p.digest)
+                 AND NOT EXISTS(SELECT 1 FROM pack_version WHERE offer_id=p.id
+                    AND state NOT IN ('draft','practiced'))",
                 [id],
                 |row| row.get(0),
             )
@@ -139,17 +152,15 @@ impl Store {
             format!("pack-rejection/{key}").as_bytes(),
             reason.as_bytes(),
         )?;
-        tx.execute(
+        self.db.execute(
             "INSERT INTO pack_rejection(digest,reason) VALUES(?1,?2)",
             (key, sealed),
         )?;
-        tx.execute(
-            "UPDATE pack_version SET state='rejected'
-             WHERE offer_id=?1 AND state IN ('draft','practiced')",
-            [id],
-        )?;
-        tx.commit()?;
-        Ok(())
+        self.pack_versions()?
+            .iter()
+            .filter(|v| v.offer_id == Some(id))
+            .map(|v| self.reject_draft(v, reason))
+            .collect()
     }
 
     pub fn rejected_packs(&self) -> Result<Vec<Rejection>, StoreError> {

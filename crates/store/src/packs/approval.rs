@@ -204,6 +204,7 @@ impl Store {
         let saved = self
             .pack_version(&v.id, v.version)?
             .ok_or(StoreError::Corrupt)?;
+        self.save_decision(&saved, &approval, "approve", Some(&saved), None)?;
         tx.commit()?;
         Ok(saved)
     }
@@ -236,6 +237,7 @@ impl Store {
         let saved = self
             .pack_version(&v.id, v.version)?
             .ok_or(StoreError::Corrupt)?;
+        self.save_decision(&saved, approval, "confirm", Some(&saved), None)?;
         tx.commit()?;
         Ok(saved)
     }
