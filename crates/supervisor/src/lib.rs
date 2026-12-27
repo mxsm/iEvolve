@@ -420,6 +420,18 @@ impl Session {
             Some(id) => id.to_owned(),
             None => store.create_session().map_err(storage_error)?,
         };
+        Self::attach(store, id)
+    }
+
+    /// The caller holds the short-lived project catalog lock. Record the
+    /// parent's memory dependencies before releasing it to a sibling.
+    pub fn child(store: Store, parent: &str) -> Result<Self, RunError> {
+        let id = store.create_session().map_err(storage_error)?;
+        store.inherit_memory(parent, &id).map_err(storage_error)?;
+        Self::attach(store, id)
+    }
+
+    fn attach(store: Store, id: String) -> Result<Self, RunError> {
         let controller = store.control(&id).map_err(storage_error)?;
         let history = History::load(controller.records(), |_| {})?;
         Ok(Self {

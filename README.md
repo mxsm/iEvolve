@@ -8,7 +8,7 @@
 
 **iEvolve** is a local-first AI agent with persistent memory, self-reflection, continuous learning, and the ability to evolve with every interaction.
 
-iEvolve is a complete agent harness in its own right, the same kind of tool as Claude Code or Codex. It has its own execution kernel, so on its own it can read code, plan, edit, and run tests. You can also hand a task to Codex, Claude Code, Pi, or DSH (DeepSeek Harness), and iEvolve still verifies the result.
+iEvolve is a complete agent harness in its own right, the same kind of tool as Claude Code or Codex. It has its own execution kernel, so on its own it can read code, plan, edit, and run tests. You can also hand a task to DSH (DeepSeek Harness) or Codex. iEvolve verifies the result before you accept it. Pi is planned for this stage. Claude Code support is deferred.
 
 The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *I, Robot*.
 

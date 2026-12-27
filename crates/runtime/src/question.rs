@@ -1,3 +1,5 @@
+mod delegation;
+
 use crate::{
     CloudAccess,
     capture::{Capture, RecordingProvider, RunLog},
@@ -359,6 +361,20 @@ impl CloudAccess {
             local: selection.local(),
         }
         .install(history.as_ref(), &mut extensions)?;
+        if delegation::enabled(&selection, history.as_ref()) {
+            let host = (!selection.local()).then(|| delegation::Host {
+                access: self.clone(),
+                project: project.clone(),
+                meter: meter.clone(),
+                parent: log.clone(),
+                selection: selection.clone(),
+                control: control.clone(),
+                channel: channel.clone(),
+                record: record.map(Path::to_owned),
+                next: Default::default(),
+            });
+            extensions.push(delegation::tool(host)?);
+        }
         let mut services = Services {
             image_prompts: Some(channel.clone()),
             images,
@@ -670,11 +686,15 @@ pub(crate) async fn replay_interactive(
     }
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
+    let mut extensions = vec![];
+    if !plan && !approved && !selection.local() {
+        extensions.push(delegation::tool(None)?);
+    }
     let services = Services {
         image_prompts: None,
         images: vec![],
         extra_context: vec![],
-        extensions: vec![],
+        extensions,
         proxy: false,
         selection,
         instructions: None,

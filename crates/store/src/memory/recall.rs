@@ -232,6 +232,24 @@ impl Store {
         Ok(found)
     }
 
+    /// A task description can quote anything in the parent context, including
+    /// directory titles. Erasing such a source must also erase the child log.
+    pub fn inherit_memory(&self, parent: &str, child: &str) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO memory_use(session,run,entry)
+             SELECT ?2,1,entry FROM memory_use WHERE session=?1",
+            params![parent, child],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO memory_directory(session,entry)
+             SELECT ?2,entry FROM memory_directory WHERE session=?1",
+            params![parent, child],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Record that a session received these entries.
     pub fn record_load(&self, session: &str, run: u64, ids: &[i64]) -> Result<()> {
         let run = i64::try_from(run).map_err(|_| StoreError::InvalidMemory)?;

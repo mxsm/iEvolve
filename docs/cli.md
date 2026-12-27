@@ -278,6 +278,14 @@ Each line on standard output is one JSON event. Join `Text` deltas for the answe
 
 The read-only loop searches for case-sensitive literal text and reads numbered lines of UTF-8 files. It skips ignored paths, links, Git metadata, environment files and binary content. Each result is limited to 4 KiB. Files over 1 MiB are skipped. A search is bounded by 20,000 entries, 32 MiB and a cooperative three-second deadline. A missing match does not establish that a symbol is absent from the entire project.
 
+## Delegate a question
+
+Ask the built-in agent to delegate a focused investigation, for example, “Delegate a read of cart.js and tell me which function computes the total.” New OpenAI sessions offer `delegate`. Existing sessions retain their recorded tools. Local models cannot delegate.
+
+Each read-only subagent gets a separate conversation with the task, project instructions and just the text readers. It cannot delegate again, run commands, send images or edit files. Its conclusion goes back to the parent. A notice gives the child session ID for `ievolve watch --json <session-id>`. When recording an example as `task.json`, each completed child writes a separate `task.child-N.json` beside it.
+
+Up to four independent reads can run together. All children share at most three quarters of the time, turns, tokens and spending limit left at first delegation. Each request reserves its worst-case usage against the task before dispatch. Canceling the task stops the children. Only the parent receives messages you send while it is running. A read-only investigation interrupted before its conclusion reached the parent may run again after resume.
+
 ## Inspect and resume a session
 
 The first event of an authorized run gives the session ID. Keep that ID to continue in the same project.

@@ -1,25 +1,91 @@
-//! A run has one serial model stream. Reserve again on *every* transport attempt.
+//! Each stream reserves its own attempts against one task balance.
 use crate::Limits;
 use crate::switching::wire_body;
 use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError, Usage};
 use ievolve_model::openai::{PriceTable, Report};
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 pub(crate) struct Meter {
-    remaining: Limits,
-    // Restore these balances only for a confirmed receipt or unbilled failure.
-    before_attempt: Option<Limits>,
-    receipts: Vec<AgentEvent>,
+    ledger: Arc<Mutex<Ledger>>,
+    // Only this stream can settle its reservation. A dropped stream stays charged.
+    pending: Option<Charge>,
+    // The parent drains all receipts. Each child can also drain its own.
+    child_receipts: Option<Vec<AgentEvent>>,
     deadline: Instant,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Charge {
+    turns: u32,
+    tokens: u64,
+    usd_micros: u64,
+}
+
+struct Ledger {
+    remaining: Limits,
+    children: Option<(Limits, Instant)>,
+    receipts: Vec<AgentEvent>,
+}
+
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+
+impl Ledger {
+    fn available(&self, child: bool, deadline: Instant) -> Result<Limits, RunError> {
+        let mut available = self.remaining;
+        if child {
+            let (cap, _) = self.children.ok_or_else(|| error("meter_unavailable"))?;
+            available.turns = available.turns.min(cap.turns);
+            available.tokens = available.tokens.min(cap.tokens);
+            available.usd_micros = available.usd_micros.min(cap.usd_micros);
+        }
+        // A partial second still has capacity. Never rebuild the absolute
+        // deadline from this rounded value, including during repairs.
+        let time = deadline.saturating_duration_since(Instant::now());
+        available.seconds = time.as_secs() + u64::from(time.subsec_nanos() > 0);
+        available.check()?;
+        Ok(available)
+    }
+
+    // Adjust by the difference, never restore a snapshot taken before other
+    // streams reserved or settled their requests.
+    fn adjust(&mut self, child: bool, reserved: Charge, actual: Charge) {
+        let adjust = |balance: &mut Limits| {
+            balance.turns = balance
+                .turns
+                .saturating_add(reserved.turns)
+                .saturating_sub(actual.turns);
+            balance.tokens = balance
+                .tokens
+                .saturating_add(reserved.tokens)
+                .saturating_sub(actual.tokens);
+            balance.usd_micros = balance
+                .usd_micros
+                .saturating_add(reserved.usd_micros)
+                .saturating_sub(actual.usd_micros);
+        };
+        adjust(&mut self.remaining);
+        if child && let Some((cap, _)) = &mut self.children {
+            adjust(cap);
+        }
+    }
 }
 
 impl Meter {
     pub fn limited(limits: Limits) -> Self {
         let now = Instant::now();
         Self {
-            remaining: limits,
-            before_attempt: None,
-            receipts: Vec::new(),
+            ledger: Arc::new(Mutex::new(Ledger {
+                remaining: limits,
+                children: None,
+                receipts: Vec::new(),
+            })),
+            pending: None,
+            child_receipts: None,
             deadline: now
                 .checked_add(Duration::from_secs(limits.seconds))
                 .unwrap_or(now),
@@ -30,16 +96,39 @@ impl Meter {
         self.deadline
     }
 
+    pub fn child(&mut self) -> Result<Self, RunError> {
+        if self.child_receipts.is_some() {
+            return Err(error("nested_delegation"));
+        }
+        let mut ledger = self.ledger.lock().map_err(|_| error("meter_unavailable"))?;
+        // Start a single wall-clock window on the first delegation. Parallel
+        // work shares that window and every subsequent delegation reuses it.
+        let now = Instant::now();
+        let time = self.deadline.saturating_duration_since(now);
+        let remaining = ledger.remaining;
+        let (_, deadline) = *ledger.children.get_or_insert_with(|| {
+            let cap = Limits {
+                turns: remaining.turns - remaining.turns.div_ceil(4),
+                tokens: remaining.tokens - remaining.tokens.div_ceil(4),
+                usd_micros: remaining.usd_micros - remaining.usd_micros.div_ceil(4),
+                seconds: remaining.seconds,
+            };
+            (cap, now + (time / 4) * 3)
+        });
+        ledger.available(true, deadline)?;
+        Ok(Self {
+            ledger: self.ledger.clone(),
+            pending: None,
+            child_receipts: Some(Vec::new()),
+            deadline,
+        })
+    }
+
     pub fn remaining_limits(&self) -> Result<Limits, RunError> {
-        // A partial second still has capacity. Never rebuild the absolute
-        // deadline from this rounded value, including during repairs.
-        let time = self.deadline.saturating_duration_since(Instant::now());
-        let limits = Limits {
-            seconds: time.as_secs() + u64::from(time.subsec_nanos() > 0),
-            ..self.remaining
-        };
-        limits.check()?;
-        Ok(limits)
+        self.ledger
+            .lock()
+            .map_err(|_| error("meter_unavailable"))?
+            .available(self.child_receipts.is_some(), self.deadline)
     }
 
     pub fn reserve(
@@ -77,10 +166,7 @@ impl Meter {
         fee: u64,
     ) -> Result<(), ModelError> {
         // If a previous attempt ended without any notice, keep its charge.
-        self.before_attempt = None;
-        let available = self
-            .remaining_limits()
-            .map_err(|e| ModelError::NeedsUser { code: e.code })?;
+        self.pending = None;
         // Budget for one token per UTF-8 byte, envelope overhead, all input
         // written to cache, and the full output limit (including reasoning).
         let maximum = prices.estimate(
@@ -93,64 +179,78 @@ impl Meter {
             },
         )?;
         let limit = |code: &str| ModelError::NeedsUser { code: code.into() };
-        let tokens = available
-            .tokens
-            .checked_sub(input)
-            .and_then(|left| left.checked_sub(output))
-            .ok_or_else(|| limit("token_limit"))?;
-        let usd_micros = available
-            .usd_micros
-            .checked_sub(maximum.saturating_add(fee))
-            .ok_or_else(|| limit("cost_limit"))?;
-        if Instant::now() >= self.deadline {
-            return Err(limit("time_limit"));
-        }
-        self.before_attempt = Some(available);
-        self.remaining = Limits {
-            tokens,
-            usd_micros,
-            turns: available.turns - 1,
-            ..available
+        let charge = Charge {
+            turns: 1,
+            tokens: input
+                .checked_add(output)
+                .ok_or_else(|| limit("token_limit"))?,
+            usd_micros: maximum
+                .checked_add(fee)
+                .ok_or_else(|| limit("cost_limit"))?,
         };
+        let child = self.child_receipts.is_some();
+        let mut ledger = self.ledger.lock().map_err(|_| limit("meter_unavailable"))?;
+        let available = ledger
+            .available(child, self.deadline)
+            .map_err(|e| ModelError::NeedsUser { code: e.code })?;
+        if charge.tokens > available.tokens {
+            return Err(limit("token_limit"));
+        }
+        if charge.usd_micros > available.usd_micros {
+            return Err(limit("cost_limit"));
+        }
+        ledger.adjust(child, Charge::default(), charge);
+        self.pending = Some(charge);
         Ok(())
     }
 
     pub fn report(&mut self, notice: Report) {
+        let Ok(mut ledger) = self.ledger.lock() else {
+            // A poisoned ledger will reject every new reservation.
+            return;
+        };
+        let child = self.child_receipts.is_some();
         match notice {
             Report::Failure {
                 may_have_been_billed,
                 ..
             } => {
-                if let Some(before) = self.before_attempt.take()
+                if let Some(held) = self.pending.take()
                     && !may_have_been_billed
                 {
-                    self.remaining = before;
+                    ledger.adjust(child, held, Charge::default());
                 }
             }
             Report::Usage {
                 usage, usd_micros, ..
             } => {
-                let before = self.before_attempt.take().unwrap_or(self.remaining);
-                self.remaining = Limits {
-                    turns: before.turns.saturating_sub(1),
-                    tokens: before
-                        .tokens
-                        .saturating_sub(usage.input)
-                        .saturating_sub(usage.output),
-                    usd_micros: before.usd_micros.saturating_sub(usd_micros),
-                    ..before
+                let actual = Charge {
+                    turns: 1,
+                    tokens: usage.input.saturating_add(usage.output),
+                    usd_micros,
                 };
-                self.receipts.push(AgentEvent::Usage {
+                ledger.adjust(child, self.pending.take().unwrap_or_default(), actual);
+                let receipt = AgentEvent::Usage {
                     tokens: usage,
                     usd_micros: Some(usd_micros),
-                });
+                };
+                if let Some(receipts) = &mut self.child_receipts {
+                    receipts.push(receipt.clone());
+                }
+                ledger.receipts.push(receipt);
             }
             _ => {}
         }
     }
 
     pub fn receipts(&mut self) -> Vec<AgentEvent> {
-        std::mem::take(&mut self.receipts)
+        if let Some(receipts) = &mut self.child_receipts {
+            return std::mem::take(receipts);
+        }
+        self.ledger
+            .lock()
+            .map(|mut ledger| std::mem::take(&mut ledger.receipts))
+            .unwrap_or_default()
     }
 }
 
@@ -182,6 +282,120 @@ mod tests {
             error: ModelError::Interrupted,
             may_have_been_billed: billed,
         }
+    }
+
+    #[test]
+    fn concurrent_children_cannot_use_the_last_parent_turn() -> Test {
+        let mut parent = Meter::limited(Limits {
+            turns: 4,
+            ..crate::DEFAULT_LIMITS
+        });
+        let workers = (0..4)
+            .map(|_| parent.child())
+            .collect::<Result<Vec<_>, _>>()?;
+        let start = std::sync::Barrier::new(workers.len());
+        let results = std::thread::scope(|scope| {
+            let start = &start;
+            let handles = workers
+                .into_iter()
+                .map(|mut child| {
+                    scope.spawn(move || {
+                        start.wait();
+                        child.reserve(&PriceTable::default(), &request())
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().map_err(|_| "worker panicked"))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 3);
+        assert!(results.contains(&Err(denied("turn_limit"))));
+        assert_eq!(parent.remaining_limits()?.turns, 1);
+        parent.reserve(&PriceTable::default(), &request())?;
+        Ok(())
+    }
+
+    #[test]
+    fn settling_one_channel_never_refunds_another() -> Test {
+        let prices = PriceTable::default();
+        let initial = crate::DEFAULT_LIMITS;
+        let mut parent = Meter::limited(initial);
+        let mut first = parent.child()?;
+        let mut second = parent.child()?;
+        let mut third = parent.child()?;
+        assert!(first.child().is_err());
+        first.reserve(&prices, &request())?;
+        let one = parent.remaining_limits()?;
+        second.reserve(&prices, &request())?;
+        third.reserve(&prices, &request())?;
+        parent.reserve(&prices, &request())?;
+        third.report(failure(true));
+        second.report(failure(false));
+        parent.report(failure(false));
+        first.report(Report::Usage {
+            usage: Usage {
+                input: 12,
+                output: 8,
+                ..Default::default()
+            },
+            usd_micros: 32,
+            stop: Stop::Complete,
+        });
+        let remaining = parent.remaining_limits()?;
+        assert_eq!(remaining.turns, initial.turns - 2);
+        assert_eq!(remaining.tokens, one.tokens - 20);
+        assert_eq!(remaining.usd_micros, one.usd_micros - 32);
+        let local = first.receipts();
+        assert_eq!(local.len(), 1);
+        assert_eq!(parent.receipts(), local);
+        assert!(second.receipts().is_empty());
+        assert!(parent.receipts().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn child_caps_cover_tokens_money_and_one_wall_clock() -> Test {
+        let limits = crate::DEFAULT_LIMITS;
+        let mut parent = Meter::limited(limits);
+        let mut first = parent.child()?;
+        let allowance = first.remaining_limits()?;
+        assert_eq!(allowance.tokens, limits.tokens * 3 / 4);
+        assert_eq!(allowance.usd_micros, limits.usd_micros * 3 / 4);
+        let now = Instant::now();
+        assert!(first.deadline() <= now + (parent.deadline() - now) / 4 * 3);
+        first.reserve(&PriceTable::default(), &request())?;
+        first.report(failure(true));
+        let second = parent.child()?;
+        assert_eq!(first.deadline(), second.deadline());
+        assert!(second.remaining_limits()?.tokens < allowance.tokens);
+        assert!(second.remaining_limits()?.usd_micros < allowance.usd_micros);
+        for (limits, code) in [
+            (
+                Limits {
+                    tokens: 4000,
+                    ..limits
+                },
+                "token_limit",
+            ),
+            (
+                Limits {
+                    usd_micros: 12000,
+                    ..limits
+                },
+                "cost_limit",
+            ),
+        ] {
+            let mut parent = Meter::limited(limits);
+            let mut child = parent.child()?;
+            assert_eq!(
+                child.reserve(&PriceTable::default(), &request()),
+                Err(denied(code))
+            );
+            parent.reserve(&PriceTable::default(), &request())?;
+        }
+        Ok(())
     }
 
     #[test]

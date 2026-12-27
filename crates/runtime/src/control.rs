@@ -48,6 +48,13 @@ pub struct Control {
 }
 
 impl Control {
+    pub(crate) fn child(&self) -> Self {
+        Self {
+            kernel: self.kernel.child(),
+            jobs: Default::default(),
+        }
+    }
+
     pub fn jobs(&self) -> Vec<String> {
         self.jobs.lock().map(|v| v.clone()).unwrap_or_default()
     }
@@ -68,6 +75,18 @@ impl Control {
     pub fn take_pending(&self) -> Vec<String> {
         self.kernel.take_pending()
     }
+}
+
+#[test]
+fn child_jobs_do_not_replace_the_parent_job_list() {
+    let parent = Control::default();
+    parent.jobs_changed(vec!["main".into()]);
+    let child = parent.child();
+    assert!(child.jobs().is_empty());
+    child.jobs_changed(vec!["subtask".into()]);
+    assert_eq!(parent.jobs(), ["main"]);
+    parent.cancel();
+    assert!(child.cancelled());
 }
 
 fn error(code: &str) -> RunError {

@@ -140,6 +140,7 @@ async fn cancel_wakes_stalled_provider_and_stream_before_the_deadline() -> Test 
         let control = Control::default();
         let start = Instant::now();
         let model = Blocked(setup);
+        let child = control.child();
         let stop = async {
             tokio::time::sleep(Duration::from_millis(20)).await;
             control.cancel();
@@ -153,8 +154,18 @@ async fn cancel_wakes_stalled_provider_and_stream_before_the_deadline() -> Test 
             |_| Ok(()),
             until(&control),
         );
-        let (result, ()) = tokio::join!(task, stop);
+        let subtask = run_controlled(
+            &model,
+            &[],
+            request(&FakeModel::new([]), &[])?,
+            LIMITS,
+            |_| Ok(1),
+            |_| Ok(()),
+            until(&child),
+        );
+        let (result, child_result, ()) = tokio::join!(task, subtask, stop);
         assert!(result.is_err_and(|e| e.code == "interrupted"));
+        assert!(child_result.is_err_and(|e| e.code == "interrupted"));
         assert!(control.cancelled());
         assert!(start.elapsed() < Duration::from_secs(1));
     }
