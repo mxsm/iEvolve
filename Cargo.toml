@@ -1,7 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "ievolve-app", "xtask"]
-exclude = ["spikes"]
+exclude = ["spikes", "vendor/tauri-plugin-single-instance"]
+
+# Remove the patch when the v2 plugin supports zbus >= 6.9 on Linux.
+[patch.crates-io]
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
 
 [workspace.package]
 version = "0.1.0"
@@ -51,7 +55,9 @@ hyper-util = "0.1.22"
 hyper-tls = "0.6.0"
 tokio-native-tls = "0.3.1"
 tower-service = "0.3.3"
-keyring = "4.2.0"
+keyring-core = "1.1.1"
+windows-native-keyring-store = "1.1.0"
+zbus-secret-service-keyring-store = { version = "2.0.0", features = ["crypto-rust"] }
 nix = { version = "0.31.3", features = ["term", "process", "signal", "fs"] }
 portable-pty = "0.9.0"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

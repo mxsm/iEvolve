@@ -16,7 +16,7 @@ getrandom.workspace = true
 hex.workspace = true
 rusqlite.workspace = true
 ievolve-core.workspace = true
-keyring.workspace = true
+keyring-core.workspace = true
 regex.workspace = true
 secrecy.workspace = true
 serde.workspace = true
@@ -27,6 +27,10 @@ thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winapi-util.workspace = true
+windows-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

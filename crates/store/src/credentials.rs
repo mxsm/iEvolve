@@ -1,3 +1,4 @@
+use keyring_core as keyring;
 use std::{fs::File, io::Read, path::Path};
 
 use secrecy::{ExposeSecret, ExposeSecretMut, SecretBox, SecretString};
@@ -24,13 +25,31 @@ pub trait Credentials: Send + Sync {
 
 pub struct SystemCredentials;
 
-// The v1 backend uses Credential Manager on Windows and Secret Service on Linux.
-// Do not fall back to configuration files if the service cannot be reached.
+#[cfg(any(windows, target_os = "linux", test))]
+fn native_entry(
+    store: &std::sync::Arc<keyring::CredentialStore>,
+    name: &str,
+) -> Result<keyring::Entry, CredentialError> {
+    keyring::Entry::new_in_store(store, "ievolve", name).map_err(store_error)
+}
+
+// Keep the native backend and service name used by keyring v1. Never fall
+// back to a different store if the platform service cannot be reached.
+#[cfg(any(windows, target_os = "linux"))]
 fn entry(name: &str) -> Result<keyring::Entry, CredentialError> {
-    if !cfg!(any(windows, target_os = "linux")) {
-        return Err(CredentialError::Unavailable);
-    }
-    keyring::Entry::new("ievolve", name).map_err(store_error)
+    use std::sync::{Arc, LazyLock};
+    #[cfg(windows)]
+    use windows_native_keyring_store::Store;
+    #[cfg(target_os = "linux")]
+    use zbus_secret_service_keyring_store::Store;
+    static STORE: LazyLock<Option<Arc<keyring::CredentialStore>>> =
+        LazyLock::new(|| Some(Store::new().ok()?));
+    native_entry(STORE.as_ref().ok_or(CredentialError::Unavailable)?, name)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn entry(_name: &str) -> Result<keyring::Entry, CredentialError> {
+    Err(CredentialError::Unavailable)
 }
 
 fn store_error(error: keyring::Error) -> CredentialError {
@@ -42,9 +61,14 @@ fn store_error(error: keyring::Error) -> CredentialError {
 
 impl Credentials for SystemCredentials {
     fn save(&self, name: &str, secret: &SecretString) -> Result<(), CredentialError> {
-        entry(name)?
-            .set_password(secret.expose_secret())
-            .map_err(store_error)
+        let entry = entry(name)?;
+        // Preserve the application/octet-stream content type used by the
+        // previous Secret Service backend. Windows uses native passwords.
+        #[cfg(target_os = "linux")]
+        let result = entry.set_secret(secret.expose_secret().as_bytes());
+        #[cfg(not(target_os = "linux"))]
+        let result = entry.set_password(secret.expose_secret());
+        result.map_err(store_error)
     }
 
     fn get(&self, name: &str) -> Result<SecretString, CredentialError> {
@@ -88,6 +112,22 @@ pub fn read_key(path: &Path) -> Result<SecretString, CredentialError> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn native_backend_preserves_existing_entry_names() -> Result<(), Box<dyn std::error::Error>> {
+        let store: std::sync::Arc<keyring_core::CredentialStore> =
+            keyring_core::mock::Store::new()?;
+        let original = keyring_core::Entry::new_in_store(&store, "ievolve", "example")?;
+        original.set_password("fixture")?;
+        assert_eq!(native_entry(&store, "example")?.get_password()?, "fixture");
+        native_entry(&store, "example")?.set_secret(b"updated")?;
+        assert_eq!(original.get_password()?, "updated");
+        assert!(matches!(
+            native_entry(&store, "other")?.get_password(),
+            Err(keyring_core::Error::NoEntry)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn reads_one_line_without_modifying_the_source() -> Result<(), Box<dyn std::error::Error>> {
