@@ -419,6 +419,26 @@ fn report_lines(
     rows
 }
 
+fn timing(total: std::time::Duration, wait: std::time::Duration, l: crate::Language) -> String {
+    let format_duration = |d: std::time::Duration| {
+        if d.as_millis() < 1000 {
+            format!("{} ms", d.as_millis())
+        } else {
+            format!("{:.1}s", d.as_secs_f32())
+        }
+    };
+    if wait.is_zero() {
+        return format!("{} {}", l.text("total", "总计"), format_duration(total));
+    }
+    let work = format_duration(total.saturating_sub(wait));
+    let wait = format_duration(wait);
+    format!(
+        "{} {work} · {} {wait}",
+        l.text("work", "处理"),
+        l.text("approval wait", "等待授权")
+    )
+}
+
 fn entry_rows(
     entry: &Entry,
     width: usize,
@@ -492,7 +512,7 @@ fn entry_rows(
                 );
             }
         }
-        Entry::Checked(result) => {
+        Entry::Checked(result, wait) => {
             let (state, color) = match result.verdict {
                 ievolve_core::Verdict::Passed => (l.text("✓ Check passed", "✓ 检查通过"), AQUA),
                 ievolve_core::Verdict::Failed => (l.text("× Check failed", "× 检查失败"), FAILURE),
@@ -503,7 +523,15 @@ fn entry_rows(
                 &mut rows,
                 width,
                 &title,
-                &format!("{}  ·  {} ms", result.check.requirement, result.duration_ms),
+                &format!(
+                    "{}  ·  {}",
+                    result.check.requirement,
+                    timing(
+                        std::time::Duration::from_millis(result.duration_ms),
+                        *wait,
+                        l
+                    )
+                ),
                 color,
             );
             if !audit && result.verdict == ievolve_core::Verdict::Passed {
@@ -539,16 +567,14 @@ fn entry_rows(
             };
             labeled(&mut rows, width, &format!("├─ {mark}"), &text, color);
             if let Some(duration) = tool.elapsed {
-                let time = if duration.as_millis() < 100 {
-                    format!("{} ms", duration.as_millis())
-                } else {
-                    format!("{:.1}s", duration.as_secs_f32())
-                };
+                let time = timing(duration, tool.wait, l);
                 if let Some(line) = rows.first_mut()
                     && line.width() + time.width() < width
                 {
                     line.push_span(" ".repeat(width - line.width() - time.width()));
                     line.push_span(time.fg(MUTED));
+                } else if !tool.wait.is_zero() {
+                    labeled(&mut rows, width, "", &time, MUTED);
                 }
             }
         }
@@ -1376,6 +1402,23 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn waiting_longer_does_not_increase_displayed_work() {
+        use std::time::Duration;
+        let work = Duration::from_millis(30);
+        for seconds in [1, 11] {
+            let wait = Duration::from_secs(seconds);
+            assert_eq!(
+                timing(work + wait, wait, crate::Language::English),
+                format!("work 30 ms · approval wait {seconds}.0s")
+            );
+        }
+        assert_eq!(
+            timing(work, Duration::ZERO, crate::Language::English),
+            "total 30 ms"
+        );
     }
 
     fn screen(w: u16, h: u16, view: View<'_>) -> io::Result<(String, TestBackend)> {

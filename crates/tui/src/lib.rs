@@ -511,12 +511,16 @@ impl App {
             }
             match notice {
                 Ok(Notice::LineStats(message, stats)) => self.chat.line_stats(message, stats),
+                Ok(Notice::Waited(delay)) => self.chat.waited(delay),
                 Ok(Notice::Phase(phase)) => {
+                    if phase == ievolve_runtime::Phase::Verifying {
+                        self.chat.begin_check();
+                    }
                     self.phase = phase;
                     self.focus = Some(Instant::now());
                     self.streaming = false;
                 }
-                Ok(Notice::Output(u)) => {
+                Ok(Notice::Output(u, at)) => {
                     self.streaming =
                         matches!(&u.event, AgentEvent::Text(_) | AgentEvent::Thinking(_));
                     if self.watch
@@ -533,7 +537,7 @@ impl App {
                     if self.watch {
                         self.chat.apply(u.event);
                     } else {
-                        self.chat.apply_live(u.event, std::time::Instant::now());
+                        self.chat.apply_live(u.event, at);
                     }
                 }
                 Ok(Notice::Prompt {

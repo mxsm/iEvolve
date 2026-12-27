@@ -11,6 +11,7 @@ pub struct Tool {
     pub effects: Vec<Effect>,
     pub ok: Option<bool>,
     pub elapsed: Option<Duration>,
+    pub wait: Duration,
     started: Option<Instant>,
 }
 
@@ -81,7 +82,7 @@ pub enum Entry {
     Thinking(String),
     Tool(Tool),
     Acceptance(Vec<Check>),
-    Checked(CheckResult),
+    Checked(CheckResult, Duration),
     Summary(Report),
 }
 
@@ -130,6 +131,7 @@ pub struct Transcript {
     run: Run,
     checkpoints: Vec<(usize, usize)>,
     active: HashMap<String, usize>,
+    check_wait: Option<Duration>,
     partial: Option<usize>,
     pub pending_goal: Option<String>,
 }
@@ -171,9 +173,27 @@ impl Transcript {
         }
     }
 
+    pub fn begin_check(&mut self) {
+        self.check_wait = Some(Duration::ZERO);
+    }
+
+    pub fn waited(&mut self, delay: Duration) {
+        // Verification emits Working before Checked. Consume its timer only
+        // with the receipt. Never apportion a delay across parallel tools.
+        if let Some(wait) = &mut self.check_wait {
+            *wait += delay;
+        } else if self.active.len() == 1
+            && let Some(index) = self.active.values().next()
+            && let Entry::Tool(tool) = &mut self.lines[*index]
+        {
+            tool.wait += delay;
+        }
+    }
+
     // An interrupted call has no result. Retain its row but stop timing it
     // and never match its ID with a later run.
     pub fn finish(&mut self) {
+        self.check_wait = None;
         self.partial = None;
         for (_, index) in self.active.drain() {
             if let Entry::Tool(tool) = &mut self.lines[index] {
@@ -260,6 +280,7 @@ impl Transcript {
                     started: now,
                     ok: None,
                     elapsed: None,
+                    wait: Duration::ZERO,
                 }));
             }
             ToolFinished { id, ok } => {
@@ -278,7 +299,10 @@ impl Transcript {
                 self.run.required = Some(checks.clone());
                 self.lines.push(Entry::Acceptance(checks));
             }
-            Checked(receipt) => self.lines.push(Entry::Checked(receipt)),
+            Checked(receipt) => self.lines.push(Entry::Checked(
+                receipt,
+                self.check_wait.take().unwrap_or_default(),
+            )),
             Summary {
                 changed,
                 checks,
@@ -425,6 +449,36 @@ mod tests {
         assert_eq!(chat.lines.len(), 4);
     }
 
+    #[test]
+    fn approval_time_belongs_only_to_the_current_operation() {
+        let mut chat = Transcript::default();
+        let now = Instant::now();
+        let delay = Duration::from_secs(10);
+        let work = Duration::from_millis(23);
+        chat.apply_live(start("write", vec![]), now);
+        chat.waited(delay);
+        chat.apply_live(end("write", true), now + delay + work);
+        chat.begin_check();
+        chat.waited(delay);
+        chat.waited(delay);
+        chat.apply_live(Checked(receipt(Verdict::Passed, "")), now);
+        chat.begin_check();
+        chat.apply_live(Checked(receipt(Verdict::Failed, "")), now);
+        let [
+            Entry::Tool(tool),
+            Entry::Checked(_, first),
+            Entry::Checked(_, next),
+        ] = chat.lines.as_slice()
+        else {
+            panic!("expected tool and checks")
+        };
+        assert_eq!(
+            tool.elapsed.map(|d| d.saturating_sub(tool.wait)),
+            Some(work)
+        );
+        assert_eq!((*first, *next), (delay * 2, Duration::ZERO));
+    }
+
     fn receipt(verdict: Verdict, output: &str) -> CheckResult {
         CheckResult {
             check: Check {
@@ -468,9 +522,9 @@ mod tests {
         let [
             _,
             Entry::Acceptance(required),
-            Entry::Checked(first),
+            Entry::Checked(first, _),
             _,
-            Entry::Checked(last),
+            Entry::Checked(last, _),
             Entry::Summary(report),
         ] = live.lines.as_slice()
         else {

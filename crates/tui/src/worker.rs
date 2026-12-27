@@ -6,13 +6,14 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub enum Notice {
     LineStats(usize, Vec<ievolve_runtime::LineStats>),
     Phase(ievolve_runtime::Phase),
-    Output(Update),
+    Output(Update, Instant),
+    Waited(Duration),
     Prompt {
         approval: bool,
         preview: Option<ievolve_runtime::ReplacementPreview>,
@@ -49,7 +50,7 @@ impl Dialog {
             .block_on(
                 client.act_controlled(project, action, self.control.clone(), |update| {
                     self.tx
-                        .send(Notice::Output(update))
+                        .send(Notice::Output(update, Instant::now()))
                         .map_err(|_| disconnected())
                 }),
             )
@@ -105,6 +106,7 @@ impl Dialog {
             String::new()
         };
         let (reply, rx) = mpsc::channel();
+        let started = Instant::now();
         self.tx
             .send(Notice::Prompt {
                 details,
@@ -114,6 +116,18 @@ impl Dialog {
                 preview: preview.filter(|_| approval),
             })
             .map_err(|_| disconnected())?;
+        let result = self.wait_for_reply(rx, approval);
+        if approval {
+            let _ = self.tx.send(Notice::Waited(started.elapsed()));
+        }
+        result
+    }
+
+    fn wait_for_reply(
+        &self,
+        rx: Receiver<String>,
+        approval: bool,
+    ) -> Result<Option<String>, RunError> {
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(_) if self.control.cancelled() => break,
@@ -235,7 +249,7 @@ impl Worker {
                     tokio::select! {
                         update=subscription.next()=>{
                             let output=update.map_err(|e|e.code)?;
-                            if dialog.tx.send(Notice::Output(output)).is_err(){break;}
+                            if dialog.tx.send(Notice::Output(output,Instant::now())).is_err(){break;}
                         }
                         _=&mut stopped=>break,
                     }
@@ -300,6 +314,10 @@ mod tests {
             file.path == "cart.js" && file.before.as_deref() == Some("") && file.after == "hello"
         );
         reply.send("no".into())?;
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(3))?,
+            Notice::Waited(_)
+        ));
         let Notice::Prompt {
             preview: None,
             reply: next,
