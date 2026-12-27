@@ -14,6 +14,14 @@ const DELAY: Duration = Duration::from_millis(150);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const FRAME_MS: u64 = 100;
 
+/// Anchor the first spinner glyph 500 ms after the last streamed delta.
+/// The clock adds DELAY to every focus, including this one.
+pub(crate) fn reply_focus(delta: Instant) -> Instant {
+    delta
+        .checked_add(Duration::from_millis(500).saturating_sub(DELAY))
+        .unwrap_or(delta)
+}
+
 /// Filter only the activity caption. The transcript, input and permission
 /// prompts always consume the original events without waiting for a timer.
 #[derive(Default)]
@@ -201,6 +209,27 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_gap_animates_only_after_half_a_second_and_stops_on_new_text() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut clock = Clock::default();
+        clock.start(start);
+        let focus = Some(reply_focus(at(250)));
+        assert_eq!(clock.frame(at(749), true, focus, true).spinner, None);
+        assert_eq!(clock.deadline(at(749), true, focus, true), Some(at(750)));
+        assert_eq!(clock.frame(at(750), true, focus, true).spinner, Some("⠋"));
+        assert_eq!(clock.frame(at(850), true, focus, true).spinner, Some("⠙"));
+        assert_eq!(
+            clock
+                .frame(at(850), true, Some(reply_focus(at(850))), true)
+                .spinner,
+            None
+        );
+        assert_eq!(clock.frame(at(850), false, focus, true).spinner, None);
+        assert_eq!(clock.deadline(at(850), true, focus, false), None);
+    }
 
     #[test]
     fn stage_excludes_confirmation_but_total_keeps_it_with_motion_off() {

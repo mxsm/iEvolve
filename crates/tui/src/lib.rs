@@ -63,7 +63,7 @@ struct App {
     clock: motion::Clock,
     focus: Option<Instant>,
     phase: ievolve_runtime::Phase,
-    streaming: bool,
+    last_delta: Option<Instant>,
     picture: Option<ievolve_runtime::Picture>,
     options: Options,
     client: CloudAccess,
@@ -84,7 +84,7 @@ impl App {
             clock: motion::Clock::default(),
             focus: None,
             phase: ievolve_runtime::Phase::Working,
-            streaming: false,
+            last_delta: None,
             picture: None,
             client,
             options,
@@ -170,7 +170,7 @@ impl App {
         let id = self.options.id.clone().ok_or("session_missing")?;
         self.chat.pending_goal = Some(goal.clone());
         self.phase = ievolve_runtime::Phase::Working;
-        self.streaming = false;
+        self.last_delta = None;
         self.clock.start(Instant::now());
         self.focus = None;
         self.worker = Some(Worker::start(Run {
@@ -336,7 +336,7 @@ impl App {
                 if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
                     return Err("invalid_submission".into());
                 }
-                self.streaming = false;
+                self.last_delta = None;
                 self.phase = ievolve_runtime::Phase::Working;
                 self.worker = Some(Worker::review(
                     self.client.clone(),
@@ -557,11 +557,12 @@ impl App {
                     }
                     self.phase = phase;
                     self.focus = Some(Instant::now());
-                    self.streaming = false;
+                    self.last_delta = None;
                 }
                 Ok(Notice::Output(u, at)) => {
-                    self.streaming =
-                        matches!(&u.event, AgentEvent::Text(_) | AgentEvent::Thinking(_));
+                    self.last_delta =
+                        matches!(&u.event, AgentEvent::Text(_) | AgentEvent::Thinking(_))
+                            .then_some(at);
                     if self.watch
                         && matches!(
                             u.event,
@@ -695,8 +696,7 @@ impl App {
                 worker.update(&self.options.project, status == Status::Ready);
             }
             let running = status == Status::Running && self.scroll == 0;
-            let animate =
-                self.options.display.motion == Motion::Full && !(running && self.streaming);
+            let animate = self.options.display.motion == Motion::Full;
             let tool = if status == Status::Running {
                 self.chat.lines.iter().rev().find_map(|row| match row {
                     transcript::Entry::Tool(t) => t.active_since(),
@@ -711,7 +711,9 @@ impl App {
             let caption = handoff.sample(now, self.phase, tool);
             dirty |= last_caption != Some(caption);
             last_caption = Some(caption);
-            let focus = tool.or(self.focus);
+            let focus = tool
+                .or_else(|| self.last_delta.map(motion::reply_focus))
+                .or(self.focus);
             // Terminal setup can take longer than the welcome animation.
             if prior.is_none() && self.options.id.is_none() && !self.watch && animate {
                 self.clock = motion::Clock::open(now);
@@ -721,7 +723,7 @@ impl App {
             let stage = (status == Status::Running).then(|| {
                 if let Some(id) = tool.filter(|_| caption.1) {
                     motion::Stage::Tool(id)
-                } else if self.streaming {
+                } else if self.last_delta.is_some() {
                     motion::Stage::Reply
                 } else {
                     motion::Stage::Phase(caption.0)
@@ -768,7 +770,7 @@ impl App {
                         undo: self.chat.undo_message(),
                         decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
                         phase: caption.0,
-                        streaming: self.streaming,
+                        streaming: self.last_delta.is_some(),
                         menu: if matches!(self.status(), Status::Editing) {
                             self.input.menu()
                         } else {
