@@ -373,6 +373,19 @@ When evidence collection is on and the queue is running with retention enabled, 
 
 Use `ievolve pack list` and `ievolve pack show <id>` to [inspect saved drafts](#check-a-capability-pack). Saving a draft grants no permissions or approval, leaves the pack inactive and keeps its benefit `unproven`.
 
+### Try the order event example
+
+Copy [order-events](../tests/fixtures/order-events) into a new temporary project. Run these commands from that copy using Python 3. The example uses only the standard library and works offline.
+
+```sh
+python3 -B -m unittest test_current test_internal
+python3 -B -m unittest test_legacy
+```
+
+Both commands should pass at first. In `messages/order_created.py`, try adding `"note": "rush"` beside `order_id`. The current reader accepts the message. The second command fails when the fixed reader receives that new top-level field. Move it into `"extra": {"note": "rush"}` and repeat both checks. The new reader can still look up the note. The old reader can still identify the event and order.
+
+Keep `legacy.py`, `samples.jsonl` and the tests fixed. The archive has one input per public event. The old-reader suite also checks freshly emitted messages for those orders. The two formatters in `internal/` produce private log lines and fall outside `messages/*.py`. Keep [practice and holdout tasks](#add-an-evaluation-task) outside this project.
+
 ### Practice a proposal
 
 Run `ievolve queue practice` to try one eligible proposal now. The idle worker can also try one when review and memory work have no job ready. Both use the same project controls, worker lock and background budget. Each proposal gets up to three attempts in total. Practice stops at the first pass.

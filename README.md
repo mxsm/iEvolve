@@ -37,15 +37,15 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 ### One correction, two sessions
 
-You ask iEvolve to add a field to an `OrderCreated` event. All tests pass, but one question comes up in review.
+Try the [offline order example](./docs/cli.md#try-the-order-event-example). You ask iEvolve to add a field to an `OrderCreated` event. Tests for the current reader pass, but one question comes up in review.
 
 > Can the oldest client we still support read the new message?
 
-**In the first session**, the old client rejects the message. iEvolve discovers that the tests used the latest code at both ends. It changes the sender to include the new field only for clients that support it. Once both versions pass, it saves the compatibility requirement and the regression test in the project’s local memory.
+**In the first session**, the old client rejects the new field at the top level. Moving it into the extension object lets the current client read the field while the old client keeps reading the same order ID.
 
-**Between sessions**, iEvolve proposes checking the oldest supported reader whenever a public message format changes. It tests this approach in an isolated workspace. The check catches a similar bug in another event and stays out of the way when only an internal log changes. You review the results and approve the capability pack for a trial.
+**Between sessions**, with learning enabled, iEvolve can propose checking the oldest supported reader whenever a public message format changes. You can test the proposal on separate tasks, including changes to internal logs. Review the results before approving a trial. Four tasks can verify behavior, but the benefit remains unproven.
 
-**In the next session**, you ask for a new field on `OrderShipped`. Before editing the code, iEvolve checks the project's current support policy and prepares a compatibility test. This time, you don't have to ask.
+**In the next session**, the approved pack can require a historical sample before editing another event and run the old reader before finishing.
 
 ### Local-first, under your control
 
