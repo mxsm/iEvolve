@@ -50,9 +50,15 @@ pub(super) fn change_key(initial: &Files, changes: &Files) -> String {
 
 /// Each check receives one fresh private tree. Output may contain the hidden
 /// tests themselves. Only the observed status can leave the sandbox boundary.
-pub(super) fn check(files: Files, command: &str, tools: &[String]) -> Verdict {
-    let start = Instant::now();
-    let expired = || start.elapsed() >= Duration::from_secs(60);
+pub(super) fn check(
+    files: Files,
+    command: &str,
+    tools: &[String],
+    deadline: Option<Instant>,
+) -> Verdict {
+    let end = Instant::now() + Duration::from_secs(60);
+    let end = deadline.map_or(end, |limit| limit.min(end));
+    let expired = || Instant::now() >= end;
     let result = ievolve_sandbox::spawn_cancellable(
         files.into_iter().collect(),
         command,
@@ -80,7 +86,7 @@ impl Problem {
                 files.extend(self.reference.clone());
             }
             files.extend(self.hidden.clone());
-            check(files, &self.description.command, tools)
+            check(files, &self.description.command, tools, None)
         };
         match (class, run(false)) {
             (_, Verdict::NotVerified) => Err(UNVERIFIED.into()),

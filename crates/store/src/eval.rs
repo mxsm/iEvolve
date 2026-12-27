@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 mod memory;
 pub mod runs;
-pub use memory::{Inputs, MemoryReader, comparison, evaluation_inputs};
+pub use memory::{Inputs, MemoryReader, comparison, evaluation_inputs, practice_inputs};
 
 #[cfg(test)]
 mod tests;
@@ -178,18 +178,44 @@ impl Store {
     }
 
     pub fn evaluations(&self) -> Result<Vec<Entry>, StoreError> {
+        self.evaluation_entries(None)
+    }
+
+    /// List live practice tasks in catalog order without reading their contents.
+    pub fn practice_tasks(&self) -> Result<Vec<Entry>, StoreError> {
+        self.evaluation_entries(Some(Split::Practice))
+    }
+
+    fn evaluation_entries(&self, split: Option<Split>) -> Result<Vec<Entry>, StoreError> {
         Ok(self
             .db
-            .prepare("SELECT id,split,class,created_at FROM evaluation ORDER BY id")?
-            .query_map([], entry)?
+            .prepare(
+                "SELECT id,split,class,created_at FROM evaluation
+                 WHERE ?1 IS NULL OR split=?1 ORDER BY id",
+            )?
+            .query_map([split.map(Split::name)], entry)?
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Reject a holdout ID before opening the encrypted task.
+    pub fn practice_input(&self, id: i64) -> Result<(Entry, Vec<u8>), StoreError> {
+        self.read_evaluation(id, Some(Split::Practice))
+    }
+
     pub fn evaluation(&self, id: i64) -> Result<(Entry, Vec<u8>), StoreError> {
+        self.read_evaluation(id, None)
+    }
+
+    fn read_evaluation(
+        &self,
+        id: i64,
+        split: Option<Split>,
+    ) -> Result<(Entry, Vec<u8>), StoreError> {
         let mut query = self.db.prepare(
-            "SELECT id,split,class,created_at,source_sha,change_sha,sealed FROM evaluation WHERE id=?1",
+            "SELECT id,split,class,created_at,source_sha,change_sha,sealed FROM evaluation
+             WHERE id=?1 AND (?2 IS NULL OR split=?2)",
         )?;
-        let mut rows = query.query([id])?;
+        let mut rows = query.query((id, split.map(Split::name)))?;
         let row = rows.next()?.ok_or(StoreError::InvalidEvaluation)?;
         let saved = entry(row)?;
         let context = saved.context(&row.get::<_, String>(4)?, &row.get::<_, String>(5)?)?;

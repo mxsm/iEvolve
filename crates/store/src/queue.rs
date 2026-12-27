@@ -9,6 +9,8 @@ pub struct Settings {
     pub paused: bool,
     pub cloud: bool,
     pub pack_retention: bool,
+    /// The cloud grant covered project files and tool output from catalog practice.
+    pub practice_cloud: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -133,18 +135,21 @@ impl Store {
                 retry_at INTEGER
             ) STRICT;",
         )?;
-        // Queue tables are optional. Older grants did not cover keeping a
-        // draft's sources beyond the evidence expiry date.
-        if !self
+        // Preserve the scope of each earlier grant. A missing column means
+        // the user has never been asked about that permission.
+        let mut column = self
             .db
-            .prepare(
-                "SELECT 1 FROM pragma_table_info('queue_settings') WHERE name='pack_retention'",
-            )?
-            .exists([])?
-        {
+            .prepare("SELECT 1 FROM pragma_table_info('queue_settings') WHERE name=?1")?;
+        if !column.exists(["pack_retention"])? {
             self.db.execute_batch(
                 "ALTER TABLE queue_settings ADD COLUMN pack_retention INTEGER NOT NULL
                  DEFAULT 0 CHECK(pack_retention IN (0,1) AND pack_retention <= enabled);",
+            )?;
+        }
+        if !column.exists(["practice_cloud"])? {
+            self.db.execute_batch(
+                "ALTER TABLE queue_settings ADD COLUMN practice_cloud INTEGER NOT NULL
+                 DEFAULT 0 CHECK(practice_cloud IN (0,1) AND practice_cloud <= cloud);",
             )?;
         }
         Ok(())
@@ -153,7 +158,8 @@ impl Store {
     pub fn queue_settings(&self) -> Result<Settings, StoreError> {
         self.init_queue()?;
         Ok(self.db.query_row(
-            "SELECT enabled,paused,cloud,pack_retention FROM queue_settings WHERE singleton = 1",
+            "SELECT enabled,paused,cloud,pack_retention,practice_cloud
+             FROM queue_settings WHERE singleton = 1",
             [],
             |row| {
                 Ok(Settings {
@@ -161,6 +167,7 @@ impl Store {
                     paused: row.get(1)?,
                     cloud: row.get(2)?,
                     pack_retention: row.get(3)?,
+                    practice_cloud: row.get(4)?,
                 })
             },
         )?)
@@ -171,12 +178,14 @@ impl Store {
         let sql = match control {
             Control::Enable => "UPDATE queue_settings SET enabled=1,pack_retention=1",
             Control::Disable => {
-                "UPDATE queue_settings SET enabled=0,paused=0,cloud=0,pack_retention=0"
+                "UPDATE queue_settings SET enabled=0,paused=0,cloud=0,pack_retention=0,practice_cloud=0"
             }
             Control::Pause => "UPDATE queue_settings SET paused=enabled",
             Control::Resume => "UPDATE queue_settings SET paused=0",
-            Control::AllowCloud => "UPDATE queue_settings SET cloud=1 WHERE enabled=1",
-            Control::RevokeCloud => "UPDATE queue_settings SET cloud=0",
+            Control::AllowCloud => {
+                "UPDATE queue_settings SET cloud=1,practice_cloud=1 WHERE enabled=1"
+            }
+            Control::RevokeCloud => "UPDATE queue_settings SET cloud=0,practice_cloud=0",
             // Keep the unique run keys so a later scan cannot recreate cleared work.
             Control::Clear => "UPDATE queue_job SET retired=1 WHERE retired=0",
         };
@@ -205,16 +214,22 @@ impl Store {
     }
 
     pub fn pending(&self) -> Result<Vec<Job>, StoreError> {
+        self.init_queue()?;
         self.jobs(-1, true)
     }
 
     /// The first job that is not waiting after a failure.
     pub fn next_job(&self) -> Result<Option<Job>, StoreError> {
+        self.init_queue()?;
+        self.read_next_job()
+    }
+
+    /// Dispatch checks on an existing queue must not initialize or migrate it.
+    pub(crate) fn read_next_job(&self) -> Result<Option<Job>, StoreError> {
         Ok(self.jobs(1, false)?.pop())
     }
 
     fn jobs(&self, limit: i64, waiting: bool) -> Result<Vec<Job>, StoreError> {
-        self.init_queue()?;
         let mut statement = self.db.prepare(
             "SELECT id,run,kind,priority,cursor FROM queue_job
              WHERE retired=0 AND (?2 OR NOT EXISTS(
@@ -352,6 +367,41 @@ mod tests {
     }
 
     #[test]
+    fn earlier_cloud_consent_excludes_catalog_practice_until_a_fresh_grant() -> Test {
+        let dir = tempdir()?;
+        let vault = Vault::default();
+        let store = Store::open_in(dir.path(), &vault)?;
+        store.db.execute_batch(
+            "CREATE TABLE queue_settings(singleton INTEGER PRIMARY KEY, enabled INTEGER,
+                paused INTEGER, cloud INTEGER, pack_retention INTEGER) STRICT;
+             INSERT INTO queue_settings VALUES(1,1,0,1,1);",
+        )?;
+        let earlier = Settings {
+            enabled: true,
+            cloud: true,
+            pack_retention: true,
+            ..Default::default()
+        };
+        assert_eq!(store.queue_settings()?, earlier);
+        store.queue_control(Control::Pause)?;
+        store.queue_control(Control::Resume)?;
+        store.queue_control(Control::Enable)?;
+        drop(store);
+
+        let store = Store::open_in(dir.path(), &vault)?;
+        assert_eq!(store.queue_settings()?, earlier);
+        store.queue_control(Control::AllowCloud)?;
+        assert_eq!(
+            store.queue_settings()?,
+            Settings {
+                practice_cloud: true,
+                ..earlier
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
     fn queue_consent_and_in_flight_checkpoints_are_project_local() -> Test {
         let root = tempdir()?;
         let other = tempdir()?;
@@ -384,6 +434,7 @@ mod tests {
                 paused: true,
                 cloud: true,
                 pack_retention: true,
+                practice_cloud: true,
             }
         );
         let separate = Store::open_in(other.path(), &vault)?;

@@ -9,11 +9,18 @@ use wiremock::MockServer;
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const COMMAND: &str = "python3 -B test_reader.py";
 
-fn record(store: &Store, trusted: bool) -> Test {
+pub(in crate::pack) fn record(store: &Store, trusted: bool) -> Test {
+    record_with_quote(
+        store,
+        trusted,
+        "messages/order.py broke compatibility with the old reader.",
+    )
+}
+
+pub(in crate::pack) fn record_with_quote(store: &Store, trusted: bool, quote: &str) -> Test {
     store.queue_control(Control::Enable)?;
     store.set_collection(true)?;
     let session = store.create_session()?;
-    let quote = "messages/order.py broke compatibility with the old reader.";
     let id = store
         .collect(&session, 1, Kind::Correction, quote, &"".into())?
         .ok_or("correction")?;
@@ -50,7 +57,7 @@ fn record(store: &Store, trusted: bool) -> Test {
     Ok(())
 }
 
-fn sibling_history(project: &Path) -> Test {
+pub(in crate::pack) fn sibling_history(project: &Path) -> Test {
     use git2::{Repository, RepositoryInitOptions, Signature};
     let repo = Repository::init_opts(
         project,

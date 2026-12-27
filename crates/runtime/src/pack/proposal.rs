@@ -6,7 +6,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
 mod related;
-pub(crate) use related::for_check;
+pub(crate) use related::{for_check, pattern as related_pattern};
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub(crate) struct Proposal {

@@ -80,9 +80,14 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         ),
         "allow-cloud" => (
             Some(Control::AllowCloud),
-            Some(
-                "Allow background jobs to send project evidence and examples to OpenAI (api.openai.com) when the local model is unavailable. This may incur charges under the shared daily limit of USD 0.50. Project OpenAI permission is also required. Revoke with 'ievolve queue revoke-cloud'.",
-            ),
+            Some(concat!(
+                "Allow background jobs to send project evidence and examples to OpenAI ",
+                "(api.openai.com) when the local model is unavailable.\n",
+                "For practice on catalog tasks, iEvolve may also send task goals, initial files, ",
+                "tool output, memories approved for cloud use and the proposed pack.\n",
+                "This may incur charges under the shared daily limit of USD 0.50. ",
+                "Project OpenAI permission is also required. Revoke with 'ievolve queue revoke-cloud'.",
+            )),
         ),
         "revoke-cloud" => (Some(Control::RevokeCloud), None),
         _ => return Err(USAGE.into()),

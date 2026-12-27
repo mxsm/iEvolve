@@ -227,6 +227,68 @@ fn saved_tasks_are_private_to_their_project_and_list_only_metadata() -> Test {
 }
 
 #[test]
+fn practice_reads_only_live_tasks_and_never_opens_a_corrupt_holdout() -> Test {
+    let root = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(root.path(), &vault)?;
+    let session = store.create_session()?;
+    let first = save_task(&store, &session, Practice, "first")?;
+    let held = save_task(&store, &store.create_session()?, Holdout, "private")?;
+    let removed = save_task(&store, &session, Practice, "removed")?;
+    let last = store.save_evaluation(
+        Practice,
+        Negative,
+        &digest(b"source"),
+        &digest(b"change"),
+        b"last",
+    )?;
+    let version = store.save_pack(crate::packs::Draft {
+        id: "candidate",
+        version: 1,
+        title: "Candidate",
+        bytes: b"bundle",
+        offer_id: None,
+    })?;
+    store.remove_evaluation(removed.id)?;
+    assert_eq!(store.practice_tasks()?, [first.clone(), last.clone()]);
+    assert!(matches!(
+        store.practice_input(held.id),
+        Err(StoreError::InvalidEvaluation)
+    ));
+    store.db.execute(
+        "UPDATE evaluation SET sealed=zeroblob(length(sealed)) WHERE id=?1",
+        [held.id],
+    )?;
+    assert!(matches!(
+        store.evaluation(held.id),
+        Err(StoreError::Corrupt)
+    ));
+    store.db.execute_batch("PRAGMA query_only=ON;")?;
+    assert_eq!(store.practice_tasks()?, [first.clone(), last.clone()]);
+    assert_eq!(store.practice_input(last.id)?, (last, b"last".to_vec()));
+    for id in [held.id, removed.id] {
+        assert!(matches!(
+            store.practice_input(id),
+            Err(StoreError::InvalidEvaluation)
+        ));
+    }
+    drop(store);
+
+    let read = |id| super::practice_inputs(root.path(), &vault, id, "candidate", 1);
+    let inputs = read(first.id)?;
+    assert_eq!(inputs.entry, first);
+    assert_eq!(inputs.task, b"first");
+    assert_eq!(inputs.version, version);
+    assert_eq!(inputs.pack, b"bundle");
+    assert!(matches!(read(held.id), Err(StoreError::InvalidEvaluation)));
+    assert!(matches!(
+        read(removed.id),
+        Err(StoreError::InvalidEvaluation)
+    ));
+    Ok(())
+}
+
+#[test]
 fn failure_to_store_ciphertext_rolls_back_the_task_and_both_assignments() -> Test {
     let root = tempdir()?;
     let store = Store::open_in(root.path(), &Vault::default())?;

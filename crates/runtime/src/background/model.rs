@@ -1,4 +1,4 @@
-//! One queue step may send one tool-free request, including provider retries.
+//! Tool-free requests for memory, review and single-file practice.
 use crate::{CloudAccess, LOCAL_MODEL, capture::Capture};
 use ievolve_core::{
     Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, NewInput, Stop, Usage,
@@ -56,7 +56,12 @@ fn judge(error: &ModelError, sent: bool, retried: bool) -> Stopped {
     }
 }
 
-fn active(access: &CloudAccess, project: &Path, job: &Job, local: bool) -> Result<(), StoreError> {
+pub(crate) fn active(
+    access: &CloudAccess,
+    project: &Path,
+    job: &Job,
+    local: bool,
+) -> Result<ievolve_store::queue::Settings, StoreError> {
     let root = access.consent.state_root(project, false).map_err(invalid)?;
     let (settings, next) = {
         let store = Store::wait_in(&root, &*access.credentials)?;
@@ -81,7 +86,7 @@ fn active(access: &CloudAccess, project: &Path, job: &Job, local: bool) -> Resul
     if access.consent.foreground_active()? {
         return Err(StoreError::Busy);
     }
-    Ok(())
+    Ok(settings)
 }
 
 fn bound(request: &ModelRequest, ceiling: u64) -> Result<(), ModelError> {

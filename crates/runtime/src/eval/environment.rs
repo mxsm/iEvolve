@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-type Guard = Arc<dyn Fn() -> bool + Send + Sync>;
+pub(super) type Guard = Arc<dyn Fn() -> bool + Send + Sync>;
 const UNAVAILABLE: &str = "Cannot create a private evaluation environment.";
 
 struct Provider {

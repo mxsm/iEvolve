@@ -3,7 +3,7 @@ use crate::CloudAccess;
 use ievolve_store::{Store, StoreError, practice::Verdict, proposals::Rejection};
 use std::path::Path;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 #[derive(serde::Serialize)]
 pub struct Offer {
     pub id: i64,

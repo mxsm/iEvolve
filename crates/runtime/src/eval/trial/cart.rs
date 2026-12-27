@@ -134,6 +134,7 @@ fn trial<'a>(owner: &'a CloudAccess, comparison: &'a Comparison, arm: Arm) -> Tr
         arm,
         limits: LIMITS,
         created_at: None,
+        practice_guard: None,
         recording: None,
     }
 }

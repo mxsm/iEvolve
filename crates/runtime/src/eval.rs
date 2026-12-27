@@ -67,6 +67,19 @@ struct Problem {
     hidden: Files,
 }
 
+/// The caller supplies a positive task from Store::practice_input. Check only
+/// reference edits, keeping the paths and the answer inside the evaluator.
+pub(crate) fn matches_practice(body: &[u8], pattern: &str) -> bool {
+    serde_json::from_slice::<Problem>(body).is_ok_and(|problem| {
+        problem.validate(Class::Positive).is_ok()
+            && problem.reference.keys().any(|path| {
+                crate::pack::proposal::related_pattern(path).is_ok_and(|derived| {
+                    derived == pattern || (cfg!(windows) && derived.eq_ignore_ascii_case(pattern))
+                })
+            })
+    })
+}
+
 /// Only the evaluator may access input files, tests and answers.
 pub struct Candidate(Problem);
 

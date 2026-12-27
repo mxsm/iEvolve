@@ -86,9 +86,10 @@ impl Store {
                 .db
                 .prepare(
                     "SELECT 1 FROM pack_offer p JOIN retrospective_review r ON r.id=p.review
-             WHERE p.id=?1 AND r.guess=0 AND json_array_length(r.quotes)>0
-                AND NOT EXISTS(SELECT 1 FROM pack_rejection WHERE digest=p.digest)
-                AND EXISTS(SELECT 1 FROM queue_settings WHERE enabled=1 AND paused=0)",
+                     WHERE p.id=?1 AND r.guess=0 AND json_array_length(r.quotes)>0
+                        AND NOT EXISTS(SELECT 1 FROM pack_rejection WHERE digest=p.digest)
+                        AND EXISTS(SELECT 1 FROM queue_settings
+                            WHERE enabled=1 AND paused=0 AND pack_retention=1)",
                 )?
                 .exists([id])?)
     }
@@ -116,6 +117,11 @@ impl Store {
     pub(crate) fn clear_practice(&self) -> Result<(), StoreError> {
         self.init_practice()?;
         self.db.execute(
+            "UPDATE queue_job SET run='cleared-'||id WHERE kind='practice'
+             AND retired=1 AND run='deferred-'||id",
+            [],
+        )?;
+        self.db.execute(
             "INSERT INTO queue_job(run,kind,priority,retired)
              SELECT 'practice-'||offer||'-'||(1+(SELECT count(*) FROM practice_attempt a
                 WHERE a.offer=r.offer)),'practice',-1,1
@@ -141,6 +147,9 @@ impl Store {
         // Other failures wait, since the same request would fail again.
         let ready: bool = tx.query_row(
             "SELECT NOT EXISTS(SELECT 1 FROM practice_run WHERE offer=?1)
+                OR EXISTS(SELECT 1 FROM practice_run r JOIN queue_job q ON r.job=q.id
+                    WHERE r.offer=?1 AND r.attempted=0 AND r.verdict IS NULL
+                    AND q.kind='practice' AND q.retired=1 AND q.run='deferred-'||q.id)
                 OR EXISTS(SELECT 1 FROM practice_run r JOIN practice_attempt a
                     ON a.offer=r.offer AND a.number=?2-1
                     WHERE r.offer=?1 AND r.verdict IS NOT NULL AND r.verdict<>'passed'
@@ -207,6 +216,20 @@ impl Store {
         }))
     }
 
+    /// An unstarted job lost its last matching practice task. Free the run
+    /// name for a new ticket without deleting the offer's earlier attempts.
+    pub fn defer_practice(&self, ticket: &Ticket) -> Result<bool, StoreError> {
+        if self.practice_ticket(&ticket.job)?.as_ref() != Some(ticket) {
+            return Ok(false);
+        }
+        Ok(self.db.execute(
+            "UPDATE queue_job SET retired=1,run='deferred-'||id
+             WHERE id=?1 AND retired=0 AND EXISTS(
+                SELECT 1 FROM practice_run WHERE job=?1 AND offer=?2 AND attempted=0 AND verdict IS NULL)",
+            (ticket.job.id,ticket.offer),
+        )?==1)
+    }
+
     /// Called once at the final authorization boundary. Even a dropped future
     /// must leave evidence that the provider may have received the request.
     pub fn begin_practice(&self, ticket: &Ticket) -> Result<bool, StoreError> {
@@ -215,6 +238,20 @@ impl Store {
         }
         Ok(self.db.execute("UPDATE practice_run SET attempted=1 WHERE offer=? AND job=? AND verdict IS NULL AND attempted=0",
             (ticket.offer,ticket.job.id))?==1)
+    }
+
+    /// Recheck the running attempt before every subsequent dispatch.
+    pub fn practice_in_progress(&self, ticket: &Ticket) -> Result<bool, StoreError> {
+        Ok(self.root == ticket.root
+            && self.read_next_job()?.as_ref() == Some(&ticket.job)
+            && self.practice_ready(ticket.offer)?
+            && self
+                .db
+                .prepare(
+                    "SELECT 1 FROM practice_run
+                     WHERE offer=?1 AND job=?2 AND attempted=1 AND verdict IS NULL",
+                )?
+                .exists((ticket.offer, ticket.job.id))?)
     }
 
     /// Only a new exclusive worker can know that no outstanding request
@@ -408,6 +445,93 @@ mod tests {
     }
 
     #[test]
+    fn an_unmatched_job_releases_its_slot_but_not_its_attempt_history() -> Test {
+        let root = tempdir()?;
+        let store = Store::open_in(root.path(), &Vault::default())?;
+        let (id, _) = offer(&store)?;
+        let first = store.schedule_practice(id)?.ok_or("first")?;
+        let ticket = store.practice_ticket(&first)?.ok_or("first ticket")?;
+        assert!(store.begin_practice(&ticket)?);
+        assert!(!store.defer_practice(&ticket)?);
+        assert!(store.finish_practice(&ticket, Verdict::EvidenceMismatch)?);
+        let next = store.schedule_practice(id)?.ok_or("next")?;
+        let stale = store.practice_ticket(&next)?.ok_or("next ticket")?;
+        assert!(store.defer_practice(&stale)?);
+        assert!(store.next_job()?.is_none());
+        assert_eq!(store.practice_attempts(id)?, [Verdict::EvidenceMismatch]);
+        let replacement = store.schedule_practice(id)?.ok_or("replacement")?;
+        assert_ne!(next.id, replacement.id);
+        assert!(!store.begin_practice(&stale)?);
+        let current = store
+            .practice_ticket(&replacement)?
+            .ok_or("replacement ticket")?;
+        assert!(store.defer_practice(&current)?);
+        store.queue_control(Control::Clear)?;
+        assert!(store.schedule_practice(id)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn practice_dispatch_rechecks_the_running_ticket_without_writes() -> Test {
+        let root = tempdir()?;
+        let vault = Vault::default();
+        let store = Store::open_in(root.path(), &vault)?;
+        let (id, _) = offer(&store)?;
+        let job = store.schedule_practice(id)?.ok_or("practice")?;
+        let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
+        assert!(!store.practice_in_progress(&ticket)?);
+        assert!(store.begin_practice(&ticket)?);
+        drop(store);
+
+        let store = Store::open_in(root.path(), &vault)?;
+        store.db.execute_batch("PRAGMA query_only=ON;")?;
+        assert!(store.practice_in_progress(&ticket)?);
+        assert!(store.practice_in_progress(&ticket)?);
+        let mut wrong = ticket.clone();
+        wrong.offer += 1;
+        assert!(!store.practice_in_progress(&wrong)?);
+        let other = tempdir()?;
+        let second = Store::open_in(other.path(), &vault)?;
+        let (same_id, _) = offer(&second)?;
+        assert_eq!(second.schedule_practice(same_id)?.as_ref(), Some(&job));
+        let foreign = second.practice_ticket(&job)?.ok_or("foreign ticket")?;
+        assert!(!store.practice_in_progress(&foreign)?);
+        store.db.execute_batch("PRAGMA query_only=OFF;")?;
+        let active = || store.practice_in_progress(&ticket);
+        store.set_collection(false)?;
+        assert!(!active()?);
+        store.set_collection(true)?;
+        store.queue_control(Control::Pause)?;
+        assert!(!active()?);
+        store.queue_control(Control::Resume)?;
+        assert!(active()?);
+        store.queue_control(Control::Disable)?;
+        assert!(!active()?);
+        store.queue_control(Control::Enable)?;
+        store
+            .db
+            .execute("UPDATE queue_settings SET pack_retention=0", [])?;
+        assert!(!active()?);
+        store.queue_control(Control::Enable)?;
+        assert!(store.enqueue("higher", crate::queue::Kind::Consolidate, 1)?);
+        assert!(!active()?);
+        assert!(store.advance_job(&store.next_job()?.ok_or("higher")?, true)?);
+        assert!(active()?);
+        store
+            .db
+            .execute("UPDATE retrospective_review SET guess=1", [])?;
+        assert!(!active()?);
+        store
+            .db
+            .execute("UPDATE retrospective_review SET guess=0", [])?;
+        assert!(active()?);
+        store.queue_control(Control::Clear)?;
+        assert!(!active()?);
+        assert!(store.practice_attempts(id)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn pause_allows_the_inflight_checkpoint_to_finish() -> Test {
         let root = tempdir()?;
         let store = Store::open_in(root.path(), &Vault::default())?;
@@ -444,6 +568,7 @@ mod tests {
                         .execute("DELETE FROM evidence WHERE id=?1", [source])?;
                 }
                 assert!(store.pending()?.is_empty());
+                assert!(!store.practice_in_progress(&ticket)?);
                 assert!(!store.save_practice(&job, id, Verdict::Interrupted)?);
                 assert!(store.schedule_practice(id)?.is_none());
                 assert!(store.practice_verdict(id)?.is_none());
@@ -464,6 +589,7 @@ mod tests {
         assert!(store.begin_practice(&ticket)?);
         assert!(!store.begin_practice(&ticket)?);
         assert!(store.finish_practice(&ticket, Verdict::EvidenceMismatch)?);
+        assert!(!store.practice_in_progress(&ticket)?);
         drop(store);
 
         let store = Store::open_in(root.path(), &vault)?;

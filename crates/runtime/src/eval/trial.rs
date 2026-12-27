@@ -2,7 +2,12 @@
 use super::*;
 use crate::{Limits, Selection, pack::SavedPack};
 use ievolve_core::{AgentEvent, Effect, Verdict};
-use std::{fs, path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +22,15 @@ pub struct Comparison {
     pub(super) memory: memory::Frozen,
 }
 
+pub(super) enum Load {
+    Evaluation(Option<memory::Frozen>),
+    Practice,
+}
+
+fn practice_task(entry: &Entry) -> bool {
+    entry.split == Split::Practice && entry.class == Class::Positive
+}
+
 /// Only the evaluator can issue a trial. A preview alone cannot spend money.
 pub struct Trial<'a> {
     owner: &'a CloudAccess,
@@ -24,11 +38,57 @@ pub struct Trial<'a> {
     arm: Arm,
     limits: Limits,
     created_at: Option<i64>,
+    practice_guard: Option<environment::Guard>,
     #[cfg(test)]
     recording: Option<&'a Path>,
 }
 
 impl CloudAccess {
+    pub(crate) fn prepare_practice(
+        &self,
+        project: &Path,
+        task: i64,
+        pack: &str,
+        version: u32,
+        selection: &Selection,
+    ) -> Result<Comparison, String> {
+        self.load_comparison(project, task, pack, version, selection, Load::Practice)
+    }
+
+    pub(crate) async fn execute_practice(
+        &self,
+        comparison: &Comparison,
+        usd_micros: u64,
+        guard: environment::Guard,
+        recording: Option<&Path>,
+    ) -> Result<Receipt, String> {
+        if !practice_task(comparison.task())
+            || (!cfg!(test) && recording.is_some())
+            || comparison.selection.local() != (usd_micros == 0)
+            || usd_micros > ievolve_evolve::DAILY_MICROS
+            || (!comparison.selection.local()
+                && comparison.selection.model != ievolve_evolve::CLOUD_MODEL)
+        {
+            return Err(MISSING.into());
+        }
+        let trial = Trial {
+            owner: self,
+            comparison,
+            arm: Arm::D,
+            limits: Limits {
+                turns: 6,
+                tokens: 60_000,
+                seconds: 120,
+                usd_micros,
+            },
+            created_at: None,
+            practice_guard: Some(guard),
+            #[cfg(test)]
+            recording,
+        };
+        Ok(trial.execute().await)
+    }
+
     pub fn prepare_comparison(
         &self,
         project: &Path,
@@ -37,7 +97,14 @@ impl CloudAccess {
         version: u32,
         selection: &Selection,
     ) -> Result<Comparison, String> {
-        self.load_comparison(project, task, pack, version, selection, None)
+        self.load_comparison(
+            project,
+            task,
+            pack,
+            version,
+            selection,
+            Load::Evaluation(None),
+        )
     }
 
     pub(super) fn load_comparison(
@@ -47,7 +114,7 @@ impl CloudAccess {
         pack: &str,
         version: u32,
         selection: &Selection,
-        frozen: Option<memory::Frozen>,
+        load: Load,
     ) -> Result<Comparison, String> {
         let project = project.canonicalize().map_err(|_| MISSING)?;
         let selection = crate::select(&selection.model, Some(&selection.effort))
@@ -56,9 +123,33 @@ impl CloudAccess {
             .consent
             .state_root(&project, false)
             .map_err(|_| MISSING)?;
-        let data =
-            ievolve_store::eval::evaluation_inputs(&state, &*self.credentials, task, pack, version)
+        let (data, frozen) = match load {
+            Load::Practice => {
+                let data = ievolve_store::eval::practice_inputs(
+                    &state,
+                    &*self.credentials,
+                    task,
+                    pack,
+                    version,
+                )
                 .map_err(|_| MISSING)?;
+                if !practice_task(&data.entry) {
+                    return Err(MISSING.into());
+                }
+                (data, None)
+            }
+            Load::Evaluation(frozen) => (
+                ievolve_store::eval::evaluation_inputs(
+                    &state,
+                    &*self.credentials,
+                    task,
+                    pack,
+                    version,
+                )
+                .map_err(|_| MISSING)?,
+                frozen,
+            ),
+        };
         let entry = data.entry;
         let source = serde_json::from_slice(&data.pack).map_err(|_| MISSING)?;
         let validated = crate::pack::parse(&source).map_err(|_| MISSING)?;
@@ -126,7 +217,12 @@ fn classify(code: &str) -> Outcome {
     }
 }
 
-fn verify(problem: &Problem, mut attempt: Files, tools: &[String]) -> Outcome {
+fn verify(
+    problem: &Problem,
+    mut attempt: Files,
+    tools: &[String],
+    deadline: Option<Instant>,
+) -> Outcome {
     // A check runs against a new tree. Never copy the reference answer. An
     // agent file at a hidden test's path cannot replace that test.
     if problem.hidden.is_empty() {
@@ -148,7 +244,7 @@ fn verify(problem: &Problem, mut attempt: Files, tools: &[String]) -> Outcome {
         }
         attempt.insert(path.clone(), contents.clone());
     }
-    match admission::check(attempt, &problem.description.command, tools) {
+    match admission::check(attempt, &problem.description.command, tools, deadline) {
         Verdict::Passed => Outcome::Passed,
         Verdict::Failed => Outcome::Failed,
         Verdict::NotVerified => Outcome::Missing(Missing::Sandbox),
@@ -252,6 +348,7 @@ impl<'a> Trial<'a> {
             comparison,
             arm,
             created_at: Some(created_at),
+            practice_guard: None,
             limits: Limits {
                 turns: 16,
                 tokens: 500_000,
@@ -265,6 +362,10 @@ impl<'a> Trial<'a> {
 
     pub async fn execute(self) -> Receipt {
         let start = Instant::now();
+        let deadline = self
+            .practice_guard
+            .as_ref()
+            .map(|_| start + Duration::from_secs(self.limits.seconds));
         let mut receipt = Receipt {
             task: self.comparison.entry.id,
             class: self.comparison.entry.class,
@@ -280,11 +381,21 @@ impl<'a> Trial<'a> {
             usd_micros: 0,
             elapsed_ms: 0,
         };
-        receipt.outcome = self
-            .run(&mut receipt)
-            .await
-            .unwrap_or_else(Outcome::Missing);
+        let result = if let Some(end) = deadline {
+            match tokio::time::timeout_at(end.into(), self.run(&mut receipt, deadline)).await {
+                Ok(outcome) => outcome,
+                Err(_) => {
+                    // Cancellation can drop a stream before its usage reaches the journal.
+                    receipt.charge_uncertain = !self.comparison.selection.local();
+                    Err(Missing::Limit)
+                }
+            }
+        } else {
+            self.run(&mut receipt, deadline).await
+        };
+        receipt.outcome = result.unwrap_or_else(Outcome::Missing);
         receipt.within_budget = receipt.usd_micros <= self.limits.usd_micros
+            && deadline.is_none_or(|end| Instant::now() < end)
             && self
                 .created_at
                 .is_none_or(|time| run::seconds(time).is_ok())
@@ -297,7 +408,11 @@ impl<'a> Trial<'a> {
         receipt
     }
 
-    async fn run(&self, receipt: &mut Receipt) -> Result<Outcome, Missing> {
+    async fn run(
+        &self,
+        receipt: &mut Receipt,
+        deadline: Option<Instant>,
+    ) -> Result<Outcome, Missing> {
         let comparison = self.comparison;
         let owner = self.owner.clone();
         let selection = comparison.selection.clone();
@@ -308,11 +423,14 @@ impl<'a> Trial<'a> {
             Some(m) => m.context().map_err(|_| Missing::Scope)?,
         };
         let created_at = self.created_at;
+        let practice_guard = self.practice_guard.clone();
         let guard = Arc::new(move || {
             created_at.is_none_or(|time| run::seconds(time).is_ok())
                 && frozen
                     .as_ref()
                     .is_none_or(|m| matches!(m.current(&owner, &project, &selection), Ok(true)))
+                && practice_guard.as_ref().is_none_or(|active| active())
+                && deadline.is_none_or(|end| Instant::now() < end)
         });
         if !guard() {
             return Err(Missing::Scope);
@@ -338,9 +456,15 @@ impl<'a> Trial<'a> {
             .ok_or(Missing::Unavailable)?
             .charge_uncertain();
         let mut observed = Observations::default();
+        // The kernel requires a positive capacity even for the zero-priced
+        // local provider. Its receipt is still checked against the original zero.
+        let mut limits = self.limits;
+        if comparison.selection.local() {
+            limits.usd_micros = limits.usd_micros.max(1);
+        }
         let options = crate::SessionOptions {
             id: None,
-            limits: self.limits,
+            limits,
             #[cfg(test)]
             record: self.recording,
             #[cfg(not(test))]
@@ -381,6 +505,6 @@ impl<'a> Trial<'a> {
         }
         let attempt = submitted(&work).ok_or(Missing::Unavailable)?;
         let tools = client.sandbox_tools(&work).map_err(|_| Missing::Scope)?;
-        Ok(verify(&comparison.problem, attempt, &tools))
+        Ok(verify(&comparison.problem, attempt, &tools, deadline))
     }
 }

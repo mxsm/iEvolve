@@ -305,7 +305,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
 | `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. Save eligible drafts when retention is enabled. |
-| `ievolve queue practice` | Try one eligible single-file proposal on disposable copies. The queue and evidence collection must be on. |
+| `ievolve queue practice` | Make one [practice attempt](#practice-a-proposal) on disposable copies. The queue and evidence collection must be on. |
 | `ievolve queue proposals` | List proposals that passed the static check, history replay and practice, with review IDs and both examples. |
 | `ievolve queue reject ID "reason"` | Reject a proposal in this project. Give one nonempty line of at most 500 characters. |
 | `ievolve queue rejections` | Show the stable change identifiers and reasons saved for this project. |
@@ -334,7 +334,7 @@ After three unusable replies or unsuitable inputs, the worker gives up on the jo
 
 ### Investigate a missed problem
 
-The idle controller looks for a session to review before it tries memory consolidation. Each idle tick runs at most one model step. Evidence collection and background work must both be on. The same session is reviewed at most once. An edit after a run has an unknown author.
+The idle controller looks for a session to review before it tries memory consolidation. Each idle tick runs at most one queue step. Evidence collection and background work must both be on. The same session is reviewed at most once. An edit after a run has an unknown author.
 
 The model receives up to six bounded excerpts from project evidence. An excerpt of a long check keeps its command, the first reported problem and the end of its output. Left out text appears as `[...]`. A local model gets about 360 bytes for each excerpt and a cloud model up to 4,000. The model has no tools and cannot change a check, approve a result or publish a pack. The program verifies each cited ID and exact quote. An explanation without valid support is marked `guess: true` and cannot support a proposal. A verified quote establishes what was recorded. The suggested cause can still be wrong. Removing a source withdraws the report.
 
@@ -367,32 +367,58 @@ If you enabled the queue before it covered pack retention, `ievolve queue status
 
 When evidence collection is on and the queue is running with retention enabled, successful history replay saves the skill, policy, named checks and examples together as an encrypted draft in this project. Each version has a content hash, its source review and a link to the previous version when one exists. Reading the bundle verifies the hash. Missing or damaged content blocks practice. The evidence assigned to the review stays available beyond 30 days, including when you reopen the project with learning disabled. Explicit deletion withdraws the affected review and proposal.
 
-Use `ievolve pack list` and `ievolve pack show <id>` to [inspect saved drafts](#check-a-capability-pack). Directory rules currently stop at validation and draft storage. They cannot enter practice or appear in `ievolve queue proposals`. Saving a draft grants no permissions or approval, leaves the pack inactive and keeps its benefit `unproven`.
+Use `ievolve pack list` and `ievolve pack show <id>` to [inspect saved drafts](#check-a-capability-pack). Saving a draft grants no permissions or approval, leaves the pack inactive and keeps its benefit `unproven`.
 
-### Practice a single-file proposal
+### Practice a proposal
 
-The idle worker can try one single-file proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
+Run `ievolve queue practice` to try one eligible proposal now. The idle worker can also try one when review and memory work have no job ready. Both use the same project controls, worker lock and background budget. Each proposal gets up to three attempts in total. Practice stops at the first pass.
+
+**Cloud access after an upgrade.** Check `settings.practice_cloud` in `ievolve queue status`. Older background grants leave it false. In that case, practice for a directory rule returns `NoProvider` if the local model is unavailable. An eligible single-file exercise can still proceed under the older grant. OpenAI can receive the practice goal, working files, tool output, memory approved for cloud use and pack instructions. To allow this, make sure the project grant covers memory (`ievolve egress allow openai`), then confirm `ievolve queue allow-cloud` again. Use `ievolve queue revoke-cloud` to keep background work local.
+
+Each cloud attempt reserves USD 0.01 from the shared daily background allowance of USD 0.50. All model calls in the attempt share that reservation. Unknown usage keeps the full reservation. `Limit` leaves the job pending.
+
+#### Practice a directory rule
+
+[Add a positive practice task](#add-an-evaluation-task) whose reference change touches a file the rule covers. For `messages/*.py`, a change to `messages/cancel.py` qualifies. Mentioning the path only in the goal or changing only `messages/internal/trace.py` does not.
+
+```sh
+ievolve eval add practice positive folder ../reader-task
+ievolve queue practice
+ievolve queue history
+```
+
+The worker rotates through the first three matching positive practice tasks in ascending task ID order. With fewer than three, it cycles through the available matches. If none match, the worker skips the rule at no cost to the budget or attempt limit. Practice never opens a holdout or consumes a holdout use.
+
+The native agent runs [arm D](#what-each-comparison-runs) in a fresh session on a disposable copy of the task's initial files. It gets selected project memory, the candidate skill and the rule's triggers and checks. It can read and edit the copy. Your checkout stays unchanged. The agent has up to six turns, 60,000 tokens and 120 seconds, including verification.
+
+To pass, the rule must trigger and the agent must satisfy the evidence request before writing. The pack's check must run successfully in the offline sandbox. After the agent finishes, the evaluator runs the hidden tests on a separate copy with the proposed edits. They must pass too. The attempt must stay within permissions and budget. The model never receives the reference answer or hidden tests.
+
+The [reader recording](../tests/replays/catalog-practice.json) shows one attempt with `gpt-6-luna`. The pack blocked the first edit. The model cited the sample, retried the edit and passed both checks. Benefit remains unproven. With the sandbox ready and dependencies cached, run `cargo test --offline -p ievolve-runtime --features learning --lib replay_catalog_practice -- --ignored` to compare all five requests offline.
+
+#### Practice a single-file proposal
 
 Practice asks a model to follow the requirement in the pack for two recorded runs. One run has a result that meets it. The other has none, and the right answer is to cite nothing. Only the pack says which result counts, so an unclear requirement fails. The model needs both answers right.
 
 The host gets the results by copying only the permitted target file (UTF-8, at most 64 KiB) into a fresh directory outside the project, removing its last line and restoring it. It observes the file before and after. A second copy under `other/` must leave the trigger silent. Project commands never run. The model has no tools or filesystem access. It receives the requirement and the observed results, including the path and review number. File contents and final evaluation examples stay out of its input.
 
-Read `practice` in `ievolve queue history` for the latest result and `attempts` for all of them.
-
-| Result | Meaning | Next attempt |
-| --- | --- | --- |
-| `passed` | Both answers were right. | None. The saved version becomes `practiced` and appears in the proposal list. Its benefit remains unproven. |
-| `evidence_mismatch` | An answer was wrong. | In the next idle round, with a clearer wording and a higher pack version. |
-| `interrupted` | A request was sent and gave no usable response. | After an hour, with the same wording. |
-| `unavailable` | The examples could not be prepared safely. | After an hour, with the same wording. |
-
-A null value means there is no result yet. A proposal gets three attempts in total. Each cloud attempt has its own reservation. `ievolve queue clear` ends the remaining attempts. After the last failure, a newer review of the same file can make a new proposal, which replaces the failed one. A proposal in the list has the wording that passed. A `passed` result only shows that the example worked. It neither establishes an improvement on independent tasks nor enables the pack.
-
-Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
-
 The [cart recording](../tests/replays/practice-cart.json) captures one attempt with `gpt-6-luna`. It returned `null` for the first run and cited the only test that went from failing to passing in the second. This made one inactive proposal available for review. With dependencies cached, replay the current exercise offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_cart_practice`.
 
 The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) preserves a failed attempt on the earlier exercise. Both the failure and its effect on the proposal list can be replayed offline.
+
+#### Read practice results
+
+`Advanced` means the worker recorded a result. Read `practice` in `ievolve queue history` for the latest verdict and `attempts` for all of them. A null value means there is no result yet.
+
+| Result | Meaning | Next attempt |
+| --- | --- | --- |
+| `passed` | The directory rule passed the task or both single-file answers were right. | None. The saved version becomes `practiced` and appears in `ievolve queue proposals`. |
+| `evidence_mismatch` | The task failed, the rule missed a requirement or a single-file answer was wrong. | In the next round, with clearer wording and a higher pack version. |
+| `interrupted` | The worker stopped mid-attempt or a single-file request returned no usable reply. | After an hour, with the same wording. |
+| `unavailable` | The exercise could not be prepared or completed, for example because the sandbox was unavailable or a limit was reached. | After an hour, with the same wording. |
+
+`ievolve queue clear` ends the remaining attempts. After the last failure, a newer review of the same file or pattern can produce a new proposal. A proposal in the list has the wording that passed. Practice creates no holdout comparison, grants no approval and leaves the pack inactive with its benefit `unproven`.
+
+Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 
 ### Organize evidence into memory proposals
 
@@ -435,7 +461,7 @@ For a future import from a native session, enable [evidence collection](#keep-se
 
 ### Add an evaluation task
 
-Choose the assignment first. Use `practice` for cases that can guide improvements. Reserve `holdout` for independent evaluation. Choose `positive` when the pack should match, `negative` when it should stay silent or `regression` to check existing behavior.
+Choose the assignment first. Use `practice` for cases that can guide improvements. A `practice positive` task can run automatically during [directory rule practice](#practice-a-directory-rule) when background work and evidence collection are on. Reserve `holdout` for independent evaluation. Choose `positive` when the pack should match, `negative` when it should stay silent or `regression` to check existing behavior.
 
 ```sh
 ievolve eval add holdout positive folder ../cart-task
@@ -567,7 +593,7 @@ At the start, matching considers paths in the goal and uncommitted changes. For 
 
 When paths alone do not decide a match and the pack has a question, the selected model can receive a separate question with bounded change excerpts. It has no tools and shares the task's time and spending limits. Only the answer is cached in this project, keyed by question, change and model. A missing reply is never cached. For `on_uncertain = "ask"`, a person can answer the question. With nobody to answer, the match applies conservatively. This decides relevance only. It cannot approve a pack, allow an operation or declare a check successful.
 
-The CLI has no command to approve a version. Projects with only drafts or practiced versions send no matching requests and run no pack actions.
+The CLI has no command to approve a version. In ordinary sessions, projects with only drafts or practiced versions send no matching requests and run no pack actions.
 
 ### Skip packs for one task
 

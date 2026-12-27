@@ -413,7 +413,7 @@ impl CloudAccess {
                 &batch.pack,
                 batch.version,
                 &selection,
-                Some(memory),
+                trial::Load::Evaluation(Some(memory)),
             )?;
             if comparison.candidate().content_sha != batch.content_sha
                 || comparison.task().class != slot.class

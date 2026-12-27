@@ -13,7 +13,7 @@ pub(super) struct Scope {
 
 // Never copy a glob, shell expression or guidance from the review. A single
 // literal path determines both the directory and the exact source suffix.
-fn pattern(path: &str) -> Result<String, String> {
+pub(crate) fn pattern(path: &str) -> Result<String, String> {
     if !literal(path)
         || !crate::pack::inputs::allowed(path)
         || !crate::pack::exercise::permitted(path)

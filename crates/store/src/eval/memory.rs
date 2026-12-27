@@ -23,18 +23,19 @@ pub fn evaluation_inputs(
     version: u32,
 ) -> Result<Inputs, StoreError> {
     let reader = MemoryReader::open(root, vault)?;
-    let (entry, task) = reader.store.evaluation(task)?;
-    let version = reader
-        .store
-        .pack_version(pack, version)?
-        .ok_or(StoreError::InvalidPack)?;
-    let pack = reader.store.read_blob(&version.content_sha)?;
-    Ok(Inputs {
-        entry,
-        task,
-        version,
-        pack,
-    })
+    reader.with_pack(reader.store.evaluation(task)?, pack, version)
+}
+
+/// Authenticate a practice task and the selected pack under one read lock.
+pub fn practice_inputs(
+    root: &Path,
+    vault: &dyn Credentials,
+    task: i64,
+    pack: &str,
+    version: u32,
+) -> Result<Inputs, StoreError> {
+    let reader = MemoryReader::open(root, vault)?;
+    reader.with_pack(reader.store.practice_input(task)?, pack, version)
 }
 
 /// Fetch a historical run by ID or the latest one for the newest version.
@@ -76,6 +77,25 @@ pub struct MemoryReader {
 }
 
 impl MemoryReader {
+    fn with_pack(
+        &self,
+        (entry, task): (super::Entry, Vec<u8>),
+        pack: &str,
+        version: u32,
+    ) -> Result<Inputs, StoreError> {
+        let version = self
+            .store
+            .pack_version(pack, version)?
+            .ok_or(StoreError::InvalidPack)?;
+        let pack = self.store.read_blob(&version.content_sha)?;
+        Ok(Inputs {
+            entry,
+            task,
+            version,
+            pack,
+        })
+    }
+
     pub fn open(root: &Path, vault: &dyn Credentials) -> Result<Self, StoreError> {
         check_dir(root)?;
         // A dispatch can race another read. Never create the lock or wait

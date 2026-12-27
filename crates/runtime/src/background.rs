@@ -221,6 +221,15 @@ impl CloudAccess {
         let local = tokio::task::spawn_blocking(probe)
             .await
             .map_err(|_| StoreError::InvalidQueue)?;
+        let job = if !local && job.kind == Kind::Practice {
+            let store = Store::wait_in(&root, &*self.credentials)?;
+            let Some(next) = Trial::cloud_job(&store, &project, job)? else {
+                return Ok(Progress::NoProvider);
+            };
+            next
+        } else {
+            job
+        };
         let capacity = Capacity {
             local,
             cloud_ceiling: Some(10_000),
@@ -237,12 +246,22 @@ impl CloudAccess {
                     };
                     let authorized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let attempt = async {
-                        let page = Input::load(
+                        let mut page = Input::load(
                             &Store::wait_in(&root, &*self.credentials)?,
                             &project,
                             &job,
                             cloud,
                         )?;
+                        if let Input::Practice(trial) = &mut page
+                            && trial.uses_catalog()
+                        {
+                            let used = trial
+                                .run_catalog(self, &project, &job, provider, record)
+                                .await?;
+                            // The native verifier supplies the verdict. No model text
+                            // or evaluation receipt enters the practice checkpoint.
+                            return Ok(((page, String::new()), used));
+                        }
                         let prompt = page.prompt()?;
                         let binding = match &page {
                             Input::Practice(_) if prompt.is_empty() => {
