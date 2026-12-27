@@ -1,5 +1,7 @@
 //! Interactive terminal client of the runtime.
+mod decision;
 mod display;
+mod review;
 use display::Status;
 pub use display::{DisplayOptions, Language, Motion, Theme};
 mod input;
@@ -36,7 +38,7 @@ pub struct Options {
 }
 
 struct Prompt {
-    preview: Option<ievolve_runtime::ReplacementPreview>,
+    decision: Option<decision::Decision>,
     saved: Editor,
     approval: bool,
     reply: Sender<String>,
@@ -314,7 +316,11 @@ impl App {
                 self.change_model(selection)?;
             }
             Intent::Quit | Intent::None => return Ok(()),
+            Intent::ToggleReview=>{
+                if let Some(d)=self.prompt.as_mut().and_then(|p|p.decision.as_mut()){d.toggle();}
+            }
             Intent::Scroll(n) => {
+                if let Some(d)=self.prompt.as_ref().and_then(|p|p.decision.as_ref()){d.scroll(n);return Ok(());}
                 self.scroll = self.scroll.saturating_add_signed(n);
                 return Ok(());
             }
@@ -340,6 +346,9 @@ impl App {
                 self.queue.clear();
             }
             Intent::Answer(text) => {
+                if text=="yes" && self.prompt.as_ref().is_some_and(|p|p.approval && p.decision.as_ref().is_none_or(|d|!d.readable.get())){
+                    return Ok(());
+                }
                 if let Some(prompt) = self.prompt.take() {
                     self.input = prompt.saved;
                     prompt.reply.send(text).map_err(|_| "prompt_expired")?;
@@ -487,11 +496,12 @@ impl App {
                     approval,
                     reply,
                     preview,
+                    details,
                 }) => {
                     if !worker.control.cancelled() {
                         self.focus = None;
                         self.prompt = Some(Prompt {
-                            preview,
+                            decision: approval.then(|| decision::Decision::new(preview, details)),
                             approval,
                             reply,
                             saved: std::mem::take(&mut self.input),
@@ -602,7 +612,7 @@ impl App {
                             session: self.options.id.as_deref(),
                             mode,
                             status: self.status(),
-                            preview: self.prompt.as_ref().and_then(|p| p.preview.as_ref()),
+                            decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
                             phase: self.phase,
                             streaming: self.streaming,
                             menu: if matches!(self.status(), Status::Editing) {
@@ -748,7 +758,7 @@ mod tests {
         app.input.pasted = true;
         let (reply, rx) = std::sync::mpsc::channel();
         app.prompt = Some(Prompt {
-            preview: None,
+            decision: None,
             reply,
             approval: false,
             saved: std::mem::take(&mut app.input),
@@ -760,6 +770,22 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn unreadable_approval_never_grants_permission() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        let (reply, rx) = std::sync::mpsc::channel();
+        app.prompt = Some(Prompt {
+            approval: true,
+            decision: Some(decision::Decision::new(None, "command".into())),
+            reply,
+            saved: Editor::default(),
+        });
+        app.handle(Intent::Answer("yes".into()))?;
+        assert!(rx.try_recv().is_err() && app.prompt.is_some());
+        app.handle(Intent::Answer("no".into()))?;
+        assert_eq!(rx.recv()?, "no");
+        Ok(())
+    }
     #[test]
     fn an_unavailable_model_stops_queued_and_in_flight_messages()
     -> Result<(), Box<dyn std::error::Error>> {

@@ -21,7 +21,7 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
-    pub preview: Option<&'a ievolve_runtime::ReplacementPreview>,
+    pub decision: Option<&'a crate::decision::Decision>,
     pub motion: MotionFrame,
     pub phase: ievolve_runtime::Phase,
     pub streaming: bool,
@@ -568,6 +568,7 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
             description.fg(if on { AMBER } else { MUTED }),
         ]);
         if on {
+            line.push_span(" ".repeat(width.saturating_sub(line.width())));
             line = line.fg(AMBER);
             if display.theme == Theme::Dark {
                 line = line.bg(Color::Rgb(58, 44, 34));
@@ -635,6 +636,185 @@ fn activity(view: &View<'_>) -> Line<'static> {
     ])
 }
 
+fn approval(
+    frame: &mut Frame<'_>,
+    view: &View<'_>,
+    area: Rect,
+    decision: &crate::decision::Decision,
+) {
+    let l = view.display.language;
+    let w = usize::from(area.width);
+    let row = |y, h| Rect::new(area.x, y, area.width, h);
+    let bottom = area.bottom();
+    let can_read = w >= 32 && area.height >= 10;
+    decision.readable.set(can_read);
+    if !can_read {
+        let message = l.text(
+            "Resize for approval · Esc stops",
+            "放大窗口后审批 · Esc 停止",
+        );
+        frame.render_widget(
+            Paragraph::new(
+                wrap(message, w)
+                    .into_iter()
+                    .map(|part| Line::from(part.to_string()).fg(AMBER))
+                    .collect::<Vec<_>>(),
+            ),
+            area,
+        );
+        return;
+    }
+    let wide = w >= 70 && area.height >= 18;
+    let file = decision.file.as_ref();
+    let mut cache = decision.cache.borrow_mut();
+    if let Some(file) = file
+        && cache.as_ref().is_none_or(|(width, _)| *width != w)
+    {
+        let doc = crate::review::review(
+            &file.path,
+            file.before.as_deref(),
+            &file.after,
+            decision.full,
+            w,
+            l,
+        );
+        *cache = Some((w, doc));
+    }
+    let review = cache.as_ref().map(|(_, doc)| doc);
+    let keys = if wide {
+        l.text(
+            "Enter Submit    PgUp/PgDn Scroll    Esc Stop",
+            "Enter 提交    PgUp/PgDn 滚动    Esc 停止",
+        )
+    } else {
+        "Enter  PgUp/PgDn  Esc"
+    };
+    let mut hints = Line::from(keys).fg(MUTED);
+    if let Some(doc) = review {
+        let hint = if decision.full {
+            "  F2 Diff"
+        } else if doc.stats.is_none() {
+            "  F2"
+        } else {
+            l.text("  F2 Full", "  F2 原文")
+        };
+        hints.push_span(hint.fg(AQUA));
+    }
+    frame.render_widget(hints, row(bottom - 1, 1));
+    frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
+    editor(frame, view, row(bottom - 3, 1), AMBER);
+    let split = bottom - if wide { 8 } else { 6 };
+    frame.render_widget(Line::from("─".repeat(w)).fg(AMBER), row(split, 1));
+    let question = if let Some(file) = file {
+        let path = clipped(&safe(&file.path), w.saturating_sub(26));
+        if l == crate::Language::Chinese {
+            format!("允许写入 {path} 吗？")
+        } else {
+            format!("Allow write to {path}?")
+        }
+    } else {
+        l.text("Allow this action?", "允许此操作吗？").to_owned()
+    };
+    let mut ask = Line::from(vec!["?  ".fg(AMBER).bold(), question.bold()]);
+    let waiting = l.text("Awaiting approval", "等待确认");
+    if ask.width() + waiting.width() + 1 < w {
+        ask.push_span(" ".repeat(w - ask.width() - waiting.width()));
+        ask.push_span(waiting.fg(AMBER));
+    }
+    frame.render_widget(ask, row(split + 1, 1));
+    let note = if wide {
+        l.text(
+            " grants this request only. Anything else declines.",
+            " 仅批准本次操作，其他回答均拒绝。",
+        )
+    } else {
+        l.text(" only to allow", " 才允许")
+    };
+    frame.render_widget(
+        Line::from(vec![
+            l.text("Type ", "手动输入 ").fg(MUTED),
+            "yes".fg(AMBER).bold(),
+            note.fg(MUTED),
+        ]),
+        row(split + 2, 1),
+    );
+    if wide && file.is_some() {
+        frame.render_widget(
+            Line::from(l.text(
+                "Verification commands require a separate decision.",
+                "验证命令将单独请求批准。",
+            ))
+            .fg(MUTED),
+            row(split + 3, 1),
+        );
+    }
+    let mut top = area.y;
+    if wide {
+        if let Some(first) = header(view, w).into_iter().next() {
+            frame.render_widget(first, row(top, 1));
+        }
+        top += 1;
+        frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(top, 1));
+        top += 1;
+    }
+    let fallback = if review.is_none() {
+        decision
+            .details
+            .split('\n')
+            .flat_map(|line| wrap(line, w))
+            .collect::<Vec<_>>()
+    } else {
+        vec![]
+    };
+    let total = review.map_or(fallback.len(), |r| r.len());
+    let reserved = if wide { 4 } else { 0 };
+    let context = (split - top)
+        .saturating_sub(u16::try_from(total).unwrap_or(u16::MAX))
+        .min(reserved);
+    if context > 0 {
+        let mut rows = vec![];
+        for e in view.lines.iter().rev() {
+            if matches!(e, Entry::Label{label,..} if label=="Review") {
+                continue;
+            }
+            let user = matches!(e, Entry::User { .. });
+            rows.extend(entry_rows(e, w, view.display).into_iter().rev());
+            if user || rows.len() >= usize::from(context) {
+                break;
+            }
+        }
+        rows.truncate(usize::from(context));
+        rows.reverse();
+        frame.render_widget(Paragraph::new(rows), row(top, context));
+        top += context;
+    }
+    let height = usize::from(split - top);
+    let start = decision.position.get().min(total.saturating_sub(height));
+    decision.position.set(start);
+    let mut rows = match review {
+        Some(doc) => doc.window(start, height),
+        None => fallback
+            .into_iter()
+            .skip(start)
+            .take(height)
+            .map(|part| Line::from(part.to_string()))
+            .collect(),
+    };
+    if view.display.theme == Theme::Dark {
+        for line in &mut rows {
+            if matches!(line.style.fg, Some(AQUA | FAILURE)) {
+                line.push_span(" ".repeat(w.saturating_sub(line.width())));
+            }
+            match line.style.fg {
+                Some(AQUA) => line.style = line.style.bg(Color::Rgb(22, 48, 40)),
+                Some(FAILURE) => line.style = line.style.bg(Color::Rgb(59, 31, 37)),
+                _ => {}
+            }
+        }
+    }
+    frame.render_widget(Paragraph::new(rows), row(top, split - top));
+}
+
 fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let lang = view.display.language;
     let mut area = frame.area();
@@ -644,6 +824,12 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let margin = margin(area.width);
     area.x += margin;
     area.width -= 2 * margin;
+    if view.status == Status::Approval
+        && let Some(d) = view.decision
+    {
+        approval(frame, &view, area, d);
+        return;
+    }
     let width = usize::from(area.width);
     let split = |y, h| Rect::new(area.x, y, area.width, h);
     let rule = || Line::from("─".repeat(width)).fg(RULE);
@@ -670,11 +856,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
             frame.render_widget(rule(), split(bottom, 1));
         }
         if let Some(label) = view.status.prompt(lang) {
-            let label = match view.preview {
-                Some(file) => format!("{label} · {}", safe(&file.path)),
-                None => label.to_string(),
-            };
-            for text in wrap(&label, width).into_iter().rev() {
+            for text in wrap(label, width).into_iter().rev() {
                 if bottom == area.y {
                     break;
                 }
@@ -756,7 +938,7 @@ mod tests {
             session: Some(ID),
             mode: "ask",
             status: Status::Running,
-            preview: None,
+            decision: None,
             motion: MotionFrame::default(),
             phase: ievolve_runtime::Phase::Working,
             streaming: false,
@@ -1055,6 +1237,60 @@ mod tests {
             !text.contains("type yes") && !text.contains("controller") && !text.contains("Enter")
         );
         assert!(!backend.cursor_visible());
+        Ok(())
+    }
+
+    #[test]
+    fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io::Result<()> {
+        use crate::decision::Decision;
+        let mut d = Decision::new(
+            Some(ievolve_runtime::ReplacementPreview {
+                path: "cart.js".into(),
+                before: Some("first\n".into()),
+                after: format!("{}last value\n", "中间行\n".repeat(40)),
+            }),
+            String::new(),
+        );
+        let draw_decision = |decision: &Decision, w, h| {
+            screen(
+                w,
+                h,
+                View {
+                    status: Status::Approval,
+                    decision: Some(decision),
+                    display: DisplayOptions {
+                        theme: Theme::Mono,
+                        ..Default::default()
+                    },
+                    ..sample()
+                },
+            )
+        };
+        let (text, b) = draw_decision(&d, 40, 12)?;
+        assert!(
+            d.readable.get() && text.contains("cart.js") && text.contains("- first"),
+            "{text}"
+        );
+        for _ in 0..25 {
+            d.scroll(-5);
+        }
+        let (end, after) = draw_decision(&d, 40, 12)?;
+        assert!(end.contains("+ last value") && end.contains("yes"), "{end}");
+        assert_eq!(b.cursor_position(), after.cursor_position());
+        for _ in 0..25 {
+            d.scroll(5);
+        }
+        assert_eq!(draw_decision(&d, 40, 12)?.0, text);
+        d.toggle();
+        assert!(d.full && d.cache.borrow().is_none());
+        let (_, tiny) = draw_decision(&d, 20, 5)?;
+        assert!(!d.readable.get() && !tiny.cursor_visible());
+        let fallback = Decision::new(None, "command\\twith definition\nEffects  [Unknown]".into());
+        let (text, _) = draw_decision(&fallback, 96, 24)?;
+        assert!(
+            text.contains("Effects  [Unknown]") && !text.contains("F2"),
+            "{text}"
+        );
         Ok(())
     }
 

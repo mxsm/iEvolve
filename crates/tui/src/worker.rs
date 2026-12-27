@@ -13,6 +13,7 @@ pub enum Notice {
     Prompt {
         approval: bool,
         preview: Option<ievolve_runtime::ReplacementPreview>,
+        details: String,
         reply: Sender<String>,
     },
     End(Result<(), String>),
@@ -67,9 +68,15 @@ impl Dialog {
             AgentEvent::ApprovalRequested { .. } => true,
             _ => return Ok(None),
         };
+        let details = if let AgentEvent::ApprovalRequested { request, effects } = event {
+            format!("{request:?}\nEffects  {effects:?}")
+        } else {
+            String::new()
+        };
         let (reply, rx) = mpsc::channel();
         self.tx
             .send(Notice::Prompt {
+                details,
                 approval,
                 reply,
                 preview: preview.filter(|_| approval),
@@ -266,6 +273,10 @@ mod tests {
         for (answer, expected) in [
             (Some("yes"), Some("yes")),
             (Some(" yes "), Some("no")),
+            (Some("yes "), Some("no")),
+            (Some("YES"), Some("no")),
+            (Some(""), Some("no")),
+            (Some("no reason"), Some("no reason")),
             (None, None),
         ] {
             let (tx, rx) = mpsc::channel();
@@ -286,6 +297,7 @@ mod tests {
                 approval: true,
                 preview: None,
                 reply,
+                ..
             } = rx.recv_timeout(Duration::from_secs(3))?
             else {
                 return Err("prompt".into());

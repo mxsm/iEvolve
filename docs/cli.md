@@ -210,6 +210,10 @@ While a task runs, the controller shows model waits, tool activity, streaming re
 
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
+Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.
+
+Read the numbered change before approving. A minus marks a removal and a plus marks an addition. F2 switches between the diff and both complete versions. Large comparisons fall back to full text. PgUp and PgDn scroll the review independently of the fixed answer field. Commands and unsupported previews show the escaped request and effects. A very small window must be enlarged before granting permission. Enter submits a fresh, typed answer. Paste and Tab cannot approve. Esc stops the run and restores the previous draft. A later verification command receives its own decision when permission is required.
+
 A file approval can include the pending replacement path and a private preview from the controller. This data belongs to the current decision only. Observers and replay receive the ordinary event stream.
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.

@@ -18,6 +18,7 @@ pub struct Menu {
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    ToggleReview,
     PasteImage,
     ClearDraft,
     Skills,
@@ -140,6 +141,7 @@ impl Editor {
                 *self = Self::default();
                 return Intent::ClearDraft;
             }
+            F(2) if prompt && key.kind == KeyEventKind::Press => return Intent::ToggleReview,
             Tab if prompt => {}
             Enter | Tab => {
                 if key.kind != KeyEventKind::Press {
