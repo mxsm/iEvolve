@@ -80,11 +80,7 @@ struct App {
 impl App {
     fn open(client: CloudAccess, options: Options) -> Result<Self, String> {
         let mut app = Self {
-            clock: if options.id.is_none() {
-                motion::Clock::open(Instant::now())
-            } else {
-                motion::Clock::default()
-            },
+            clock: motion::Clock::default(),
             focus: None,
             phase: ievolve_runtime::Phase::Working,
             streaming: false,
@@ -646,6 +642,10 @@ impl App {
             } else {
                 None
             };
+            // Terminal setup can take longer than the welcome animation.
+            if prior.is_none() && self.options.id.is_none() && !self.watch && animate {
+                self.clock = motion::Clock::open(now);
+            }
             let motion = self.clock.frame(now, animate, focus, running);
             let deadline = self.clock.deadline(now, animate, focus, running);
             let jobs = self
@@ -720,15 +720,18 @@ impl App {
                 continue;
             }
             let event = event::read()?;
-            if matches!(event, Event::Key(_) | Event::Paste(_) | Event::Resize(..)) {
+            // Windows can report buffer dimensions rather than the viewport.
+            let resized = matches!(event, Event::Resize(..));
+            let actual = if resized { terminal.size()? } else { size };
+            if interrupts_intro(&event, actual != size) {
                 self.clock.skip_intro();
                 dirty = true;
             }
+            if resized {
+                size = actual;
+                dirty = true;
+            }
             match event {
-                Event::Resize(w, h) => {
-                    size.width = w;
-                    size.height = h;
-                }
                 Event::Key(key) if self.accepts_key(key) => {
                     if key.code == event::KeyCode::F(3)
                         && key.kind == event::KeyEventKind::Press
@@ -779,6 +782,15 @@ impl App {
     }
 }
 
+fn interrupts_intro(event: &Event, changed_size: bool) -> bool {
+    match event {
+        Event::Key(key) => key.kind != event::KeyEventKind::Release,
+        Event::Paste(_) => true,
+        Event::Resize(..) => changed_size,
+        _ => false,
+    }
+}
+
 pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::error::Error>> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("An interactive terminal is required.".into());
@@ -797,6 +809,18 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_console_events_do_not_skip_the_welcome_frames() {
+        use event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+        let mut enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        assert!(interrupts_intro(&Event::Key(enter), false));
+        enter.kind = KeyEventKind::Release;
+        assert!(!interrupts_intro(&Event::Key(enter), false));
+        assert!(!interrupts_intro(&Event::Resize(96, 26), false));
+        assert!(interrupts_intro(&Event::Resize(80, 24), true));
+        assert!(interrupts_intro(&Event::Paste("draft".into()), false));
+    }
 
     fn app() -> Result<App, Box<dyn std::error::Error>> {
         Ok(App::open(
