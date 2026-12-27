@@ -2,7 +2,7 @@
 use crate::{User, access::NAME, changes::Files, interaction::present};
 use ievolve_core::{AgentEvent, RunError, ToolCall, ToolOutput};
 use ievolve_store::{credentials::Credentials, redact::redact};
-use ievolve_supervisor::{FileState, Session};
+use ievolve_supervisor::{FileState, ProposalFile, Session};
 use ievolve_workspace::Snapshot;
 use std::{fmt::Write, path::Path};
 
@@ -21,6 +21,34 @@ fn file_path(call: &ToolCall) -> Option<String> {
     }
     let parsed: serde_json::Value = serde_json::from_str(call.arguments.get()).ok()?;
     parsed["path"].as_str().map(str::to_owned)
+}
+
+fn inspect_proposal(project: &Path, files: &[ProposalFile]) -> Option<ToolOutput> {
+    let root = ievolve_tools::Project::open(project).ok()?;
+    let mut applied = 0;
+    let mut unchanged = 0;
+    for file in files {
+        if let Ok(current) = root.current(file.path()) {
+            match file.state(current.as_deref()) {
+                FileState::Applied => applied += 1,
+                FileState::Unchanged => unchanged += 1,
+                FileState::Conflict => {}
+            }
+        }
+    }
+    let output = if applied == files.len() {
+        "All proposed files match the expected results. The changes were not repeated. Parent checks are pending."
+    } else if unchanged == files.len() {
+        "All proposed files match their original state. The proposal was not applied. Read the files before editing."
+    } else {
+        // Even one unreadable or partially updated file needs review.
+        return None;
+    };
+    Some(ToolOutput {
+        ok: applied == files.len(),
+        output: output.into(),
+        image: None,
+    })
 }
 
 // Isolate the non-Send repository handle from the asynchronous read retry.
@@ -54,18 +82,41 @@ fn resolve(
             .ok()?;
         session.file_state(current.as_deref())
     });
-    let outcome=match state{
-        Some(FileState::Applied)=>Some(ToolOutput{image:None,ok:true,output:"The file matches the expected result. The change was not repeated.".into()}),
-        Some(FileState::Unchanged)=>Some(ToolOutput{image:None,ok:false,output:"The file matches the original bytes. The change was not applied. Read it again before editing.".into()}),
-        _=>None,
+    let proposal = session.pending_proposal();
+    let outcome = match proposal {
+        Some(files) => inspect_proposal(project, files),
+        None => match state {
+            Some(FileState::Applied) => Some(ToolOutput {
+                image: None, ok: true,
+                output: "The file matches the expected result. The change was not repeated.".into(),
+            }),
+            Some(FileState::Unchanged) => Some(ToolOutput {
+                image: None, ok: false,
+                output: "The file matches the original bytes. The change was not applied. Read it again before editing.".into(),
+            }),
+            _ => None,
+        },
     };
+    let diverged = outcome.is_none()
+        || delta.as_ref().is_none_or(|items| {
+            items.iter().any(|d| {
+                Some(d.path.as_path()) != path.as_deref().map(Path::new)
+                    && !proposal
+                        .is_some_and(|files| files.iter().any(|f| d.path == Path::new(f.path())))
+            })
+        });
     if outcome.is_none() {
         let key = vault.get(NAME).map_err(unavailable)?;
-        let mut request = format!(
-            "Interrupted {} {}\nChanges since the last snapshot",
-            call.name,
-            call.arguments.get()
-        );
+        let mut request = format!("Interrupted {} {}", call.name, call.arguments.get());
+        if let Some(files) = proposal {
+            request.push_str(
+                "\nSome changes may be partial, conflicting or unavailable. Proposed files",
+            );
+            for file in files {
+                write!(request, "\n{:?}", file.path()).map_err(unavailable)?;
+            }
+        }
+        request.push_str("\nChanges since the last snapshot");
         match &delta {
             None => request.push_str("\nNo earlier snapshot available."),
             Some(items) if items.is_empty() => request.push_str("\nNo tracked file changes."),
@@ -88,13 +139,7 @@ fn resolve(
     if ws.snapshot().map_err(unavailable)? != now {
         return Err(required());
     }
-    if outcome.is_none()
-        || delta.as_ref().is_none_or(|items| {
-            items
-                .iter()
-                .any(|d| Some(d.path.as_path()) != path.as_deref().map(Path::new))
-        })
-    {
+    if diverged {
         session.diverged()?;
     }
     session.snapshot_taken(&now.to_string())?;
@@ -154,4 +199,122 @@ pub(crate) fn guidance(session: &Session) -> String {
         }
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ievolve_store::credentials::CredentialError;
+    use secrecy::SecretString;
+    use std::{collections::HashMap, fs, sync::Mutex};
+
+    #[derive(Default)]
+    struct Vault(Mutex<HashMap<String, SecretString>>);
+
+    impl Credentials for Vault {
+        fn save(&self, name: &str, value: &SecretString) -> Result<(), CredentialError> {
+            self.0
+                .lock()
+                .map_err(|_| CredentialError::Unavailable)?
+                .insert(name.into(), value.clone());
+            Ok(())
+        }
+        fn get(&self, name: &str) -> Result<SecretString, CredentialError> {
+            self.0
+                .lock()
+                .map_err(|_| CredentialError::Unavailable)?
+                .get(name)
+                .cloned()
+                .ok_or(CredentialError::Missing)
+        }
+    }
+
+    struct Accept;
+
+    impl User for Accept {
+        fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+            assert!(
+                matches!(event, AgentEvent::ApprovalRequested { request, .. }
+                if request.contains("delegate_edit") && request.contains("note"))
+            );
+            Ok(Some("yes".into()))
+        }
+    }
+
+    #[test]
+    fn interrupted_proposals_compare_every_file_and_never_reapply()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (text, created, external) in [
+            ("before", false, false),
+            ("after", true, false),
+            ("after", true, true),
+            ("after", false, false),
+            ("other", true, false),
+        ] {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path().join("project");
+            let state = temp.path().join("a".repeat(64));
+            fs::create_dir(&root)?;
+            fs::write(root.join("note"), "before")?;
+            let vault = Vault::default();
+            vault.save(NAME, &"fake-token".into())?;
+            let mut session = Session::open(&state, &vault, None)?;
+            let id = session.id().to_owned();
+            let files = Files::open(&root, &state)?;
+            session.checkpoint(&files.workspace()?.snapshot()?.to_string())?;
+            let call = ToolCall {
+                call_id: "delegate-1".into(),
+                name: "delegate_edit".into(),
+                arguments: serde_json::value::to_raw_value(&serde_json::json!({"task": "fix"}))?,
+            };
+            let proposal: &[ievolve_supervisor::ProposalChange<'_>] =
+                &[("note", Some(b"before"), b"after"), ("new", None, b"")];
+            session.proposal_started(&call, proposal)?;
+            drop(session);
+            fs::write(root.join("note"), text)?;
+            if created {
+                fs::write(root.join("new"), b"")?;
+            }
+            if external {
+                fs::write(root.join("unrelated"), "user")?;
+            }
+            let mut session = Session::open(&state, &vault, Some(&id))?;
+            let applied = text == "after" && created;
+            let unchanged = text == "before" && !created;
+            let result = resolve(
+                &root,
+                &files,
+                &mut session,
+                &vault,
+                None,
+                &mut |_, _| Ok(()),
+            );
+            if applied || unchanged {
+                result?;
+                assert_eq!(session.undo_target(1).is_ok(), !external);
+            } else {
+                assert_eq!(
+                    result.err().map(|e| e.code).as_deref(),
+                    Some("recovery_required")
+                );
+                assert!(session.pending_proposal().is_some());
+                resolve(
+                    &root,
+                    &files,
+                    &mut session,
+                    &vault,
+                    Some(&Accept),
+                    &mut |_, _| Ok(()),
+                )?;
+                assert!(session.undo_target(1).is_err());
+            }
+            assert!(session.pending_command().is_none());
+            assert_eq!(session.unreported().last().ok_or("outcome")?.1.ok, applied);
+            assert_eq!(session.unverified_proposal_paths().is_empty(), unchanged);
+            assert!(session.proposal_started(&call, proposal).is_err());
+            assert_eq!(fs::read_to_string(root.join("note"))?, text);
+            assert_eq!(root.join("new").try_exists()?, created);
+        }
+        Ok(())
+    }
 }

@@ -1,4 +1,7 @@
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{BTreeSet, HashSet},
+    path::Path,
+};
 
 use ievolve_core::{Effect, ModelRequest, RunError, ToolCall};
 use ievolve_store::credentials::Credentials;
@@ -20,6 +23,8 @@ pub(super) struct Seed {
     refusals: Vec<Effect>,
     uncertain: Vec<ToolCall>,
     call_ids: HashSet<String>,
+    #[serde(default)]
+    unverified_proposals: BTreeSet<String>,
     had_background: bool,
 }
 
@@ -29,6 +34,7 @@ struct Checkpoint {
     progress: Progress,
     plan: Plan,
     awaiting_reply: bool,
+    unverified_proposals: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -80,6 +86,7 @@ impl History {
         self.refusals = seed.refusals;
         self.uncertain = seed.uncertain;
         self.call_ids = seed.call_ids;
+        self.unverified_proposals = seed.unverified_proposals;
         self.had_background = seed.had_background;
     }
 
@@ -113,6 +120,7 @@ impl History {
             progress: self.progress.clone(),
             plan: self.plan.clone(),
             awaiting_reply: self.awaiting_reply,
+            unverified_proposals: self.unverified_proposals.clone(),
         });
     }
 
@@ -135,6 +143,7 @@ impl History {
         self.progress = checkpoint.progress;
         self.plan = checkpoint.plan;
         self.awaiting_reply = checkpoint.awaiting_reply;
+        self.unverified_proposals = checkpoint.unverified_proposals;
         Ok(())
     }
 }
@@ -167,6 +176,7 @@ impl Session {
             refusals: self.history.refusals.clone(),
             uncertain: self.history.uncertain.clone(),
             call_ids: self.history.call_ids.clone(),
+            unverified_proposals: point.unverified_proposals.clone(),
             had_background: self.history.had_background,
         };
         let mut child = Self::open(root, vault, None)?;

@@ -1,4 +1,7 @@
 //! Staged command changes and direct edits share the same publication boundary.
+pub(crate) mod draft;
+mod proposal;
+
 use crate::{
     CloudAccess,
     terminal::{Gate, failure, stage, update},
@@ -182,6 +185,7 @@ pub(crate) struct Changes {
     files: Mutex<Files>,
     pub deadline: Instant,
     modified: Mutex<(usize, BTreeSet<String>)>,
+    delegated: Mutex<BTreeSet<String>>,
 }
 
 #[derive(Default)]
@@ -225,7 +229,7 @@ fn an_external_deletion_never_turns_a_stale_write_into_a_create() {
     assert!(seen.matches("new", None, true));
 }
 
-struct Replacement {
+pub(crate) struct Replacement {
     path: String,
     before: Option<Vec<u8>>,
     after: Vec<u8>,
@@ -261,6 +265,13 @@ impl Changes {
         deadline: Instant,
     ) -> Result<Self> {
         let publish = matches!(writes, Writes::Project { .. }) && !gate.plan;
+        let outstanding = gate
+            .commands
+            .log
+            .session
+            .lock()
+            .map_err(invalid)?
+            .unverified_proposal_paths();
         let this = Self {
             gate,
             tracker: None,
@@ -271,7 +282,13 @@ impl Changes {
             reads: Mutex::default(),
             files: Mutex::new(files),
             deadline,
-            modified: Mutex::default(),
+            modified: Mutex::new((outstanding.len(), outstanding.iter().cloned().collect())),
+            delegated: Mutex::new(
+                outstanding
+                    .iter()
+                    .map(|name| comparison_key(name))
+                    .collect(),
+            ),
         };
         this.policy()?;
         Ok(this)
@@ -397,6 +414,9 @@ impl Changes {
         session.snapshot_taken(&now.to_string())
     }
     fn publish(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
+        Ok(self.approve_batch(changes, key)? && self.apply_approved(changes)? == changes.len())
+    }
+    fn approve_batch(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
         for change in changes {
             if self.gate.commands.control.cancelled() || !self.approve(change, key)? {
                 return Ok(false);
@@ -415,6 +435,11 @@ impl Changes {
                 return Ok(false);
             }
         }
+        Ok(true)
+    }
+    /// Replacements are atomic per file. Keep ownership of the completed prefix
+    /// when cancellation or a filesystem error stops the batch.
+    fn apply_approved(&self, changes: &[Replacement]) -> Result<usize> {
         let files = self.files.lock().map_err(unavailable)?;
         let workspace = files.workspace()?;
         let paths = changes
@@ -428,10 +453,10 @@ impl Changes {
                 .hold_agent_files(&paths)
                 .map_err(|_| error("project_store_unavailable"))?;
         }
-        for change in changes {
+        for (completed, change) in changes.iter().enumerate() {
             // Never interrupt a replacement halfway through publication.
             if self.gate.commands.control.cancelled() || Instant::now() >= self.deadline {
-                return Ok(false);
+                return Ok(completed);
             }
             self.reads
                 .lock()
@@ -446,7 +471,7 @@ impl Changes {
                 )
                 .is_err()
             {
-                return Ok(false);
+                return Ok(completed);
             }
             if change.before.as_deref() != Some(change.after.as_slice()) {
                 let mut state = self.modified.lock().map_err(unavailable)?;
@@ -458,7 +483,7 @@ impl Changes {
                     .insert(slashes(&change.path), Sha256::digest(&change.after).into());
             }
         }
-        Ok(true)
+        Ok(changes.len())
     }
     fn finish(
         &self,
@@ -467,7 +492,12 @@ impl Changes {
         applied: &[Replacement],
     ) -> Result<ToolOutput> {
         self.snapshot(applied)?;
-        self.session()?.command_finished(&call.call_id, &output)?;
+        if call.name == "delegate_edit" {
+            self.session()?
+                .proposal_finished(&call.call_id, &output, applied.len())?;
+        } else {
+            self.session()?.command_finished(&call.call_id, &output)?;
+        }
         self.track()?;
         Ok(output)
     }

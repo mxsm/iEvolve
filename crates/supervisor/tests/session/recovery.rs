@@ -21,6 +21,150 @@ fn output(ok: bool) -> ToolOutput {
 }
 
 #[test]
+fn proposal_intent_binds_each_file_and_call_across_restart_and_undo() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    let edit = call(
+        "proposal",
+        "delegate_edit",
+        json!({"task":"sensitive prompt"}),
+    )?;
+    let files: &[ievolve_supervisor::ProposalChange<'_>] = &[
+        ("src/lib.rs", Some(b"sensitive before"), b"sensitive after"),
+        ("empty", None, b""),
+    ];
+    assert!(session.proposal_started(&edit, files).is_err());
+    session.checkpoint(A)?;
+    session.snapshot_taken(B)?;
+    session.proposal_started(&edit, files)?;
+    session.snapshot_taken(C)?;
+    drop(session);
+    let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+    assert_eq!(session.pending_baseline(), Some(B));
+    assert!(session.history().is_err());
+    let pending = session.pending_proposal().ok_or("missing proposal")?;
+    assert_eq!(pending.len(), 2);
+    assert_eq!(pending[0].path(), "src/lib.rs");
+    assert_eq!(pending[0].state(Some(b"sensitive before")), Unchanged);
+    assert_eq!(pending[0].state(Some(b"sensitive after")), Applied);
+    assert_eq!(pending[0].state(None), Conflict);
+    assert_eq!(pending[1].state(None), Unchanged);
+    assert_eq!(pending[1].state(Some(b"")), Applied);
+    assert_eq!(pending[1].state(Some(b"other")), Conflict);
+    for frame in Store::observe(dir.path(), &vault, &id)? {
+        assert!(!std::str::from_utf8(&frame)?.contains("sensitive"));
+    }
+    session.command_finished("proposal", &output(true))?;
+    assert!(session.pending_proposal().is_none());
+    session.sent(&request()?, BODY)?;
+    drop(session);
+    let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+    assert_eq!(session.unverified_proposal_paths(), ["empty", "src/lib.rs"]);
+    assert!(session.proposal_started(&edit, files).is_err());
+    session.rewind(1)?;
+    assert!(session.unverified_proposal_paths().is_empty());
+    assert!(session.proposal_started(&edit, files).is_err());
+    Ok(())
+}
+
+#[test]
+fn partial_proposal_keeps_only_the_applied_files_pending_after_restart() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    session.checkpoint(A)?;
+    session.proposal_started(
+        &call("p", "delegate_edit", json!({}))?,
+        &[("b", None, b"1"), ("a", None, b"2")],
+    )?;
+    session.snapshot_taken(B)?;
+    assert!(session.proposal_finished("p", &output(false), 3).is_err());
+    assert!(session.proposal_finished("p", &output(true), 1).is_err());
+    session.proposal_finished("p", &output(false), 1)?;
+    drop(session);
+    let reopened = Session::open(dir.path(), &vault, Some(&id))?;
+    assert_eq!(reopened.unverified_proposal_paths(), ["b"]);
+    Ok(())
+}
+
+#[test]
+fn proposal_rejects_invalid_or_ambiguous_destinations_before_reserving_id() -> Test {
+    let dir = tempfile::tempdir()?;
+    let mut session = Session::open(dir.path(), &Vault::default(), None)?;
+    let edit = call("p", "delegate_edit", json!({}))?;
+    session.checkpoint(A)?;
+    assert!(session.proposal_started(&edit, &[]).is_err());
+    for path in ["../other", ".git/config", ".env", "a//b", "first"] {
+        assert!(
+            session
+                .proposal_started(&edit, &[("first", None, b"one"), (path, None, b"two")])
+                .is_err()
+        );
+    }
+    assert!(
+        session
+            .proposal_started(&edit, &[("a", Some(b"same"), b"same")])
+            .is_err()
+    );
+    assert!(
+        session
+            .proposal_started(&command("p", "write")?, &[("a", None, b"after")])
+            .is_err()
+    );
+    session.proposal_started(&edit, &[("a", None, b"after")])?;
+    session.command_finished("p", &output(false))?;
+    assert!(session.unverified_proposal_paths().is_empty());
+    Ok(())
+}
+
+#[test]
+fn delayed_parent_verification_tracks_proposal_changes_at_each_checkpoint() -> Test {
+    use ievolve_core::{AgentEvent, Check, CheckResult, Verdict};
+
+    let dir = tempfile::tempdir()?;
+    let mut session = Session::open(dir.path(), &Vault::default(), None)?;
+    let receipt = CheckResult {
+        check: Check {
+            requirement: "works".into(),
+            command: "cargo test".into(),
+        },
+        started_ms: 10,
+        duration_ms: 1,
+        verdict: Verdict::Passed,
+        output: String::new(),
+    };
+    session.add_project_checks(std::slice::from_ref(&receipt.check))?;
+    session.checkpoint(A)?;
+    session.proposal_started(
+        &call("p", "delegate_edit", json!({}))?,
+        &[("src/x", None, b"x")],
+    )?;
+    session.snapshot_taken(B)?;
+    session.command_finished("p", &output(true))?;
+    session.checkpoint(B)?;
+    session.record_event(&AgentEvent::Summary {
+        changed: vec!["src/x".into()],
+        checks: vec![],
+        verdict: Verdict::NotVerified,
+    })?;
+    assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
+    session.record_check(&receipt)?;
+    assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
+    session.record_event(&AgentEvent::Summary {
+        changed: vec!["src/x".into()],
+        checks: vec![receipt],
+        verdict: Verdict::Passed,
+    })?;
+    assert!(session.unverified_proposal_paths().is_empty());
+    session.rewind(2)?;
+    assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
+    Ok(())
+}
+
+#[test]
 fn interrupted_edits_preserve_only_path_and_hashes_and_the_original_snapshot() -> Test {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

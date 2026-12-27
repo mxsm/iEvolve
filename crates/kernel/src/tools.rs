@@ -110,6 +110,14 @@ pub(super) fn prepare(
                 }
                 Dispatch::Serial
             }
+            "delegate_edit" => {
+                if effects != [Effect::Read(".".into()), Effect::Write(".".into())]
+                    || tool.spec().retry != RetrySafety::CheckFirst
+                {
+                    return Err(error("invalid_delegation"));
+                }
+                Dispatch::Serial
+            }
             "edit" | "write" => {
                 #[derive(Deserialize)]
                 struct Target {

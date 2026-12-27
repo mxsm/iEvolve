@@ -2,6 +2,8 @@ use super::*;
 use crate::{PermissionMode, SessionOptions, Writes};
 use ievolve_core::AgentEvent;
 use serde_json::{Value, json};
+mod approval_draft;
+mod delegation;
 mod edits;
 mod network;
 mod verification;

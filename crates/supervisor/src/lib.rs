@@ -6,9 +6,12 @@ mod recovery;
 mod segments;
 
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
-pub use recovery::FileState;
+pub use recovery::{FileState, ProposalChange, ProposalFile};
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{BTreeSet, HashSet},
+    path::Path,
+};
 
 use ievolve_core::{
     AgentEvent, Check, CheckResult, Effect, Item, ItemKind, ModelRequest, RunError, ToolCall,
@@ -50,9 +53,15 @@ enum Record {
         before: Option<[u8; 32]>,
         after: [u8; 32],
     },
+    ProposalStarted {
+        call: ToolCall,
+        files: Vec<ProposalFile>,
+    },
     CommandFinished {
         id: String,
         result: ToolOutput,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        published: Option<usize>,
     },
     CommandUncertain {
         id: String,
@@ -132,6 +141,7 @@ struct History {
     awaiting_reply: bool,
     call_ids: HashSet<String>,
     pending: Option<recovery::Pending>,
+    unverified_proposals: BTreeSet<String>,
     reads: Vec<ToolCall>,
     unreported: Vec<(ToolCall, ToolOutput)>,
     uncertain: Vec<ToolCall>,
@@ -252,6 +262,11 @@ impl History {
                 ],
             ),
             Record::FileStarted { call, .. } => self.validate_call(call, &["edit", "write"]),
+            Record::ProposalStarted { call, files } => {
+                self.validate_call(call, &["delegate_edit"])?;
+                self.timeline.latest.as_ref().ok_or_else(failed)?;
+                recovery::validate_proposal(files)
+            }
             Record::ReadStarted { call } => self.validate_call(call, &["read", "search"]),
             Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),
             Record::CommandFinished { id, .. } | Record::CommandUncertain { id, .. }
@@ -259,6 +274,11 @@ impl History {
             {
                 Err(failed())
             }
+            Record::CommandFinished {
+                result,
+                published: Some(count),
+                ..
+            } => self.validate_published(*count, result.ok),
             _ => Ok(()),
         }
     }
@@ -275,6 +295,12 @@ impl History {
         let extend = match &mut record {
             Record::FileStarted { call, .. } => {
                 recovery::retain_path(call)?;
+                false
+            }
+            Record::ProposalStarted { call, .. } => {
+                // The task and the child's edits are not recovery evidence.
+                call.arguments = serde_json::value::to_raw_value(&serde_json::json!({}))
+                    .map_err(|_| failed())?;
                 false
             }
             Record::ChecksUpdated { add, remove } => {
@@ -310,6 +336,7 @@ impl History {
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
                 self.progress.observe(&event);
+                self.observe_verification(&event);
                 return Ok(Some(Observation::Event(sequence, event)));
             }
             Record::ModelSelected { model, effort } => self.selection = Some((model, effort)),
@@ -359,16 +386,24 @@ impl History {
                 }
                 self.awaiting_reply = false;
             }
-            Record::CommandStarted { call } => self.start_command(call, None),
+            Record::CommandStarted { call } => self.start_command(call, recovery::Intent::Command),
             Record::FileStarted {
                 call,
                 before,
                 after,
             } => {
-                self.start_command(call, Some(recovery::Digests { before, after }));
+                self.start_command(
+                    call,
+                    recovery::Intent::File(recovery::Digests { before, after }),
+                );
             }
-            Record::CommandFinished { result, .. } => self.finish_command(result, false)?,
-            Record::CommandUncertain { result, .. } => self.finish_command(result, true)?,
+            Record::ProposalStarted { call, files } => {
+                self.start_command(call, recovery::Intent::Proposal(files));
+            }
+            Record::CommandFinished {
+                result, published, ..
+            } => self.finish_command(result, false, published)?,
+            Record::CommandUncertain { result, .. } => self.finish_command(result, true, None)?,
             Record::ReadStarted { call } => {
                 self.call_ids.insert(call.call_id.clone());
                 self.reads.push(call);
@@ -563,6 +598,7 @@ impl Session {
         self.append(Record::CommandFinished {
             id: id.into(),
             result: result.clone(),
+            published: None,
         })
     }
 

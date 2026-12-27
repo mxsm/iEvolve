@@ -1,4 +1,6 @@
-use ievolve_core::{RunError, ToolCall, ToolOutput};
+use std::collections::HashSet;
+
+use ievolve_core::{AgentEvent, RunError, ToolCall, ToolOutput, Verdict};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -11,15 +13,57 @@ pub enum FileState {
     Conflict,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Digests {
     pub(super) before: Option<[u8; 32]>,
     pub(super) after: [u8; 32],
 }
 
+/// An intended file replacement, borrowed until the intent is journaled.
+pub type ProposalChange<'a> = (&'a str, Option<&'a [u8]>, &'a [u8]);
+
+/// Only the relative path and hashes are needed to inspect a stalled proposal.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalFile {
+    path: String,
+    digests: Digests,
+}
+
+impl Digests {
+    fn state(&self, current: Option<&[u8]>) -> FileState {
+        let actual = current.map(digest);
+        if actual == Some(self.after) {
+            FileState::Applied
+        } else if actual == self.before {
+            FileState::Unchanged
+        } else {
+            FileState::Conflict
+        }
+    }
+}
+
+impl ProposalFile {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn state(&self, current: Option<&[u8]>) -> FileState {
+        self.digests.state(current)
+    }
+}
+
+pub(super) enum Intent {
+    Command,
+    File(Digests),
+    Proposal(Vec<ProposalFile>),
+}
+
 pub(super) struct Pending {
     pub(super) call: ToolCall,
     baseline: Option<String>,
-    digests: Option<Digests>,
+    intent: Intent,
 }
 
 fn digest(bytes: &[u8]) -> [u8; 32] {
@@ -50,6 +94,35 @@ fn valid_name(name: &str) -> bool {
             })
 }
 
+fn validate_path(path: &str) -> Result<(), RunError> {
+    if path.len() > 1024
+        || path.contains("[REDACTED]")
+        || path.split('/').count() > 32
+        || !path.split('/').all(valid_name)
+    {
+        return Err(failed());
+    }
+    Ok(())
+}
+
+pub(super) fn validate_proposal(files: &[ProposalFile]) -> Result<(), RunError> {
+    if files.is_empty() {
+        return Err(failed());
+    }
+    let mut destinations = HashSet::new();
+    for file in files {
+        validate_path(&file.path)?;
+        #[cfg(windows)]
+        let name = file.path.to_lowercase();
+        #[cfg(not(windows))]
+        let name = &file.path;
+        if !destinations.insert(name) || file.digests.before == Some(file.digests.after) {
+            return Err(failed());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn retain_path(call: &mut ToolCall) -> Result<(), RunError> {
     #[derive(Deserialize, Serialize)]
     struct Target {
@@ -58,13 +131,7 @@ pub(super) fn retain_path(call: &mut ToolCall) -> Result<(), RunError> {
     let Target { path } = serde_json::from_str(call.arguments.get()).map_err(|_| failed())?;
     #[cfg(windows)]
     let path = path.replace('\\', "/");
-    if path.len() > 1024
-        || path.contains("[REDACTED]")
-        || path.split('/').count() > 32
-        || !path.split('/').all(valid_name)
-    {
-        return Err(failed());
-    }
+    validate_path(&path)?;
     call.arguments = serde_json::value::to_raw_value(&Target { path }).map_err(|_| failed())?;
     Ok(())
 }
@@ -89,7 +156,7 @@ impl History {
             .ok_or_else(failed)
     }
 
-    pub(super) fn start_command(&mut self, call: ToolCall, digests: Option<Digests>) {
+    pub(super) fn start_command(&mut self, call: ToolCall, intent: Intent) {
         #[derive(Deserialize)]
         struct Shell {
             background: bool,
@@ -100,21 +167,60 @@ impl History {
         self.pending = Some(Pending {
             call,
             baseline: self.timeline.latest.clone(),
-            digests,
+            intent,
         });
+    }
+
+    pub(super) fn validate_published(&self, count: usize, ok: bool) -> Result<(), RunError> {
+        match self.pending.as_ref().map(|pending| &pending.intent) {
+            Some(Intent::Proposal(files))
+                if count <= files.len() && ok == (count == files.len()) =>
+            {
+                Ok(())
+            }
+            _ => Err(failed()),
+        }
     }
 
     pub(super) fn finish_command(
         &mut self,
         result: ToolOutput,
         uncertain: bool,
+        published: Option<usize>,
     ) -> Result<(), RunError> {
-        let call = self.pending.take().ok_or_else(failed)?.call;
+        let pending = self.pending.take().ok_or_else(failed)?;
+        let call = pending.call;
+        if let Intent::Proposal(files) = pending.intent {
+            // Recovery may lack a completion record. In that case only a
+            // confirmed unchanged batch can safely omit verification.
+            let changed = result.ok || uncertain || self.timeline.latest != pending.baseline;
+            let count = published.unwrap_or(if changed { files.len() } else { 0 });
+            self.unverified_proposals
+                .extend(files.into_iter().take(count).map(|file| file.path));
+        }
         if uncertain {
             self.uncertain.push(call.clone());
         }
         self.unreported.push((call, result));
         Ok(())
+    }
+
+    pub(super) fn observe_verification(&mut self, event: &AgentEvent) {
+        // A single check, an interrupted suite, or an unrelated summary
+        // cannot settle a proposal. Only the parent's complete report can.
+        if let AgentEvent::Summary {
+            changed,
+            checks,
+            verdict,
+        } = event
+            && self.pending.is_none()
+            && *verdict != Verdict::NotVerified
+            && checks.len() == self.checks.required.len()
+            && crate::verdict(&self.checks.required, checks) == *verdict
+        {
+            self.unverified_proposals
+                .retain(|path| !changed.contains(path));
+        }
     }
 }
 
@@ -136,15 +242,62 @@ impl Session {
 
     /// Missing and empty files are distinct. A legacy intent has no evidence.
     pub fn file_state(&self, current: Option<&[u8]>) -> Option<FileState> {
-        let digests = self.history.pending.as_ref()?.digests.as_ref()?;
-        let actual = current.map(digest);
-        Some(if actual == Some(digests.after) {
-            FileState::Applied
-        } else if actual == digests.before {
-            FileState::Unchanged
-        } else {
-            FileState::Conflict
+        match &self.history.pending.as_ref()?.intent {
+            Intent::File(digests) => Some(digests.state(current)),
+            _ => None,
+        }
+    }
+
+    /// Reserve a single parent call ID for the entire batch before any write.
+    /// The latest parent snapshot is the baseline even if a newer snapshot
+    /// is recorded before the interrupted command can finish.
+    pub fn proposal_started(
+        &mut self,
+        call: &ToolCall,
+        files: &[ProposalChange<'_>],
+    ) -> Result<(), RunError> {
+        let files = files
+            .iter()
+            .map(|&(path, before, after)| ProposalFile {
+                #[cfg(windows)]
+                path: path.replace('\\', "/"),
+                #[cfg(not(windows))]
+                path: path.to_owned(),
+                digests: Digests {
+                    before: before.map(digest),
+                    after: digest(after),
+                },
+            })
+            .collect();
+        self.append(Record::ProposalStarted {
+            call: call.clone(),
+            files,
         })
+    }
+
+    pub fn proposal_finished(
+        &mut self,
+        id: &str,
+        result: &ToolOutput,
+        published: usize,
+    ) -> Result<(), RunError> {
+        self.append(Record::CommandFinished {
+            id: id.into(),
+            result: result.clone(),
+            published: Some(published),
+        })
+    }
+
+    pub fn pending_proposal(&self) -> Option<&[ProposalFile]> {
+        match &self.history.pending.as_ref()?.intent {
+            Intent::Proposal(files) => Some(files),
+            _ => None,
+        }
+    }
+
+    /// Changes that must still go through the parent's verification loop.
+    pub fn unverified_proposal_paths(&self) -> Vec<String> {
+        self.history.unverified_proposals.iter().cloned().collect()
     }
 
     pub fn pending_baseline(&self) -> Option<&str> {

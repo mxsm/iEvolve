@@ -361,19 +361,25 @@ impl CloudAccess {
             local: selection.local(),
         }
         .install(history.as_ref(), &mut extensions)?;
-        if delegation::enabled(&selection, history.as_ref()) {
-            let host = (!selection.local()).then(|| delegation::Host {
-                access: self.clone(),
-                project: project.clone(),
-                meter: meter.clone(),
-                parent: log.clone(),
-                selection: selection.clone(),
-                control: control.clone(),
-                channel: channel.clone(),
-                record: record.map(Path::to_owned),
-                next: Default::default(),
+        if delegation::enabled(&selection, history.as_ref(), "delegate") {
+            let host = (!selection.local()).then(|| {
+                Arc::new(delegation::Host {
+                    access: self.clone(),
+                    changes: changes.clone(),
+                    project: project.clone(),
+                    meter: meter.clone(),
+                    parent: log.clone(),
+                    selection: selection.clone(),
+                    control: control.clone(),
+                    channel: channel.clone(),
+                    record: record.map(Path::to_owned),
+                    next: Default::default(),
+                })
             });
-            extensions.push(delegation::tool(host)?);
+            extensions.push(delegation::tool(host.clone(), false)?);
+            if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
+                extensions.push(delegation::tool(host, true)?);
+            }
         }
         let mut services = Services {
             image_prompts: Some(channel.clone()),
@@ -688,7 +694,8 @@ pub(crate) async fn replay_interactive(
     let approved = history.is_some();
     let mut extensions = vec![];
     if !plan && !approved && !selection.local() {
-        extensions.push(delegation::tool(None)?);
+        extensions.push(delegation::tool(None, false)?);
+        extensions.push(delegation::tool(None, true)?);
     }
     let services = Services {
         image_prompts: None,

@@ -395,7 +395,8 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
                 "edit",
                 "write",
                 "run_check",
-                "delegate"
+                "delegate",
+                "delegate_edit"
             ]
         );
         assert!(tools.iter().all(|t| t["strict"] == true));
@@ -781,7 +782,7 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
         .collect::<serde_json::Result<Vec<_>>>()?;
     assert_eq!(requests.len(), 3);
     assert!(requests.iter().all(|r| r["tools"] == requests[0]["tools"]));
-    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 10);
+    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 11);
     assert!(
         requests[1]["input"]
             .to_string()
