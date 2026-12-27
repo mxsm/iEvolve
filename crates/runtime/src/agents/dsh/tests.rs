@@ -693,9 +693,15 @@ fn codex_replay_checks_the_copy_before_publication() -> Test {
         project.join("ievolve-checks.json"),
         serde_json::json!([fixture["check"]]).to_string(),
     )?;
+    let settings = project.join(".codex/config.toml");
+    fs::create_dir(project.join(".codex"))?;
+    fs::write(&settings, "model = \"mine\"\n")?;
     let access = isolated(tmp.path())?;
     let checks = review::checks(&project, &[])?;
     let files = review::snapshot(&project)?;
+    // The recorded request lists the staged names, so it shows any extra one.
+    let shown = super::super::codex::visible(&files);
+    assert_eq!(files.len(), shown.len() + 1);
     let goal = "Change retries from 2 to 5 in client.ini. Preserve all other bytes and spacing. Read client.ini first with read_original and use apply_patch.";
     let prompt = Brief::prepare(&access, &project, goal, &checks, Audience::Cloud)?;
     let script = r#"import json,pathlib
@@ -718,7 +724,7 @@ for row in json.load(open('exchange.json')):
             f.write_text(text.replace(old[1:],new[1:]))
         print(json.dumps(m),flush=True)
 "#;
-    let mut copy = files.clone();
+    let mut copy = shown.clone();
     copy.push(("exchange.json".into(), record.to_string()));
     let agent = Agent::open_responses(
         copy,
@@ -728,7 +734,7 @@ for row in json.load(open('exchange.json')):
         Duration::from_secs(25),
     )?;
     let mut owner = super::super::tests::Observer::default();
-    let attempt = super::super::codex::drive(agent, &prompt.prompt, &files, &mut owner)?;
+    let attempt = super::super::codex::drive(agent, &prompt.prompt, &shown, &mut owner)?;
     assert_eq!(attempt.stop, "end_turn");
     assert_eq!(serde_json::to_value(&attempt.trace)?, record);
     let proposal = access
@@ -749,6 +755,7 @@ for row in json.load(open('exchange.json')):
     let id = proposal.id.clone();
     proposal.accept(&access)?;
     assert_eq!(fs::read_to_string(&path)?, before.replace(" = 2", " = 5"));
+    assert_eq!(fs::read_to_string(&settings)?, "model = \"mine\"\n");
     access.delete_agent_run(&project, &id)?;
     Ok(())
 }

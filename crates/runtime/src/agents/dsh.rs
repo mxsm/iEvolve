@@ -524,6 +524,14 @@ impl CloudAccess {
                 "A personal hook stopped the run. {reason}"
             )));
         }
+        // Verification and publication keep using the complete snapshot.
+        let shown = if pi {
+            super::pi::visible(&original)
+        } else if codex {
+            super::codex::visible(&original)
+        } else {
+            original.clone()
+        };
         let server = if mcp {
             let destination = match target {
                 Target::Local | Target::Pi => None,
@@ -533,25 +541,20 @@ impl CloudAccess {
             Some(tools::Tools::new(
                 self,
                 &project,
-                &original,
+                &shown,
                 destination,
                 deadline,
             ))
         } else {
             None
         };
-        let shown = if pi {
-            super::pi::visible(&original)
-        } else {
-            original.clone()
-        };
         let agent = if pi {
             super::pi::launch(shown.clone(), task.installation, task.limit)?
         } else if codex {
-            super::codex::launch(original.clone(), task.installation, task.limit, mcp)?
+            super::codex::launch(shown.clone(), task.installation, task.limit, mcp)?
         } else {
             launch(
-                original.clone(),
+                shown.clone(),
                 task.installation,
                 task.limit,
                 account.is_some(),
@@ -579,7 +582,7 @@ impl CloudAccess {
         let mut attempt = if pi {
             super::pi::drive(agent, &brief.prompt, &shown, &mut worker)?
         } else if codex {
-            super::codex::drive(agent, &brief.prompt, &original, &mut worker)?
+            super::codex::drive(agent, &brief.prompt, &shown, &mut worker)?
         } else {
             super::drive(agent, &brief.prompt, &mut worker)?
         };

@@ -17,12 +17,15 @@ struct Session {
 #[cfg(test)]
 mod tests;
 
-pub(super) fn suitable(files: &[(String, String)]) -> bool {
-    files.iter().all(|(name, _)| {
-        !name
-            .split(['/', '\\'])
-            .any(|part| part.eq_ignore_ascii_case(".codex"))
-    })
+fn private(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|part| part.eq_ignore_ascii_case(".codex"))
+}
+/// Leave out project settings that Codex must not load. The host keeps them in
+/// its own snapshot, so a proposal never removes them.
+pub(super) fn visible(files: &[(String, String)]) -> Vec<(String, String)> {
+    let shown = files.iter().filter(|(path, _)| !private(path));
+    shown.cloned().collect()
 }
 pub(super) fn launch(
     files: Vec<(String, String)>,
@@ -30,9 +33,9 @@ pub(super) fn launch(
     limit: Duration,
     mcp: bool,
 ) -> io::Result<Agent> {
-    if !suitable(&files) {
+    if files.iter().any(|(path, _)| private(path)) {
         return Err(io::Error::other(
-            "Remove project Codex settings from the staged files before launching",
+            "Codex must not receive project Codex settings.",
         ));
     }
     let args = [
@@ -156,9 +159,12 @@ impl Session {
                 "item/fileChange/requestApproval" if p["grantRoot"].is_null() => {
                     let key = identifier(&p["itemId"])?;
                     let detail = self.pending.remove(key).ok_or_else(invalid)?;
-                    let vetoed = edits(&detail)
-                        .iter()
-                        .any(|(tool, paths)| owner.before_tool(tool, paths).is_some());
+                    // Codex cannot see whether such a file exists, so a new
+                    // one could replace the user's settings.
+                    let vetoed = edits(&detail).iter().any(|(tool, paths)| {
+                        paths.iter().any(|path| private(path))
+                            || owner.before_tool(tool, paths).is_some()
+                    });
                     let allowed = !vetoed && owner.approve(&detail) && !owner.cancelled();
                     json!({"decision":if allowed{"accept"}else{"decline"}})
                 }
@@ -352,10 +358,14 @@ pub(super) fn drive(
     owner: &mut dyn Controller,
 ) -> io::Result<Attempt> {
     let mut session = Session::default();
-    let stop = session
+    let mut stop = session
         .exchange(&mut agent, goal, files, owner)
         .unwrap_or_else(|_| "interrupted".into());
-    let (status, changes) = agent.finish(stop != "end_turn")?;
+    let (status, mut changes) = agent.finish(stop != "end_turn")?;
+    if changes.iter().any(|(path, _)| private(path)) {
+        stop = "interrupted".into();
+        changes.clear();
+    }
     Ok(Attempt {
         stop,
         trace: session.trace,

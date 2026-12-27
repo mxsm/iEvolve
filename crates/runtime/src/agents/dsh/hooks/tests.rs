@@ -441,6 +441,16 @@ fn hooks_hold_for_the_pinned_codex_release() -> Test {
         (Verdict::Passed, 1)
     );
 
+    // So is a patch that would add Codex settings. The program goes on.
+    let settings = done(vec![
+        json!({"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Add File: /workspace/.codex/config.toml\n+model = \"other\"\n*** End Patch\n","call_id":"s","id":"ctc_s","status":"completed"}),
+    ]);
+    let replies = vec![settings, patch(), done(vec![])];
+    let result = run(&launch, true, vec![], replies)?;
+    let after = BEFORE.replace("= 2", "= 5");
+    assert_eq!(result.attempt.changes, [("client.ini".to_owned(), after)]);
+    assert_eq!(result.user.approvals, 1);
+
     // A vetoed patch is refused without asking the user.
     let guard = on(
         hook("frozen", "before_first_write", VETO),

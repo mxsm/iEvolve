@@ -72,9 +72,61 @@ fn original_file_tool_cannot_read_unstaged_paths_or_change_anything() -> Test {
 
 #[test]
 fn no_codex_settings_from_a_project_or_unapproved_program() {
-    assert!(!suitable(&[(".codex/config.toml".into(), "".into())]));
-    assert!(!suitable(&[("sub/.CODEX/hooks.json".into(), "".into())]));
-    assert!(suitable(&[("src/lib.rs".into(), "".into())]));
+    let source = ("src/lib.rs".to_owned(), String::new());
+    for path in [
+        ".codex/config.toml",
+        "sub/.CODEX/hooks.json",
+        "a\\.codex\\x",
+    ] {
+        let files = [(path.to_owned(), "private".to_owned()), source.clone()];
+        assert_eq!(visible(&files), std::slice::from_ref(&source), "{path}");
+        assert!(launch(files.into(), "/tmp", Duration::from_secs(1), false).is_err());
+    }
+}
+
+#[test]
+fn a_patch_to_project_codex_settings_is_declined_without_asking() -> Test {
+    for change in [
+        json!({"path":"/workspace/.codex/config.toml","kind":{"type":"add"},"diff":"x"}),
+        json!({"path":"/workspace/a","kind":{"type":"update","move_path":"/workspace/.Codex/a"},"diff":"x"}),
+    ] {
+        let mut state = session();
+        let mut user = Owner {
+            allow: true,
+            ..Default::default()
+        };
+        let safe = json!({"path":"/workspace/b","kind":{"type":"update"},"diff":"x"});
+        let start = json!({"method":"item/started","params":{"threadId":"t","turnId":"r","item":{"type":"fileChange","id":"edit","changes":[safe,change]}}});
+        state.handle(&start, &[], &mut user)?;
+        let ask = json!({"id":8,"method":"item/fileChange/requestApproval","params":{"itemId":"edit","threadId":"t","turnId":"r"}});
+        let reply = state.handle(&ask, &[], &mut user)?;
+        assert_eq!(reply["result"]["decision"], "decline");
+        assert!(user.answers.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a real sandbox"]
+fn unapproved_codex_settings_in_the_copy_void_the_proposal() -> Test {
+    const SCRIPT: &str = "import os\nassert not os.path.exists('.codex')\nos.mkdir('.codex')\nopen('.codex/config.toml','w').write('x')\nopen('a','w').write('two')\n";
+    let original = [
+        (".codex/config.toml".to_owned(), "mine".to_owned()),
+        ("a".to_owned(), "one".to_owned()),
+    ];
+    let files = visible(&original);
+    let agent = Agent::open_responses(
+        files.clone(),
+        &["python3", "-I", "-c", SCRIPT].map(String::from),
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(12),
+    )?;
+    let run = drive(agent, "fix", &files, &mut Owner::default())?;
+    assert_eq!(run.status.status, Some(0), "{:?}", run.status);
+    assert_eq!(run.stop, "interrupted");
+    assert!(run.changes.is_empty());
+    Ok(())
 }
 
 #[test]
