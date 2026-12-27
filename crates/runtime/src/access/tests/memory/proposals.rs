@@ -215,3 +215,88 @@ async fn contradictory_proposals_ask_and_explain_why_later_undo_is_blocked() -> 
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn several_seen_proposals_are_confirmed_and_undone_together() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("shop");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let access = temporary(tmp.path(), &server, Arc::new(FakeStore::default()));
+    let command = |line: &str| access.memory_command(&project, line);
+    command("/remember Deploy | shop | release | Ship on Monday.")?;
+    let batch = {
+        let store = access.project_store(&project)?;
+        store.set_collection(true)?;
+        store.queue_control(Control::Enable)?;
+        let key = SecretString::from("");
+        let source = store
+            .collect(
+                &store.create_session()?,
+                1,
+                Kind::Correction,
+                "Sort by name. Ship on Friday.",
+                &key,
+            )?
+            .ok_or("source")?;
+        let job = store.schedule_consolidation(true)?.ok_or("job")?;
+        let plan = |action, topic: &str, text: &str, targets| Proposal {
+            action,
+            draft: Draft {
+                topic: topic.into(),
+                scope: "shop".into(),
+                cues: vec!["release".into()],
+                text: text.into(),
+            },
+            targets,
+            quotes: vec![Quote {
+                id: source,
+                quote: "Sort by name".into(),
+            }],
+        };
+        let plans = vec![
+            plan(Action::Add, "Lists", "Sort by name.", vec![]),
+            plan(Action::Outdated, "Deploy", "Old day.", vec![1]),
+            plan(Action::Outdated, "Deploy", "Old rule.", vec![1]),
+            plan(Action::Add, "Names", "Use short names.", vec![]),
+        ];
+        assert!(store.save_page(store.page(&job, false)?, plans, &key)?);
+        job.id
+    };
+    let listing = command("/memory candidates")?.lines.join("\n");
+    let all = "/memory confirm-proposal 1 2 3 4";
+    assert!(
+        listing.contains(&format!("batch #{batch}: {all}")),
+        "{listing}"
+    );
+    // Nothing happens unless every ID is pending and named once.
+    for bad in ["1 1", "1 99", "1 x", "1 0"] {
+        for action in ["confirm", "ignore"] {
+            assert!(command(&format!("/memory {action}-proposal {bad}")).is_err());
+        }
+    }
+    let count =
+        || Ok::<_, Box<dyn std::error::Error>>(access.project_store(&project)?.candidate_count()?);
+    assert_eq!(count()?, 4);
+    // The second decision retires the target of the third.
+    let done = command("/memory confirm-proposal 1 2 3")?.lines.join("\n");
+    assert!(
+        done.contains("proposal #1") && done.contains("Applied proposal #2"),
+        "{done}"
+    );
+    assert!(done.contains("Proposal #3 does not fit"), "{done}");
+    assert_eq!(count()?, 2);
+    let ignored = command("/memory ignore-proposal 3 4")?.lines;
+    assert_eq!(ignored, ["Ignored proposal #3.", "Ignored proposal #4."]);
+    let active = || -> Result<Vec<String>> {
+        let entries = access.project_store(&project)?.entries()?.into_iter();
+        Ok(entries
+            .filter(|e| e.status == "active")
+            .map(|e| e.draft.text)
+            .collect())
+    };
+    assert_eq!(active()?, ["Sort by name."]);
+    command(&format!("/memory undo-batch {batch}"))?;
+    assert_eq!(active()?, ["Ship on Monday."]);
+    Ok(())
+}

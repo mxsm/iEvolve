@@ -364,15 +364,15 @@ All suggestions of a round belong to one batch, even across topics. Suggestions 
 
 ### Review and undo suggestions
 
-A new session tells you how many proposals are waiting. Run `ievolve memory candidates` or type `/memory candidates` in the controller to read each draft, its target entries and quotes with evidence IDs. Proposal, batch and memory entry IDs are separate. Use the proposal ID for a decision and the batch ID for undo.
+A new session tells you how many proposals are waiting. Run `ievolve memory candidates` or type `/memory candidates` in the controller to read each draft, its target entries and quotes with evidence IDs. Proposal, batch and memory entry IDs are separate. Use the proposal ID for a decision and the batch ID for undo. The list ends with a command that confirms all proposals of a batch. Remove the IDs you do not want. Separate several IDs with spaces. An unknown or repeated ID stops the command before anything changes. A proposal that no longer fits the current entries stays pending, and the others are applied.
 
 Cloud consolidation also requires a project grant that covers memory. If an older grant predates the memory notice, review the scope with `ievolve egress allow openai` before requesting cloud consolidation.
 
 | Controller command | Effect |
 | --- | --- |
-| `/memory confirm-proposal ID` | Approve the displayed action. A conflicting addition waits for your choice between the two versions. |
+| `/memory confirm-proposal ID...` | Approve one or more displayed actions. A conflicting addition waits for your choice between the two versions. |
 | `/memory edit-proposal ID --confirm TEXT` | Approve an addition or merge with your own wording. To edit scope or cues, give the full `topic \| scope \| cues \| text` with the original topic. |
-| `/memory ignore-proposal ID` | Dismiss the suggestion without changing any entry. |
+| `/memory ignore-proposal ID...` | Dismiss one or more suggestions without changing any entry. |
 | `/memory undo-batch BATCH` | Reverse the approved changes in this batch together and withdraw its remaining proposals. |
 
 New versions start local. A cue adds search terms while preserving the existing text. A link appears in `/memory show ID` and grants no access to the linked entry. Marking an entry outdated retires it. Resolve conflicting originals before merging. A merge or cue that would detach an existing link is refused.
