@@ -60,54 +60,64 @@ fn single_line(text: &str) -> bool {
         })
 }
 
+fn finding(item: &RawValue, patches: &[Patch]) -> Option<(u8, String)> {
+    // Serde structs can also deserialize positional arrays. Require objects.
+    if !item.get().starts_with('{') {
+        return None;
+    }
+    let Finding {
+        severity,
+        path,
+        line,
+        message,
+    } = serde_json::from_str(item.get()).ok()?;
+    let rank = match severity.as_str() {
+        "high" => 0,
+        "medium" => 1,
+        "low" => 2,
+        _ => return None,
+    };
+    let cited = line > 0
+        && patches
+            .iter()
+            .any(|p| p.path == path && visible(&p.text, line));
+    (single_line(&path) && single_line(&message) && cited)
+        .then(|| (rank, format!("[{severity}] {path}:{line} {message}")))
+}
+
+/// Drop findings without a visible citation and report only their number.
+/// None means that the reply contains nothing the user can rely on.
 pub(super) fn render(reply: &str, patches: &[Patch]) -> Option<String> {
     if reply.len() > 32 * 1024 {
         return None;
     }
-    let items: Vec<&RawValue> = serde_json::from_str(reply).ok()?;
+    let items: Vec<&RawValue> = serde_json::from_str(crate::json_body(reply)).ok()?;
     if items.is_empty() {
         return Some("No actionable findings in the reviewed changes.".into());
     }
-    if items.len() > 20 {
+    let mut lines = items
+        .iter()
+        .take(20)
+        .filter_map(|item| finding(item, patches))
+        .collect::<Vec<_>>();
+    if lines.is_empty() {
         return None;
     }
-    let mut lines = Vec::new();
-    for item in items {
-        // Serde structs can also deserialize positional arrays. Require objects.
-        if !item.get().starts_with('{') {
-            return None;
-        }
-        let Finding {
-            severity,
-            path,
-            line,
-            message,
-        } = serde_json::from_str(item.get()).ok()?;
-        let rank = match severity.as_str() {
-            "high" => 0,
-            "medium" => 1,
-            "low" => 2,
-            _ => return None,
-        };
-        if !single_line(&path)
-            || !single_line(&message)
-            || line == 0
-            || !patches
-                .iter()
-                .any(|p| p.path == path && visible(&p.text, line))
-        {
-            return None;
-        }
-        lines.push((rank, format!("[{severity}] {path}:{line} {message}")));
-    }
+    let dropped = items.len() - lines.len();
     lines.sort_by_key(|(rank, _)| *rank);
-    Some(
-        lines
-            .into_iter()
-            .map(|(_, s)| s)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    let mut report = lines
+        .into_iter()
+        .map(|(_, s)| s)
+        .collect::<Vec<_>>()
+        .join("\n");
+    match dropped {
+        0 => {}
+        1 => report.push_str("\n1 finding was dropped because its format or citation was invalid."),
+        n => report.push_str(&format!(
+            "\n{n} findings were dropped because their format or citation was invalid."
+        )),
+    }
+    Some(report)
 }
 
 #[cfg(test)]
@@ -142,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_uncited_paths_lines_and_untrusted_output_as_a_whole() {
+    fn keeps_valid_findings_and_never_shows_an_uncited_or_unsafe_one() {
         let good =
             json!({"severity":"high", "path":"src/lib.rs", "line":4, "message":"Check bounds."});
         for (field, value) in [
@@ -161,8 +171,15 @@ mod tests {
         ] {
             let mut bad = good.clone();
             bad[field] = value;
+            assert_eq!(
+                render(&json!([bad, good]).to_string(), &patches()).as_deref(),
+                Some(
+                    "[high] src/lib.rs:4 Check bounds.\n1 finding was dropped because its format or citation was invalid."
+                ),
+                "{field}"
+            );
             assert!(
-                render(&json!([good, bad]).to_string(), &patches()).is_none(),
+                render(&json!([bad]).to_string(), &patches()).is_none(),
                 "{field}"
             );
         }
@@ -174,7 +191,16 @@ mod tests {
         ] {
             assert!(render(input, &patches()).is_none());
         }
-        assert!(render(&json!(vec![good; 21]).to_string(), &patches()).is_none());
+        let fenced = format!("```json\n{}\n```", json!([good]));
+        assert_eq!(
+            render(&fenced, &patches()).as_deref(),
+            Some("[high] src/lib.rs:4 Check bounds.")
+        );
+        let many = render(&json!(vec![good; 22]).to_string(), &patches()).unwrap_or_default();
+        assert_eq!(many.lines().count(), 21);
+        assert!(
+            many.ends_with("2 findings were dropped because their format or citation was invalid.")
+        );
         assert!(render(&format!("[]{}", " ".repeat(32768)), &patches()).is_none());
     }
 }

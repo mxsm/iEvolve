@@ -568,7 +568,7 @@ In the working tree, CRLF counts as LF for a file whose committed version has no
 
 Review covers UTF-8 text files up to 1 MiB each. It skips nested repositories, submodules and file mode changes. Patches and paths share a 96 KiB limit. The encoded request must also fit the model's context, so smaller models may see fewer files or matching memories. Local notices name each changed file that was not reviewed because of its format, size or protected content. Protected names include key files and folders such as `private`. Environment files such as `.env` are never read or listed. The result ends with their number. The names stay out of the request.
 
-Findings appear in descending severity with a relative path and line number. Deletions use the old file's numbering. An invalid reply or a citation outside the supplied hunks fails the review. Even an empty list of findings leaves acceptance checks unchanged.
+Findings appear in descending severity with a relative path and line number. Deletions use the old file's numbering. A finding with an invalid format or a citation outside the supplied hunks is dropped, and the result gives the number. The review fails if no valid finding is left. Even an empty list of findings leaves acceptance checks unchanged.
 
 ## Inspect and resume a session
 

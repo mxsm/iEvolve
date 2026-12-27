@@ -47,3 +47,12 @@ pub use interaction::{LineStats, Phase, ReplacementPreview, User};
 pub use interface::{Action, Follow, Refusal, Update};
 pub use question::{DEFAULT_LIMITS, Limits, SessionOptions};
 pub use skills::BUILTIN_COMMANDS;
+
+/// Models often wrap a requested JSON value in one Markdown fence.
+pub(crate) fn json_body(text: &str) -> &str {
+    let text = text.trim();
+    text.strip_prefix("```json")
+        .or_else(|| text.strip_prefix("```"))
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(text)
+}

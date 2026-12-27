@@ -5,6 +5,7 @@ use crate::{
 mod idle;
 pub use idle::IdleWorker;
 pub(crate) mod model;
+use crate::json_body;
 pub use ievolve_evolve::{Control, Queue, Status};
 use std::path::Path;
 
@@ -72,14 +73,6 @@ impl Input {
     }
 }
 use ievolve_store::{Store, StoreError, consolidation::Proposal};
-
-fn json_body(text: &str) -> &str {
-    let text = text.trim();
-    text.strip_prefix("```json")
-        .or_else(|| text.strip_prefix("```"))
-        .and_then(|s| s.strip_suffix("```"))
-        .unwrap_or(text)
-}
 
 pub(crate) fn finding(text: &str) -> Option<Finding> {
     serde_json::from_str(json_body(text)).ok()
