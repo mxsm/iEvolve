@@ -14,7 +14,7 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 **If you correct your agent today, what will it do differently tomorrow?**
 
-> **Project status** · You can build the execution kernel and terminal client from source. With the optional learning feature, you can [import and inspect pack drafts](./docs/cli.md#check-a-capability-pack). Drafts from reviews retain their evidence. Import and practice leave packs inactive and their benefit unproven. The desktop app uses sample data. The sections below describe the broader design.
+> **Project status** · You can build the execution kernel and terminal client from source. With the optional learning feature, you can [import and inspect pack drafts](./docs/cli.md#check-a-capability-pack). Drafts from reviews retain their evidence. Import and practice leave packs inactive and their benefit unproven. Native tasks [pin approved versions](./docs/cli.md#which-versions-a-native-task-uses) across interruptions. The desktop app uses sample data. The sections below describe the broader design.
 
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md)
 

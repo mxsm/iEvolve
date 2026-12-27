@@ -1,6 +1,9 @@
 //! Immutable project-local bundles. A draft never grants authority.
 use crate::{Store, StoreError};
 
+mod answers;
+mod selection;
+
 /// Runtime has already validated the four components as a single policy.
 #[derive(Clone, Copy)]
 pub struct Draft<'a> {

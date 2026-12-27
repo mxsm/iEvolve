@@ -283,9 +283,7 @@ async fn record_cart_practice() -> Result {
 }
 
 #[cfg(feature = "live")]
-#[tokio::test]
-#[ignore = "One paid practice request for a disposable cart example"]
-async fn record_cloud_cart_practice() -> Result {
+pub(super) fn example_provider(mut access: CloudAccess) -> Result<CloudAccess> {
     // Only the provider reads an existing credential. Project keys stay in memory.
     struct ExampleKeys(Arc<dyn Credentials>);
     impl Credentials for ExampleKeys {
@@ -307,16 +305,24 @@ async fn record_cloud_cart_practice() -> Result {
         }
     }
 
+    access.endpoint = CloudAccess::system()?.endpoint;
+    access.credentials = Arc::new(ExampleKeys(access.credentials));
+    Ok(access)
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid practice request for a disposable cart example"]
+async fn record_cloud_cart_practice() -> Result {
     let path = PathBuf::from(
         std::env::var_os("IEVOLVE_TEST_CLOUD_PRACTICE_RECORD").ok_or("recording path")?,
     );
     assert!(!path.try_exists()?);
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
-    let (mut access, project) = example(tmp.path(), &server)?;
+    let (access, project) = example(tmp.path(), &server)?;
     let before = snapshot(&project)?;
-    access.endpoint = CloudAccess::system()?.endpoint;
-    access.credentials = Arc::new(ExampleKeys(access.credentials));
+    let access = example_provider(access)?;
     access.set(&project, true)?;
     let queue = access.background(&project)?;
     queue.control(Control::AllowCloud)?;

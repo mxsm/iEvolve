@@ -51,6 +51,8 @@ pub(crate) struct State {
 }
 
 pub(crate) struct Hooks {
+    #[cfg(feature = "learning")]
+    packs: Option<Arc<crate::pack::native::Native>>,
     settings: Settings,
     changes: Arc<Changes>,
     dispatch: tokio::sync::Mutex<()>,
@@ -211,8 +213,14 @@ impl Settings {
 }
 
 impl Hooks {
-    pub(crate) fn new(settings: Settings, changes: Arc<Changes>) -> Arc<Self> {
+    pub(crate) fn new(
+        settings: Settings,
+        changes: Arc<Changes>,
+        #[cfg(feature = "learning")] packs: Option<Arc<crate::pack::native::Native>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            #[cfg(feature = "learning")]
+            packs,
             settings,
             changes,
             dispatch: Default::default(),
@@ -221,6 +229,10 @@ impl Hooks {
     }
 
     pub(crate) fn enabled(&self) -> bool {
+        #[cfg(feature = "learning")]
+        if self.packs.is_some() {
+            return true;
+        }
         !self.settings.hooks.is_empty()
     }
 
@@ -287,10 +299,24 @@ impl Hooks {
         self: &Arc<Self>,
         at: Moment,
     ) -> Result<Option<ievolve_workspace::Snapshot>> {
-        if self.settings.hooks.is_empty() && !self.settings.repository_hooks {
+        self.boundary_with_checks(at, &[]).await
+    }
+
+    pub(crate) async fn boundary_with_checks(
+        self: &Arc<Self>,
+        at: Moment,
+        _checks: &[ievolve_core::CheckResult],
+    ) -> Result<Option<ievolve_workspace::Snapshot>> {
+        if !self.enabled() && !self.settings.repository_hooks {
             return Ok(None);
         }
         let this = self.clone();
+        #[cfg(feature = "learning")]
+        let failures = _checks
+            .iter()
+            .filter(|c| c.verdict == ievolve_core::Verdict::Failed)
+            .map(|c| c.check.command.clone())
+            .collect::<Vec<_>>();
         tokio::task::spawn_blocking(move || {
             if at == Moment::RunStart && this.settings.repository_hooks {
                 this.notice(
@@ -299,6 +325,18 @@ impl Hooks {
             }
             if this.evaluate(at, &Context::default())?.is_some() {
                 return Err(error("hook_blocked"));
+            }
+            #[cfg(feature = "learning")]
+            if at != Moment::RunStart
+                && let Some(packs) = &this.packs
+            {
+                if failures.is_empty() {
+                    packs.boundary(at)?;
+                } else {
+                    for command in failures {
+                        packs.failed(&command)?;
+                    }
+                }
             }
             if at == Moment::BeforeFinish {
                 return this.check();
@@ -310,7 +348,7 @@ impl Hooks {
     }
 
     pub(crate) fn wrap(self: &Arc<Self>, tools: &mut [Arc<dyn Tool>], child: Option<Instant>) {
-        if self.settings.hooks.is_empty() {
+        if !self.enabled() {
             return;
         }
         for tool in tools {
@@ -330,9 +368,30 @@ struct Guard {
 }
 
 impl Guard {
-    async fn run_hooks(&self, context: Context, before: bool) -> Result<Option<String>> {
+    async fn run_hooks(
+        &self,
+        context: Context,
+        before: bool,
+        _call: &ToolCall,
+    ) -> Result<Option<String>> {
         let hooks = self.hooks.clone();
+        #[cfg(feature = "learning")]
+        let call = _call.clone();
         tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "learning")]
+            if let Some(packs) = &hooks.packs {
+                if before {
+                    packs.tool(Moment::BeforeTool, &call, &context.effects)?;
+                    if context.writes() {
+                        packs.tool(Moment::BeforeFirstWrite, &call, &context.effects)?;
+                    }
+                } else {
+                    packs.tool(Moment::AfterTool, &call, &context.effects)?;
+                    if context.ok == Some(false) {
+                        packs.tool(Moment::OnFailure, &call, &context.effects)?;
+                    }
+                }
+            }
             if before {
                 if let Some(reason) = hooks.evaluate(Moment::BeforeTool, &context)? {
                     return Ok(Some(reason));
@@ -383,7 +442,7 @@ impl Tool for Guard {
             // A delegate has its own journal and may recursively enter this guard.
             let nested = matches!(call.name.as_str(), "delegate" | "delegate_edit");
             let mut permit = Some(self.hooks.dispatch.lock().await);
-            if let Some(reason) = self.run_hooks(context.clone(), true).await? {
+            if let Some(reason) = self.run_hooks(context.clone(), true, call).await? {
                 return Ok(failure(&format!("Blocked by user hook. {reason}")));
             }
             if Instant::now() >= self.child.unwrap_or(self.hooks.changes.deadline) {
@@ -398,7 +457,7 @@ impl Tool for Guard {
                 None => self.hooks.dispatch.lock().await,
             };
             context.ok = Some(result.as_ref().is_ok_and(|out| out.ok));
-            let blocked = self.run_hooks(context, false).await?;
+            let blocked = self.run_hooks(context, false, call).await?;
             let out = result?;
             if let Some(reason) = blocked {
                 return Ok(failure(&format!(

@@ -435,6 +435,16 @@ The offline evaluator skips disabled or unapproved packs. It removes excluded pa
 
 A trial records the pack ID, version, diff hash, reason, result and cache use. The same question, diff and model reuse the answer within a project's trial log. Each project needs its own log. The evaluator retains every evidence request and named check, takes the lowest retry limit and caps the combined token and time requests. Lower priority numbers come first at each moment, with ties sorted by pack ID. These are proposed actions only. Neither a trial nor `pack check` changes the permissions, budget or checks of a real task.
 
+### Which versions a native task uses
+
+With `learning` compiled in, a native task records the ID, version and hash of each active, user-approved pack in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one. A newer approval affects new tasks. On resume, a suspended version or a version whose approval has been withdrawn is skipped and the journal records why. A mismatched hash stops loading.
+
+At the start, matching considers paths in the goal and uncommitted changes. For tool calls it uses the affected paths, including proposed content before a first write. On failure it considers the command and current changes. Before finishing it checks the changed paths again, including edits published by shell commands. The first match can occur after the start. Each decision records its actual moment, reason, content digest and whether it used a cached answer.
+
+When paths alone do not decide a match and the pack has a question, the selected model can receive a separate question with bounded change excerpts. It has no tools and shares the task's time and spending limits. Only the answer is cached in this project, keyed by question, change and model. A missing reply is never cached. For `on_uncertain = "ask"`, a person can answer the question. With nobody to answer, the match applies conservatively. This decides relevance only. It cannot approve a pack, allow an operation or declare a check successful.
+
+There is no command to approve a version yet. Existing projects with only drafts or practiced versions send no matching requests.
+
 ## Use a skill
 
 Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.

@@ -39,6 +39,9 @@ impl Pack {
     pub fn on_uncertain(&self) -> Uncertain {
         self.policy.trigger.on_uncertain
     }
+    pub fn question(&self) -> Option<&str> {
+        self.policy.trigger.question.as_deref()
+    }
     pub fn skill(&self) -> &str {
         &self.skill
     }

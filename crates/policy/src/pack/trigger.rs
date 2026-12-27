@@ -112,6 +112,19 @@ impl Trials {
         packs: &[(&'a Pack, State)],
         change: Change<'_>,
         cap: Budget,
+        ask: impl FnMut(&str, &[FileDiff<'_>], &str) -> Answer,
+    ) -> Result<Plan<'a>, String> {
+        self.evaluate_with_failure(packs, change, cap, None, ask)
+    }
+
+    /// A failed command is context for classification only. Its empty path
+    /// distinguishes it from every valid project path in the answer cache.
+    pub fn evaluate_with_failure<'a, 'f>(
+        &mut self,
+        packs: &[(&'a Pack, State)],
+        change: Change<'f>,
+        cap: Budget,
+        failure: Option<&'f str>,
         mut ask: impl FnMut(&str, &[FileDiff<'_>], &str) -> Answer,
     ) -> Result<Plan<'a>, String> {
         if change.files.iter().any(|file| !crate::relative(file.path))
@@ -124,7 +137,13 @@ impl Trials {
             return Err("select one version per pack".into());
         }
         let mut plan = Plan::default();
-        let digest = hex::encode(fingerprint(&change.files));
+        let mut facts = change.files.clone();
+        let command = failure.map(|value| FileDiff {
+            path: "",
+            diff: value.as_bytes(),
+        });
+        facts.extend(command);
+        let digest = hex::encode(fingerprint(&facts));
         for &(pack, state) in packs {
             let mut record = Record {
                 id: pack.id().into(),
@@ -137,7 +156,7 @@ impl Trials {
             match state {
                 State::Unapproved => record.reason = Reason::Unapproved,
                 State::Disabled => record.reason = Reason::Disabled,
-                State::Approved => self.decide(pack, &change, &mut record, &mut ask),
+                State::Approved => self.decide(pack, &change, command, &mut record, &mut ask),
             }
             if record.outcome == Outcome::Apply {
                 plan.add(pack, cap);
@@ -148,10 +167,11 @@ impl Trials {
         Ok(plan)
     }
 
-    fn decide(
+    fn decide<'f>(
         &mut self,
         pack: &Pack,
-        change: &Change<'_>,
+        change: &Change<'f>,
+        failure: Option<FileDiff<'f>>,
         record: &mut Record,
         ask: &mut impl FnMut(&str, &[FileDiff<'_>], &str) -> Answer,
     ) {
@@ -168,12 +188,13 @@ impl Trials {
                 return;
             }
         }
-        if eligible.is_empty() {
+        if eligible.is_empty() && (!change.files.is_empty() || failure.is_none()) {
             if !change.files.is_empty() {
                 record.reason = Reason::Excluded;
             }
             return;
         }
+        eligible.extend(failure);
         let Some(question) = pack.policy.trigger.question.as_deref() else {
             return;
         };

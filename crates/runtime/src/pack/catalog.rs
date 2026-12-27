@@ -16,7 +16,7 @@ pub struct SavedPack {
 const UNAVAILABLE: &str = "Cannot open the project's pack catalog.";
 const DAMAGED: &str = "Cannot verify the saved pack. Check the project store.";
 
-fn read(store: &Store, version: &Version) -> Result<Source, String> {
+pub(super) fn read(store: &Store, version: &Version) -> Result<Source, String> {
     let bytes = store
         .pack_content(&version.id, version.version)
         .map_err(|_| DAMAGED)?;

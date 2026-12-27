@@ -2,10 +2,12 @@
 
 mod checkpoints;
 mod checks;
+mod packs;
 mod recovery;
 mod segments;
 
 pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
+pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
 
 use std::{
@@ -70,6 +72,13 @@ enum Record {
     RecoveryGuard {
         enabled: bool,
     },
+    PacksPinned {
+        pins: Vec<PackPin>,
+    },
+    PackNote {
+        note: String,
+    },
+    PacksFinished,
     ReadStarted {
         call: ToolCall,
     },
@@ -149,6 +158,7 @@ struct History {
     unreported: Vec<(ToolCall, ToolOutput)>,
     hooks_enabled: bool,
     guarded_recovery: bool,
+    pack_pins: Option<Vec<PackPin>>,
     uncertain: Vec<ToolCall>,
     had_background: bool,
     plan: Plan,
@@ -211,6 +221,7 @@ impl History {
                 | Record::CommandFinished { .. }
                 | Record::CommandUncertain { .. }
                 | Record::RecoveryGuard { .. }
+                | Record::PackNote { .. }
                 | Record::ReadStarted { .. }
                 | Record::ReadFinished { .. }
                 | Record::CheckRecorded { .. }
@@ -222,6 +233,15 @@ impl History {
         }
         match record {
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
+            Record::PacksPinned { pins }
+                if self.pack_pins.is_some() || !packs::valid_pins(pins) =>
+            {
+                Err(failed())
+            }
+            Record::PackNote { note } if self.pack_pins.is_none() || !packs::valid_note(note) => {
+                Err(failed())
+            }
+            Record::PacksFinished if self.pack_pins.is_none() => Err(failed()),
             Record::ModelSelected { model, effort }
                 if model.trim().is_empty() || effort.trim().is_empty() =>
             {
@@ -346,6 +366,9 @@ impl History {
                 return Ok(Some(Observation::Event(sequence, event)));
             }
             Record::ModelSelected { model, effort } => self.selection = Some((model, effort)),
+            Record::PacksPinned { pins } => self.pack_pins = Some(pins),
+            Record::PackNote { .. } => {}
+            Record::PacksFinished => self.pack_pins = None,
             Record::Segment { request, .. } => {
                 // A switch commits the selection and summary in one frame.
                 // Plain compaction of a rewound request must not switch back.
@@ -370,6 +393,7 @@ impl History {
             Record::Diverged => self.diverged(),
             Record::Rewind { message } => {
                 self.rewind(message)?;
+                self.pack_pins = None;
                 self.unreported.clear();
                 self.guarded_recovery = self.hooks_enabled;
             }

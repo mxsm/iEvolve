@@ -12,6 +12,8 @@ mod mcp;
 mod memory;
 mod pictures;
 #[cfg(feature = "learning")]
+mod pins;
+#[cfg(feature = "learning")]
 mod practice;
 #[cfg(feature = "learning")]
 mod proposals;

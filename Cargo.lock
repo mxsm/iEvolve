@@ -2135,6 +2135,7 @@ dependencies = [
  "ievolve-supervisor",
  "ievolve-tools",
  "ievolve-workspace",
+ "rusqlite",
  "secrecy",
  "serde",
  "serde-saphyr",

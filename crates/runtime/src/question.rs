@@ -48,6 +48,24 @@ impl CloudAccess {
         requests: RunLog,
         validate: impl Fn() -> Result<(), ModelError> + Send + Sync + 'static,
     ) -> Result<OpenAi, RunError> {
+        self.metered_transport(
+            project,
+            local_key,
+            meter,
+            move |request| requests.sent(request),
+            validate,
+        )
+    }
+
+    /// Side questions share the task balance without replacing its conversation.
+    pub(crate) fn metered_transport(
+        &self,
+        project: &Path,
+        local_key: Option<secrecy::SecretString>,
+        meter: Arc<Mutex<Meter>>,
+        sent: impl Fn(&ModelRequest) -> Result<(), ModelError> + Send + Sync + 'static,
+        validate: impl Fn() -> Result<(), ModelError> + Send + Sync + 'static,
+    ) -> Result<OpenAi, RunError> {
         let prices = PriceTable::default();
         let rates = prices.clone();
         let reserve = meter.clone();
@@ -57,7 +75,7 @@ impl CloudAccess {
                 .lock()
                 .map_err(|_| ModelError::InvalidItem)?
                 .reserve(&rates, req)?;
-            requests.sent(req)
+            sent(req)
         };
         let report = move |notice| {
             if let Ok(mut m) = meter.lock() {
@@ -280,6 +298,8 @@ impl CloudAccess {
         };
         let recovery = crate::recovery::guidance(&session);
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
+        #[cfg(feature = "learning")]
+        let pins = crate::pack::native::pin(self, &project, &mut session)?;
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
         let tracker = collector
@@ -358,7 +378,21 @@ impl CloudAccess {
                 .with_egress(self.consent.clone())
                 .with_tracker(tracker),
         );
-        let hooks = crate::hooks::Hooks::new(hook_settings, changes.clone());
+        #[cfg(feature = "learning")]
+        let packs = crate::pack::native::Native::new(
+            pins,
+            &project,
+            changes.clone(),
+            self,
+            &selection,
+            meter.clone(),
+        );
+        let hooks = crate::hooks::Hooks::new(
+            hook_settings,
+            changes.clone(),
+            #[cfg(feature = "learning")]
+            packs.clone(),
+        );
         let verification = crate::verification::Verification {
             changes: changes.clone(),
             required,
@@ -423,6 +457,13 @@ impl CloudAccess {
             let work = async {
                 use ievolve_core::Verdict;
                 use ievolve_policy::Moment;
+                #[cfg(feature = "learning")]
+                if let Some(packs) = packs {
+                    let input = goal.to_owned();
+                    tokio::task::spawn_blocking(move || packs.start(&input))
+                        .await
+                        .map_err(|_| error("pack_unavailable"))??;
+                }
                 hooks.boundary(Moment::RunStart).await?;
                 let mut extensions = memory.tools()?;
                 let mut extra_context = self.skill_context(
@@ -589,7 +630,9 @@ impl CloudAccess {
                         }
                     };
                     if verdict != Verdict::Passed
-                        && let Err(err) = hooks.boundary(Moment::OnFailure).await
+                        && let Err(err) = hooks
+                            .boundary_with_checks(Moment::OnFailure, &results)
+                            .await
                     {
                         break Err(err);
                     }
@@ -688,6 +731,11 @@ impl CloudAccess {
                 .propose_plan(&safe)?;
         }
 
+        #[cfg(feature = "learning")]
+        log.session
+            .lock()
+            .map_err(|_| error("session_failed"))?
+            .finish_packs()?;
         if let (Some(c), Some(path)) = (capture, record) {
             c.save(path)?;
         }
