@@ -292,6 +292,24 @@ The `delegate_edit` tool requires workspace writes and a working sandbox. It giv
 
 Editing children run in order. If a second child changes a path already changed by another child in this task, the parent gets a conflict. A file that changed outside the copy must also be inspected again. After approval and before applying a batch, iEvolve records each path and the expected file digests. If a replacement fails, files already written remain subject to conflict checks, verification and undo. On resume iEvolve compares the current files without reapplying the batch. Partial or unexpected results require a decision. Outstanding edits still need the parent's checks.
 
+### Define a subagent
+
+Save one Markdown file per name in `~/.ievolve/agents/` for your own use or in `.agents/agents/` for a project. For example, save this as `cart.md` in the user directory.
+
+```markdown
+---
+tools: [read, search]
+model: gpt-6-luna
+---
+Find callers of the cart total function.
+```
+
+Ask the parent to delegate a question to `cart`. The filename supplies the name. An optional `name` must match it. Use the body or a `description` field for the purpose. The model can see names, purposes and tool lists as untrusted data. Keep private information out of these files.
+
+List only `read`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
+
+Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the recorded tool schemas and checks named agents against the current definitions.
+
 ## Inspect and resume a session
 
 The first event of an authorized run gives the session ID. Keep that ID to continue in the same project.

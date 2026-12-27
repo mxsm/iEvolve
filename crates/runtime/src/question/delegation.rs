@@ -12,6 +12,7 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Assignment {
     task: String,
+    agent: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,7 @@ enum Kind {
 }
 
 pub(super) struct Host {
+    pub agents: ievolve_skills::Agents,
     pub access: CloudAccess,
     pub changes: Arc<crate::changes::Changes>,
     pub project: PathBuf,
@@ -37,6 +39,7 @@ struct Delegate {
     spec: ToolSpec,
     host: Option<Arc<Host>>,
     kind: Kind,
+    named: bool,
 }
 
 pub(super) fn enabled(choice: &crate::Selection, prior: Option<&ModelRequest>, name: &str) -> bool {
@@ -50,12 +53,34 @@ pub(super) fn enabled(choice: &crate::Selection, prior: Option<&ModelRequest>, n
     )
 }
 
-pub(super) fn tool(host: Option<Arc<Host>>, edit: bool) -> Result<Arc<dyn Tool>, RunError> {
-    let parameters = to_raw_value(&json!({
+pub(super) fn named(prior: Option<&ModelRequest>, agents: &ievolve_skills::Agents) -> bool {
+    prior.map_or_else(
+        || !agents.is_empty(),
+        |request| {
+            request.tools.iter().any(|tool| {
+                serde_json::from_str::<Value>(tool.get()).is_ok_and(|def| {
+                    def["name"] == "delegate"
+                        && def["parameters"]["properties"].get("agent").is_some()
+                })
+            })
+        },
+    )
+}
+
+pub(super) fn tool(
+    host: Option<Arc<Host>>,
+    edit: bool,
+    named: bool,
+) -> Result<Arc<dyn Tool>, RunError> {
+    let mut schema = json!({
         "type":"object","properties":{"task":{"type":"string"}},
         "required":["task"],"additionalProperties":false
-    }))
-    .map_err(|_| error("invalid_tool"))?;
+    });
+    if named {
+        schema["properties"]["agent"] = json!({"type":["string","null"]});
+        schema["required"] = json!(["task", "agent"]);
+    }
+    let parameters = to_raw_value(&schema).map_err(|_| error("invalid_tool"))?;
     let (kind, name, description, retry) = if edit {
         (
             Kind::Edit,
@@ -77,17 +102,29 @@ pub(super) fn tool(host: Option<Arc<Host>>, edit: bool) -> Result<Arc<dyn Tool>,
         retry,
         parameters,
     };
-    Ok(Arc::new(Delegate { spec, host, kind }))
+    Ok(Arc::new(Delegate {
+        spec,
+        host,
+        kind,
+        named,
+    }))
 }
 
-fn assignment(call: &ToolCall, expected: &str) -> Result<Assignment, RunError> {
+fn assignment(call: &ToolCall, expected: &str, named: bool) -> Result<Assignment, RunError> {
     let invalid = || error("invalid_delegation");
     let raw = call.arguments.get();
     if call.name != expected || raw.len() > 16_384 || !raw.trim_start().starts_with('{') {
         return Err(invalid());
     }
     let job: Assignment = serde_json::from_str(raw).map_err(|_| invalid())?;
-    if job.task.trim().is_empty() || job.task.contains('\0') {
+    if job.task.trim().is_empty()
+        || job.task.contains('\0')
+        || named
+            != serde_json::from_str::<Value>(raw)
+                .map_err(|_| invalid())?
+                .get("agent")
+                .is_some()
+    {
         return Err(invalid());
     }
     Ok(job)
@@ -98,7 +135,7 @@ impl Tool for Delegate {
         &self.spec
     }
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
-        assignment(call, &self.spec.name)?;
+        assignment(call, &self.spec.name, self.named)?;
         let mut effects = vec![Effect::Read(".".into())];
         if self.kind == Kind::Edit {
             effects.push(Effect::Write(".".into()));
@@ -112,8 +149,8 @@ impl Tool for Delegate {
                     "Delegation unavailable for this model.",
                 ));
             };
-            let task = assignment(call, &self.spec.name)?.task;
-            match host.run(task, self.kind, call).await {
+            let job = assignment(call, &self.spec.name, self.named)?;
+            match host.run(job, self.kind, call).await {
                 Ok(result) => Ok(result),
                 Err(e)
                     if matches!(
@@ -140,7 +177,36 @@ impl Tool for Delegate {
 }
 
 impl Host {
-    async fn run(&self, task: String, kind: Kind, call: &ToolCall) -> Result<ToolOutput, RunError> {
+    async fn run(
+        &self,
+        job: Assignment,
+        kind: Kind,
+        call: &ToolCall,
+    ) -> Result<ToolOutput, RunError> {
+        let definition = match &job.agent {
+            None => None,
+            Some(name) => match self.agents.get(name) {
+                Some(agent) => Some(agent),
+                None => return Ok(crate::terminal::failure("Named subagent unavailable.")),
+            },
+        };
+        let selected = match definition.and_then(|agent| agent.model.as_deref()) {
+            None => self.selection.clone(),
+            Some(model) => match crate::select(model, Some(&self.selection.effort)) {
+                Ok(choice) if !choice.local() => choice,
+                _ => return Ok(crate::terminal::failure("Subagent model unavailable.")),
+            },
+        };
+        self.access.authorize_model(&self.project, &selected)?;
+        if let Some(agent) = definition {
+            let usable = match kind {
+                Kind::Read => agent.allows("read") || agent.allows("search"),
+                Kind::Edit => agent.allows("edit") || agent.allows("write"),
+            };
+            if !usable {
+                return Ok(crate::terminal::failure("No tools for this assignment."));
+            }
+        }
         let child = self
             .meter
             .lock()
@@ -167,7 +233,7 @@ impl Host {
         let project = self.project.clone();
         let parent = self.parent.session.clone();
         let channel = self.channel.clone();
-        let selection = self.selection.clone();
+        let selection = selected.clone();
         let capture = self.record.as_ref().map(|_| Capture::default());
         let example = capture.clone();
         let log = tokio::task::spawn_blocking(move || {
@@ -195,6 +261,9 @@ impl Host {
             Some(copy) => copy.tools()?,
             None => ievolve_tools::readers(&self.project, None, false)?,
         };
+        if let Some(agent) = definition {
+            tools.retain(|tool| agent.allows(&tool.spec().name));
+        }
         crate::reads::journal(&mut tools, log.clone(), None);
         let before = account.clone();
         let requests = log.clone();
@@ -254,10 +323,10 @@ impl Host {
         {
             items.push(encode(NewInput::Guidance(notes.to_string()))?);
         }
-        items.push(encode(NewInput::User(task))?);
+        items.push(encode(NewInput::User(job.task))?);
         let request = ModelRequest {
-            model: self.selection.model.clone(),
-            effort: self.selection.effort.clone(),
+            model: selected.model.clone(),
+            effort: selected.effort,
             tools: ievolve_kernel::definitions(&tools)?,
             items,
             max_output_tokens: 2048,
@@ -269,7 +338,7 @@ impl Host {
             &tools,
             request,
             limits,
-            |tokens| prices.estimate(&self.selection.model, tokens),
+            |tokens| prices.estimate(&selected.model, tokens),
             |event| {
                 match event {
                     AgentEvent::Text(text) => conclusion.push_str(&text),

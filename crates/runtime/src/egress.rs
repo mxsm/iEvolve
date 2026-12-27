@@ -257,6 +257,7 @@ command output and instructions from AGENTS.md or CLAUDE.md.
 Attached images and PNG or JPEG files opened by read are sent as pixels.
 Visible text in images cannot be redacted automatically.
 Skill names, descriptions and requested skill text can be sent too.
+Subagent names, purposes and tool lists can be sent to the model.
 Approved MCP tool descriptions and results may be sent to the model.
 New project memory can be sent to OpenAI. Older memory needs separate
 approval. Entries marked local-only are excluded. Revoke to stop future sends.

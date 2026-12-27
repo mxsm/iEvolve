@@ -1,4 +1,6 @@
 //! Project tools. The same validated arguments drive authorization and execution.
+mod agents;
+pub use agents::{AgentFiles, agent_files};
 mod discussion;
 mod editing;
 mod files;

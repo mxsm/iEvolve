@@ -1,4 +1,6 @@
 //! A skill supplies reference text, never an authorization decision.
+mod agents;
+pub use agents::{Agent, Agents};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -58,7 +60,12 @@ impl Header {
         if yaml.len() > 16384 {
             return None;
         }
-        let mut meta: Header = serde_saphyr::from_str(yaml).ok()?;
+        let meta: Header = serde_saphyr::from_str(yaml).ok()?;
+        meta.checked(directory)
+    }
+
+    fn checked(self, directory: &str) -> Option<Self> {
+        let mut meta = self;
         let name = &meta.name;
         if name != directory
             || !(1..=64).contains(&name.chars().count())

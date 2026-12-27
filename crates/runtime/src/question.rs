@@ -362,8 +362,19 @@ impl CloudAccess {
         }
         .install(history.as_ref(), &mut extensions)?;
         if delegation::enabled(&selection, history.as_ref(), "delegate") {
+            let agents = if selection.local() {
+                ievolve_skills::Agents::default()
+            } else {
+                let (user, repo) = ievolve_tools::agent_files(self.consent.config_root(), &project);
+                ievolve_skills::Agents::new(user, repo)
+            };
+            let named = delegation::named(history.as_ref(), &agents);
+            if named {
+                extra_context.extend(agents.introduction());
+            }
             let host = (!selection.local()).then(|| {
                 Arc::new(delegation::Host {
+                    agents,
                     access: self.clone(),
                     changes: changes.clone(),
                     project: project.clone(),
@@ -376,9 +387,9 @@ impl CloudAccess {
                     next: Default::default(),
                 })
             });
-            extensions.push(delegation::tool(host.clone(), false)?);
+            extensions.push(delegation::tool(host.clone(), false, named)?);
             if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
-                extensions.push(delegation::tool(host, true)?);
+                extensions.push(delegation::tool(host, true, named)?);
             }
         }
         let mut services = Services {
@@ -694,8 +705,8 @@ pub(crate) async fn replay_interactive(
     let approved = history.is_some();
     let mut extensions = vec![];
     if !plan && !approved && !selection.local() {
-        extensions.push(delegation::tool(None, false)?);
-        extensions.push(delegation::tool(None, true)?);
+        extensions.push(delegation::tool(None, false, false)?);
+        extensions.push(delegation::tool(None, true, false)?);
     }
     let services = Services {
         image_prompts: None,
