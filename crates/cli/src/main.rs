@@ -12,6 +12,7 @@ use std::{env, error::Error, path::Path, process::ExitCode};
 const USAGE: &str = "Usage: ievolve
        ievolve --project <ancestor> run|resume|tui ...
        ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>] [--model <name>] [--effort <level>]
+                   [--lang en|zh-CN] [--theme terminal|dark|mono] [--motion full|off]
        ievolve --version
        ievolve auth openai --from-file <path>
        ievolve evidence status|on|off|export|search <query>

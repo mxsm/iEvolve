@@ -1,4 +1,7 @@
 //! Interactive terminal client of the runtime.
+mod display;
+use display::Status;
+pub use display::{DisplayOptions, Language, Motion, Theme};
 mod input;
 mod transcript;
 mod view;
@@ -21,6 +24,7 @@ use transcript::Transcript;
 use worker::{Notice, Run, Worker};
 
 pub struct Options {
+    pub display: DisplayOptions,
     pub project: PathBuf,
     pub id: Option<String>,
     pub selection: Option<Selection>,
@@ -450,21 +454,27 @@ impl App {
         }
     }
 
-    fn status(&self) -> &'static str {
+    fn status(&self) -> Status {
         if self.watch {
-            "watch"
-        } else if self.prompt.is_some() {
-            "approval"
+            Status::Watch
+        } else if let Some(prompt) = &self.prompt {
+            if prompt.approval {
+                Status::Approval
+            } else {
+                Status::Question
+            }
         } else if let Some(w) = &self.worker {
             if w.control.cancelled() {
-                "stopping"
+                Status::Stopping
             } else {
-                "running"
+                Status::Running
             }
         } else if self.picture.is_some() {
-            "image attached"
+            Status::Attached
+        } else if self.input.text.is_empty() {
+            Status::Ready
         } else {
-            "ready"
+            Status::Editing
         }
     }
 
@@ -506,13 +516,7 @@ impl App {
                         cursor: self.input.cursor,
                         jobs: &jobs,
                         queued: self.queue.len(),
-                        prompt: self.prompt.as_ref().map(|p| {
-                            if p.approval {
-                                "Approval · type yes to allow or no with a reason"
-                            } else {
-                                "Question · enter an answer"
-                            }
-                        }),
+                        display: self.options.display,
                         scroll: self.scroll,
                     },
                 );
@@ -574,6 +578,7 @@ mod tests {
         Ok(App::open(
             CloudAccess::system()?,
             Options {
+                display: DisplayOptions::default(),
                 project: "project".into(),
                 id: None,
                 selection: None,
@@ -589,9 +594,9 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let mut app = app()?;
         app.attach(|| ievolve_runtime::Picture::rgba(1, 1, vec![255; 4]).map_err(|e| e.code))?;
-        assert_eq!(app.status(), "image attached");
+        assert_eq!(app.status(), Status::Attached);
         app.handle(Intent::ClearDraft)?;
-        assert_eq!(app.status(), "ready");
+        assert_eq!(app.status(), Status::Ready);
         app.options.selection = Some(select("qwen3:1.7b", None)?);
         assert_eq!(
             app.attach(|| panic!("must not access clipboard")),

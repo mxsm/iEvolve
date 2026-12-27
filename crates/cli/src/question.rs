@@ -342,7 +342,10 @@ fn parse_tui(
     project: std::path::PathBuf,
     args: &[OsString],
 ) -> Result<(ievolve_tui::Options, ModelFlags<'_>), Box<dyn Error>> {
+    use ievolve_tui::{Language, Motion, Theme};
+    let (mut language, mut theme, mut motion) = (None, None, None);
     let mut options = ievolve_tui::Options {
+        display: Default::default(),
         project,
         id: None,
         selection: None,
@@ -361,6 +364,28 @@ fn parse_tui(
         let value = &pair[1];
         match pair[0].to_str() {
             Some(name @ ("--model" | "--effort")) => model.set(name, value)?,
+            Some("--lang") if language.is_none() => {
+                language = Some(match value.to_str() {
+                    Some("en") => Language::English,
+                    Some("zh-CN") => Language::Chinese,
+                    _ => return Err(super::USAGE.into()),
+                })
+            }
+            Some("--theme") if theme.is_none() => {
+                theme = Some(match value.to_str() {
+                    Some("terminal") => Theme::Terminal,
+                    Some("dark") => Theme::Dark,
+                    Some("mono") => Theme::Mono,
+                    _ => return Err(super::USAGE.into()),
+                })
+            }
+            Some("--motion") if motion.is_none() => {
+                motion = Some(match value.to_str() {
+                    Some("full") => Motion::Full,
+                    Some("off") => Motion::Off,
+                    _ => return Err(super::USAGE.into()),
+                })
+            }
             Some("--session") if options.id.is_none() => {
                 options.id = Some(SessionId::parse(value)?.0.into())
             }
@@ -383,6 +408,11 @@ fn parse_tui(
             _ => return Err(super::USAGE.into()),
         }
     }
+    options.display = ievolve_tui::DisplayOptions {
+        language: language.unwrap_or_default(),
+        theme: theme.unwrap_or_default(),
+        motion: motion.unwrap_or_default(),
+    };
     Ok((options, model))
 }
 
@@ -439,6 +469,27 @@ pub(super) async fn run(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn display_flags_are_local_to_the_terminal() -> Result<(), Box<dyn std::error::Error>> {
+        use ievolve_tui::{Language, Motion, Theme};
+        let (defaults, _) = parse_tui(".".into(), &[])?;
+        assert_eq!(defaults.display, Default::default());
+        assert!(matches!(defaults.mode, PermissionMode::ReadOnly));
+        let flags = ["--lang", "zh-CN", "--theme", "dark", "--motion", "off"].map(OsString::from);
+        let (options, _) = parse_tui(".".into(), &flags)?;
+        assert_eq!(options.display.language, Language::Chinese);
+        assert_eq!(options.display.theme, Theme::Dark);
+        assert_eq!(options.display.motion, Motion::Off);
+        for pair in flags.as_chunks::<2>().0 {
+            let pair = pair.as_slice();
+            assert!(parse_tui(".".into(), &[pair, pair].concat()).is_err());
+            assert!(parse_tui(".".into(), &[pair[0].clone(), "bogus".into()]).is_err());
+            let mut request = pair.to_vec();
+            request.push("goal".into());
+            assert!(parse(None, &request).is_err());
+        }
+        Ok(())
+    }
     use super::*;
 
     #[test]

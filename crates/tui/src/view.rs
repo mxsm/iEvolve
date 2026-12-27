@@ -1,3 +1,4 @@
+use crate::{DisplayOptions, Status, Theme};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -18,13 +19,13 @@ pub(crate) struct View<'a> {
     pub model: &'a str,
     pub session: Option<&'a str>,
     pub mode: &'a str,
-    pub status: &'a str,
+    pub status: Status,
     pub lines: &'a [String],
     pub input: &'a str,
     pub cursor: usize,
     pub jobs: &'a [String],
     pub queued: usize,
-    pub prompt: Option<&'a str>,
+    pub display: DisplayOptions,
     pub scroll: usize,
 }
 
@@ -82,9 +83,14 @@ fn tail(text: &str, width: usize) -> (&str, usize) {
 }
 
 fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
-    let watch = view.status == "watch";
-    let role = if watch { "watch" } else { "controller" };
-    let tint = if watch || view.prompt.is_some() {
+    let watch = view.status == Status::Watch;
+    let lang = view.display.language;
+    let role = if watch {
+        lang.text("watch", "旁观")
+    } else {
+        lang.text("controller", "控制端")
+    };
+    let tint = if watch || view.status.prompt(view.display.language).is_some() {
         AMBER
     } else {
         AQUA
@@ -92,11 +98,7 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let state = if watch {
         "read-only".to_owned()
     } else {
-        let status = if view.prompt.is_some_and(|p| p.starts_with("Question")) {
-            "question"
-        } else {
-            view.status
-        };
+        let status = view.status.label(lang);
         format!("{} · {}", safe(status), safe(view.mode))
     };
     let full = role.width() + state.width() + 12 <= width;
@@ -219,23 +221,37 @@ fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
 }
 
 fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
-    let mut keys = match (view.status, view.prompt) {
-        ("watch", _) => vec![],
-        (_, Some(_)) => vec![("Enter", "answer"), ("Esc", "stop")],
-        ("image attached", _) => vec![("Enter", "send with text"), ("Esc", "remove image")],
-        ("ready", _) => vec![
-            ("Enter", "send"),
+    let l = view.display.language;
+    let mut keys = match view.status {
+        Status::Watch => vec![],
+        Status::Question | Status::Approval => vec![
+            ("Enter", l.text("answer", "回复")),
+            ("Esc", l.text("stop", "停止")),
+        ],
+        Status::Attached => vec![
+            ("Enter", l.text("send with text", "随文本发送")),
+            ("Esc", l.text("remove image", "移除图片")),
+        ],
+        Status::Ready | Status::Editing => vec![
+            ("Enter", l.text("send", "发送")),
             ("/model", ""),
             ("/memory", ""),
             ("/undo N", ""),
             ("/fork N", ""),
             ("/compact", ""),
             ("/skills", ""),
-            ("F6", "paste image"),
+            ("F6", l.text("paste image", "粘贴图片")),
         ],
-        _ => vec![("Enter", "send"), ("Tab", "queue"), ("Esc", "stop")],
+        _ => vec![
+            ("Enter", l.text("send", "发送")),
+            ("Tab", l.text("queue", "排队")),
+            ("Esc", l.text("stop", "停止")),
+        ],
     };
-    keys.extend([("PgUp/PgDn", "scroll"), ("Ctrl+C", "quit")]);
+    keys.extend([
+        ("PgUp/PgDn", l.text("scroll", "滚动")),
+        ("Ctrl+C", l.text("quit", "退出")),
+    ]);
     let mut rows = vec![];
     let mut line = Line::default();
     for (key, action) in keys {
@@ -280,6 +296,27 @@ fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) {
 }
 
 pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
+    let theme = view.display.theme;
+    if theme == Theme::Dark {
+        let area = frame.area();
+        frame.buffer_mut().set_style(
+            area,
+            Style::new()
+                .bg(Color::Rgb(15, 17, 21))
+                .fg(Color::Rgb(243, 243, 245)),
+        );
+    }
+    render(frame, view);
+    if theme == Theme::Mono {
+        let area = frame.area();
+        frame
+            .buffer_mut()
+            .set_style(area, Style::new().fg(Color::Reset).bg(Color::Reset));
+    }
+}
+
+fn render(frame: &mut Frame<'_>, view: View<'_>) {
+    let lang = view.display.language;
     let mut area = frame.area();
     if area.is_empty() {
         return;
@@ -289,8 +326,12 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
         area.width -= 2;
     }
     let width = usize::from(area.width);
-    let watch = view.status == "watch";
-    let tint = if view.prompt.is_some() { AMBER } else { AQUA };
+    let watch = view.status == Status::Watch;
+    let tint = if view.status.prompt(view.display.language).is_some() {
+        AMBER
+    } else {
+        AQUA
+    };
     let split = |y, height| Rect::new(area.x, y, area.width, height);
     let mut bottom = area.bottom();
     let keys = hints(&view, width);
@@ -300,11 +341,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
     if !watch {
         bottom -= 1;
         editor(frame, &view, split(bottom, 1), tint);
-        let label = safe(view.prompt.unwrap_or("Message"));
+        let label = safe(
+            view.status
+                .prompt(lang)
+                .unwrap_or(lang.text("Message", "消息")),
+        );
         let queue = if view.queued == 0 {
             String::new()
         } else {
-            format!("  {} queued", view.queued)
+            format!("  {} {}", view.queued, lang.text("queued", "排队中"))
         };
         let parts = wrap(&label, width);
         for text in parts.iter().rev() {
@@ -335,7 +380,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
     }
     if bottom - top >= 4 {
         let scroll = if view.scroll > 0 {
-            " history · PgDn "
+            lang.text(" history · PgDn ", " 历史 · PgDn ")
         } else {
             ""
         };
@@ -349,16 +394,16 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
         top += 1;
     }
     let body = split(top, bottom - top);
-    if view.lines.is_empty() && view.status == "ready" && body.height >= 4 && width >= 40 {
+    if view.lines.is_empty() && view.status == Status::Ready && body.height >= 4 && width >= 40 {
         let message = if view.mode == "read-only" {
-            "Ask about this project"
+            lang.text("Ask about this project", "询问本项目")
         } else {
-            "Ask a question or describe a change"
+            lang.text("Ask a question or describe a change", "提问或描述一项改动")
         };
         let y = top + body.height / 3;
         frame.render_widget(Line::from(message).centered().bold(), split(y, 1));
         frame.render_widget(
-            Line::from("Type below and press Enter")
+            Line::from(lang.text("Type below and press Enter", "在下方输入并按 Enter"))
                 .centered()
                 .fg(MUTED),
             split(y + 1, 1),
@@ -381,13 +426,13 @@ mod tests {
             model: "gpt-6.1-terra · medium · OpenAI",
             session: Some(ID),
             mode: "ask",
-            status: "running",
+            status: Status::Running,
             lines: &[],
             input: "",
             cursor: 0,
             jobs: &[],
             queued: 0,
-            prompt: None,
+            display: Default::default(),
             scroll: 0,
         }
     }
@@ -400,8 +445,16 @@ mod tests {
             .content()
             .chunks(usize::from(w))
             .map(|row| {
+                let mut skip = 0;
                 row.iter()
-                    .map(|c| c.symbol())
+                    .filter_map(|c| {
+                        if skip > 0 {
+                            skip -= 1;
+                            return None;
+                        }
+                        skip = c.symbol().width().saturating_sub(1);
+                        Some(c.symbol())
+                    })
                     .collect::<String>()
                     .trim_end()
                     .to_owned()
@@ -411,13 +464,53 @@ mod tests {
     }
 
     #[test]
+    fn typed_states_survive_translation_and_theme_changes() -> io::Result<()> {
+        for status in [
+            Status::Ready,
+            Status::Running,
+            Status::Stopping,
+            Status::Question,
+            Status::Approval,
+            Status::Watch,
+        ] {
+            let display = DisplayOptions {
+                language: crate::Language::Chinese,
+                theme: Theme::Mono,
+                ..Default::default()
+            };
+            let (text, b) = screen(
+                110,
+                24,
+                View {
+                    status,
+                    display,
+                    project: "D:/工作/cart",
+                    ..sample()
+                },
+            )?;
+            assert!(
+                text.contains(status.label(display.language)) && text.contains("cart"),
+                "{text}"
+            );
+            assert_eq!(text.contains("yes"), status == Status::Approval);
+            assert!(
+                b.buffer()
+                    .content()
+                    .iter()
+                    .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn header_identifies_the_selected_model_and_shows_the_idle_switch_command() -> io::Result<()> {
         for width in [44, 100] {
             let (text, _) = screen(
                 width,
                 20,
                 View {
-                    status: "ready",
+                    status: Status::Ready,
                     ..sample()
                 },
             )?;
@@ -430,7 +523,7 @@ mod tests {
             72,
             20,
             View {
-                status: "watch",
+                status: Status::Watch,
                 model: "qwen3:1.7b · none · local",
                 ..sample()
             },
@@ -491,7 +584,7 @@ mod tests {
             80,
             20,
             View {
-                status: "ready",
+                status: Status::Ready,
                 ..sample()
             },
         )?;
@@ -523,7 +616,7 @@ mod tests {
             20,
             View {
                 session: None,
-                status: "ready",
+                status: Status::Ready,
                 mode: "read-only",
                 ..sample()
             },
@@ -538,8 +631,8 @@ mod tests {
             60,
             12,
             View {
-                status: "watch",
-                prompt: Some("type yes"),
+                status: Status::Watch,
+
                 ..sample()
             },
         )?;
@@ -569,8 +662,8 @@ mod tests {
                     project: raw,
                     lines: &details,
                     scroll,
-                    status: "approval",
-                    prompt: Some("Approval · type yes to allow"),
+                    status: Status::Approval,
+
                     input: raw,
                     cursor: raw.len(),
                     jobs: &[raw.into()],
