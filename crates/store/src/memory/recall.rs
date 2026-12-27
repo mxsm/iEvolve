@@ -115,7 +115,9 @@ impl Store {
         }
         let local = audience == Audience::Local;
         let mut scores = HashMap::new();
-        if let Some(q) = search::query(query, " OR ") {
+        if mode == Recall::Match {
+            scores = self.cue_matches(query, local)?;
+        } else if let Some(q) = search::query(query, " OR ") {
             let mut statement = self.db.prepare(
                 "SELECT m.id,-rank FROM memory_search JOIN memory m ON memory_search.rowid=m.id
                 WHERE memory_search MATCH ?1 AND m.status='active' AND (?2 OR m.sharing='allowed')",
@@ -131,7 +133,7 @@ impl Store {
         let mut ranked = vec![];
         let seen = seen.iter().copied().collect::<HashSet<_>>();
         let usage = "SELECT m.id,m.pinned,3600.0/max(3600,unixepoch()-m.created)
-            +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-used)) FROM memory_use WHERE entry=m.id),0.0)
+            +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-cited)) FROM memory_use WHERE entry=m.id AND cited IS NOT NULL),0.0)
             FROM memory m WHERE status='active' AND (?1 OR sharing='allowed')";
         let mut statement = self.db.prepare(usage)?;
         let mut rows = statement.query([local])?;
@@ -149,7 +151,7 @@ impl Store {
                 usage,
             ));
         }
-        // Give the best text match and the most recent use equal weight.
+        // Give the best match and the most recent use equal weight.
         let text_max = ranked.iter().map(|e| e.2).fold(f64::EPSILON, f64::max);
         let use_max = ranked.iter().map(|e| e.3).fold(f64::EPSILON, f64::max);
         let score = |r: &(i64, bool, f64, f64)| r.2 / text_max + r.3 / use_max;
@@ -170,7 +172,40 @@ impl Store {
             .collect()
     }
 
-    pub fn record_use(&self, session: &str, run: u64, ids: &[i64]) -> Result<()> {
+    /// Entries with a cue that appears in this path, name, command or output.
+    /// A longer cue is more specific and scores higher.
+    fn cue_matches(&self, text: &str, local: bool) -> Result<HashMap<i64, f64>> {
+        let text = search::phrase(text);
+        let ids = self
+            .db
+            .prepare_cached(
+                "SELECT id FROM memory WHERE status='active' AND (?1 OR sharing='allowed')",
+            )?
+            .query_map([local], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        let mut found = HashMap::new();
+        for id in ids {
+            let draft = entry(&self.db, id)?.draft;
+            let cues = if draft.plain() {
+                search::code_names(&draft.text)
+            } else {
+                draft.cues.iter().map(String::as_str).collect()
+            };
+            let longest = cues
+                .into_iter()
+                .filter_map(search::cue)
+                .filter(|cue| text.contains(cue.as_str()))
+                .map(|cue| cue.len())
+                .max();
+            if let Some(size) = longest {
+                found.insert(id, size as f64);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Record that a session received these entries.
+    pub fn record_load(&self, session: &str, run: u64, ids: &[i64]) -> Result<()> {
         let run = i64::try_from(run).map_err(|_| StoreError::InvalidMemory)?;
         let tx = self.db.unchecked_transaction()?;
         for id in ids {
@@ -184,11 +219,26 @@ impl Store {
         Ok(())
     }
 
-    pub fn used_memory(&self, session: &str) -> Result<Vec<(i64, i64)>> {
+    /// Record that the agent referred to these entries. Repeating one within a
+    /// run does not count again.
+    pub fn record_citation(&self, session: &str, run: u64, ids: &[i64]) -> Result<()> {
+        self.record_load(session, run, ids)?;
+        let run = i64::try_from(run).map_err(|_| StoreError::InvalidMemory)?;
+        for id in ids {
+            self.db.execute(
+                "UPDATE memory_use SET cited=unixepoch() WHERE session=?1 AND run=?2 AND entry=?3 AND cited IS NULL",
+                params![session, run, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Run, entry and whether the agent referred to it.
+    pub fn loaded_memory(&self, session: &str) -> Result<Vec<(i64, i64, bool)>> {
         Ok(self
             .db
-            .prepare("SELECT run,entry FROM memory_use WHERE session=?1 ORDER BY run,entry")?
-            .query_map([session], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .prepare("SELECT run,entry,cited IS NOT NULL FROM memory_use WHERE session=?1 ORDER BY run,entry")?
+            .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
 }

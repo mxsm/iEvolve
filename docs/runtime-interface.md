@@ -35,7 +35,7 @@ Use `skills(project)` to list local commands, available skills and collisions. U
 
 Call `memory_command(project, line)` only for direct controller commands. Treat the returned lines as untrusted text. If the response contains a deletion plan, display the entire plan including affected sessions and require a fresh confirmation. Pass that exact plan to `forget_memory(project, plan)`. A busy session or changed scope blocks the operation. The result includes the limits of local erasure.
 
-Render `AgentEvent::MemoryUsed { run, entries }` as project-local IDs. A run can emit more than one batch. Use `/memory used SESSION` through the controller for persisted usage. Start a new session on `memory_scope_changed` to avoid disclosing previously loaded content. Tool notes require user confirmation.
+Render `AgentEvent::MemoryLoaded { run, entries }` and `AgentEvent::MemoryCited { run, entries }` as project-local IDs. The first lists what the model received, the second what it referred to. A run can emit more than one batch of each. Journals from earlier versions use the name `MemoryUsed` for loaded entries. Use `/memory used SESSION` through the controller for the saved history. Start a new session on `memory_scope_changed` to avoid disclosing previously loaded content. Tool notes require user confirmation.
 
 Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memories(project)` and obtain a separate answer before calling `decide_older(project, yes)`. The runtime can present this additional question to a trusted interactive controller on the next run. Previous grants without the memory disclosure and individual local-only entries never imply permission to share.
 

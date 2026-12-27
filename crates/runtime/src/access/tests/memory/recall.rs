@@ -68,7 +68,7 @@ async fn recalled_after_restart_with_late_path_match_and_per_run_usage() -> Resu
             |event| {
                 match event {
                     AgentEvent::Session { id } => session = id,
-                    AgentEvent::MemoryUsed { entries, .. } => used.extend(entries),
+                    AgentEvent::MemoryLoaded { entries, .. } => used.extend(entries),
                     _ => {}
                 }
                 Ok(())
@@ -92,7 +92,10 @@ async fn recalled_after_restart_with_late_path_match_and_per_run_usage() -> Resu
     assert_eq!(bodies[2].matches("old-wire-fixture").count(), 1);
     assert!(used.contains(&1) && used.len() == 21);
     assert_eq!(
-        access.project_store(&project)?.used_memory(&session)?.len(),
+        access
+            .project_store(&project)?
+            .loaded_memory(&session)?
+            .len(),
         21
     );
     access.memory_command(&project, "/memory local 1")?;
@@ -113,6 +116,80 @@ async fn recalled_after_restart_with_late_path_match_and_per_run_usage() -> Resu
             .fork(&project, &session, 1, &temp.path().join("fork"))
             .is_err()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unrelated_work_loads_nothing_and_only_citations_count_as_use() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    for (name, text) in [
+        ("a", "the list of colors"),
+        ("b", "the size"),
+        ("c", "the name"),
+    ] {
+        fs::write(
+            p.join(format!("{name}.txt")),
+            format!("// {text} of the menu\n"),
+        )?;
+    }
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&p, true)?;
+    for n in 1..=45 {
+        access.memory_command(
+            &p,
+            &format!("/remember Billing{n} | invoices | invoice{n} | Round the invoice total {n} of each customer"),
+        )?;
+    }
+    let read = |name: &str| call("read", name, json!({"path":format!("{name}.txt")}));
+    reply(&server, json!([read("a"), read("b"), read("c")])).await;
+    let text = "Round it [M45], [M44, M45]. Not [M1] or [M999] or [Main].";
+    // The references are split across streamed pieces.
+    let mut body = String::new();
+    for piece in text.split_inclusive('4') {
+        let delta = json!({"type":"response.output_text.delta","delta":piece});
+        body.push_str(&format!("data: {delta}\n\n"));
+    }
+    let message = json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}]);
+    let end = json!({"type":"response.completed","response":{"output":message,"usage":{"input_tokens":1200,"output_tokens":40}}});
+    body.push_str(&format!("data: {end}\n\n"));
+    Mock::given(method("POST"))
+        .and(path("/v1/responses"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    let (mut session, mut loaded, mut cited) = (String::new(), vec![], vec![]);
+    access
+        .run_session(
+            &p,
+            None,
+            "What is in the menu files?",
+            crate::DEFAULT_LIMITS,
+            None,
+            |event| {
+                match event {
+                    AgentEvent::Session { id } => session = id,
+                    AgentEvent::MemoryLoaded { entries, .. } => loaded.push(entries),
+                    AgentEvent::MemoryCited { entries, .. } => cited.push(entries),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    assert_eq!(loaded.iter().map(Vec::len).collect::<Vec<_>>(), [20]);
+    assert!(loaded[0].contains(&45) && loaded[0].contains(&44) && !loaded[0].contains(&1));
+    assert_eq!(cited, [[45, 44]]);
+    let shown = access.memory_command(&p, &format!("/memory used {session}"))?;
+    assert_eq!(shown.lines.len(), 1);
+    let shown: Value = serde_json::from_str(&shown.lines[0])?;
+    assert_eq!(shown["used"], json!([44, 45]));
+    assert_eq!(shown["loaded"].as_array().map(Vec::len), Some(20));
     Ok(())
 }
 
@@ -149,7 +226,7 @@ async fn a_session_continues_with_the_corrected_entry() -> Result {
                 |event| {
                     match event {
                         AgentEvent::Session { id: new } => id = new,
-                        AgentEvent::MemoryUsed { entries, .. } => loaded.extend(entries),
+                        AgentEvent::MemoryLoaded { entries, .. } => loaded.extend(entries),
                         _ => {}
                     }
                     Ok(())

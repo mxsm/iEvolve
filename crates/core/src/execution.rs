@@ -99,7 +99,14 @@ pub enum AgentEvent {
     Checkpoint {
         message: usize,
     },
-    MemoryUsed {
+    /// Entries that the model received.
+    #[serde(alias = "MemoryUsed")]
+    MemoryLoaded {
+        run: u64,
+        entries: Vec<i64>,
+    },
+    /// Entries that the model referred to in an answer or a plan.
+    MemoryCited {
         run: u64,
         entries: Vec<i64>,
     },

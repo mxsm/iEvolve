@@ -21,7 +21,7 @@ fn key() -> SecretString {
 }
 
 /// Undo the schema changes after version 6.
-const DOWN: &str = "DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
+const DOWN: &str = "ALTER TABLE memory_use DROP COLUMN cited; DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }
@@ -133,7 +133,7 @@ fn a_session_follows_corrections_until_an_entry_must_stay_local() -> Test {
     let session = store.create_session()?;
     let first = store.remember(draft("v1", "Read v1"), &key())?;
     let other = store.remember(draft("tabs", "Use tabs"), &key())?;
-    store.record_use(&session, 1, &[first, other])?;
+    store.record_load(&session, 1, &[first, other])?;
     let now = |store: &Store| -> Result<Vec<_>> {
         Ok(store
             .current_versions(&session, Audience::Cloud)?
@@ -311,6 +311,43 @@ fn limits_deduplication_cloud_permissions_pins_and_recall_switch() -> Test {
 }
 
 #[test]
+fn only_references_change_the_order_of_entries() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    let mut ids = vec![];
+    for n in 0..4 {
+        ids.push(store.remember(
+            draft(&format!("cue{n}"), &format!("rule number {n}")),
+            &key(),
+        )?);
+    }
+    let order = || -> Result<Vec<i64>> {
+        let found = store.recall("", Audience::Local, Recall::Start, &[])?;
+        Ok(found.iter().map(|e| e.id).collect())
+    };
+    let before = order()?;
+    for run in 1..9 {
+        store.record_load(&session, run, &[ids[0], ids[1]])?;
+    }
+    assert_eq!(order()?, before);
+    for _ in 0..5 {
+        store.record_citation(&session, 9, &[ids[1]])?;
+    }
+    assert_eq!(order()?[0], ids[1]);
+    // Citing an entry five times in one run counts once.
+    store.record_citation(&session, 8, &[ids[0]])?;
+    store.record_citation(&session, 9, &[ids[0]])?;
+    assert_eq!(order()?[..2], [ids[0], ids[1]]);
+    let cited = store.loaded_memory(&session)?.into_iter().filter(|r| r.2);
+    assert_eq!(
+        cited.map(|r| (r.0, r.1)).collect::<Vec<_>>(),
+        [(8, ids[0]), (9, ids[0]), (9, ids[1])]
+    );
+    Ok(())
+}
+
+#[test]
 fn delete_follows_versions_evidence_and_uses_and_scrubs_database_files() -> Test {
     let dir = tempdir()?;
     let vault = Vault::default();
@@ -335,7 +372,7 @@ fn delete_follows_versions_evidence_and_uses_and_scrubs_database_files() -> Test
     store.allow_new_memory(true)?;
     let unrelated = store.remember(draft("other", "unrelated"), &key())?;
     let stale = store.deletion(old)?;
-    store.record_use(&b, 1, &[corrected, unrelated])?;
+    store.record_load(&b, 1, &[corrected, unrelated])?;
     assert!(store.forget(&stale).is_err());
     let plan = store.deletion(old)?;
     assert_eq!(plan.entries, [old, corrected]);

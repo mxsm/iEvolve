@@ -6,7 +6,7 @@ pub use ievolve_store::memory::Deletion;
 use ievolve_store::memory::{Draft, Entry};
 use ievolve_store::{Store, StoreError, credentials::CredentialError};
 use secrecy::SecretString;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug, Default)]
 pub struct MemoryView {
@@ -208,9 +208,21 @@ impl CloudAccess {
                 "recall":store.recall_enabled().map_err(store_error)?,
                 "new_memory_openai":store.sharing_enabled().map_err(store_error)?
             }))?)),
-            ["used", session] => Ok(MemoryView::line(json(
-                &store.used_memory(session).map_err(store_error)?,
-            )?)),
+            ["used", session] => {
+                let mut runs = BTreeMap::<i64, (Vec<i64>, Vec<i64>)>::new();
+                for (run, id, cited) in store.loaded_memory(session).map_err(store_error)? {
+                    let (loaded, used) = runs.entry(run).or_default();
+                    loaded.push(id);
+                    used.extend(cited.then_some(id));
+                }
+                let mut view = MemoryView::default();
+                for (run, (loaded, used)) in runs {
+                    view.lines.push(json(
+                        &serde_json::json!({"run":run,"loaded":loaded,"used":used}),
+                    )?);
+                }
+                Ok(view)
+            }
             ["show", n] => MemoryView::show(&store, &find(&store, id(n)?)?),
             ["source", n] => {
                 let entry = find(&store, id(n)?)?;

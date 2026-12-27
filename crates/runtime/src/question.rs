@@ -416,9 +416,11 @@ impl CloudAccess {
                 if plan {
                     proposal.observe(&event);
                 }
+                memory.observe(&event)?;
                 if matches!(event, AgentEvent::Usage { .. }) {
                     batch.flush(&mut emit)?;
-                    if let Some(event) = memory.take_event()? {
+                    let events = [memory.take_event()?, memory.take_citations()?];
+                    for event in events.into_iter().flatten() {
                         emit(event)?;
                     }
                     for receipt in receipts()? {
@@ -531,6 +533,9 @@ impl CloudAccess {
             .map_err(|_| error("shutdown_failed"))??;
         for receipt in receipts()? {
             emit(receipt)?;
+        }
+        if let Some(event) = memory.take_citations()? {
+            emit(event)?;
         }
         result?;
         if plan {

@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/005.sql"),
     include_str!("database/006.sql"),
     include_str!("database/007.sql"),
+    include_str!("database/008.sql"),
 ];
 
 pub(crate) fn open(path: &Path) -> Result<Connection> {

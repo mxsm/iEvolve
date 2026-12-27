@@ -1,0 +1,12 @@
+// the list of colors for the menu
+// the size of the menu is set by the first row and the last one
+fn main() { println!("Use the default theme for all pages"); }
+added 212 packages in 9s and audited 213 packages. Run npm fund for details.
+error: cannot find type `Invoice` in this scope, line 12 of billing.rs
+On branch main. Your branch is up to date with origin/main. Nothing to commit.
+The user can choose a different value for each case, or keep the one that is set.
+SELECT id, name FROM customer WHERE active = 1 ORDER BY created DESC
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+不要在这个页面使用默认的颜色，需要的时候再改。
+菜单的大小由第一行决定，其他的行保持不变。
+{"name":"menu","version":"1.4.0","private":true,"scripts":{"build":"vite build"}}
