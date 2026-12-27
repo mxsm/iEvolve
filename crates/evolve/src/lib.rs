@@ -1,7 +1,7 @@
 //! Cooperative background work. The runtime supplies each bounded step.
 #![cfg(feature = "learning")]
 
-pub use ievolve_store::queue::{Control, Job, Kind, Settings};
+pub use ievolve_store::queue::{Control, Failure, Job, Kind, Reason, Settings};
 use ievolve_store::{
     Store, StoreError,
     consent::{ConsentStore, Level},
@@ -20,6 +20,7 @@ pub const CLOUD_MODEL: &str = "gpt-6-luna";
 pub struct Status {
     pub settings: Settings,
     pub pending: Vec<Job>,
+    pub failures: Vec<Failure>,
     pub foreground: bool,
     pub spent_micros: u64,
     pub daily_limit_micros: u64,
@@ -34,6 +35,8 @@ pub enum Progress {
     NoProvider,
     Limit,
     Advanced,
+    /// The attempt gave no result. The job waits or was given up.
+    Failed,
     Cleared,
 }
 
@@ -103,13 +106,14 @@ impl<'a> Queue<'a> {
     }
 
     pub fn status(&self) -> Result<Status, StoreError> {
-        let (settings, pending) = {
+        let (settings, pending, failures) = {
             let store = self.store()?;
-            (store.queue_settings()?, store.pending()?)
+            (store.queue_settings()?, store.pending()?, store.failures()?)
         };
         Ok(Status {
             settings,
             pending,
+            failures,
             foreground: self.consent.foreground_active()?,
             spent_micros: self.consent.background_spent(today()?)?,
             daily_limit_micros: DAILY_MICROS,

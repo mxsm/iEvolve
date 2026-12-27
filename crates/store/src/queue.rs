@@ -1,6 +1,7 @@
 //! Project-local queue metadata. Each operation uses the store's catalog lock.
 use crate::{Store, StoreError};
-use serde::Serialize;
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Settings {
@@ -26,6 +27,31 @@ pub struct Job {
     pub cursor: u32,
 }
 
+/// Why an attempt produced nothing to save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// No complete reply arrived. The job itself may be fine.
+    NoReply,
+    UnusableReply,
+    /// The input is too large or unsafe to send.
+    UnsuitableInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    pub job: i64,
+    pub run: String,
+    pub kind: Kind,
+    pub attempts: u32,
+    pub reason: Reason,
+    /// Unix time of the next attempt. None means that the worker gave up.
+    pub retry_at: Option<i64>,
+}
+
+/// Failures of the job itself before the worker gives up.
+const GIVE_UP: u32 = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Control {
@@ -44,6 +70,15 @@ impl Kind {
             Self::Consolidate => "consolidate",
             Self::Review => "review",
             Self::Practice => "practice",
+        }
+    }
+
+    fn parse(name: &str) -> rusqlite::Result<Self> {
+        match name {
+            "consolidate" => Ok(Self::Consolidate),
+            "review" => Ok(Self::Review),
+            "practice" => Ok(Self::Practice),
+            _ => Err(rusqlite::Error::InvalidQuery),
         }
     }
 }
@@ -83,7 +118,15 @@ impl Store {
                 UNIQUE(kind,run)
             ) STRICT;
             CREATE INDEX IF NOT EXISTS queue_pending ON queue_job(priority DESC,id)
-                WHERE retired = 0;",
+                WHERE retired = 0;
+            CREATE TABLE IF NOT EXISTS queue_failure(
+                job INTEGER PRIMARY KEY REFERENCES queue_job(id),
+                attempts INTEGER NOT NULL CHECK(attempts > 0),
+                own INTEGER NOT NULL CHECK(own BETWEEN 0 AND attempts),
+                reason TEXT NOT NULL
+                    CHECK(reason IN ('no_reply','unusable_reply','unsuitable_input')),
+                retry_at INTEGER
+            ) STRICT;",
         )?;
         Ok(())
     }
@@ -118,6 +161,9 @@ impl Store {
         if self.db.execute(sql, [])? == 0 && control == Control::AllowCloud {
             return Err(StoreError::InvalidQueue);
         }
+        if control == Control::Clear {
+            self.db.execute("DELETE FROM queue_failure", [])?;
+        }
         Ok(())
     }
 
@@ -133,31 +179,28 @@ impl Store {
     }
 
     pub fn pending(&self) -> Result<Vec<Job>, StoreError> {
-        self.jobs(-1)
+        self.jobs(-1, true)
     }
 
+    /// The first job that is not waiting after a failure.
     pub fn next_job(&self) -> Result<Option<Job>, StoreError> {
-        Ok(self.jobs(1)?.pop())
+        Ok(self.jobs(1, false)?.pop())
     }
 
-    fn jobs(&self, limit: i64) -> Result<Vec<Job>, StoreError> {
+    fn jobs(&self, limit: i64, waiting: bool) -> Result<Vec<Job>, StoreError> {
         self.init_queue()?;
         let mut statement = self.db.prepare(
             "SELECT id,run,kind,priority,cursor FROM queue_job
-             WHERE retired=0 ORDER BY priority DESC,id LIMIT ?1",
+             WHERE retired=0 AND (?2 OR NOT EXISTS(
+                SELECT 1 FROM queue_failure WHERE job=queue_job.id AND retry_at>unixepoch()))
+             ORDER BY priority DESC,id LIMIT ?1",
         )?;
         let jobs = statement
-            .query_map([limit], |row| {
-                let kind = match row.get::<_, String>(2)?.as_str() {
-                    "consolidate" => Kind::Consolidate,
-                    "review" => Kind::Review,
-                    "practice" => Kind::Practice,
-                    _ => return Err(rusqlite::Error::InvalidQuery),
-                };
+            .query_map((limit, waiting), |row| {
                 Ok(Job {
                     id: row.get(0)?,
                     run: row.get(1)?,
-                    kind,
+                    kind: Kind::parse(&row.get::<_, String>(2)?)?,
                     priority: row.get(3)?,
                     cursor: row.get(4)?,
                 })
@@ -174,7 +217,7 @@ impl Store {
     pub fn advance_job(&self, job: &Job, done: bool) -> Result<bool, StoreError> {
         validate_run(&job.run)?;
         self.init_queue()?;
-        Ok(self.db.execute(
+        let advanced = self.db.execute(
             "UPDATE queue_job SET retired=?1, cursor=CASE WHEN ?1 THEN cursor ELSE cursor+1 END
              WHERE id=?2 AND cursor=?3 AND retired=0 AND run=?4 AND kind=?5 AND priority=?6",
             rusqlite::params![
@@ -185,7 +228,73 @@ impl Store {
                 job.kind.name(),
                 job.priority
             ],
-        )? == 1)
+        )? == 1;
+        if advanced {
+            self.db
+                .execute("DELETE FROM queue_failure WHERE job=?1", [job.id])?;
+        }
+        Ok(advanced)
+    }
+
+    /// Let other jobs go first after a failed attempt. The wait doubles from
+    /// ten minutes to about five hours. Give up on a job that keeps failing
+    /// for its own reasons, but not because the provider was out of reach.
+    pub fn fail_job(&self, job: &Job, reason: Reason) -> Result<bool, StoreError> {
+        self.init_queue()?;
+        let tx = self.db.unchecked_transaction()?;
+        let (attempts, own) = tx
+            .query_row(
+                "SELECT attempts,own FROM queue_failure WHERE job=?1",
+                [job.id],
+                |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)),
+            )
+            .optional()?
+            .unwrap_or_default();
+        let attempts = attempts.saturating_add(1);
+        let own = own + u32::from(reason != Reason::NoReply);
+        let last = own >= GIVE_UP;
+        if last {
+            if !self.advance_job(job, true)? {
+                return Ok(false);
+            }
+        } else if !self.pending()?.contains(job) {
+            return Ok(false);
+        }
+        let wait = (!last).then(|| 600i64 << (attempts - 1).min(5));
+        let name = serde_json::to_value(reason).map_err(|_| StoreError::Corrupt)?;
+        tx.execute(
+            "INSERT INTO queue_failure(job,attempts,own,reason,retry_at)
+             VALUES(?1,?2,?3,?4,unixepoch()+?5)
+             ON CONFLICT(job) DO UPDATE SET attempts=excluded.attempts,own=excluded.own,
+                reason=excluded.reason,retry_at=excluded.retry_at",
+            rusqlite::params![job.id, attempts, own, name.as_str(), wait],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Jobs that wait after a failure or were given up, newest first.
+    pub fn failures(&self) -> Result<Vec<Failure>, StoreError> {
+        self.init_queue()?;
+        let mut statement = self.db.prepare(
+            "SELECT q.id,q.run,q.kind,f.attempts,f.reason,f.retry_at
+             FROM queue_failure f JOIN queue_job q ON q.id=f.job
+             WHERE q.retired=0 OR f.retry_at IS NULL ORDER BY q.id DESC LIMIT 20",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut failures = Vec::new();
+        while let Some(row) = rows.next()? {
+            failures.push(Failure {
+                job: row.get(0)?,
+                run: row.get(1)?,
+                kind: Kind::parse(&row.get::<_, String>(2)?)?,
+                attempts: row.get(3)?,
+                reason: serde_json::from_value(row.get::<_, String>(4)?.into())
+                    .map_err(|_| StoreError::Corrupt)?,
+                retry_at: row.get(5)?,
+            });
+        }
+        Ok(failures)
     }
 }
 
@@ -298,6 +407,66 @@ mod tests {
         }
         assert!(store.enqueue("run", Kind::Practice, 1)?);
         assert!(store.pending()?[0].id > before[1].id);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failing_job_waits_behind_others_and_is_given_up_with_a_reason() -> Test {
+        let dir = tempdir()?;
+        let vault = Vault::default();
+        let store = Store::open_in(dir.path(), &vault)?;
+        store.queue_control(Control::Enable)?;
+        store.enqueue("bad", Kind::Review, 2)?;
+        store.enqueue("good", Kind::Consolidate, 1)?;
+        let [bad, good] = store.pending()?.try_into().map_err(|_| "two jobs")?;
+        let later = || store.db.execute("UPDATE queue_failure SET retry_at=0", []);
+        assert!(store.failures()?.is_empty());
+
+        // An unreachable provider delays the job, however often it happens.
+        for attempt in 1..=8 {
+            assert_eq!(store.next_job()?.as_ref(), Some(&bad));
+            assert!(store.fail_job(&bad, Reason::NoReply)?);
+            assert_eq!(store.next_job()?.as_ref(), Some(&good));
+            let wait: i64 =
+                store
+                    .db
+                    .query_row("SELECT retry_at-unixepoch() FROM queue_failure", [], |r| {
+                        r.get(0)
+                    })?;
+            let expected = 600 * (1 << (attempt - 1).min(5));
+            assert!((expected - 5..=expected).contains(&wait), "{wait}");
+            later()?;
+        }
+        // Progress starts a clean count.
+        assert!(store.advance_job(&bad, false)?);
+        assert!(store.failures()?.is_empty());
+        let stale = bad.clone();
+        let bad = store.next_job()?.ok_or("next checkpoint")?;
+        assert!(!store.fail_job(&stale, Reason::UnusableReply)?);
+
+        for reason in [
+            Reason::UnusableReply,
+            Reason::NoReply,
+            Reason::UnsuitableInput,
+        ] {
+            assert!(store.fail_job(&bad, reason)?);
+            assert_eq!(store.pending()?.len(), 2);
+            later()?;
+        }
+        assert!(store.fail_job(&bad, Reason::UnusableReply)?);
+        assert!(!store.fail_job(&bad, Reason::UnusableReply)?);
+        drop(store);
+        let store = Store::open_in(dir.path(), &vault)?;
+        assert_eq!(store.pending()?, std::slice::from_ref(&good));
+        let [failure] = store.failures()?.try_into().map_err(|_| "one failure")?;
+        assert_eq!(
+            (failure.run.as_str(), failure.attempts, failure.reason),
+            ("bad", 4, Reason::UnusableReply)
+        );
+        assert_eq!(failure.retry_at, None);
+        assert!(!store.enqueue("bad", Kind::Review, 2)?);
+        store.queue_control(Control::Clear)?;
+        assert!(store.failures()?.is_empty());
         Ok(())
     }
 

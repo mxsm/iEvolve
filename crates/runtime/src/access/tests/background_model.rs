@@ -17,7 +17,9 @@ async fn generate(
         authorized: Arc::default(),
         matches: Box::new(|_, _, _, _| Ok(true)),
     };
-    model::generate(access, project, job, provider, prompt, record, source).await
+    model::generate(access, project, job, provider, prompt, record, source)
+        .await
+        .map_err(|_| ievolve_store::StoreError::InvalidQueue)
 }
 use ievolve_evolve::{CLOUD_MODEL, Control, Job, Kind, Provider};
 use serde_json::json;
@@ -170,6 +172,70 @@ async fn retryable_errors_and_truncated_responses_cannot_send_a_second_request()
         server.verify().await;
         server.reset().await;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failing_job_costs_little_and_lets_other_work_through() -> Result {
+    use crate::background::Round;
+    use ievolve_evolve::{Progress, Reason};
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let project = cart(temp.path())?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    example(&access, &project)?;
+    let queue = access.background(&project)?;
+    queue.control(Control::AllowCloud)?;
+    // One idle tick, as the worker of the terminal runs it.
+    let tick = async || -> Result<Vec<Progress>> {
+        let mut seen = vec![
+            access
+                .round(&project, Round::Retrospect, None, || false)
+                .await?,
+        ];
+        if seen == [Progress::Empty] {
+            let round = Round::Consolidate(true);
+            seen.push(access.round(&project, round, None, || false).await?);
+        }
+        Ok(seen)
+    };
+    let incomplete = json!({"type":"response.incomplete","response":{
+        "status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},
+        "usage":{"input_tokens":900,"output_tokens":1024}
+    }});
+    for (reply, reason) in [
+        (
+            ResponseTemplate::new(200).set_body_string(format!("data: {incomplete}\n\n")),
+            Reason::UnusableReply,
+        ),
+        (
+            ResponseTemplate::new(503).insert_header("retry-after-ms", "0"),
+            Reason::NoReply,
+        ),
+    ] {
+        server.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(reply)
+            .expect(1)
+            .mount(&server)
+            .await;
+        // The review fails first. The next tick goes on with the memory round.
+        assert!(tick().await?.contains(&Progress::Failed));
+        assert_eq!(queue.status()?.failures[0].reason, reason);
+        server.verify().await;
+    }
+    server.reset().await;
+    for _ in 0..50 {
+        assert_eq!(tick().await?, [Progress::Empty, Progress::Empty]);
+    }
+    assert!(server.received_requests().await.ok_or("log")?.is_empty());
+    let status = queue.status()?;
+    assert_eq!(status.spent_micros, 20_000);
+    assert_eq!((status.pending.len(), status.failures.len()), (2, 2));
+    assert!(status.failures.iter().all(|f| f.retry_at.is_some()));
     Ok(())
 }
 

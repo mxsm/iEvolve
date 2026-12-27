@@ -169,7 +169,8 @@ impl Store {
              JOIN evidence e ON e.id=r.evidence JOIN session s ON s.id=e.session
              LEFT JOIN queue_job q ON q.kind='review' AND q.run=e.session
              WHERE r.relevant=1 AND s.erased=0
-                AND (q.id IS NULL OR (q.retired=0 AND q.priority=2 AND r.job=q.id))
+                AND (q.id IS NULL OR (q.retired=0 AND q.priority=2 AND r.job=q.id
+                    AND NOT EXISTS(SELECT 1 FROM queue_failure WHERE job=q.id AND retry_at>unixepoch())))
              ORDER BY q.id IS NULL,q.id,e.id LIMIT 1",
                 [],
                 |row| {

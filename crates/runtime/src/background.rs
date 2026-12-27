@@ -198,6 +198,7 @@ impl CloudAccess {
             job
         };
         let queue = self.background(&project)?;
+        let failed = std::cell::Cell::new(false);
         let local = tokio::task::spawn_blocking(probe)
             .await
             .map_err(|_| StoreError::InvalidQueue)?;
@@ -205,12 +206,16 @@ impl CloudAccess {
             local,
             cloud_ceiling: Some(10_000),
         };
-        queue
+        let progress = queue
             .process(
                 capacity,
                 Some(&job),
                 async |job, provider| {
                     let cloud = provider != Provider::Local;
+                    let reserved = match provider {
+                        Provider::Local => 0,
+                        Provider::Cloud { max_micros, .. } => max_micros,
+                    };
                     let authorized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let attempt = async {
                         let page = Input::load(
@@ -249,32 +254,39 @@ impl CloudAccess {
                                 if job.kind == Kind::Practice
                                     && authorized.load(std::sync::atomic::Ordering::Acquire) =>
                             {
-                                let charge = match provider {
-                                    Provider::Local => 0,
-                                    Provider::Cloud { max_micros, .. } => max_micros,
-                                };
-                                (String::new(), charge)
+                                (String::new(), reserved)
                             }
                             other => other?,
                         };
                         Ok(((page, text), used))
                     }
                     .await;
+                    let sent = authorized.load(std::sync::atomic::Ordering::Acquire);
                     match attempt {
                         Ok((staged, used)) => Ok((Ok(staged), used)),
+                        Err(model::Stopped::Job(reason)) => Ok((
+                            Err(model::Stopped::Job(reason)),
+                            if sent { reserved } else { 0 },
+                        )),
                         // Only failures known to precede authorization can
                         // return the entire reservation. Keep unknown costs.
-                        Err(err) if !authorized.load(std::sync::atomic::Ordering::Acquire) => {
-                            Ok((Err(err), 0))
-                        }
-                        Err(err) => Err(err),
+                        Err(err) if !sent => Ok((Err(err), 0)),
+                        Err(model::Stopped::Host(err)) => Err(err),
                     }
                 },
-                |store, _, result| {
-                    let (page, answer) = result?;
-                    page.save(store, &answer)
+                |store, job, result| match result {
+                    Ok((page, answer)) => page.save(store, &answer),
+                    Err(model::Stopped::Host(error)) => Err(error),
+                    Err(model::Stopped::Job(reason)) => {
+                        failed.set(true);
+                        store.fail_job(job, reason)
+                    }
                 },
             )
-            .await
+            .await?;
+        Ok(match progress {
+            Progress::Advanced if failed.get() => Progress::Failed,
+            other => other,
+        })
     }
 }

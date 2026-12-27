@@ -36,7 +36,8 @@ impl Store {
     }
 
     /// A manual request bypasses the batching threshold only. Finish interrupted
-    /// rounds before assigning any new evidence, even if more has arrived.
+    /// rounds before assigning any new evidence, even if more has arrived. A
+    /// round that waits after a failure does not hold back the next one.
     pub fn schedule_consolidation(&self, manual: bool) -> Result<Option<Job>, StoreError> {
         if !self.can_consolidate()? {
             return Ok(None);
@@ -47,6 +48,7 @@ impl Store {
                 "SELECT id,run,priority,cursor FROM queue_job q
              WHERE retired=0 AND kind='consolidate'
                AND EXISTS(SELECT 1 FROM consolidation_input WHERE job=q.id)
+               AND NOT EXISTS(SELECT 1 FROM queue_failure WHERE job=q.id AND retry_at>unixepoch())
              ORDER BY priority DESC,id LIMIT 1",
                 [],
                 |row| {

@@ -297,7 +297,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 
 | Command | Effect |
 | --- | --- |
-| `ievolve queue status` | Show settings, pending jobs and checkpoints, foreground activity and today's background allowance and usage in millionths of a dollar. |
+| `ievolve queue status` | Show settings, pending jobs and checkpoints, [failed jobs](#when-a-background-job-fails), foreground activity and today's background allowance and usage in millionths of a dollar. |
 | `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
 | `ievolve queue consolidate` | Ask for one round now, even with fewer than five new sessions. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
@@ -315,6 +315,20 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 Only one background step runs at a time in a user profile. Foreground tasks take priority. A running step can finish its checkpoint, then work waits until all foreground tasks finish. Jobs with higher priority run first. Ties follow arrival order. Each project database keeps the last completed step. Exiting stops work and the next worker resumes at that checkpoint. No service is installed.
 
 The worker prefers a local model. A local-only project cannot use a cloud model. If local inference is unavailable and both grants are present, the first cloud choice is `gpt-6-luna`. The daily cloud limit is USD 0.50 across projects, reset at midnight UTC. Each step reserves its maximum before dispatch. An interrupted request with unknown usage keeps its reservation. Foreground tasks have separate limits.
+
+### When a background job fails
+
+A failed job waits before the worker tries it again. The wait starts at ten minutes and doubles up to about five hours. Other jobs run in the meantime. Manual commands print `Failed` for such an attempt and follow the same waits.
+
+`failures` in `ievolve queue status` lists up to 20 of these jobs with the number of attempts, `retry_at` as a Unix time and the `reason`:
+
+| `reason` | Meaning |
+| --- | --- |
+| `no_reply` | No complete reply arrived, for example because the provider was out of reach. The worker keeps trying. |
+| `unusable_reply` | The reply was cut off, refused or malformed. |
+| `unsuitable_input` | The evidence was too large or unsafe to send. Nothing was sent. |
+
+After three unusable replies or unsuitable inputs, the worker gives up on the job and `retry_at` is null. The evidence stays in the project store, but the worker does not process it again. A request that was sent but gave no usable reply keeps its full reservation. `ievolve queue clear` also empties this list.
 
 ### Investigate a missed problem
 

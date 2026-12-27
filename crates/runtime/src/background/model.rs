@@ -3,7 +3,7 @@ use crate::{CloudAccess, LOCAL_MODEL, capture::Capture};
 use ievolve_core::{
     Item, ItemKind, ModelError, ModelEvent, ModelProvider, ModelRequest, NewInput, Stop, Usage,
 };
-use ievolve_evolve::{CLOUD_MODEL, DAILY_MICROS, Job, Provider};
+use ievolve_evolve::{CLOUD_MODEL, DAILY_MICROS, Job, Provider, Reason};
 use ievolve_model::openai::{OpenAi, PriceTable};
 use ievolve_store::{
     Store, StoreError,
@@ -12,7 +12,10 @@ use ievolve_store::{
 };
 use std::{
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -20,6 +23,34 @@ const OUTPUT: u32 = 1024;
 
 fn invalid<T>(_: T) -> StoreError {
     StoreError::InvalidQueue
+}
+
+/// The host's own problems leave the job alone. The rest count against it.
+#[derive(Debug)]
+pub(crate) enum Stopped {
+    Host(StoreError),
+    Job(Reason),
+}
+
+impl<E: Into<StoreError>> From<E> for Stopped {
+    fn from(error: E) -> Self {
+        Self::Host(error.into())
+    }
+}
+
+/// `sent` is false when the host refused the request itself. A second attempt
+/// with the same limit means that the first one never got a reply.
+fn judge(error: &ModelError, sent: bool, retried: bool) -> Stopped {
+    match error {
+        _ if !sent => Stopped::Host(StoreError::InvalidQueue),
+        _ if retried => Stopped::Job(Reason::NoReply),
+        ModelError::InvalidItem | ModelError::Replay(_) | ModelError::Rejected { .. } => {
+            Stopped::Job(Reason::UnusableReply)
+        }
+        ModelError::Busy { .. } | ModelError::Interrupted | ModelError::NeedsUser { .. } => {
+            Stopped::Job(Reason::NoReply)
+        }
+    }
 }
 
 fn active(access: &CloudAccess, project: &Path, job: &Job, local: bool) -> Result<(), StoreError> {
@@ -123,7 +154,7 @@ type Check = dyn Fn(&Store, &Job, bool, &str) -> Result<bool, StoreError> + Send
 /// Bind the caller's source data and queue to the same catalog at dispatch.
 pub(crate) struct Guard {
     pub root: std::path::PathBuf,
-    pub authorized: std::sync::Arc<AtomicBool>,
+    pub authorized: Arc<AtomicBool>,
     pub matches: Box<Check>,
 }
 
@@ -135,20 +166,23 @@ pub(crate) async fn generate(
     prompt: &str,
     record: Option<&Path>,
     source: Guard,
-) -> Result<(String, u64), StoreError> {
+) -> Result<(String, u64), Stopped> {
+    let unsuitable = || Stopped::Job(Reason::UnsuitableInput);
+    let unusable = || Stopped::Job(Reason::UnusableReply);
     let (model, ceiling) = match provider {
         Provider::Local if prompt.len() < 4096 => (LOCAL_MODEL, 0),
+        Provider::Local => return Err(unsuitable()),
         Provider::Cloud {
             model: CLOUD_MODEL,
             max_micros: n @ 1..=DAILY_MICROS,
         } => (CLOUD_MODEL, n),
-        _ => return Err(StoreError::InvalidQueue),
+        _ => return Err(StoreError::InvalidQueue.into()),
     };
     if prompt.trim().is_empty()
         || prompt.len() > 65536
         || ievolve_tools::sensitive_snapshot_file(Path::new(""), prompt.as_bytes())
     {
-        return Err(StoreError::InvalidQueue);
+        return Err(unsuitable());
     }
     let local = provider == Provider::Local;
     let project = project.canonicalize()?;
@@ -166,17 +200,22 @@ pub(crate) async fn generate(
         items: vec![ievolve_model::encode(NewInput::User(prompt.into())).map_err(invalid)?],
         max_output_tokens: OUTPUT,
     };
+    bound(&request, ceiling).map_err(|_| unsuitable())?;
     let guard = access.clone();
     let original = prompt.to_owned();
     let work = project.clone();
     let expected = job.clone();
     let used = AtomicBool::new(false);
+    let sent = source.authorized.clone();
+    let retried = Arc::new(AtomicBool::new(false));
+    let again = retried.clone();
     let before = move |safe: &ModelRequest| -> Result<(), ModelError> {
         // The adapter reauthorizes every attempt, including output-limit retries.
-        if used.swap(true, Ordering::AcqRel)
-            || safe.model != model
-            || safe.max_output_tokens != OUTPUT
-        {
+        let second = used.swap(true, Ordering::AcqRel);
+        if second && safe.max_output_tokens == OUTPUT {
+            again.store(true, Ordering::Release);
+        }
+        if second || safe.model != model || safe.max_output_tokens != OUTPUT {
             return Err(ModelError::InvalidItem);
         }
         bound(safe, ceiling)?;
@@ -217,13 +256,19 @@ pub(crate) async fn generate(
     let (message, usage) =
         tokio::time::timeout(Duration::from_secs(120), complete(&client, &request))
             .await
-            .map_err(invalid)?
-            .map_err(invalid)?;
+            .map_err(|_| Stopped::Job(Reason::NoReply))?
+            .map_err(|e| {
+                judge(
+                    &e,
+                    sent.load(Ordering::Acquire),
+                    retried.load(Ordering::Acquire),
+                )
+            })?;
     let cost = PriceTable::default()
         .estimate(model, &usage)
         .map_err(invalid)?;
     if cost > ceiling {
-        return Err(StoreError::InvalidQueue);
+        return Err(unusable());
     }
     let key = if local {
         "".into()
@@ -237,9 +282,9 @@ pub(crate) async fn generate(
         .map_err(invalid)?
         .pop()
         .ok_or(StoreError::InvalidQueue)?;
-    let text = output(&message)?;
+    let text = output(&message).map_err(|_| unusable())?;
     if redact(&text, &key) != text {
-        return Err(StoreError::InvalidQueue);
+        return Err(unusable());
     }
     if let (Some(capture), Some(path)) = (capture, record) {
         let path = crate::review::recording(&project, &path).map_err(invalid)?;
