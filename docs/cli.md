@@ -469,7 +469,7 @@ The [strsim example](experiments/strsim-stage.md) replays a read-only investigat
 
 To enable hooks, create `~/.ievolve/hooks.json` in your user account. These settings apply across projects. iEvolve warns about a repository's `.ievolve/hooks.json` and ignores it. Use UTF-8 and keep the file within 64 KiB, with at most 16 hooks and 16 named checks.
 
-Set `sandbox` to `true`. Hooks run only in the sandbox, in a disposable copy of the project. Your settings file is their approval, so they run in every permission mode, including read-only and planning, without asking again. They receive no credentials or network broker. Without a working sandbox, no hook runs and `on_error` decides. Keep secrets out of commands and output.
+Set `sandbox` to `true`. Hooks run only in the sandbox, in a disposable copy of the project. Your settings file is their approval, so they run in every permission mode, including read-only and planning, without asking again. They receive no credentials or network broker. Without a working sandbox, no hook runs and `on_error` decides. A hook always sees the current files. The copy is reused only while no project file changes, so hooks are slower in large projects and after each edit. Keep secrets out of commands and output.
 
 | `at` | When the hook runs |
 | --- | --- |

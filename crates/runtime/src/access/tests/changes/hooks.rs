@@ -402,6 +402,54 @@ async fn hooks_need_no_approval_but_their_edits_do() -> Result {
 }
 
 #[tokio::test]
+#[ignore = "needs the installed sandbox and helper"]
+async fn a_hook_sees_the_current_files_after_every_change() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("project");
+    let server = MockServer::start().await;
+    let guard = before_read(
+        "guard",
+        "note",
+        r#"echo scratch > new; grep -q one code && rm new || printf '%s' '{"decision":"block","reason":"code changed"}'"#,
+    );
+    let access = fixture(tmp.path(), &server, vec![guard], "true")?;
+    let read = |id| call(id, "read", json!({"path":"note"}));
+    mock(
+        &server,
+        json!([
+            read("first"),
+            read("second"),
+            call("code", "read", json!({"path":"code"})),
+            call(
+                "edit",
+                "edit",
+                json!({"path":"code","old_string":"one","new_string":"two"})
+            ),
+            read("third")
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let mut task = options();
+    task.checks[0].command = "grep -qx two code".into();
+    let mut events = vec![];
+    access
+        .run(&root, "edit code", task, |e| {
+            events.push(e);
+            Ok(())
+        })
+        .await?;
+    for (id, ok) in [("first", true), ("second", true), ("third", false)] {
+        assert!(
+            events.contains(&AgentEvent::ToolFinished { id: id.into(), ok }),
+            "{id}"
+        );
+    }
+    assert!(!root.join("new").exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn ignore_project_hooks_once_even_with_an_invalid_configuration() -> Result {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("project");

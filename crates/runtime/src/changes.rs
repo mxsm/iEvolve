@@ -185,6 +185,8 @@ pub(crate) struct Changes {
     reads: Mutex<Reads>,
     files: Mutex<Files>,
     pub deadline: Instant,
+    /// The last copy made for a hook and the exact project version it shows.
+    hook_copy: Mutex<Option<(Snapshot, Vec<(String, String)>)>>,
     modified: Mutex<(usize, BTreeSet<String>)>,
     delegated: Mutex<BTreeSet<String>>,
 }
@@ -331,6 +333,7 @@ impl Changes {
             reads: Mutex::default(),
             files: Mutex::new(files),
             deadline,
+            hook_copy: Mutex::default(),
             modified: Mutex::new((outstanding.len(), outstanding.iter().cloned().collect())),
             delegated: Mutex::new(
                 outstanding
@@ -468,7 +471,7 @@ impl Changes {
     }
     // The exact project state before a command must still be the state this
     // session owns. Preserve external edits, even when they have the same size.
-    fn snapshot(&self, changes: &[Replacement]) -> Result<()> {
+    fn snapshot(&self, changes: &[Replacement]) -> Result<Snapshot> {
         let files = self.files.lock().map_err(unavailable)?;
         let mut ws = files.workspace()?;
         let now = ws.snapshot().map_err(unavailable)?;
@@ -493,7 +496,8 @@ impl Changes {
                 }
             }
         }
-        session.snapshot_taken(&now.to_string())
+        session.snapshot_taken(&now.to_string())?;
+        Ok(now)
     }
     fn publish(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
         Ok(self.approve_batch(changes, key)? && self.apply_approved(changes)? == changes.len())

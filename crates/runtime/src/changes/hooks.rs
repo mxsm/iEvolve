@@ -71,6 +71,22 @@ impl Changes {
         }
     }
 
+    /// Most hooks run several times without a change in between. The version
+    /// hashes every project file, so an equal one permits the same copy.
+    fn hook_files(&self, version: Snapshot, key: &SecretString) -> Result<Vec<(String, String)>> {
+        let mut last = self.hook_copy.lock().map_err(unavailable)?;
+        if let Some((known, files)) = &*last
+            && *known == version
+        {
+            return Ok(files.clone());
+        }
+        let commands = &self.gate.commands;
+        let files = stage(&commands.root, &commands.policy, key)?;
+        // A file may have changed while it was copied.
+        *last = (self.version()? == version).then(|| (version, files.clone()));
+        Ok(files)
+    }
+
     fn invoke_hook(
         &self,
         name: &str,
@@ -106,9 +122,9 @@ impl Changes {
         if redact(input, &key) != input {
             return Err(error("hook_refused"));
         }
-        let staged = stage(&commands.root, &commands.policy, &key)?;
+        let version = self.snapshot(&[])?;
+        let staged = self.hook_files(version, &key)?;
         let original = BTreeMap::from_iter(staged.iter().cloned());
-        self.snapshot(&[])?;
         self.session()?.command_started(&call)?;
         let mut replacements = Vec::new();
         let mut applied = 0;
