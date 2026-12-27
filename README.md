@@ -16,7 +16,7 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 > **Project status** · You can build the execution kernel and terminal client from source. The desktop app uses sample data. The sections below describe the broader design.
 
-[Install the kernel and run your first task](./docs/getting-started.md)
+[Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md)
 
 ### Four core capabilities
 
