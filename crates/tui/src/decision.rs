@@ -42,6 +42,7 @@ impl Decision {
 pub(crate) struct Command {
     pub check: bool,
     pub background: bool,
+    pub proxy: bool,
     pub text: String,
 }
 
@@ -90,6 +91,7 @@ impl Command {
         }
         Some(Self {
             check: name == "run_check",
+            proxy: !scope.is_empty(),
             background,
             text,
         })

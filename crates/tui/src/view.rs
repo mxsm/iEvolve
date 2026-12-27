@@ -560,11 +560,17 @@ fn entry_rows(
             let text = if tool.effects.is_empty() {
                 safe(&tool.name).into_owned()
             } else {
-                tool.effects
+                let effects = tool
+                    .effects
                     .iter()
                     .map(|e| effect(e, l))
                     .collect::<Vec<_>>()
-                    .join(" · ")
+                    .join(" · ");
+                if tool.effects.contains(&ievolve_core::Effect::Unknown) {
+                    format!("{} · {effects}", safe(&tool.name))
+                } else {
+                    effects
+                }
             };
             labeled(&mut rows, width, &format!("├─ {mark}"), &text, color);
             if let Some(duration) = tool.elapsed {
@@ -1081,26 +1087,63 @@ fn approval(
         vec![]
     };
     let total = review.map_or(fallback.len(), |r| r.len());
-    let reserved = if wide && command.is_none() { 4 } else { 0 };
-    let context = (split - top)
-        .saturating_sub(u16::try_from(total).unwrap_or(u16::MAX))
-        .min(reserved);
-    if context > 0 {
-        let mut rows = vec![];
-        for e in view.lines.iter().rev() {
-            if matches!(e, Entry::Label{label,..} if label=="Review") {
-                continue;
-            }
-            let user = matches!(e, Entry::User { .. });
-            rows.extend(entry_rows(e, w, view.display, false).into_iter().rev());
-            if user || rows.len() >= usize::from(context) {
-                break;
+    // Keep the actual task in view even if the diff fills the viewport.
+    // Never carry an action or request over a turn boundary.
+    if let Some((
+        index,
+        Entry::User {
+            message,
+            goal: Some(goal),
+        },
+    )) = view
+        .lines
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, e)| matches!(e, Entry::User { .. }))
+        && !goal.is_empty()
+        && split.saturating_sub(top) >= 4
+    {
+        let room = split - top;
+        let limit = if wide && room >= 6 { 2 } else { 1 };
+        let prefix = format!("❯ #{message}  ");
+        let goal = safe(goal);
+        let body_width = w.saturating_sub(prefix.width() + 1).max(1);
+        let parts = wrap(&goal, body_width);
+        for (i, part) in parts.iter().take(limit).enumerate() {
+            let start = if i == 0 {
+                prefix.clone()
+            } else {
+                " ".repeat(prefix.width())
+            };
+            let more = if i + 1 == limit && parts.len() > limit {
+                "…"
+            } else {
+                ""
+            };
+            frame.render_widget(
+                Line::from(vec![start.fg(AMBER).bold(), format!("{part}{more}").bold()]),
+                row(top, 1),
+            );
+            top += 1;
+        }
+        if wide {
+            let count = (split - top)
+                .saturating_sub(u16::try_from(total).unwrap_or(u16::MAX))
+                .min(2);
+            let mut recent = view.lines[index + 1..]
+                .iter()
+                .rev()
+                .filter(|e| matches!(e, Entry::Tool(_)))
+                .filter_map(|e| entry_rows(e, w, view.display, false).into_iter().next())
+                .take(usize::from(count))
+                .collect::<Vec<_>>();
+            recent.reverse();
+            for line in recent {
+                frame.render_widget(line, row(top, 1));
+                top += 1;
             }
         }
-        rows.truncate(usize::from(context));
-        rows.reverse();
-        frame.render_widget(Paragraph::new(rows), row(top, context));
-        top += context;
     }
     if command.is_some() && wide {
         top = top
@@ -1109,6 +1152,21 @@ fn approval(
     let height = usize::from(split - top);
     let start = decision.position.get().min(total.saturating_sub(height));
     decision.position.set(start);
+    if command.is_some() {
+        let mut flags = Vec::new();
+        if command.is_some_and(|c| c.proxy) {
+            flags.push(l.text("Download proxy", "下载代理").to_string());
+        }
+        if total > height {
+            flags.push(format!("{}–{}/{}", start + 1, start + height, total));
+        }
+        if !flags.is_empty() {
+            frame.render_widget(
+                Line::from(flags.join(" · ")).fg(AMBER).bold(),
+                row(split, 1),
+            );
+        }
+    }
     let mut rows = match review {
         Some(doc) => doc.window(start, height),
         None => fallback
@@ -1434,6 +1492,55 @@ mod tests {
         let mut mono = sample();
         mono.display.theme = Theme::Mono;
         assert!(header(&mono, 96)[0].to_string().starts_with("iEvolve"));
+    }
+
+    #[test]
+    fn approval_pins_current_goal_and_download_scope_above_long_requests() -> io::Result<()> {
+        use crate::decision::{Command, Decision};
+        let lines = [
+            Entry::User {
+                message: 1,
+                goal: Some("obsolete".into()),
+            },
+            Entry::User {
+                message: 2,
+                goal: Some("只改默认参数".repeat(30)),
+            },
+            Entry::from("Usage  tokens"),
+        ];
+        let mut d = Decision::new(None, "raw ".repeat(350));
+        d.command = Command::parse(&ievolve_core::AgentEvent::ApprovalRequested {
+            request: format!(
+                "run_check {{\"command\":\"{}\"}}\nAllow the download proxy for this command? example.org",
+                "echo ".repeat(250)
+            ),
+            effects: vec![ievolve_core::Effect::Unknown],
+        });
+        for (w, h) in [(40, 12), (96, 24)] {
+            for full in [false, true] {
+                d.full = full;
+                d.position.set(5);
+                let (text, b) = screen(
+                    w,
+                    h,
+                    View {
+                        lines: &lines,
+                        status: Status::Approval,
+                        decision: Some(&d),
+                        ..sample()
+                    },
+                )?;
+                assert!(
+                    text.contains("只改默认参数")
+                        && text.contains("Download proxy")
+                        && text.contains("yes")
+                        && b.cursor_visible(),
+                    "{text}"
+                );
+                assert!(!text.contains("obsolete") && !text.contains("tokens"));
+            }
+        }
+        Ok(())
     }
 
     fn screen(w: u16, h: u16, view: View<'_>) -> io::Result<(String, TestBackend)> {
