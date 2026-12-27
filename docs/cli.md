@@ -236,7 +236,9 @@ While a task runs, the controller shows model waits, tool activity, streaming re
 
 Live reports can show net added and removed lines next to a changed path. The runtime compares the owned start and end snapshots for this message. Multiple attempts count once. Replays, stale snapshots, unsupported files and oversized comparisons show paths alone. A missing count does not mean zero.
 
-Planned checks, each actual attempt and the final independent report are separate. The report counts the checks on the last revision only. A failed attempt remains visible after a successful repair. Read the commands to understand what was tested. An empty or incomplete check set cannot establish success. A question without edits produces no change report. The undo hint names the latest edited checkpoint and disappears when the checkpoint changes.
+Planned checks, each actual attempt and the final independent report are separate. The report counts the checks on the last revision only. A failed attempt remains visible after a successful repair. Read the commands to understand what was tested. An empty or incomplete check set cannot establish success. A question without edits normally produces no change report. The undo hint names the latest edited checkpoint and disappears when the checkpoint changes.
+
+[Pack entries](#read-pack-events) show the ID, version, benefit, moment, reason and action with its result. They appear in both the summary and the full transcript (F3), live and on replay. Switching languages translates the labels and keeps the recorded action and result codes intact.
 
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
@@ -437,7 +439,7 @@ A trial records the pack ID, version, diff hash, reason, result and cache use. T
 
 ### Which versions a native task uses
 
-With `learning` compiled in, a native task records the ID, version and hash of each active, user-approved pack in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one. A newer approval affects new tasks. On resume, a suspended version or a version whose approval has been withdrawn is skipped and the journal records why. A mismatched hash stops loading.
+With `learning` compiled in, a native task records the ID, version and hash of each active, user-approved pack in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one, unless you [skip packs](#skip-packs-for-one-task). A newer approval affects new tasks. On resume, iEvolve skips a suspended version or one whose approval has been withdrawn. The `Pack` event gives `disabled_or_withdrawn` as the reason. A mismatched hash stops loading.
 
 At the start, matching considers paths in the goal and uncommitted changes. For tool calls it uses the affected paths, including proposed content before a first write. On failure it considers current changes and the command or pack check name. Before finishing it checks the changed paths again, including edits published by shell commands. The first match can occur after the start. Each decision records its actual moment, reason, content digest and whether it used a cached answer.
 
@@ -445,9 +447,22 @@ When paths alone do not decide a match and the pack has a question, the selected
 
 The CLI has no command to approve a version. Projects with only drafts or practiced versions send no matching requests and run no pack actions.
 
+### Skip packs for one task
+
+Use `--without-packs` once before the goal on a native `run` or `resume`. For example, start a task without packs or continue an interrupted one without its pinned versions.
+
+```sh
+ievolve run --json --without-packs "Which readers use messages/order.proto?"
+ievolve resume --json <session-id> --without-packs "Continue checking the readers"
+```
+
+The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Project settings and approvals stay unchanged. The flag is unavailable for `tui` and `/review`.
+
+When restoring the conversation, iEvolve removes earlier pack guidance and pack repair feedback that it added to the model's instructions. User messages, model replies and tool history remain, so they can still mention a pack. Skipping packs leaves earlier edits and saved events intact.
+
 ### What a matching pack can do
 
-The native runtime processes matching packs in order of increasing priority number, then by ID. The session journal records the version and `effect_claim` with each match decision and action result. Questions to the user, guidance, evidence requests and notices about extra checks and retry limits also show the benefit label.
+The native runtime processes matching packs in order of increasing priority number, then by ID. [Pack events](#read-pack-events), questions to the user, guidance and evidence requests show the benefit label.
 
 | Action (`do`) | When (`at`) | Effect |
 | --- | --- | --- |
@@ -460,9 +475,22 @@ The model gets `record_evidence` only if a pinned pack declares `require_evidenc
 
 For example, the [sample pack](../examples/packs/external-message-compat/policy.toml) asks for supported client versions before the first matching write. If a shell command changes a message file without naming it, iEvolve can still ask for the citation before finishing.
 
-Extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Notice` reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
+Extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
 
 The optional `[budget]` sets `extra_tokens` for guidance and match questions and `extra_seconds` for match questions and checks. Omitting the table gives the pack zero of each. If the pack runs out before required work completes, the task stays unverified. The task's own limits still apply.
+
+### Read pack events
+
+`run --json` and `resume --json` emit a `Pack` event for each match decision and action result. Use [`ievolve events --json <session-id> --after 0`](#inspect-and-resume-a-session) to read the same events with sequence numbers.
+
+| Fields | What to look for |
+| --- | --- |
+| `id`, `version`, `content_sha` | Identify the exact pack. Compare the content hash with `ievolve pack show <id> <version>`. |
+| `moment`, `reason` | When the decision occurred and why. For example, `before_finish` and `path` mean a path matched while finishing. |
+| `action`, `result` | A `match` gives `apply` or `skip`. Later events report what happened, such as `run_check replay-old-messages` with `not_verified`. |
+| `effect_claim` | Whether the pack's benefit is proven. A check can pass while the benefit remains `unproven`. |
+
+These events require no response. They omit question text, commands and evidence. A separate `Question` can ask you to decide an uncertain match.
 
 ## Use a skill
 
@@ -634,7 +662,7 @@ Type a command in the idle terminal and press Enter. Clear any attached image fi
 | `/review branch fix/cart main` | Changes on the local branch `fix/cart` since its common ancestor with `main`. |
 | `/review commit HEAD` | A commit against its first parent, or the empty tree for a root commit. You can also use a unique hexadecimal commit ID of 7 to 40 characters. |
 
-From a shell, quote the entire command as one argument. Model and limit options apply. Use `run` in read-only mode. Reviews reject `resume`, plan options, write permissions and changes to acceptance checks.
+From a shell, quote the entire command as one argument. Model and limit options apply. Use `run` in read-only mode. Reviews reject `resume`, `--without-packs`, plan options, write permissions and changes to acceptance checks.
 
 ```sh
 ievolve run --json "/review"

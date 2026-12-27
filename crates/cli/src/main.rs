@@ -47,7 +47,7 @@ const USAGE: &str = "Usage: ievolve
 Options for run and resume
        [--model <name>] [--effort <level>]
        [--mode read-only|ask|auto | --sandbox] [--deny-write <relative-path>]
-       [--check <requirement=command>] [--remove-check <requirement>]
+       [--check <requirement=command>] [--remove-check <requirement>] [--without-packs]
        [--max-seconds <count>] [--max-turns <count>] [--max-tokens <count>] [--max-usd <amount>]
        Use --deny-write <relative-path> with --mode ask or auto to keep a path read-only.";
 

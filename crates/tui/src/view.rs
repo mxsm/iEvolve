@@ -493,6 +493,7 @@ fn entry_rows(
                 "Stopped" => l.text("Stopped", "已停止"),
                 "Model" => l.text("Model", "模型"),
                 "Memory" => l.text("Memory", "记忆"),
+                "Pack" => l.text("Pack", "能力包"),
                 "Usage" => l.text("Usage", "用量"),
                 "Plan" => l.text("Plan", "计划"),
                 "You" => l.text("You", "你"),
@@ -1727,6 +1728,47 @@ mod tests {
                 history_rows(&lines, 96, Default::default(), audit),
                 if audit { 4 } else { 2 }
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pack_actions_and_unproven_benefit_stay_visible_live_and_on_replay() -> io::Result<()> {
+        use crate::Language::{Chinese, English};
+        use crate::transcript::Transcript;
+        let event: ievolve_core::AgentEvent = serde_json::from_value(serde_json::json!({"Pack": {
+            "id": "compat",
+            "version": 2,
+            "content_sha": "a".repeat(64),
+            "moment": "before_finish",
+            "reason": "path",
+            "action": "require_evidence",
+            "result": "pending",
+            "effect_claim": "unproven"
+        }}))?;
+        let mut live = Transcript::default();
+        let mut replay = Transcript::default();
+        live.apply_live(event.clone(), std::time::Instant::now());
+        replay.apply(event);
+        assert_eq!(live.lines, replay.lines);
+        for language in [English, Chinese] {
+            for audit in [false, true] {
+                let mut view = sample();
+                view.lines = &replay.lines;
+                view.display.language = language;
+                view.audit = audit;
+                view.status = Status::Ready;
+                let (text, _) = screen(80, 24, view)?;
+                for part in [
+                    language.text("Pack  compat v2", "能力包  compat v2"),
+                    language.text("Benefit unproven", "效果尚未证实"),
+                    "before_finish",
+                    language.text("reason path", "原因 path"),
+                    "require_evidence → pending",
+                ] {
+                    assert!(text.contains(part), "{part}\n{text}");
+                }
+            }
         }
         Ok(())
     }

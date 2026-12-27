@@ -44,13 +44,22 @@ fn controller_release_with_duplicated_descriptor() -> std::io::Result<()> {
 #[derive(Clone, Default)]
 pub struct Control {
     pub(crate) kernel: ievolve_kernel::Control,
+    pub(crate) skip_packs: bool,
     jobs: Arc<Mutex<Vec<String>>>,
 }
 
 impl Control {
+    /// Skip approved packs for this native task, including its interrupted attempts.
+    #[must_use]
+    pub fn without_packs(mut self) -> Self {
+        self.skip_packs = true;
+        self
+    }
+
     pub(crate) fn child(&self) -> Self {
         Self {
             kernel: self.kernel.child(),
+            skip_packs: self.skip_packs,
             jobs: Default::default(),
         }
     }

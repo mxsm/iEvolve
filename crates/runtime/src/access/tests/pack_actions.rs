@@ -285,6 +285,14 @@ async fn the_first_edit_waits_for_an_exact_visible_quote() -> Result {
     }
     end(&server).await;
     let events = run(&access, &root, Verdict::Passed).await?;
+    let outcomes = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Pack(p) if p.action == "record_evidence" => Some(p.result.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(outcomes, ["rejected", "confirmed"]);
     for id in ["first", "wrong", "blocked", "exact", "saved"] {
         assert!(
             events.contains(&AgentEvent::ToolFinished {
@@ -323,6 +331,7 @@ async fn an_unavailable_reason_releases_the_edit_but_cannot_verify_it() -> Resul
     .await;
     end(&server).await;
     let events = run(&access, &root, Verdict::NotVerified).await?;
+    assert!(events.iter().any(|e| matches!(e,AgentEvent::Pack(p) if p.action == "record_evidence" && p.result=="unverified")));
     for id in ["first", "missing", "retry"] {
         assert!(events.contains(&AgentEvent::ToolFinished {
             id: id.into(),

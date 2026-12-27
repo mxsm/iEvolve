@@ -341,6 +341,16 @@ impl Request {
     }
 }
 
+pub(super) fn citation(call: &ToolCall) -> Option<(String, &'static str)> {
+    let request = Request::parse(call).ok()?;
+    let source = match request.source {
+        Source::File => "file",
+        Source::Tool => "tool",
+        Source::Unavailable => "unavailable",
+    };
+    Some((request.pack, source))
+}
+
 struct Record {
     spec: ToolSpec,
     task: Arc<Evidence>,

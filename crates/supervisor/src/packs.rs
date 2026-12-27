@@ -49,6 +49,12 @@ impl Session {
         self.append(Record::PacksPinned { pins })
     }
 
+    /// Start without packs or narrow an interrupted task to an empty selection.
+    /// A single record prevents a crash from reopening selection on resume.
+    pub fn skip_packs(&mut self) -> Result<(), RunError> {
+        self.append(Record::PacksSkipped)
+    }
+
     /// Record a sanitized, single-line decision of up to 4,096 bytes privately.
     pub fn pack_note(&mut self, note: &str) -> Result<(), RunError> {
         self.append(Record::PackNote { note: note.into() })

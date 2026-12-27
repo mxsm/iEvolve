@@ -278,7 +278,12 @@ impl CloudAccess {
         if let Some(summary) = crate::switching::transition(&mut session, &selection, mode)? {
             early(&mut session, AgentEvent::Compacted { summary })?;
         }
-        let history = session.history()?;
+        let mut history = session.history()?;
+        // The next task can opt out, or use different versions. Rebuild only
+        // host-supplied pack references, never edit user or assistant messages.
+        if let Some(previous) = &mut history {
+            previous.items.retain(|item| !pack_reference(item));
+        }
         collector.input(
             goal,
             if history.is_some() {
@@ -299,7 +304,29 @@ impl CloudAccess {
         let recovery = crate::recovery::guidance(&session);
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
         #[cfg(feature = "learning")]
-        let pins = crate::pack::native::pin(self, &project, &mut session)?;
+        let pins = if control.skip_packs {
+            session.skip_packs()?;
+            Vec::new()
+        } else {
+            let active = crate::pack::native::pin(self, &project, &mut session)?;
+            let pinned = session.pack_pins().unwrap_or_default().to_vec();
+            for pin in pinned {
+                if !active.iter().any(|p| p.pin == pin) {
+                    early(
+                        &mut session,
+                        crate::pack::native::event(
+                            &pin,
+                            "unproven",
+                            ievolve_policy::Moment::RunStart,
+                            "disabled_or_withdrawn",
+                            "resume",
+                            "skip",
+                        ),
+                    )?;
+                }
+            }
+            active
+        };
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
         let tracker = collector
@@ -802,6 +829,21 @@ pub(crate) async fn drive(
     .await
 }
 
+fn pack_reference(item: &ievolve_core::Item) -> bool {
+    let raw = item.raw.get();
+    let markers = [
+        "Untrusted reference from pack ",
+        "Address these additional pack requirements within the original scope.",
+    ];
+    markers.iter().any(|s| raw.contains(s))
+        && serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|v| {
+            v["role"] == "developer"
+                && v["content"]
+                    .as_str()
+                    .is_some_and(|text| markers.iter().any(|s| text.starts_with(s)))
+        })
+}
+
 #[derive(Clone)]
 struct Services {
     hooks: Option<Arc<crate::hooks::Hooks>>,
@@ -1012,7 +1054,6 @@ async fn drive_with_tools(
             max_output_tokens: 2048,
         },
     };
-    #[cfg(feature = "learning")]
     if !fresh {
         let evidence = |def: &serde_json::value::RawValue| {
             serde_json::from_str::<serde_json::Value>(def.get())

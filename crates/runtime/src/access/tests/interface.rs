@@ -91,6 +91,78 @@ async fn replay_cart(name: &str, goal: &str, mode: PermissionMode, expected: &st
     Ok(())
 }
 
+#[cfg(feature = "learning")]
+#[tokio::test]
+async fn without_packs_skips_tools_prompts_and_classification_for_one_task() -> Result {
+    use crate::Control;
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    fs::write(project.join("cart.js"), "let total = 0;")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    let version = super::pins::fixture(&access, &project)?;
+    super::pins::activate(&access, &project, &version)?;
+    let content = json!([{"type":"output_text","text":"Done"}]);
+    let message = json!({"type":"message","role":"assistant","content":content});
+    Mock::given(method("POST"))
+        .respond_with(answer_with_calls(json!([message])))
+        .mount(&server)
+        .await;
+
+    let matched = "Review messages/order.proto";
+    let mut id = None;
+    let mut references = 0;
+    for (n, (goal, enabled)) in [(matched, false), (matched, true), ("Review cart.js", false)]
+        .into_iter()
+        .enumerate()
+    {
+        let resume = id.clone();
+        let task = question(resume.as_deref(), goal);
+        let mut control = Control::default();
+        if !enabled {
+            control = control.without_packs();
+        }
+        access
+            .act_controlled(&project, task, control, |update| {
+                match update.event {
+                    AgentEvent::Session { id: current } => id = Some(current),
+                    AgentEvent::Question { .. } | AgentEvent::ApprovalRequested { .. } => {
+                        panic!("unexpected prompt")
+                    }
+                    _ => {}
+                }
+                Ok(())
+            })
+            .await?;
+        assert!(id.is_some());
+        let requests = server.received_requests().await.ok_or("requests")?;
+        assert_eq!(requests.len(), n + 1, "unexpected classification request");
+        let data: serde_json::Value = serde_json::from_slice(&requests[n].body)?;
+        let tools = data["tools"].as_array().ok_or("tools")?;
+        assert_eq!(
+            tools.iter().any(|tool| tool["name"] == "record_evidence"),
+            enabled
+        );
+        // Do not resubmit previous developer references on an opted-out resume.
+        let count = data["input"]
+            .as_array()
+            .ok_or("input")?
+            .iter()
+            .filter(|item| item.to_string().contains(&version.id))
+            .count();
+        assert_eq!(count > references, enabled);
+        if !enabled {
+            assert_eq!(count, 0);
+        }
+        references = count;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn refusals_carry_localizable_fields_without_project_text() -> Result {
     let temp = tempfile::tempdir()?;

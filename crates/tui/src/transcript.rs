@@ -347,6 +347,25 @@ impl Transcript {
                 format!("Run {run} · used {entries:?}"),
                 format!("第 {run} 轮 · 已引用 {entries:?}"),
             ),
+            Pack(pack) => {
+                let title = format!("{} v{}", pack.id, pack.version);
+                let action = format!("{} → {}", pack.action, pack.result);
+                let benefit_zh = match pack.effect_claim.as_str() {
+                    "unproven" => "效果尚未证实".into(),
+                    claim => format!("效果 {claim}"),
+                };
+                self.push_localized(
+                    "Pack",
+                    format!(
+                        "{title} · Benefit {}\n{} · reason {} · {action}",
+                        pack.effect_claim, pack.moment, pack.reason
+                    ),
+                    format!(
+                        "{title} · {benefit_zh}\n{} · 原因 {} · {action}",
+                        pack.moment, pack.reason
+                    ),
+                );
+            }
             Notice(text) => self.push(format!("Notice  {text}")),
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {

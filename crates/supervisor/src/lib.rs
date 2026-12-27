@@ -75,6 +75,7 @@ enum Record {
     PacksPinned {
         pins: Vec<PackPin>,
     },
+    PacksSkipped,
     PackNote {
         note: String,
     },
@@ -367,6 +368,7 @@ impl History {
             }
             Record::ModelSelected { model, effort } => self.selection = Some((model, effort)),
             Record::PacksPinned { pins } => self.pack_pins = Some(pins),
+            Record::PacksSkipped => self.pack_pins = Some(Vec::new()),
             Record::PackNote { .. } => {}
             Record::PacksFinished => self.pack_pins = None,
             Record::Segment { request, .. } => {

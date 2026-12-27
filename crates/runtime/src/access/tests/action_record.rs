@@ -131,6 +131,171 @@ async fn cart_guidance_and_evidence_need_approval() -> Result {
 }
 
 #[tokio::test]
+async fn pack_events_are_replayable_without_private_commands_or_prompts() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (access, project, draft) = sample(tmp.path(), &server)?;
+    Mock::given(method("POST"))
+        .respond_with(answer_with_calls(json!([{
+            "type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]
+        }])))
+        .expect(2)
+        .mount(&server)
+        .await;
+    for active in [false, true] {
+        if active {
+            super::pins::activate(&access, &project, &draft)?;
+        }
+        let mut events = vec![];
+        access
+            .run_session(&project, None, GOAL, LIMITS, None, |e| {
+                events.push(e);
+                Ok(())
+            })
+            .await?;
+        let Some(ievolve_core::AgentEvent::Session { id }) = events.first() else {
+            return Err("session".into());
+        };
+        let history: Vec<_> = access
+            .events(&project, id, 0)?
+            .into_iter()
+            .map(|u| u.event)
+            .collect();
+        assert_eq!(history, events);
+        let values = serde_json::to_value(&events)?;
+        let entries = values
+            .as_array()
+            .ok_or("events")?
+            .iter()
+            .filter_map(|e| e.get("Pack"))
+            .collect::<Vec<_>>();
+        assert_eq!(!entries.is_empty(), active);
+        if active {
+            for e in &entries {
+                assert_eq!(e["id"], draft.id);
+                assert_eq!(e["version"], draft.version);
+                assert_eq!(e["content_sha"], draft.content_sha);
+                assert_eq!(e["effect_claim"], "unproven");
+                assert!(!e.to_string().contains(GUIDANCE));
+                assert!(!e.to_string().contains("cart.js"));
+            }
+            assert!(entries.iter().any(|e| e["moment"] == "run_start"
+                && e["action"] == "match"
+                && e["reason"] == "path"
+                && e["result"] == "apply"));
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e["action"] == "inject_guidance" && e["result"] == "supplied")
+            );
+            assert!(entries.iter().any(|e| e["moment"] == "before_finish"
+                && e["action"] == "match"
+                && e["result"] == "skip"));
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_cart_without_packs() -> Result {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/without-packs-cart.json");
+    without_packs(&path, None).await
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid opt-out run on a disposable cart example"]
+async fn record_cart_without_packs() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_WITHOUT_PACKS_RECORD").ok_or("recording path")?;
+    without_packs(Path::new(&path), Some(super::practice::example_provider)).await
+}
+
+type ExampleProvider = fn(CloudAccess) -> Result<CloudAccess>;
+
+async fn without_packs(path: &Path, live: Option<ExampleProvider>) -> Result {
+    use crate::{Action, Control, PermissionMode, SessionOptions, Writes};
+    use ievolve_core::AgentEvent;
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (access, project, draft) = sample(tmp.path(), &server)?;
+    super::pins::activate(&access, &project, &draft)?;
+    let (access, record) = if let Some(provider) = live {
+        let output = crate::review::recording(&project.canonicalize()?, path)?;
+        (provider(access)?, Some(output))
+    } else {
+        let recording = Recording::load(path)?;
+        super::interface::replay_responses(&server, &recording).await;
+        (access, None)
+    };
+    let task = Action::Run {
+        goal: GOAL,
+        options: SessionOptions {
+            id: None,
+            limits: LIMITS,
+            record: record.as_deref(),
+            mode: PermissionMode::ReadOnly,
+            writes: Writes::Disabled,
+            checks: vec![],
+            remove_checks: vec![],
+            plan: false,
+            approve_plan: false,
+            user: None,
+        },
+    };
+    let mut usage = Vec::new();
+    let result = access
+        .act_controlled(
+            &project,
+            task,
+            Control::default().without_packs(),
+            |update| {
+                match update.event {
+                    AgentEvent::Pack(_) | AgentEvent::Question { .. } => {
+                        panic!("unexpected pack or prompt")
+                    }
+                    AgentEvent::Usage {
+                        tokens,
+                        usd_micros: Some(cost),
+                    } => usage.push((tokens, cost)),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await;
+    let input: u64 = usage.iter().map(|(t, _)| t.input).sum();
+    let output: u64 = usage.iter().map(|(t, _)| t.output).sum();
+    let cost: u64 = usage.iter().map(|(_, cost)| cost).sum();
+    if live.is_some() {
+        eprintln!(
+            "Opt out, {} receipts, {cost} microdollars, {input} input and {output} output tokens",
+            usage.len()
+        );
+    }
+    result?;
+    let recording = Recording::load(path)?;
+    assert_eq!(recording.turns.len(), usage.len());
+    assert!(cost <= LIMITS.usd_micros);
+    let sent = server.received_requests().await.ok_or("requests")?;
+    if live.is_none() {
+        assert_eq!(sent.len(), recording.turns.len());
+    }
+    for (index, turn) in recording.turns.iter().enumerate() {
+        let body = response_body(&turn.request)?;
+        check_request(&body, &draft, false)?;
+        if live.is_none() {
+            assert!(
+                sent[index].body == body,
+                "opt-out request {} changed",
+                index + 1
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn replay_cart_pack_actions() -> Result {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/pack-actions-cart.json");

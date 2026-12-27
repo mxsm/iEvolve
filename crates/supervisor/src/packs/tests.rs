@@ -83,6 +83,28 @@ fn unfinished_pins_survive_restart_until_explicit_completion_even_when_empty() -
 }
 
 #[test]
+fn opting_out_narrows_an_interrupted_task_until_completion() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    session.pin_packs(vec![pin(1)])?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    session.skip_packs()?;
+    drop(session);
+
+    let mut session = Session::open(root, &vault, Some(&id))?;
+    assert_eq!(session.pack_pins(), Some([].as_slice()));
+    assert!(session.pin_packs(vec![pin(1)]).is_err());
+    session.finish_packs()?;
+    session.pin_packs(vec![pin(2)])?;
+    Ok(())
+}
+
+#[test]
 fn pack_audit_is_private_and_does_not_follow_forks_or_undo() -> Test {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

@@ -382,6 +382,14 @@ impl Guard {
         let diagnostic = _output.filter(|o| !o.ok).map(|o| o.output.clone());
         tokio::task::spawn_blocking(move || {
             #[cfg(feature = "learning")]
+            if !before
+                && call.name == "record_evidence"
+                && context.child.is_none()
+                && let Some(packs) = &hooks.packs
+            {
+                packs.citation(&call, context.ok == Some(true))?;
+            }
+            #[cfg(feature = "learning")]
             if let Some(packs) = &hooks.packs
                 && call.name != "record_evidence"
             {

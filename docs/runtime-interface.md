@@ -89,7 +89,29 @@ Use `CloudAccess::add_pack(project, folder)` to import the validated bytes as an
 
 With `learning`, the runtime selects [approved versions](cli.md#which-versions-a-native-task-uses) and runs [matching actions](cli.md#what-a-matching-pack-can-do). A controller cannot supply versions, matches or approvals in `SessionOptions`. Only an explicit `no` to an `AgentEvent::Question` skips an uncertain match when the pack asks the user. Answering grants no permissions. The separate classification request has no tools and counts against both the pack and task limits.
 
-Display pack questions and `AgentEvent::Notice` messages as untrusted text, including the benefit label. Extra check results and retry stops arrive as notices. Keep `effect_claim` separate from the task verdict. A successful check cannot prove a pack's benefit. Pack guidance and skill text enter the model request as references and cannot change the user's goal or permissions.
+Use `Control::without_packs` to [skip all packs for one native task](cli.md#skip-packs-for-one-task). Pass `Control::default().without_packs()` to `act_controlled` with `Action::Run`, including when resuming with `options.id`. The journal records an empty selection even if the interrupted task already pinned versions. Further interruptions preserve this choice until the task finishes. Use a fresh default control for the next task. Project approvals, permissions and acceptance checks stay intact.
+
+Pack guidance, skill text and repair feedback are untrusted references. When restoring model input at a task boundary, the runtime removes earlier pack guidance and repair feedback from developer messages. User messages, assistant replies and tool history can still refer to earlier packs. The recorded event stream remains available.
+
+### Pack events
+
+Handle `AgentEvent::Pack(PackEvent)` in live updates, `events` and `follow`. Display the [recorded fields](cli.md#read-pack-events) as untrusted text. These events never call `User::answer` or convey approval. They omit questions, commands, diagnostics and evidence.
+
+`id`, `version` and `content_sha` identify the pinned bundle. `moment` is when the decision or action occurred. `reason` identifies the match basis, such as `path` or `cached_yes`, or the citation source for `record_evidence`. Keep `effect_claim` visible and separate from the task verdict. A passing check cannot prove a pack's benefit.
+
+| `action` | `result` |
+| --- | --- |
+| `resume` | `skip` when the reason is `disabled_or_withdrawn` |
+| `match` | `apply` or `skip` |
+| `inject_guidance`, `load_skill` | `supplied` or `budget_exhausted` |
+| `require_evidence` | `pending` or `recorded` |
+| `record_evidence` | `confirmed`, `rejected` or `unverified` |
+| `run_check <name>` | `passed`, `failed` or `not_verified` |
+| `limit_retry` | `limited` |
+
+Read extra check results from `Pack` events. The `limited` result means a retry limit applies. If the limit stops the run, the runtime emits a `Notice` and returns `pack_retry_limit`.
+
+### Evidence and verification
 
 The runtime offers `record_evidence` only if a pinned version declares `require_evidence`. On resume it can add or remove this definition while preserving the other recorded tool schemas. Calls run serially and require a pending `pack` and `key`, plus four string fields.
 
@@ -101,7 +123,7 @@ The runtime offers `record_evidence` only if a pinned version declares `require_
 
 The runtime keeps the last 128 eligible text results from this run for citations. It excludes results over 64 KiB and those flagged as sensitive. Quotes and reasons are limited to 4,096 UTF-8 bytes. Recording `unavailable` can succeed while leaving the task unverified.
 
-Pack checks run offline only when `PermissionMode::Auto` and existing policy allow them. Keep `Acceptance`, `Checked` and `Summary.checks` reserved for the user's and project's checks. Use `Summary.verdict` for the overall result. Extra checks can cause `failed` or `not_verified` even when every acceptance check passed. Pending or unavailable evidence and exhausted pack limits can also prevent verification. A retry stop returns `pack_retry_limit`.
+Pack checks run offline only when `PermissionMode::Auto` and existing policy allow them. Keep `Acceptance`, `Checked` and `Summary.checks` reserved for the user's and project's checks. Use `Summary.verdict` for the overall result. Extra checks can cause `failed` or `not_verified` even when every acceptance check passed. Pending or unavailable evidence and exhausted pack limits can also prevent verification.
 
 ## Skills
 

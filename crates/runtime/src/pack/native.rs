@@ -35,6 +35,43 @@ pub(crate) struct Pinned {
     pub benefit: String,
 }
 
+pub(crate) fn event(
+    pin: &PackPin,
+    benefit: &str,
+    at: Moment,
+    reason: &str,
+    action: &str,
+    result: &str,
+) -> AgentEvent {
+    AgentEvent::Pack(ievolve_core::PackEvent {
+        id: pin.id.clone(),
+        version: pin.version,
+        content_sha: pin.content_sha.clone(),
+        moment: at.as_str().into(),
+        reason: reason.into(),
+        action: action.into(),
+        result: result.into(),
+        effect_claim: benefit.into(),
+    })
+}
+
+fn reason(value: Reason, cached: bool) -> &'static str {
+    match value {
+        Reason::Unapproved => "unapproved",
+        Reason::Disabled => "disabled",
+        Reason::Excluded => "excluded",
+        Reason::Path => "path",
+        Reason::NoMatch => "no_match",
+        Reason::NoModel => "no_model",
+        Reason::Answer(Answer::Yes) if cached => "cached_yes",
+        Reason::Answer(Answer::No) if cached => "cached_no",
+        Reason::Answer(Answer::Uncertain) if cached => "cached_uncertain",
+        Reason::Answer(Answer::Yes) => "model_yes",
+        Reason::Answer(Answer::No) => "model_no",
+        Reason::Answer(Answer::Uncertain) => "uncertain",
+    }
+}
+
 pub(crate) fn pin(
     access: &CloudAccess,
     project: &Path,
@@ -303,8 +340,16 @@ impl Native {
             let first = apply && state.started.insert(pack.id().to_owned());
             self.note(&serde_json::json!({"id":pack.id(),"version":pack.version(),"effect_claim":entry.benefit,
                 "at":at.as_str(),"reason":record.reason,"apply":apply,"first_match":first,"cached":cached,"diff_hash":record.diff_hash}).to_string())?;
+            let reason = reason(record.reason, cached);
+            self.report(
+                entry,
+                at,
+                reason,
+                "match",
+                if apply { "apply" } else { "skip" },
+            )?;
             if apply {
-                self.actions(&mut state, entry, at, first, &mut outcome)?;
+                self.actions(&mut state, entry, at, first, reason, &mut outcome)?;
                 if at == Moment::BeforeFirstWrite && outcome.block.is_empty() {
                     state.written.insert(pack.id().to_owned());
                 }

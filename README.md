@@ -14,7 +14,7 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 **If you correct your agent today, what will it do differently tomorrow?**
 
-> **Project status** · You can build the execution kernel and terminal client from source. With the optional learning feature, you can [import and inspect pack drafts](./docs/cli.md#check-a-capability-pack). Drafts from reviews retain their evidence. Import and practice leave packs inactive and their benefit unproven. Native tasks [pin approved versions](./docs/cli.md#which-versions-a-native-task-uses) across interruptions. A [matching pack](./docs/cli.md#what-a-matching-pack-can-do) can supply guidance, require evidence, run extra checks or limit retries. The CLI cannot approve packs. The desktop app uses sample data. The sections below describe the broader design.
+> **Project status** · You can build the execution kernel and terminal client from source. With the optional learning feature, you can [import and inspect pack drafts](./docs/cli.md#check-a-capability-pack). Drafts from reviews retain their evidence. Import and practice leave packs inactive and their benefit unproven. The CLI cannot approve packs. Native tasks [pin approved versions](./docs/cli.md#which-versions-a-native-task-uses) across interruptions. The terminal shows [why a pack ran or was skipped](./docs/cli.md#read-pack-events) and the result of each action. Use [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) to skip all packs for one task. The desktop app uses sample data. The sections below describe the broader design.
 
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md)
 
@@ -43,7 +43,7 @@ You ask iEvolve to add a field to an `OrderCreated` event. All tests pass, but o
 
 - **Memory** stays with the project on your device. You can inspect, correct, or delete what iEvolve remembers.
 - **Learning** is optional. With it turned off, iEvolve can still plan tasks, use authorized tools, and verify its work.
-- **Capability packs** have a history. You can see what changed, why it changed, and which tests supported the change.
+- **Capability packs** can [supply guidance, require evidence, run extra checks or limit retries](./docs/cli.md#what-a-matching-pack-can-do). You can see what changed, why it changed, and which tests supported the change.
 
 ### How we measure progress
 

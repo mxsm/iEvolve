@@ -1,4 +1,4 @@
-use super::{AgentEvent, Arc, Instant, Moment, Native, Pinned, Result, State, ToolCall, invalid};
+use super::{Arc, Instant, Moment, Native, Pinned, Result, State, ToolCall, invalid};
 use ievolve_core::{Tool, ToolOutput, Verdict};
 use ievolve_policy::pack::Action;
 
@@ -16,6 +16,39 @@ pub(crate) struct Status {
 }
 
 impl Native {
+    pub(super) fn report(
+        &self,
+        entry: &Pinned,
+        at: Moment,
+        reason: &str,
+        action: &str,
+        result: &str,
+    ) -> Result<()> {
+        self.changes.gate.channel.request(super::event(
+            &entry.pin,
+            &entry.benefit,
+            at,
+            reason,
+            action,
+            result,
+        ))?;
+        Ok(())
+    }
+
+    pub(crate) fn citation(&self, call: &ToolCall, ok: bool) -> Result<()> {
+        if let Some((id, source)) = super::super::evidence::citation(call)
+            && let Some(entry) = self.pins.iter().find(|p| p.pin.id == id)
+        {
+            let result = match (ok, source) {
+                (false, _) => "rejected",
+                (true, "unavailable") => "unverified",
+                _ => "confirmed",
+            };
+            self.report(entry, Moment::AfterTool, source, "record_evidence", result)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn evidence_tool(&self) -> Result<Option<Arc<dyn Tool>>> {
         let needed = self.pins.iter().any(|p| {
             p.pack
@@ -83,6 +116,7 @@ impl Native {
         entry: &Pinned,
         at: Moment,
         first: bool,
+        reason: &str,
         outcome: &mut Outcome,
     ) -> Result<()> {
         let pack = &entry.pack;
@@ -164,22 +198,11 @@ impl Native {
                         Verdict::NotVerified => "not_verified",
                     };
                     state.checks.insert((id.to_owned(), check.clone()), receipt);
-                    self.changes
-                        .gate
-                        .channel
-                        .request(AgentEvent::Notice(format!(
-                            "Pack {id} v{} (benefit {}) additional check {check} {result}.",
-                            pack.version(),
-                            entry.benefit
-                        )))?;
-                    ("run_check", result)
+                    self.report(entry, at, reason, &format!("run_check {check}"), result)?;
+                    continue;
                 }
             };
-            self.note(
-                &serde_json::json!({"id":id,"version":pack.version(),"effect_claim":entry.benefit,
-                "at":at.as_str(),"action":name,"result":result})
-                .to_string(),
-            )?;
+            self.report(entry, at, reason, name, result)?;
         }
         Ok(())
     }

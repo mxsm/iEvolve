@@ -91,6 +91,20 @@ pub struct CheckResult {
     pub output: String,
 }
 
+/// A host decision or action on a specific pack. Contains no question, command or evidence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackEvent {
+    pub id: String,
+    pub version: u32,
+    pub content_sha: String,
+    pub moment: String,
+    pub reason: String,
+    pub action: String,
+    pub result: String,
+    pub effect_claim: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
     Session {
@@ -118,6 +132,8 @@ pub enum AgentEvent {
     },
     /// Something the user should know that needs no answer.
     Notice(String),
+    /// An audit entry. It never requests or conveys approval.
+    Pack(PackEvent),
     /// Provisional output from the previous attempt must be cleared.
     Discarded,
     Text(String),

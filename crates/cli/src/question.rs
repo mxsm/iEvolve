@@ -184,7 +184,17 @@ impl<'a> ModelFlags<'a> {
     }
 }
 
-type Parsed<'a> = (&'a str, SessionOptions<'a>, ModelFlags<'a>);
+#[derive(Default)]
+struct RunFlags<'a> {
+    model: ModelFlags<'a>,
+    without_packs: bool,
+}
+
+type Parsed<'a> = (&'a str, SessionOptions<'a>, RunFlags<'a>);
+
+fn is_review(goal: &str) -> bool {
+    goal.split_whitespace().next() == Some("/review")
+}
 
 fn parse<'a>(id: Option<&'a str>, args: &'a [OsString]) -> Result<Parsed<'a>, Box<dyn Error>> {
     let (goal, flags) = args.split_last().ok_or(super::USAGE)?;
@@ -193,7 +203,7 @@ fn parse<'a>(id: Option<&'a str>, args: &'a [OsString]) -> Result<Parsed<'a>, Bo
         .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
         .ok_or(super::USAGE)?;
     let mut flags = flags.iter();
-    let mut model = ModelFlags::default();
+    let mut run = RunFlags::default();
     let mut limits = DEFAULT_LIMITS;
     let mut record = None;
     let mut dollars = false;
@@ -210,7 +220,10 @@ fn parse<'a>(id: Option<&'a str>, args: &'a [OsString]) -> Result<Parsed<'a>, Bo
     while let Some(flag) = flags.next() {
         match flag.to_str() {
             Some(name @ ("--model" | "--effort")) => {
-                model.set(name, flags.next().ok_or(super::USAGE)?)?;
+                run.model.set(name, flags.next().ok_or(super::USAGE)?)?;
+            }
+            Some("--without-packs") if !run.without_packs && !is_review(goal) => {
+                run.without_packs = true;
             }
             Some("--mode") if mode.is_none() => {
                 mode = Some(parse_mode(flags.next().ok_or(super::USAGE)?)?);
@@ -315,7 +328,7 @@ fn parse<'a>(id: Option<&'a str>, args: &'a [OsString]) -> Result<Parsed<'a>, Bo
             approve_plan,
             user: super::interactive::user(),
         },
-        model,
+        run,
     ))
 }
 
@@ -441,7 +454,7 @@ pub(super) fn validate_record(output: &Path, project: &Path) -> Result<(), Box<d
 }
 
 fn action<'a>(goal: &'a str, options: SessionOptions<'a>) -> Result<Action<'a>, Box<dyn Error>> {
-    if goal.split_whitespace().next() != Some("/review") {
+    if !is_review(goal) {
         return Ok(Action::Run { goal, options });
     }
     if options.id.is_some()
@@ -466,18 +479,22 @@ pub(super) async fn run(
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
     let id = id.map(|id| id.0);
-    let (goal, options, model) = parse(id, args)?;
+    let (goal, options, flags) = parse(id, args)?;
     let record = options.record;
     let request = action(goal, options)?;
     let (project, mut client) = project_client(root)?;
-    if let Some(selection) = model.selection(&client, &project, id)? {
+    if let Some(selection) = flags.model.selection(&client, &project, id)? {
         client = client.with_model(selection);
     }
     if let Some(output) = record {
         validate_record(output, &project)?;
     }
+    let mut control = ievolve_runtime::Control::default();
+    if flags.without_packs {
+        control = control.without_packs();
+    }
     let result = client
-        .act(&project, request, |update| {
+        .act_controlled(&project, request, control, |update| {
             write_update(io::stdout().lock(), &update, Output::Event)
         })
         .await;
@@ -605,8 +622,8 @@ mod tests {
                 .map(OsString::from)
                 .collect::<Vec<_>>();
             for selection in [
-                parse(None, &run)?.2,
-                parse(Some("session"), &run)?.2,
+                parse(None, &run)?.2.model,
+                parse(Some("session"), &run)?.2.model,
                 parse_tui("project".into(), &args)?.1,
             ] {
                 let value = selection.resolve(|| ievolve_runtime::select("gpt-6-luna", None))?;
@@ -642,14 +659,14 @@ mod tests {
             assert!(parse(None, &run).is_err());
         }
         let args = ["--effort", "medium", "goal"].map(OsString::from);
-        let flags = parse(Some("session"), &args)?.2;
+        let flags = parse(Some("session"), &args)?.2.model;
         assert!(
             flags
                 .resolve(|| ievolve_runtime::select("qwen3:1.7b", None))
                 .is_err_and(|e| e.code == "unsupported_effort")
         );
         let args = ["--model", "unknown", "goal"].map(OsString::from);
-        let flags = parse(None, &args)?.2;
+        let flags = parse(None, &args)?.2.model;
         assert!(
             flags
                 .resolve(|| Ok(Selection::default()))
@@ -687,6 +704,35 @@ mod tests {
     }
 
     #[test]
+    fn pack_event_has_the_same_public_fields_live_and_in_history() -> Result<(), Box<dyn Error>> {
+        use serde_json::{Value, json};
+        let event = json!({"Pack": {
+            "id": "compat",
+            "version": 2,
+            "content_sha": "a".repeat(64),
+            "moment": "before_finish",
+            "reason": "path",
+            "action": "require_evidence",
+            "result": "pending",
+            "effect_claim": "unproven"
+        }});
+        let update = Update {
+            sequence: 8,
+            event: serde_json::from_value(event.clone())?,
+        };
+        for (format, expected) in [
+            (Output::Event, event.clone()),
+            (Output::Numbered, json!({"sequence": 8, "event": event})),
+        ] {
+            let mut line = Vec::new();
+            write_update(&mut line, &update, format)?;
+            assert_eq!(serde_json::from_slice::<Value>(&line)?, expected);
+            assert_eq!(line.last(), Some(&b'\n'));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_event_snapshots_wrap_each_json_line_with_its_sequence() -> Result<(), RunError> {
         use ievolve_core::AgentEvent;
         let mut plain = Vec::new();
@@ -706,6 +752,25 @@ mod tests {
         }
         assert_eq!(plain, b"{\"Text\":\"a\\nb\"}\n\"Discarded\"\n");
         assert_eq!(numbered, b"{\"sequence\":3,\"event\":{\"Text\":\"a\\nb\"}}\n{\"sequence\":4,\"event\":\"Discarded\"}\n");
+        Ok(())
+    }
+
+    #[test]
+    fn without_packs_only_applies_to_one_native_task() -> Result<(), Box<dyn Error>> {
+        for id in [None, Some("session")] {
+            let args = ["--without-packs", "--mode", "ask", "goal"].map(OsString::from);
+            let (goal, options, flags) = parse(id, &args)?;
+            assert!(flags.without_packs);
+            assert_eq!(goal, "goal");
+            assert_eq!(options.id, id);
+            assert_eq!(options.mode, PermissionMode::Ask);
+            assert!(!parse(id, &["goal".into()])?.2.without_packs);
+            let duplicate = ["--without-packs", "--without-packs", "goal"].map(OsString::from);
+            assert!(parse(id, &duplicate).is_err());
+        }
+        let review = ["--without-packs", "/review"].map(OsString::from);
+        assert!(parse(None, &review).is_err());
+        assert!(parse_tui(".".into(), &["--without-packs".into()]).is_err());
         Ok(())
     }
 
