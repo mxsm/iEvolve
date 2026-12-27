@@ -116,6 +116,101 @@ async fn recalled_after_restart_with_late_path_match_and_per_run_usage() -> Resu
     Ok(())
 }
 
+fn input(body: &[u8]) -> Result<Vec<Value>> {
+    let body: Value = serde_json::from_slice(body)?;
+    Ok(body["input"].as_array().ok_or("input")?.clone())
+}
+
+#[tokio::test]
+async fn a_session_continues_with_the_corrected_entry() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&p, true)?;
+    access.memory_command(&p, "/remember Keep old readers working")?;
+    access.memory_command(&p, "/remember Billing | cart | cents | Totals are cents")?;
+    for _ in 0..6 {
+        done(&server).await;
+    }
+    let run = async |session: Option<String>| -> Result<(String, Vec<i64>)> {
+        let mut id = session.clone().unwrap_or_default();
+        let mut loaded = vec![];
+        access
+            .run_session(
+                &p,
+                session.as_deref(),
+                "Explain the menu",
+                crate::DEFAULT_LIMITS,
+                None,
+                |event| {
+                    match event {
+                        AgentEvent::Session { id: new } => id = new,
+                        AgentEvent::MemoryUsed { entries, .. } => loaded.extend(entries),
+                        _ => {}
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        Ok((id, loaded))
+    };
+    let (session, _) = run(None).await?;
+    access.memory_command(&p, "/memory correct 1 Keep old readers and writers working")?;
+    access.memory_command(&p, "/remember Billing | cart | cents | Totals are euros")?;
+    let (_, loaded) = run(Some(session.clone())).await?;
+    // The conflict waits for the user, so only the correction is new.
+    assert_eq!(loaded, [3]);
+    access.memory_command(&p, "/memory confirm 4")?;
+    assert_eq!(run(Some(session.clone())).await?.1, [4]);
+    assert!(run(Some(session.clone())).await?.1.is_empty());
+
+    let sent = server.received_requests().await.ok_or("requests")?;
+    let turns = sent
+        .iter()
+        .map(|r| input(&r.body))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    for pair in turns.windows(2) {
+        // Earlier messages stay as they were, so the provider can cache them.
+        assert_eq!(pair[1][..pair[0].len()], pair[0][..]);
+    }
+    let notes = |turn: &[Value]| {
+        turn.iter()
+            .filter_map(|m| m["content"].as_str())
+            .filter(|s| s.contains("\"replaced\""))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert!(notes(&turns[0]).is_empty());
+    let note = notes(&turns[1]).join("");
+    assert!(note.contains(r#""replaced":[{"by":3,"id":1}]"#), "{note}");
+    assert!(note.contains("readers and writers") && !note.contains("Totals"));
+    assert!(notes(&turns[2])[1].contains("Totals are euros"));
+    assert_eq!(notes(&turns[3]).len(), 2);
+
+    // A summary leaves memory out. The next run loads what applies now.
+    access.compact(&p, &session, crate::PermissionMode::ReadOnly)?;
+    assert_eq!(run(Some(session.clone())).await?.1, [4, 3]);
+    let sent = server.received_requests().await.ok_or("requests")?;
+    let last = String::from_utf8_lossy(&sent[4].body).into_owned();
+    assert_eq!(
+        last.matches("Keep old readers and writers working").count(),
+        1
+    );
+    assert_eq!(last.matches("Totals are euros").count(), 1);
+    assert!(!last.contains("Totals are cents"));
+
+    // Text that may no longer be sent still stops the session.
+    access.memory_command(&p, "/memory local 3")?;
+    let stopped = run(Some(session)).await.err().ok_or("sent local memory")?;
+    assert!(stopped.to_string().contains("memory_scope_changed"));
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 5);
+    Ok(())
+}
+
 #[tokio::test]
 async fn tools_read_confirmed_entries_and_cannot_promote_their_notes() -> Result {
     let temp = tempfile::tempdir()?;

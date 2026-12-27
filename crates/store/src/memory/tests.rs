@@ -20,6 +20,8 @@ fn key() -> SecretString {
     "synthetic-secret".into()
 }
 
+/// Undo the schema changes after version 6.
+const DOWN: &str = "DROP INDEX memory_next; ALTER TABLE memory DROP COLUMN replaced_by;";
 fn status(store: &Store, id: i64) -> Result<String> {
     Ok(entry(&store.db, id)?.status)
 }
@@ -123,6 +125,51 @@ fn the_user_can_replace_keep_or_combine_conflicting_rules() -> Test {
 }
 
 #[test]
+fn a_session_follows_corrections_until_an_entry_must_stay_local() -> Test {
+    let dir = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(dir.path(), &vault)?;
+    store.allow_new_memory(true)?;
+    let session = store.create_session()?;
+    let first = store.remember(draft("v1", "Read v1"), &key())?;
+    let other = store.remember(draft("tabs", "Use tabs"), &key())?;
+    store.record_use(&session, 1, &[first, other])?;
+    let now = |store: &Store| -> Result<Vec<_>> {
+        Ok(store
+            .current_versions(&session, Audience::Cloud)?
+            .into_iter()
+            .map(|(id, current)| (id, current.map(|e| e.id)))
+            .collect())
+    };
+    let second = store.correct_memory(first, draft("v1", "Read v1 and v2"), &key())?;
+    let third = store.correct_memory(second, draft("v1", "Read v1 to v3"), &key())?;
+    let spaces = store.remember(draft("tabs", "Use spaces"), &key())?;
+    assert_eq!(now(&store)?, [(first, Some(third)), (other, Some(other))]);
+    store.confirm_memory(spaces)?;
+    assert_eq!(now(&store)?, [(first, Some(third)), (other, Some(spaces))]);
+    assert!(store.history_allowed(&session, Audience::Cloud)?);
+
+    // Databases from earlier versions know only what a correction replaced.
+    store.db.execute_batch(DOWN)?;
+    store.db.pragma_update(None, "user_version", 6)?;
+    drop(store);
+    let store = Store::open_in(dir.path(), &vault)?;
+    assert_eq!(now(&store)?, [(first, Some(third)), (other, None)]);
+
+    store.allow_new_memory(false)?;
+    assert!(!store.history_allowed(&session, Audience::Cloud)?);
+    store.allow_new_memory(true)?;
+    store.set_recall(false)?;
+    assert!(!store.history_allowed(&session, Audience::Local)?);
+    store.set_recall(true)?;
+    assert!(store.history_allowed(&session, Audience::Cloud)?);
+    store.memory_local(third)?;
+    assert!(!store.history_allowed(&session, Audience::Cloud)?);
+    assert!(store.history_allowed(&session, Audience::Local)?);
+    Ok(())
+}
+
+#[test]
 fn an_upgrade_restores_the_older_rule_of_each_conflict() -> Test {
     let dir = tempdir()?;
     let vault = Vault::default();
@@ -132,6 +179,7 @@ fn an_upgrade_restores_the_older_rule_of_each_conflict() -> Test {
     store
         .db
         .execute("UPDATE memory SET status='conflict'", [])?;
+    store.db.execute_batch(DOWN)?;
     store.db.pragma_update(None, "user_version", 5)?;
     drop(store);
     let store = Store::open_in(dir.path(), &vault)?;

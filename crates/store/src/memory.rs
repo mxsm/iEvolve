@@ -207,12 +207,11 @@ impl Store {
             if old.status == "active" {
                 accepted = rivals(&tx, &old.draft, id)?;
             }
-            tx.execute("UPDATE memory SET status='retired' WHERE id=?1", [id])?;
         }
         let confirmed = source.kind == "user";
         let status = if !confirmed {
             "candidate"
-        } else if rivals(&tx, &draft, 0)?
+        } else if rivals(&tx, &draft, source.replaces.unwrap_or(0))?
             .iter()
             .any(|e| e.status == "active" && !accepted.iter().any(|a| a.id == e.id))
         {
@@ -240,6 +239,9 @@ impl Store {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        if let Some(old) = source.replaces {
+            retire(&tx, old, id)?;
+        }
         if let Some(proof) = source.evidence {
             tx.execute(
                 "INSERT INTO evidence_link(memory_id,evidence_id) VALUES(?1,?2)",
@@ -279,13 +281,13 @@ impl Store {
             // Keep the older rule and drop the versions that were waiting.
             "active" if others.iter().any(waiting) => {
                 for other in others.iter().filter(|e| waiting(e)) {
-                    retire(&tx, other.id)?;
+                    retire(&tx, other.id, id)?;
                 }
                 "active"
             }
             "conflict" => {
                 for other in &others {
-                    retire(&tx, other.id)?;
+                    retire(&tx, other.id, id)?;
                 }
                 "active"
             }
@@ -319,12 +321,13 @@ impl Store {
         Ok(())
     }
 
+    /// Earlier versions become local too. A session that loaded one of them
+    /// must not send its history again.
     pub fn memory_local(&self, id: i64) -> Result<()> {
-        if self
-            .db
-            .execute("UPDATE memory SET sharing='local' WHERE id=?1", [id])?
-            == 0
-        {
+        let sql = "WITH RECURSIVE version(id) AS (
+                SELECT ?1 UNION SELECT m.id FROM memory m JOIN version v ON m.replaced_by=v.id
+            ) UPDATE memory SET sharing='local' WHERE id IN version";
+        if self.db.execute(sql, [id])? == 0 {
             return Err(StoreError::Missing);
         }
         Ok(())
@@ -373,8 +376,11 @@ impl Store {
     }
 }
 
-fn retire(db: &Connection, id: i64) -> Result<()> {
-    db.execute("UPDATE memory SET status='retired' WHERE id=?1", [id])?;
+fn retire(db: &Connection, id: i64, by: i64) -> Result<()> {
+    db.execute(
+        "UPDATE memory SET status='retired',replaced_by=?2 WHERE id=?1",
+        [id, by],
+    )?;
     Ok(())
 }
 

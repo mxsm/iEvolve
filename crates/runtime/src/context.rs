@@ -122,7 +122,9 @@ pub(crate) fn automatic(
         let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
         let carry = carry(&session, mode, current);
         let safe = sanitize_request(request, &key).map_err(|_| error("invalid_context"))?;
-        let (next, summary) = compact(|input| provider.encode(input), &safe, &carry)?;
+        let (mut next, summary) = compact(|input| provider.encode(input), &safe, &carry)?;
+        let room = threshold.saturating_sub(bytes(&next)) / 2;
+        memory.restart(provider, &mut next, room)?;
         let next = sanitize_request(&next, &key).map_err(|_| error("invalid_context"))?;
         let summary = redact(&summary, &key);
         if bytes(&next) >= threshold {

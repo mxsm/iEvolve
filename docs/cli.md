@@ -58,7 +58,9 @@ A new session loads up to 20 eligible entries and 60 topic names. Matches on a l
 
 When a project has eligible memory, the model can use `memory_search` (top ten), `memory_read` (by ID) and `memory_note` (a candidate for review). To offer the tools in an empty project, run `/memory on` before starting a new session. Resuming keeps the original tool list. Turning recall off stops new loads and makes installed memory tools return empty results.
 
-A conversation or its summary may quote an earlier entry. If an entry is withdrawn, loses permission or recall is switched off, start a new session. Reusing affected history fails with `memory_scope_changed`. Sessions that have seen memory, including just the topic list, cannot be forked into another project.
+You can correct an entry in the middle of a session. The next message tells the model which entry was replaced and what applies now. Earlier messages stay unchanged. If a summary dropped the loaded entries from the context, the current versions are loaded again.
+
+A conversation or its summary may quote an earlier entry. If you mark an entry as local, revoke the permission to send memory or switch recall off, start a new session. Reusing affected history fails with `memory_scope_changed`. Marking an entry as local covers its earlier versions too. Sessions that have seen memory, including just the topic list, cannot be forked into another project.
 
 Use `ievolve memory export` for JSON Lines including candidates and historical versions. Keep exports private. `/memory delete ID` previews linked versions, evidence and whole sessions that will be permanently erased. Review the scope, then type `/memory confirm-delete ID` to proceed. The shell asks for an interactive confirmation. Close controllers that still own any affected sessions first. If the scope changes, preview it again. The report lists what was removed and what remains outside the application's control, including exports, provider copies and committed files.
 

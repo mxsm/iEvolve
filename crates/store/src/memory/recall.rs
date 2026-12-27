@@ -14,19 +14,49 @@ impl Store {
     }
 
     /// Revalidate the whole session, including tool results and topic names,
-    /// because a response or a later summary can quote an earlier entry.
+    /// because a response or a later summary can quote an earlier entry. A
+    /// corrected entry stays allowed. Its text was sent with permission, and
+    /// `current_versions` tells the session what applies now.
     pub fn history_allowed(&self, session: &str, audience: Audience) -> Result<bool> {
         if !self.accessed_memory(session)? {
             return Ok(true);
         }
         let denied="SELECT 1 FROM memory WHERE id IN (
             SELECT entry FROM memory_use WHERE session=?1 UNION SELECT entry FROM memory_directory WHERE session=?1
-            ) AND (status<>'active' OR (?2 AND sharing<>'allowed'))";
+            ) AND ?2 AND sharing<>'allowed'";
         Ok(self.eligible(audience)?
             && !self
                 .db
                 .prepare_cached(denied)?
                 .exists(params![session, audience == Audience::Cloud])?)
+    }
+
+    /// Each entry that a session has loaded, with the version that applies now.
+    /// There is none if the user has not chosen one or it cannot be shared.
+    pub fn current_versions(
+        &self,
+        session: &str,
+        audience: Audience,
+    ) -> Result<Vec<(i64, Option<Entry>)>> {
+        let loaded = self
+            .db
+            .prepare_cached(
+                "SELECT entry FROM memory_use WHERE session=?1 GROUP BY entry ORDER BY max(run) DESC,entry",
+            )?
+            .query_map([session], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        let mut next = self
+            .db
+            .prepare_cached("SELECT replaced_by FROM memory WHERE id=?1")?;
+        let mut found = vec![];
+        for id in loaded {
+            let mut last = id;
+            while let Some(newer) = next.query_row([last], |r| r.get(0))? {
+                last = newer;
+            }
+            found.push((id, self.read_memory(last, audience)?));
+        }
+        Ok(found)
     }
 
     pub fn directory(&self, session: &str, audience: Audience) -> Result<Vec<String>> {
