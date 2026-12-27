@@ -577,7 +577,12 @@ impl CloudAccess {
                         if let Err(e)=output_event(None) {break Err(e)}
                     },
                     Some(prompt)=inbox.recv()=>{
-                        let answer=crate::interaction::present(prompt.event,options.user,&mut forward);
+                        let answer=crate::interaction::present_with_preview(
+                            prompt.event,
+                            prompt.preview.as_ref(),
+                            options.user,
+                            &mut forward,
+                        );
                         match answer{
                             Ok(value)=>{let _=prompt.reply.send(value);}
                             Err(e)=>break Err(e)

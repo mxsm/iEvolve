@@ -13,6 +13,15 @@ pub enum Phase {
     Verifying,
 }
 
+/// Exact UTF-8 text attached to one live replacement decision.
+/// A missing `before` means creation. An empty string is an existing empty file.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReplacementPreview {
+    pub path: String,
+    pub before: Option<String>,
+    pub after: String,
+}
+
 /// Return None if a person is not present. Only "yes" approves an action.
 pub trait User: Send + Sync {
     fn picture(&self) -> Option<&crate::Picture> {
@@ -28,10 +37,19 @@ pub trait User: Send + Sync {
     /// Report progress without waiting for input or granting permission.
     fn phase(&self, _phase: Phase) {}
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError>;
+    /// The original request and effects remain authoritative.
+    fn answer_with_preview(
+        &self,
+        event: &AgentEvent,
+        _preview: &ReplacementPreview,
+    ) -> Result<Option<String>, RunError> {
+        self.answer(event)
+    }
 }
 
 pub(crate) struct Prompt {
     pub event: AgentEvent,
+    pub preview: Option<ReplacementPreview>,
     pub reply: oneshot::Sender<Option<String>>,
 }
 
@@ -51,9 +69,21 @@ impl Channel {
     // Only called by blocking tool workers. Wait for the UI to see the event
     // before returning the tool result or authorizing any side effect.
     pub fn request(&self, event: AgentEvent) -> Result<Option<String>, RunError> {
+        self.request_with_preview(event, None)
+    }
+
+    pub fn request_with_preview(
+        &self,
+        event: AgentEvent,
+        preview: Option<ReplacementPreview>,
+    ) -> Result<Option<String>, RunError> {
         let (reply, receiver) = oneshot::channel();
         self.0
-            .send(Prompt { event, reply })
+            .send(Prompt {
+                event,
+                preview,
+                reply,
+            })
             .map_err(|_| error("user_disconnected"))?;
         receiver
             .blocking_recv()
@@ -78,9 +108,22 @@ pub(crate) fn present(
     user: Option<&dyn User>,
     emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
 ) -> Result<Option<String>, RunError> {
+    present_with_preview(event, None, user, emit)
+}
+
+pub(crate) fn present_with_preview(
+    event: AgentEvent,
+    preview: Option<&ReplacementPreview>,
+    user: Option<&dyn User>,
+    emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
+) -> Result<Option<String>, RunError> {
+    // Never expose the preview if masking or committing the request failed.
     emit(event.clone())?;
-    match (user, &event) {
-        (Some(user), AgentEvent::Question { .. } | AgentEvent::ApprovalRequested { .. }) => {
+    match (user, &event, preview) {
+        (Some(user), AgentEvent::ApprovalRequested { .. }, Some(preview)) => {
+            user.answer_with_preview(&event, preview)
+        }
+        (Some(user), AgentEvent::Question { .. } | AgentEvent::ApprovalRequested { .. }, _) => {
             user.answer(&event)
         }
         _ => Ok(None),
@@ -116,6 +159,46 @@ pub(crate) fn begin(
         session.start_plan()?;
     }
     Ok(session.in_plan())
+}
+
+#[test]
+fn a_preview_needs_a_committed_request_and_preserves_legacy_answers() -> Result<(), RunError> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Legacy(AtomicUsize);
+    impl User for Legacy {
+        fn answer(&self, _: &AgentEvent) -> Result<Option<String>, RunError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(Some("no".into()))
+        }
+    }
+
+    let user = Legacy(AtomicUsize::new(0));
+    let preview = ReplacementPreview {
+        path: "code".into(),
+        before: None,
+        after: "new".into(),
+    };
+    let event = AgentEvent::ApprovalRequested {
+        request: "create code".into(),
+        effects: vec![ievolve_core::Effect::Write("code".into())],
+    };
+    let present = |user: Option<&dyn User>, commit: bool| {
+        present_with_preview(event.clone(), Some(&preview), user, &mut |copy| {
+            assert_eq!(copy, event);
+            if commit {
+                Ok(())
+            } else {
+                Err(error("sensitive_event"))
+            }
+        })
+    };
+    assert!(present(Some(&user), false).is_err());
+    assert_eq!(present(None, true)?, None);
+    assert_eq!(user.0.load(Ordering::Relaxed), 0);
+    assert_eq!(present(Some(&user), true)?.as_deref(), Some("no"));
+    assert_eq!(user.0.load(Ordering::Relaxed), 1);
+    Ok(())
 }
 
 #[derive(Default)]

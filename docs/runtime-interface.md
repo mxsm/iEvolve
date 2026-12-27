@@ -20,6 +20,12 @@ The active controller can implement `User::phase`. Start each run in `Phase::Wor
 
 This optional callback carries no project content and needs no response. It never advances the event cursor. Followers and replay have no live phases.
 
+## File approval previews
+
+For a live file replacement the controller can implement `User::answer_with_preview`. The callback receives the original `ApprovalRequested` event and a `ReplacementPreview` built from the same path and bytes. A missing `before` means a new file. An empty `before` means the file exists and is empty. Preserve whitespace and line endings and escape terminal controls. Keep the exact request and effects available throughout review.
+
+The runtime checks the raw text for sensitive data and commits the original event before calling the controller. A sensitive request cannot proceed. With no preview or no custom callback the controller uses `User::answer`. Both routes require the same fresh answer and revalidate the destination before writing. The preview expires with that decision. No extra file content enters events, evidence, saved sessions, model requests or a follower's stream.
+
 ## Session evidence
 
 Use `collecting(project)` and `set_collection(project, enabled)` for the project setting. Show `EVIDENCE_NOTICE` and require an explicit opt-in before enabling it. The runtime asks projects with an earlier permission once about later edits. A trusted interactive controller implements `User::interactive` to request these one-time prompts and `User::pasted` to identify pasted goals. Pass the original answer, including a reason after `no`, to the runtime. Only an exact `yes` grants approval. Call `record_steering` before delivering a steering message.

@@ -210,6 +210,8 @@ While a task runs, the controller shows model waits, tool activity, streaming re
 
 The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
+A file approval can include the pending replacement path and a private preview from the controller. This data belongs to the current decision only. Observers and replay receive the ordinary event stream.
+
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
 
 Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.

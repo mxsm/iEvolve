@@ -8,6 +8,7 @@ const CONCURRENT: &str = "threshold=9\r\n";
 enum Decision {
     Refuse,
     ApproveAfterEdit,
+    Cancel,
 }
 
 struct Reviewer<'a> {
@@ -16,7 +17,18 @@ struct Reviewer<'a> {
 }
 
 impl crate::User for Reviewer<'_> {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        panic!("missing replacement preview")
+    }
+
+    fn answer_with_preview(
+        &self,
+        event: &AgentEvent,
+        preview: &crate::ReplacementPreview,
+    ) -> std::result::Result<Option<String>, RunError> {
+        assert_eq!(preview.path, "code");
+        assert_eq!(preview.before.as_deref(), Some(ORIGINAL));
+        assert_eq!(preview.after, PROPOSED);
         let AgentEvent::ApprovalRequested { request, effects } = event else {
             return Err(RunError {
                 code: "unexpected_prompt".into(),
@@ -30,7 +42,8 @@ impl crate::User for Reviewer<'_> {
         };
         assert_eq!(fs::read(self.path).map_err(error)?, ORIGINAL.as_bytes());
         match self.decision {
-            Decision::Refuse => Ok(Some("no".into())),
+            Decision::Refuse => Ok(Some("no keep the original".into())),
+            Decision::Cancel => Ok(None),
             Decision::ApproveAfterEdit => {
                 // A concurrent edit of the same size invalidates this approval.
                 fs::write(self.path, CONCURRENT).map_err(error)?;
@@ -51,6 +64,7 @@ async fn review(decision: Decision, expected: &str) -> Result {
     vault.save(NAME, &FAKE.into())?;
     let access = temporary(temp.path(), &server, vault);
     access.set(&root, true)?;
+    access.set_collection(&root, true)?;
     mock(
         &server,
         json!([call(
@@ -89,6 +103,18 @@ async fn review(decision: Decision, expected: &str) -> Result {
         })
         .await?;
     assert_eq!(fs::read(&path)?, expected.as_bytes());
+    let evidence = access.evidence(&root, None)?;
+    let refusals = evidence
+        .iter()
+        .filter(|entry| entry.kind == crate::evidence::Kind::Refusal)
+        .collect::<Vec<_>>();
+    if matches!(reviewer.decision, Decision::Refuse) {
+        assert_eq!(refusals.len(), 1);
+        assert!(refusals[0].text.contains("keep the original"));
+        assert!(!refusals[0].text.contains("preview"));
+    } else {
+        assert!(refusals.is_empty());
+    }
     assert_eq!(
         events
             .iter()
@@ -100,6 +126,11 @@ async fn review(decision: Decision, expected: &str) -> Result {
         id: "draft".into(),
         ok: false,
     }));
+    let Some(AgentEvent::Session { id }) = events.first() else {
+        return Err("missing session".into());
+    };
+    let replay = access.events(&root, id, 0)?;
+    assert!(events.iter().eq(replay.iter().map(|u| &u.event)));
     assert!(
         !events
             .iter()
@@ -116,6 +147,12 @@ async fn review(decision: Decision, expected: &str) -> Result {
 #[ignore = "requires the real sandbox for delegated edits"]
 async fn refusing_the_displayed_proposal_keeps_the_original_file() -> Result {
     review(Decision::Refuse, ORIGINAL).await
+}
+
+#[tokio::test]
+#[ignore = "requires the real sandbox for delegated edits"]
+async fn cancelling_the_preview_neither_writes_nor_records_a_refusal() -> Result {
+    review(Decision::Cancel, ORIGINAL).await
 }
 
 #[tokio::test]

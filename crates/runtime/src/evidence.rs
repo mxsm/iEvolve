@@ -309,10 +309,31 @@ impl User for Collector<'_> {
     }
 
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+        self.collect_answer(event, None)
+    }
+
+    fn answer_with_preview(
+        &self,
+        event: &AgentEvent,
+        preview: &crate::ReplacementPreview,
+    ) -> Result<Option<String>, RunError> {
+        self.collect_answer(event, Some(preview))
+    }
+}
+
+impl Collector<'_> {
+    fn collect_answer(
+        &self,
+        event: &AgentEvent,
+        preview: Option<&crate::ReplacementPreview>,
+    ) -> Result<Option<String>, RunError> {
         let Some(user) = self.user else {
             return Ok(None);
         };
-        let answer = user.answer(event)?;
+        let answer = match preview {
+            Some(preview) => user.answer_with_preview(event, preview)?,
+            None => user.answer(event)?,
+        };
         match (event, answer.as_deref()) {
             (AgentEvent::ApprovalRequested { request, .. }, Some(reason)) if reason != "yes" => {
                 let body =

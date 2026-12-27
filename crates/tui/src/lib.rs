@@ -36,6 +36,7 @@ pub struct Options {
 }
 
 struct Prompt {
+    preview: Option<ievolve_runtime::ReplacementPreview>,
     saved: Editor,
     approval: bool,
     reply: Sender<String>,
@@ -482,10 +483,15 @@ impl App {
                         self.chat.apply_live(u.event, std::time::Instant::now());
                     }
                 }
-                Ok(Notice::Prompt { approval, reply }) => {
+                Ok(Notice::Prompt {
+                    approval,
+                    reply,
+                    preview,
+                }) => {
                     if !worker.control.cancelled() {
                         self.focus = None;
                         self.prompt = Some(Prompt {
+                            preview,
                             approval,
                             reply,
                             saved: std::mem::take(&mut self.input),
@@ -596,6 +602,7 @@ impl App {
                             session: self.options.id.as_deref(),
                             mode,
                             status: self.status(),
+                            preview: self.prompt.as_ref().and_then(|p| p.preview.as_ref()),
                             phase: self.phase,
                             streaming: self.streaming,
                             menu: if matches!(self.status(), Status::Editing) {
@@ -741,6 +748,7 @@ mod tests {
         app.input.pasted = true;
         let (reply, rx) = std::sync::mpsc::channel();
         app.prompt = Some(Prompt {
+            preview: None,
             reply,
             approval: false,
             saved: std::mem::take(&mut app.input),

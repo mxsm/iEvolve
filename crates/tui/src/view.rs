@@ -21,6 +21,7 @@ pub(crate) struct View<'a> {
     pub session: Option<&'a str>,
     pub mode: &'a str,
     pub status: Status,
+    pub preview: Option<&'a ievolve_runtime::ReplacementPreview>,
     pub motion: MotionFrame,
     pub phase: ievolve_runtime::Phase,
     pub streaming: bool,
@@ -669,7 +670,11 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
             frame.render_widget(rule(), split(bottom, 1));
         }
         if let Some(label) = view.status.prompt(lang) {
-            for text in wrap(label, width).into_iter().rev() {
+            let label = match view.preview {
+                Some(file) => format!("{label} · {}", safe(&file.path)),
+                None => label.to_string(),
+            };
+            for text in wrap(&label, width).into_iter().rev() {
                 if bottom == area.y {
                     break;
                 }
@@ -751,6 +756,7 @@ mod tests {
             session: Some(ID),
             mode: "ask",
             status: Status::Running,
+            preview: None,
             motion: MotionFrame::default(),
             phase: ievolve_runtime::Phase::Working,
             streaming: false,

@@ -235,6 +235,26 @@ pub(crate) struct Replacement {
     after: Vec<u8>,
 }
 impl Replacement {
+    fn preview(&self, key: &SecretString) -> Result<Option<crate::ReplacementPreview>> {
+        let Ok(before) = self.before.as_deref().map(std::str::from_utf8).transpose() else {
+            return Ok(None);
+        };
+        let Ok(after) = std::str::from_utf8(&self.after) else {
+            return Ok(None);
+        };
+        // An escaped approval request may hide a token visible in the raw text.
+        for text in [self.path.as_str(), before.unwrap_or_default(), after] {
+            if redact(text, key) != text || text.contains("[REDACTED]") {
+                return Err(error("sensitive_event"));
+            }
+        }
+        Ok(Some(crate::ReplacementPreview {
+            path: self.path.clone(),
+            before: before.map(str::to_owned),
+            after: after.to_owned(),
+        }))
+    }
+
     fn effects(&self) -> [Effect; 1] {
         [Effect::Write(self.path.clone().into())]
     }
@@ -246,6 +266,34 @@ impl Replacement {
             String::from_utf8_lossy(&self.after)
         )
     }
+}
+
+#[test]
+fn replacement_previews_preserve_bytes_and_reject_sensitive_content() -> Result<()> {
+    let key = "private\tcredential".into();
+    let mut change = Replacement {
+        path: "code".into(),
+        before: None,
+        after: "中文\ttext\r\nnext".as_bytes().to_vec(),
+    };
+    let preview = change
+        .preview(&key)?
+        .ok_or_else(|| error("missing_preview"))?;
+    assert!(preview.before.is_none());
+    assert_eq!(preview.after.as_bytes(), change.after);
+    change.before = Some(Vec::new());
+    let preview = change
+        .preview(&key)?
+        .ok_or_else(|| error("missing_preview"))?;
+    assert_eq!(preview.before.as_deref(), Some(""));
+    change.before = Some(b"private\tcredential".to_vec());
+    assert!(change.preview(&key).is_err());
+    change.before = Some(vec![255]);
+    assert!(change.preview(&key)?.is_none());
+    change.before = None;
+    change.after = b"private\tcredential".to_vec();
+    assert!(change.preview(&key).is_err());
+    Ok(())
 }
 
 impl Changes {
@@ -367,10 +415,13 @@ impl Changes {
             Decision::Allow => Ok(true),
             Decision::Ask => {
                 let approval = Approval::new(&description, &effects, &change.after);
-                let response = self.gate.channel.request(AgentEvent::ApprovalRequested {
-                    request: description,
-                    effects: effects.to_vec(),
-                })?;
+                let response = self.gate.channel.request_with_preview(
+                    AgentEvent::ApprovalRequested {
+                        request: description,
+                        effects: effects.to_vec(),
+                    },
+                    change.preview(key)?,
+                )?;
                 match response.as_deref() {
                     Some("yes") => {
                         Ok(approval.matches(&change.describe(), &effects, &change.after))

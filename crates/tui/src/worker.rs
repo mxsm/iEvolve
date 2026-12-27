@@ -12,6 +12,7 @@ pub enum Notice {
     Output(Update),
     Prompt {
         approval: bool,
+        preview: Option<ievolve_runtime::ReplacementPreview>,
         reply: Sender<String>,
     },
     End(Result<(), String>),
@@ -44,6 +45,23 @@ impl User for Dialog {
         self.pasted
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+        self.ask(event, None)
+    }
+    fn answer_with_preview(
+        &self,
+        event: &AgentEvent,
+        preview: &ievolve_runtime::ReplacementPreview,
+    ) -> Result<Option<String>, RunError> {
+        self.ask(event, Some(preview.clone()))
+    }
+}
+
+impl Dialog {
+    fn ask(
+        &self,
+        event: &AgentEvent,
+        preview: Option<ievolve_runtime::ReplacementPreview>,
+    ) -> Result<Option<String>, RunError> {
         let approval = match event {
             AgentEvent::Question { .. } => false,
             AgentEvent::ApprovalRequested { .. } => true,
@@ -51,7 +69,11 @@ impl User for Dialog {
         };
         let (reply, rx) = mpsc::channel();
         self.tx
-            .send(Notice::Prompt { approval, reply })
+            .send(Notice::Prompt {
+                approval,
+                reply,
+                preview: preview.filter(|_| approval),
+            })
             .map_err(|_| disconnected())?;
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {
@@ -190,6 +212,55 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     #[test]
+    fn replacement_preview_lives_only_with_the_new_reply_channel()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, rx) = mpsc::channel();
+        let dialog = Dialog {
+            picture: None,
+            pasted: false,
+            tx,
+            control: Control::default(),
+        };
+        let pending = thread::spawn(move || {
+            let event = AgentEvent::ApprovalRequested {
+                request: "write".into(),
+                effects: vec![],
+            };
+            let preview = ievolve_runtime::ReplacementPreview {
+                path: "cart.js".into(),
+                before: Some(String::new()),
+                after: "hello".into(),
+            };
+            let refused = dialog.answer_with_preview(&event, &preview)?;
+            Ok::<_, RunError>((refused, dialog.answer(&event)?))
+        });
+        let Notice::Prompt {
+            preview: Some(file),
+            reply,
+            ..
+        } = rx.recv_timeout(Duration::from_secs(3))?
+        else {
+            return Err("missing preview".into());
+        };
+        assert!(
+            file.path == "cart.js" && file.before.as_deref() == Some("") && file.after == "hello"
+        );
+        reply.send("no".into())?;
+        let Notice::Prompt {
+            preview: None,
+            reply: next,
+            ..
+        } = rx.recv_timeout(Duration::from_secs(3))?
+        else {
+            return Err("stale preview".into());
+        };
+        assert!(reply.send("yes".into()).is_err());
+        drop(next);
+        let answers = pending.join().map_err(|_| "worker")??;
+        assert_eq!(answers, (Some("no".into()), None));
+        Ok(())
+    }
+    #[test]
     fn only_a_fresh_response_can_approve_and_escape_releases_a_waiting_tool()
     -> Result<(), Box<dyn std::error::Error>> {
         for (answer, expected) in [
@@ -213,6 +284,7 @@ mod tests {
             });
             let Notice::Prompt {
                 approval: true,
+                preview: None,
                 reply,
             } = rx.recv_timeout(Duration::from_secs(3))?
             else {
