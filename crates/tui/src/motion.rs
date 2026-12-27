@@ -32,6 +32,13 @@ pub(crate) struct Handoff {
 }
 
 impl Handoff {
+    /// A prompt hides the activity line. Time spent deciding must not
+    /// qualify a transient caption for display on the first frame back.
+    pub fn pause(&mut self) {
+        self.working = None;
+        self.tool = None;
+    }
+
     pub fn sample(
         &mut self,
         now: Instant,
@@ -43,9 +50,9 @@ impl Handoff {
         if phase != Phase::Working {
             self.working = None;
             self.phase = Some(phase);
-        } else if tool.is_none()
-            && now.saturating_duration_since(*self.working.get_or_insert(now)) >= HOLD
-        {
+        } else if tool.is_some() {
+            self.working = None;
+        } else if now.saturating_duration_since(*self.working.get_or_insert(now)) >= HOLD {
             self.phase = Some(phase);
         }
         let show_tool = if let Some(id) = tool {
@@ -253,6 +260,25 @@ mod tests {
             );
             clock.stop();
             assert_eq!(clock.stage_seconds(at(4 + wait), stage), None);
+        }
+    }
+
+    #[test]
+    fn approval_wait_does_not_age_the_working_or_tool_caption() {
+        use ievolve_runtime::Phase::*;
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for stable in [WaitingForModel, Repairing] {
+            let mut h = Handoff::default();
+            h.sample(start, stable, None);
+            h.sample(at(10), Working, Some(start));
+            assert_eq!(h.sample(at(150), Working, Some(start)), (stable, true));
+            h.pause();
+            assert_eq!(h.sample(at(6150), Working, Some(start)), (stable, false));
+            assert_eq!(h.sample(at(6200), Working, None), (stable, false));
+            h.pause();
+            assert_eq!(h.sample(at(12200), Working, None), (stable, false));
+            assert_eq!(h.sample(at(12290), stable, None), (stable, false));
         }
     }
 

@@ -708,7 +708,12 @@ impl App {
             if matches!(status, Status::Ready | Status::Editing | Status::Stopping) {
                 handoff = motion::Handoff::default();
             }
-            let caption = handoff.sample(now, self.phase, tool);
+            let caption = if matches!(status, Status::Approval | Status::Question) {
+                handoff.pause();
+                (self.phase, false)
+            } else {
+                handoff.sample(now, self.phase, tool)
+            };
             dirty |= last_caption != Some(caption);
             last_caption = Some(caption);
             let focus = tool
