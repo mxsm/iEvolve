@@ -85,6 +85,27 @@ fn original(files: &[(String, String)], args: &Value) -> Option<String> {
     (!slice.is_empty() || text.is_empty()).then_some(slice)
 }
 
+/// Name each file of a proposed patch the way the native tools would.
+fn edits(item: &Value) -> Vec<(&'static str, Vec<&str>)> {
+    item["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|change| {
+            let kind = &change["kind"];
+            let tool = if kind["type"] == "add" {
+                "write"
+            } else {
+                "edit"
+            };
+            // A missing path stays visible as an invalid one.
+            let mut paths = vec![change["path"].as_str().unwrap_or_default()];
+            paths.extend(kind["move_path"].as_str());
+            (tool, paths)
+        })
+        .collect()
+}
+
 impl Session {
     fn send(&mut self, agent: &Agent, message: Value) -> io::Result<()> {
         agent.send(&serde_json::to_vec(&message)?)?;
@@ -135,12 +156,30 @@ impl Session {
                 "item/fileChange/requestApproval" if p["grantRoot"].is_null() => {
                     let key = identifier(&p["itemId"])?;
                     let detail = self.pending.remove(key).ok_or_else(invalid)?;
-                    let allowed = owner.approve(&detail) && !owner.cancelled();
+                    let vetoed = edits(&detail)
+                        .iter()
+                        .any(|(tool, paths)| owner.before_tool(tool, paths).is_some());
+                    let allowed = !vetoed && owner.approve(&detail) && !owner.cancelled();
                     json!({"decision":if allowed{"accept"}else{"decline"}})
                 }
                 "item/tool/call" if p["tool"] == "read_original" && p["namespace"].is_null() => {
-                    let text = original(files, &p["arguments"]);
-                    json!({"success":text.is_some(),"contentItems":[{"type":"inputText","text":text.as_deref().unwrap_or("No such staged file or line range")}]})
+                    let path = p["arguments"]["path"].as_str().unwrap_or_default();
+                    let reply = if let Some(reason) = owner.before_tool("read", &[path]) {
+                        Err(format!("Blocked by user hook. {reason}"))
+                    } else {
+                        let text = original(files, &p["arguments"]);
+                        match owner.after_tool("read", &[path], text.is_some()) {
+                            Some(reason) => Err(format!(
+                                "A user hook withheld the result. Do not repeat the call. {reason}"
+                            )),
+                            None => {
+                                text.ok_or_else(|| "No such staged file or line range".to_owned())
+                            }
+                        }
+                    };
+                    let success = reply.is_ok();
+                    let text = reply.unwrap_or_else(|reason| reason);
+                    json!({"success":success,"contentItems":[{"type":"inputText","text":text}]})
                 }
                 _ => return Err(invalid()),
             };
@@ -176,6 +215,12 @@ impl Session {
             }
             "item/agentMessage/delta" => {
                 json!({"sessionUpdate":"agent_message_chunk","content":{"text":p["delta"]}})
+            }
+            "item/completed" if item["type"] == "fileChange" && item["status"] == "failed" => {
+                for (tool, paths) in edits(item) {
+                    owner.after_tool(tool, &paths, false);
+                }
+                json!({"sessionUpdate":"tool_call_update","status":item["status"]})
             }
             "item/started" => json!({"sessionUpdate":"tool_call","title":item["type"]}),
             "item/completed" => json!({"sessionUpdate":"tool_call_update","status":item["status"]}),

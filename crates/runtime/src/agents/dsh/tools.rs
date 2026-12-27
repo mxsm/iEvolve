@@ -52,11 +52,32 @@ impl<'a> Tools<'a> {
         self.task.current()
     }
 
-    pub(super) fn reply(&mut self, data: &[u8], owner: &mut dyn Controller) -> io::Result<Vec<u8>> {
+    pub(super) fn reply(
+        &mut self,
+        data: &[u8],
+        owner: &mut dyn Controller,
+        mut hooks: Option<&mut super::hooks::Hooks>,
+    ) -> io::Result<Vec<u8>> {
         let request: Value = serde_json::from_slice(data)?;
-        let response = self
-            .server
-            .receive(request.clone(), |call| self.task.call(call, owner));
+        let response = self.server.receive(request.clone(), |call| {
+            let name = match &call {
+                Call::SearchMemory { .. } => "search_memory",
+                Call::SubmitEvidence { .. } => "submit_evidence",
+                Call::RequestApproval { .. } => "request_approval",
+            };
+            if let Some(hooks) = &mut hooks
+                && hooks.before(name, &[], owner).is_some()
+            {
+                return None;
+            }
+            let result = self.task.call(call, owner);
+            if let Some(hooks) = &mut hooks
+                && hooks.after(name, &[], result.is_some(), owner).is_some()
+            {
+                return None;
+            }
+            result
+        });
         let out = if response.is_null() {
             vec![]
         } else {

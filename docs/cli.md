@@ -494,6 +494,18 @@ Exit with status zero and leave stdout empty or print one JSON decision of up to
 
 Supplemental checks run in isolated sandboxes before independent verification. They can veto completion. Hooks cannot change acceptance criteria, grant permissions or mark checks passed.
 
+### How hooks apply to external agents
+
+The same settings apply to `ievolve agent dsh`, `ievolve agent codex` and `ievolve agent pi`, including a continued or restarted run. The host runs the hooks. The agent never sees the settings. The launch request lists the hook names. Invalid settings stop the launch.
+
+| Moment | DSH and Pi | Codex |
+| --- | --- | --- |
+| `before_tool`, `before_first_write` | A veto holds back the model reply that contains the call and ends the run. | The call is refused with the reason and the turn goes on. |
+| `after_tool` for a read | A veto keeps the result from the model and ends the run. | A veto replaces the result with the reason. |
+| `after_tool` for an edit | Runs once for each file of the finished proposal. Hook changes join the proposal before the checks and your review. | The same |
+
+Tools are named `read`, `edit` and `write` (a new file), or by the names of the [three project tools](#give-an-agent-three-project-tools). Before the agent finishes, hooks see the original project files, not the agent's unfinished edits. When hooks are enabled, DSH and Pi also stop if the host cannot tell which project file a call uses. If a hook stops a run or a named check fails, the proposal cannot be accepted. Recovery still works.
+
 ### Try a read guard and a formatter
 
 Try these settings in a sample project with `notes.txt` and a nonempty `sample.txt`. Set `timeout_seconds` to an integer from 1 to 60. Use `"on_error":"block"` for a required guard. Choose `"on_error":"warn"` only when a hook failure should let work continue.
@@ -699,6 +711,8 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 
 When a worker exits on its own, the controller collects its final report without sending another shutdown request after the end marker. A truncated report or failed bridge still prevents acceptance.
+
+[Personal hooks](#how-hooks-apply-to-external-agents) apply to every external agent.
 
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.
 

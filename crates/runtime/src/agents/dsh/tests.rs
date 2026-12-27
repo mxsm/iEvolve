@@ -640,6 +640,10 @@ fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
             total_tokens: Some(10),
         },
         failed: false,
+        hooks: None,
+        calls: vec![],
+        failures: Default::default(),
+        halted: None,
     };
     let result=worker.model(br#"{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"example"}]}"#);
     assert_eq!(result.0, 403);

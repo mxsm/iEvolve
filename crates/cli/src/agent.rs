@@ -147,6 +147,10 @@ impl Controller for Console {
             "tool_call_update" => &update["status"],
             "usage_update" => &update["used"],
             "agent_thought_chunk" => return,
+            "hook" => {
+                eprintln!("{}", update["title"].as_str().unwrap_or_default());
+                return;
+            }
             _ => &Value::Null,
         };
         if detail.is_null() {

@@ -191,6 +191,15 @@ fn collect(base: &Files, project: &Path) -> io::Result<Files> {
     Ok(changes)
 }
 
+/// The disposable session has its own settings folder. Give it the user's hooks.
+fn keep_hooks(from: &Path, to: &Path, project: &Path) -> io::Result<()> {
+    if let (Some(text), _) = ievolve_tools::hook_settings(from, project)? {
+        fs::create_dir_all(to)?;
+        fs::write(to.join("hooks.json"), text)?;
+    }
+    Ok(())
+}
+
 // No system entries for the disposable native session. Drop the only key
 // along with the independent checkout, journal and shadow repository.
 #[derive(Default)]
@@ -235,6 +244,7 @@ impl CloudAccess {
             return Err(invalid());
         }
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
+        let hook_settings = self.personal_hooks(&project, &"".into())?;
         let resume = mode == Recovery::Continue;
         let goal = draft.native_goal(resume)?;
         let disclosure = serde_json::json!({
@@ -242,7 +252,8 @@ impl CloudAccess {
             "scope":"Automatic edits and offline sandbox commands on a disposable copy. Review before applying.",
             "model":crate::LOCAL_MODEL,"seconds":limits.seconds,"turns":limits.turns,"tokens":limits.tokens,
             "goal":draft.goal,"native_prompt":goal,"checks":draft.checks,"check_tool_folders":tools,
-            "saved_changes":if resume {Some(&draft.changes)} else {None}
+            "saved_changes":if resume {Some(&draft.changes)} else {None},
+            "personal_hooks":hook_settings.names()
         });
         if !owner.approve(&disclosure) || owner.cancelled() {
             return Err(io::Error::other("Recovery denied"));
@@ -262,6 +273,11 @@ impl CloudAccess {
             .clone()
             .with_model(crate::select(crate::LOCAL_MODEL, None).map_err(io::Error::other)?);
         client.consent = Arc::new(super::super::ConsentStore::new(temp.path().join("state")));
+        keep_hooks(
+            self.consent.config_root(),
+            client.consent.config_root(),
+            &project,
+        )?;
         client.folder = None;
         client.credentials = Arc::new(Transient::default());
         client.lease = None;
@@ -273,7 +289,7 @@ impl CloudAccess {
         }
         let deadline = Instant::now() + Duration::from_secs(limits.seconds);
         if resume && !draft.changes.is_empty() && !draft.checks.is_empty() {
-            let recheck = Attempt {
+            let mut recheck = Attempt {
                 stop: "end_turn".into(),
                 status: ievolve_sandbox::Update {
                     status: Some(0),
@@ -283,6 +299,16 @@ impl CloudAccess {
                 trace: vec![],
                 changes: draft.changes.clone(),
             };
+            if hook_settings.enabled() {
+                hooks::Hooks::new(
+                    hook_settings,
+                    "".into(),
+                    tools.clone(),
+                    deadline,
+                    base.clone(),
+                )
+                .finish(&mut recheck, owner);
+            }
             let checked = self.evaluate_agent(
                 &project,
                 base.clone(),
@@ -332,6 +358,9 @@ impl CloudAccess {
             match event {
                 AgentEvent::ToolStarted { name, .. } => {
                     owner.progress(&serde_json::json!({"sessionUpdate":"tool_call","title":name}));
+                }
+                AgentEvent::Notice(text) if text.starts_with("Hook ") => {
+                    hooks::notice(owner, &text);
                 }
                 AgentEvent::Text(text) => {
                     owner.progress(&serde_json::json!({"sessionUpdate":"agent_message_chunk","content":{"text":text}}));

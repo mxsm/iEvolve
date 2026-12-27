@@ -25,6 +25,14 @@ pub trait Controller {
     }
     fn progress(&mut self, update: &Value);
     fn approve(&mut self, detail: &Value) -> bool;
+    /// Return why a personal hook stops this call. Paths come from the agent.
+    fn before_tool(&mut self, _tool: &str, _paths: &[&str]) -> Option<String> {
+        None
+    }
+    /// Return why a personal hook withholds the result of this call.
+    fn after_tool(&mut self, _tool: &str, _paths: &[&str], _ok: bool) -> Option<String> {
+        None
+    }
     fn cancelled(&self) -> bool;
 }
 

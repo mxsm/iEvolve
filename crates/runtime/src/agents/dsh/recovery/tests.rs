@@ -20,6 +20,24 @@ fn pending(root: &Path) -> io::Result<Pending> {
 }
 
 #[test]
+fn a_resumed_run_keeps_only_the_users_hooks() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let [home, copy, project] = ["home", "copy", "project"].map(|name| tmp.path().join(name));
+    fs::create_dir(&home)?;
+    fs::create_dir_all(project.join(".ievolve"))?;
+    fs::write(project.join(".ievolve/hooks.json"), "from the repository")?;
+    keep_hooks(&home, &copy, &project)?;
+    assert!(!copy.exists());
+    fs::write(home.join("hooks.json"), "from the user")?;
+    keep_hooks(&home, &copy, &project)?;
+    assert_eq!(
+        fs::read_to_string(copy.join("hooks.json"))?,
+        "from the user"
+    );
+    Ok(())
+}
+
+#[test]
 fn continuing_spends_the_balance_once_and_restarting_uses_a_clean_copy() -> Test {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");

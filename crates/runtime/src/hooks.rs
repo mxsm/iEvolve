@@ -1,7 +1,7 @@
 //! User hooks use the existing task's sandbox, approvals, deadline and undo boundary.
 mod config;
 use crate::{changes::Changes, terminal::failure};
-pub(crate) use config::load;
+pub(crate) use config::{Hook, Settings, load};
 use ievolve_core::{AgentEvent, BoxFut, Effect, RunError, Tool, ToolCall, ToolOutput, ToolSpec};
 use ievolve_policy::{Decision, Moment, Restrictions};
 use serde::Deserialize;
@@ -45,20 +45,20 @@ pub(crate) fn parse(output: &str) -> Result<Decision> {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     first_write: std::collections::BTreeSet<String>,
     checks: std::collections::BTreeSet<String>,
 }
 
 pub(crate) struct Hooks {
-    settings: config::Settings,
+    settings: Settings,
     changes: Arc<Changes>,
     dispatch: tokio::sync::Mutex<()>,
     state: Mutex<State>,
 }
 
 #[derive(Clone, Default)]
-struct Context {
+pub(crate) struct Context {
     tool: Option<String>,
     effects: Vec<Effect>,
     command: Option<String>,
@@ -68,7 +68,24 @@ struct Context {
 }
 
 impl Context {
-    fn writes(&self) -> bool {
+    /// A file call that the host observes in an external agent.
+    pub(crate) fn external(tool: &str, paths: &[String], ok: Option<bool>) -> Self {
+        let effect = |path: &String| {
+            if matches!(tool, "edit" | "write") {
+                Effect::Write(path.into())
+            } else {
+                Effect::Read(path.into())
+            }
+        };
+        Self {
+            tool: Some(tool.into()),
+            effects: paths.iter().map(effect).collect(),
+            ok,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn writes(&self) -> bool {
         self.child.is_none()
             && ((self.tool.as_deref() == Some("shell") && self.foreground)
                 || self.effects.iter().any(|e| matches!(e, Effect::Write(_))))
@@ -88,8 +105,113 @@ impl Context {
     }
 }
 
+/// Where a matching hook runs. Every host uses the same rules for its answer.
+pub(crate) trait Host {
+    fn run(&mut self, hook: &Hook, input: &str) -> Result<Decision>;
+    fn notice(&mut self, text: String) -> Result<()>;
+}
+
+struct Native<'a> {
+    hooks: &'a Hooks,
+    deadline: Instant,
+    publish: bool,
+}
+
+impl Host for Native<'_> {
+    fn run(&mut self, hook: &Hook, input: &str) -> Result<Decision> {
+        self.hooks.changes.hook(
+            &hook.name,
+            &hook.command,
+            input,
+            Duration::from_secs(hook.timeout_seconds),
+            self.deadline,
+            self.publish,
+        )
+    }
+    fn notice(&mut self, text: String) -> Result<()> {
+        self.hooks.notice(text)
+    }
+}
+
+impl Settings {
+    /// Run the matching hooks in order and return the reason of a veto.
+    pub(crate) fn evaluate(
+        &self,
+        state: &mut State,
+        at: Moment,
+        context: &Context,
+        deadline: Instant,
+        host: &mut dyn Host,
+    ) -> Result<Option<String>> {
+        let mut matched = Vec::new();
+        let mut decisions = Restrictions::default();
+        let input = context.input(at);
+        for hook in &self.hooks {
+            if hook.at != at
+                || (at == Moment::BeforeFirstWrite && state.first_write.contains(&hook.name))
+                || !hook
+                    .filter
+                    .matches(context.tool.as_deref(), &context.effects)
+            {
+                continue;
+            }
+            let prefix = format!("Hook {} at {}", hook.name, at.as_str());
+            if at == Moment::BeforeFirstWrite {
+                matched.push(hook.name.clone());
+            }
+            if Instant::now() >= deadline {
+                return Err(error("time_limit"));
+            }
+            let result = host.run(hook, &input).and_then(|decision| {
+                decisions
+                    .apply(decision.clone(), |name| self.checks.contains_key(name))
+                    .map_err(|_| error("invalid_hook_reply"))?;
+                Ok(decision)
+            });
+            let label = match result {
+                Ok(Decision::Allow) => "allow".to_string(),
+                Ok(Decision::Block(reason)) => format!("block: {reason}"),
+                Ok(Decision::AddCheck(name)) => format!("add_check {name}"),
+                Err(e)
+                    if matches!(
+                        e.code.as_str(),
+                        "hook_refused"
+                            | "hook_failed"
+                            | "hook_timeout"
+                            | "hook_unavailable"
+                            | "invalid_hook_reply"
+                    ) =>
+                {
+                    if hook.block_on_error {
+                        let reason = format!("{} failed ({})", hook.name, e.code);
+                        decisions
+                            .apply(Decision::Block(reason.clone()), |_| false)
+                            .map_err(|_| error("invalid_hook_reply"))?;
+                        format!("block: {reason}")
+                    } else {
+                        format!("warn: {}", e.code)
+                    }
+                }
+                Err(e) => {
+                    host.notice(format!("{prefix} stopped"))?;
+                    return Err(e);
+                }
+            };
+            host.notice(format!("{prefix} {label}"))?;
+            if decisions.blocked().is_some() {
+                break;
+            }
+        }
+        state.checks.extend(decisions.checks().map(str::to_owned));
+        if at == Moment::BeforeFirstWrite && decisions.blocked().is_none() {
+            state.first_write.extend(matched);
+        }
+        Ok(decisions.blocked().map(str::to_owned))
+    }
+}
+
 impl Hooks {
-    pub(crate) fn new(settings: config::Settings, changes: Arc<Changes>) -> Arc<Self> {
+    pub(crate) fn new(settings: Settings, changes: Arc<Changes>) -> Arc<Self> {
         Arc::new(Self {
             settings,
             changes,
@@ -118,83 +240,13 @@ impl Hooks {
             .child
             .unwrap_or(self.changes.deadline)
             .min(self.changes.deadline);
-        let mut matched = Vec::new();
-        let mut decisions = Restrictions::default();
-        let input = context.input(at);
-        for hook in &self.settings.hooks {
-            if hook.at != at
-                || (at == Moment::BeforeFirstWrite && state.first_write.contains(&hook.name))
-                || !hook
-                    .filter
-                    .matches(context.tool.as_deref(), &context.effects)
-            {
-                continue;
-            }
-            let prefix = format!("Hook {} at {}", hook.name, at.as_str());
-            if at == Moment::BeforeFirstWrite {
-                matched.push(hook.name.clone());
-            }
-            if Instant::now() >= deadline {
-                return Err(error("time_limit"));
-            }
-            let publish = at == Moment::AfterTool && context.ok == Some(true) && context.writes();
-            let result = self
-                .changes
-                .hook(
-                    &hook.name,
-                    &hook.command,
-                    &input,
-                    Duration::from_secs(hook.timeout_seconds),
-                    deadline,
-                    publish,
-                )
-                .and_then(|decision| {
-                    decisions
-                        .apply(decision.clone(), |name| {
-                            self.settings.checks.contains_key(name)
-                        })
-                        .map_err(|_| error("invalid_hook_reply"))?;
-                    Ok(decision)
-                });
-            let label = match result {
-                Ok(Decision::Allow) => "allow".to_string(),
-                Ok(Decision::Block(reason)) => format!("block: {reason}"),
-                Ok(Decision::AddCheck(name)) => format!("add_check {name}"),
-                Err(e)
-                    if matches!(
-                        e.code.as_str(),
-                        "hook_refused"
-                            | "hook_failed"
-                            | "hook_timeout"
-                            | "hook_unavailable"
-                            | "invalid_hook_reply"
-                    ) =>
-                {
-                    if hook.block_on_error {
-                        let reason = format!("{} failed ({})", hook.name, e.code);
-                        decisions
-                            .apply(Decision::Block(reason.clone()), |_| false)
-                            .map_err(|_| error("invalid_hook_reply"))?;
-                        format!("block: {reason}")
-                    } else {
-                        format!("warn: {}", e.code)
-                    }
-                }
-                Err(e) => {
-                    self.notice(format!("{prefix} stopped"))?;
-                    return Err(e);
-                }
-            };
-            self.notice(format!("{prefix} {label}"))?;
-            if decisions.blocked().is_some() {
-                break;
-            }
-        }
-        state.checks.extend(decisions.checks().map(str::to_owned));
-        if at == Moment::BeforeFirstWrite && decisions.blocked().is_none() {
-            state.first_write.extend(matched);
-        }
-        Ok(decisions.blocked().map(str::to_owned))
+        let mut host = Native {
+            hooks: self,
+            deadline,
+            publish: at == Moment::AfterTool && context.ok == Some(true) && context.writes(),
+        };
+        self.settings
+            .evaluate(&mut state, at, context, deadline, &mut host)
     }
 
     fn check(&self) -> Result<Option<ievolve_workspace::Snapshot>> {

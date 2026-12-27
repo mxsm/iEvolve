@@ -1,6 +1,7 @@
 //! Staged command changes and direct edits share the same publication boundary.
 pub(crate) mod draft;
 mod hooks;
+pub(crate) use hooks::hook_decision;
 mod proposal;
 
 use crate::{

@@ -17,16 +17,31 @@ use std::{
 pub(crate) struct Settings {
     pub(super) hooks: Vec<Hook>,
     pub(super) checks: BTreeMap<String, String>,
-    pub(super) repository_hooks: bool,
+    pub(crate) repository_hooks: bool,
 }
 
 impl Settings {
     pub(crate) fn enabled(&self) -> bool {
         !self.hooks.is_empty()
     }
+
+    pub(crate) fn names(&self) -> Vec<&str> {
+        self.hooks.iter().map(|hook| hook.name.as_str()).collect()
+    }
+
+    /// The named checks that hooks have asked for so far.
+    pub(crate) fn requested<'a>(
+        &'a self,
+        state: &'a super::State,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.checks
+            .iter()
+            .filter(|(name, _)| state.checks.contains(*name))
+            .map(|(name, command)| (name.as_str(), command.as_str()))
+    }
 }
 
-pub(super) struct Hook {
+pub(crate) struct Hook {
     pub name: String,
     pub at: Moment,
     pub filter: Filter,

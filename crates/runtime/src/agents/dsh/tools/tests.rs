@@ -187,7 +187,7 @@ fn private_codex_server_lists_the_three_task_tools_before_inference() -> Test {
         }
         fn progress(&mut self, _: &Value) {}
         fn mcp(&mut self, line: &[u8]) -> io::Result<Vec<u8>> {
-            self.tools.reply(line, &mut self.user)
+            self.tools.reply(line, &mut self.user, None)
         }
         fn model(&mut self, data: &[u8]) -> (u16, Vec<u8>) {
             self.request = serde_json::from_slice(data).ok();
@@ -302,7 +302,7 @@ fn replay_both_live_mcp_exchanges_against_separate_stores() -> Test {
             Instant::now() + Duration::from_secs(30),
         );
         for frame in fixture[name].as_array().ok_or("recording")? {
-            let raw = tools.reply(&serde_json::to_vec(&frame["request"])?, &mut owner)?;
+            let raw = tools.reply(&serde_json::to_vec(&frame["request"])?, &mut owner, None)?;
             let mut reply = if raw.is_empty() {
                 Value::Null
             } else {

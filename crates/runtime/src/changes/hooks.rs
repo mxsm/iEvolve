@@ -4,6 +4,20 @@ use ievolve_policy::Decision as HookDecision;
 use ievolve_sandbox::Update;
 use std::time::Duration;
 
+/// Judge the answer of a hook that ran outside the native tool loop.
+pub(crate) fn hook_decision(
+    update: Update,
+    changed: bool,
+    key: &SecretString,
+) -> Result<HookDecision> {
+    Invocation::Policy {
+        input: "",
+        timeout: Duration::ZERO,
+        publish: false,
+    }
+    .decide(update, changed, key)
+}
+
 enum Invocation<'a> {
     Policy {
         input: &'a str,

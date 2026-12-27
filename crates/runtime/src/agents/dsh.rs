@@ -64,6 +64,7 @@ pub struct Proposal {
     depends_on_tests: bool,
 }
 mod account;
+mod hooks;
 mod recovery;
 pub use recovery::Recovery;
 mod review;
@@ -111,7 +112,54 @@ struct Worker<'a> {
     deadline: Instant,
     usage: Usage,
     failed: bool,
+    hooks: Option<hooks::Hooks>,
+    /// Calls the agent received in the last reply, until their results are due.
+    calls: Vec<hooks::Call>,
+    failures: std::collections::BTreeSet<String>,
+    /// Why a hook ended the run.
+    halted: Option<String>,
 }
+
+impl Worker<'_> {
+    /// The agent has run the last calls. Judge them before the model can see
+    /// the results. Successful edits wait for the finished proposal.
+    fn settle(&mut self) {
+        let Some(hooks) = &mut self.hooks else {
+            return;
+        };
+        for call in std::mem::take(&mut self.calls) {
+            let ok = !self.failures.contains(&call.id);
+            if self.halted.is_none() && (call.tool == "read" || !ok) {
+                self.halted = hooks.after(&call.tool, &[call.path], ok, self.user);
+            }
+        }
+    }
+
+    /// DSH and Pi run a call as soon as they receive it, so hold back the
+    /// whole reply if a hook vetoes one of them.
+    fn screen(&mut self, reply: &[u8]) {
+        let Some(hooks) = &mut self.hooks else {
+            return;
+        };
+        let Some(calls) = hooks::calls(reply) else {
+            self.halted = Some("The host cannot tell which file the agent would use.".into());
+            return;
+        };
+        for call in &calls {
+            self.halted = hooks.before(&call.tool, std::slice::from_ref(&call.path), self.user);
+            if self.halted.is_some() {
+                return;
+            }
+        }
+        self.calls = calls;
+    }
+}
+
+/// Resolve every path before a guard sees it. An unknown one must not pass.
+fn resolve(paths: &[&str]) -> Option<Vec<String>> {
+    paths.iter().map(|path| hooks::relative(path)).collect()
+}
+
 impl Controller for Worker<'_> {
     fn task_mcp(&self) -> bool {
         self.tools.is_some()
@@ -120,18 +168,64 @@ impl Controller for Worker<'_> {
         self.tools
             .as_mut()
             .ok_or_else(|| io::Error::other("Task MCP disabled"))?
-            .reply(message, self.user)
+            .reply(message, self.user, self.hooks.as_mut())
     }
     fn progress(&mut self, update: &Value) {
+        if update["sessionUpdate"] == "tool_call_update"
+            && update["status"] == "failed"
+            && let Some(id) = update["toolCallId"].as_str()
+        {
+            self.failures.insert(id.to_owned());
+        }
         self.user.progress(update)
+    }
+    fn before_tool(&mut self, tool: &str, paths: &[&str]) -> Option<String> {
+        let hooks = self.hooks.as_mut()?;
+        match resolve(paths) {
+            Some(paths) => hooks.before(tool, &paths, self.user),
+            None => Some("The path is outside the project.".into()),
+        }
+    }
+    fn after_tool(&mut self, tool: &str, paths: &[&str], ok: bool) -> Option<String> {
+        let hooks = self.hooks.as_mut()?;
+        match resolve(paths) {
+            Some(paths) => hooks.after(tool, &paths, ok, self.user),
+            None => Some("The path is outside the project.".into()),
+        }
     }
     fn approve(&mut self, detail: &Value) -> bool {
         self.user.approve(detail)
     }
     fn cancelled(&self) -> bool {
-        self.failed || self.user.cancelled() || Instant::now() >= self.deadline
+        self.failed
+            || self.halted.is_some()
+            || self.user.cancelled()
+            || Instant::now() >= self.deadline
     }
     fn model(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
+        self.guarded(|worker| worker.relay(body))
+    }
+}
+
+impl Worker<'_> {
+    /// No result that a hook vetoes reaches the model, and no vetoed call
+    /// reaches an agent that would run it.
+    fn guarded(&mut self, relay: impl FnOnce(&mut Self) -> (u16, Vec<u8>)) -> (u16, Vec<u8>) {
+        self.settle();
+        if self.halted.is_some() {
+            return (403, vec![]);
+        }
+        let reply = relay(self);
+        if !self.codex && !self.failed {
+            self.screen(&reply.1);
+            if self.halted.is_some() {
+                return (403, vec![]);
+            }
+        }
+        reply
+    }
+
+    fn relay(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
         if self.usage.requests >= self.max_requests
             || self
                 .account
@@ -256,6 +350,16 @@ impl CloudAccess {
         self.run_agent(project, task, owner, Target::Codex(requests))
     }
 
+    fn personal_hooks(
+        &self,
+        project: &Path,
+        key: &secrecy::SecretString,
+    ) -> io::Result<crate::hooks::Settings> {
+        crate::hooks::load(self.consent.config_root(), project, key).map_err(|_| {
+            io::Error::other("Invalid personal hooks. Correct or remove hooks.json in your iEvolve settings folder.")
+        })
+    }
+
     fn run_agent(
         &self,
         project: &Path,
@@ -305,6 +409,15 @@ impl CloudAccess {
         };
         let brief = Brief::prepare(self, &project, task.goal, &checks, audience)?;
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
+        // A veto can reach a cloud model, so check its text against the key.
+        let hook_key = if codex {
+            self.credentials
+                .get(crate::access::NAME)
+                .unwrap_or_default()
+        } else {
+            "".into()
+        };
+        let hook_settings = self.personal_hooks(&project, &hook_key)?;
         let mut launch_request = serde_json::json!({
             "program":task.installation,"read_only":true,
             "action":"Run DSH on a disposable project copy with local Ollama, then run these sandbox checks",
@@ -332,6 +445,9 @@ impl CloudAccess {
             }
             launch_request["local_memory_ids"] =
                 Value::Array(brief.entries.iter().map(|e| e.id.into()).collect());
+        }
+        if hook_settings.enabled() {
+            launch_request["personal_hooks"] = hook_settings.names().into();
         }
         let mcp = owner.task_mcp();
         if pi && mcp {
@@ -388,6 +504,26 @@ impl CloudAccess {
         // Ensure encrypted recovery can be opened before giving the worker a copy.
         drop(self.project_store(&project).map_err(io::Error::other)?);
         let deadline = Instant::now() + task.limit;
+        if hook_settings.repository_hooks {
+            hooks::notice(
+                owner,
+                "Ignored repository hooks. Only user settings can enable sandbox hooks.",
+            );
+        }
+        let mut hooks = hook_settings.enabled().then(|| {
+            hooks::Hooks::new(
+                hook_settings,
+                hook_key,
+                tools.clone(),
+                deadline,
+                original.clone(),
+            )
+        });
+        if let Some(reason) = hooks.as_mut().and_then(|hooks| hooks.start(owner)) {
+            return Err(io::Error::other(format!(
+                "A personal hook stopped the run. {reason}"
+            )));
+        }
         let server = if mcp {
             let destination = match target {
                 Target::Local | Target::Pi => None,
@@ -430,6 +566,10 @@ impl CloudAccess {
             deadline,
             usage: Usage::default(),
             failed: false,
+            hooks,
+            calls: vec![],
+            failures: Default::default(),
+            halted: None,
         };
         let mut attempt = if pi {
             super::pi::drive(agent, &brief.prompt, &original, &mut worker)?
@@ -466,6 +606,8 @@ impl CloudAccess {
         }
         if worker.user.cancelled() {
             attempt.stop = "cancelled".into()
+        } else if worker.halted.is_some() {
+            attempt.stop = hooks::STOPPED.into()
         } else if worker.failed {
             attempt.stop = "model_request_failed".into()
         } else if worker.cancelled() {
@@ -475,8 +617,19 @@ impl CloudAccess {
             turns: worker.max_requests.min(crate::DEFAULT_LIMITS.turns),
             ..crate::DEFAULT_LIMITS
         };
-        let usage = worker.usage;
-        self.evaluate_agent(
+        let Worker {
+            usage,
+            mut hooks,
+            mut halted,
+            ..
+        } = worker;
+        if let Some(hooks) = &mut hooks {
+            halted = halted.or(hooks.finish(&mut attempt, owner));
+        }
+        if let Some(reason) = halted {
+            hooks::notice(owner, &format!("Stopped by a personal hook. {reason}"));
+        }
+        let proposal = self.evaluate_agent(
             &project,
             original,
             attempt,
@@ -486,24 +639,31 @@ impl CloudAccess {
                 tools: &tools,
                 deadline,
             },
-        )?
-        .receipt(
-            self,
-            if pi {
-                "pi"
-            } else if codex {
-                "codex"
-            } else {
-                "dsh"
-            },
-        )?
-        .preserve(
-            self,
-            task.goal,
-            &checks,
-            task.limit.as_secs(),
-            deadline,
-            budget,
-        )
+        )?;
+        if let Some(hooks) = &mut hooks
+            && proposal.verdict() != Verdict::Passed
+            && !owner.cancelled()
+        {
+            hooks.failed(&proposal.attempt().changes, owner);
+        }
+        proposal
+            .receipt(
+                self,
+                if pi {
+                    "pi"
+                } else if codex {
+                    "codex"
+                } else {
+                    "dsh"
+                },
+            )?
+            .preserve(
+                self,
+                task.goal,
+                &checks,
+                task.limit.as_secs(),
+                deadline,
+                budget,
+            )
     }
 }
