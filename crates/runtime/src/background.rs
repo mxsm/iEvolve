@@ -46,7 +46,7 @@ enum Input {
 impl Input {
     fn load(store: &Store, project: &Path, job: &Job, cloud: bool) -> Result<Self, StoreError> {
         match job.kind {
-            Kind::Review => Ok(Self::Review(store.review_page(job)?)),
+            Kind::Review => Ok(Self::Review(store.review_page(job, cloud)?)),
             Kind::Consolidate => Ok(Self::Memory(store.page(job, cloud)?)),
             Kind::Practice => Ok(Self::Practice(Trial::load(store, project, job)?)),
         }

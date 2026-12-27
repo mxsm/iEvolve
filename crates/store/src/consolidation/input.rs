@@ -1,6 +1,6 @@
 use crate::{
     Store, StoreError,
-    evidence::Evidence,
+    evidence::{Evidence, Kind as Source},
     queue::{Job, Kind},
 };
 
@@ -158,6 +158,14 @@ impl Store {
     /// Read only the current checkpoint. Resolve sealed content one item at a
     /// time and keep only the bounded excerpt from each item.
     pub fn consolidation_input(&self, job: &Job) -> Result<Vec<Evidence>, StoreError> {
+        self.read_input(job, |_, text| text.chars().take(1500).collect())
+    }
+
+    pub(super) fn read_input(
+        &self,
+        job: &Job,
+        shorten: impl Fn(Source, &str) -> String,
+    ) -> Result<Vec<Evidence>, StoreError> {
         if job.kind != Kind::Consolidate || !self.can_consolidate()? {
             return Ok(vec![]);
         }
@@ -175,7 +183,7 @@ impl Store {
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
             let mut evidence = self.evidence_row(row)?;
-            evidence.text = evidence.text.chars().take(1500).collect();
+            evidence.text = shorten(evidence.kind, &evidence.text);
             result.push(evidence);
         }
         Ok(result)
@@ -185,7 +193,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{evidence::Kind as Source, memory::Draft, queue::Control, tests::Vault};
+    use crate::{memory::Draft, queue::Control, tests::Vault};
     use secrecy::SecretString;
     use std::collections::HashSet;
     use tempfile::tempdir;

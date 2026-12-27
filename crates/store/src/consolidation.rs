@@ -4,6 +4,7 @@ mod input;
 use crate::{
     Store, StoreError,
     evidence::Evidence,
+    excerpt::{GAP, excerpt, size},
     memory::{Draft, Entry},
     queue::Job,
 };
@@ -115,6 +116,7 @@ Evidence [id, kind, text]: {}"#,
             && proposal.quotes.iter().all(|q| {
                 !q.quote.trim().is_empty()
                     && q.quote.chars().count() <= 500
+                    && !q.quote.contains(GAP.trim())
                     && safe(&q.quote, key)
                     && self
                         .evidence
@@ -173,39 +175,53 @@ impl Store {
     }
 
     pub fn page(&self, job: &Job, cloud: bool) -> Result<Page, StoreError> {
-        let mut evidence = self.consolidation_input(job)?;
+        // Double escaping on the model wire can expand each JSON byte twice.
+        // The cloud limits leave room for that within the maximum of a step.
+        let (mut room, each, mut remaining) = if cloud {
+            (24_000usize, 3_000, 6_000usize)
+        } else {
+            (1_750, 420, 700)
+        };
+        // The rows that do not fit wait for the next step of the round.
+        let mut evidence = Vec::new();
+        for mut row in self.read_input(job, |kind, text| excerpt(kind, text, each))? {
+            let frame = serde_json::json!([row.id, row.kind, ""]).to_string().len() + 1;
+            let bytes = frame + size(&row.text);
+            if bytes > room {
+                if !evidence.is_empty() {
+                    break;
+                }
+                row.text = excerpt(row.kind, &row.text, room.saturating_sub(frame));
+            }
+            room = room.saturating_sub(bytes);
+            evidence.push(row);
+        }
         if evidence.is_empty() {
             return Err(StoreError::InvalidQueue);
         }
-        // Double escaping on the model wire can expand each JSON byte twice.
-        let width = 1750 / evidence.len();
-        for e in &mut evidence {
-            // Allow for escaped JSON, including control characters.
-            let overhead = serde_json::json!([e.id, e.kind, ""]).to_string().len() + 1;
-            let mut budget = width.saturating_sub(overhead);
-            let mut end = 0;
-            for c in e.text.chars() {
-                let cost = match c {
-                    '"' | '\\' | '\n' | '\r' | '\t' => 2,
-                    '\0'..='\x1f' => 6,
-                    _ => c.len_utf8(),
-                };
-                if cost > budget {
-                    break;
-                }
-                budget -= cost;
-                end += c.len_utf8();
-            }
-            e.text.truncate(end);
-        }
         let memory = self.entries()?;
         let mut visible = BTreeSet::new();
-        let mut remaining = if self.recall_enabled()? { 700usize } else { 0 };
-        for item in memory
+        if !self.recall_enabled()? {
+            remaining = 0;
+        }
+        // Newest first, but entries that the evidence mentions come before.
+        let words = evidence
+            .iter()
+            .map(|e| e.text.to_lowercase())
+            .collect::<Vec<_>>();
+        let related = |entry: &Entry| {
+            std::iter::once(&entry.draft.topic)
+                .chain(&entry.draft.cues)
+                .map(|cue| cue.trim().to_lowercase())
+                .any(|cue| !cue.is_empty() && words.iter().any(|text| text.contains(&cue)))
+        };
+        let mut offered = memory
             .iter()
             .rev()
             .filter(|m| m.status == "active" && (!cloud || m.sharing == "allowed"))
-        {
+            .collect::<Vec<_>>();
+        offered.sort_by_key(|entry| !related(entry));
+        for item in offered {
             let bytes = serde_json::json!([item.id, item.draft]).to_string().len() + 1;
             if bytes <= remaining {
                 visible.insert(item.id);
@@ -235,11 +251,8 @@ impl Store {
         self.init_candidates()?;
         let tx = self.db.unchecked_transaction()?;
         let now = self.consolidation_input(&page.job)?;
-        if !now
-            .iter()
-            .map(|e| e.id)
-            .eq(page.evidence.iter().map(|e| e.id))
-        {
+        let current = now.iter().map(|e| e.id).take(page.evidence.len());
+        if !current.eq(page.evidence.iter().map(|e| e.id)) {
             return Ok(false);
         }
         let current = self.entries()?;

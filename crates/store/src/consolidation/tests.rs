@@ -335,3 +335,65 @@ fn deleting_the_unread_evidence_ends_a_round() -> Test {
     assert!(store.pending()?.is_empty());
     Ok(())
 }
+
+#[test]
+fn full_rounds_show_whole_corrections_and_related_memory_in_bounded_steps() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let store = Store::open_in(tmp.path(), &Vault::default())?;
+    let key = SecretString::from("");
+    store.set_collection(true)?;
+    store.queue_control(Control::Enable)?;
+    store.allow_new_memory(true)?;
+    let related = Draft {
+        topic: "Billing".into(),
+        cues: vec!["floating point".into()],
+        ..draft("Totals use integer cents.")
+    };
+    store.remember(related, &key)?;
+    for i in 0..40 {
+        let other = Draft {
+            topic: format!("Topic {i}"),
+            cues: vec![format!("unrelated-{i}")],
+            ..draft(&"filler ".repeat(30))
+        };
+        store.remember(other, &key)?;
+    }
+    let output = "test case ... ok\n".repeat(300) + "assertion failed: total == 0\n";
+    let check = serde_json::json!({"check":{"requirement":"Tests pass","command":"cargo test"},
+        "verdict":"failed","output":output});
+    let rule = |i| format!("Correction {i}: store amounts in cents, never in floating point.");
+    for i in 0..10 {
+        let session = store.create_session()?;
+        store.collect(&session, 1, Kind::Correction, &rule(i), &key)?;
+        store.collect(&session, 2, Kind::Goal, &"goal ".repeat(300), &key)?;
+        store.collect(&session, 3, Kind::Check, &check.to_string(), &key)?;
+    }
+    for (cloud, limit, steps) in [(true, 65_536, 2), (false, 4_096, 12)] {
+        let mut job = store.schedule_consolidation(true)?.ok_or("round")?;
+        let mut seen = String::new();
+        let mut taken = 0;
+        loop {
+            let prompt = store.page(&job, cloud)?.prompt()?;
+            assert!(prompt.len() < limit, "{}", prompt.len());
+            assert!(taken > 0 || prompt.contains("Totals use integer cents."));
+            seen.push_str(&prompt);
+            taken += 1;
+            assert!(store.save_page(store.page(&job, cloud)?, vec![], &key)?);
+            match store.schedule_consolidation(false)? {
+                Some(next) if next.id == job.id => job = next,
+                _ => break,
+            }
+        }
+        assert!(taken <= steps, "{taken}");
+        for i in 0..10 {
+            assert!(seen.contains(&rule(i)), "{i}");
+        }
+        assert_eq!(seen.matches("assertion failed: total == 0").count(), 10);
+        // Give the same evidence to the second model.
+        store.db.execute_batch(
+            "DELETE FROM consolidation_input; DELETE FROM consolidation_seen;
+             UPDATE queue_job SET run='used-'||id;",
+        )?;
+    }
+    Ok(())
+}

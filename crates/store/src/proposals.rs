@@ -176,7 +176,7 @@ mod tests {
                 quote: text.into(),
             }],
         });
-        assert!(store.save_review(store.review_page(&job)?, finding)?);
+        assert!(store.save_review(store.review_page(&job, false)?, finding)?);
         Ok((job.id, id))
     }
 

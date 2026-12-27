@@ -19,7 +19,10 @@ use std::{
     time::Duration,
 };
 
-const OUTPUT: u32 = 1024;
+/// Leave a cloud model room for several suggestions with quotes.
+fn output_limit(local: bool) -> u32 {
+    if local { 1024 } else { 4096 }
+}
 
 fn invalid<T>(_: T) -> StoreError {
     StoreError::InvalidQueue
@@ -87,7 +90,7 @@ fn bound(request: &ModelRequest, ceiling: u64) -> Result<(), ModelError> {
     let worst = Usage {
         input,
         cache_write: input,
-        output: u64::from(OUTPUT),
+        output: u64::from(request.max_output_tokens),
         ..Usage::default()
     };
     if (request.model == LOCAL_MODEL && input + worst.output > 8192)
@@ -185,6 +188,7 @@ pub(crate) async fn generate(
         return Err(unsuitable());
     }
     let local = provider == Provider::Local;
+    let limit = output_limit(local);
     let project = project.canonicalize()?;
     active(access, &project, job, local)?;
     let record = record
@@ -198,7 +202,7 @@ pub(crate) async fn generate(
         effort: "none".into(),
         tools: [].into(),
         items: vec![ievolve_model::encode(NewInput::User(prompt.into())).map_err(invalid)?],
-        max_output_tokens: OUTPUT,
+        max_output_tokens: limit,
     };
     bound(&request, ceiling).map_err(|_| unsuitable())?;
     let guard = access.clone();
@@ -212,10 +216,10 @@ pub(crate) async fn generate(
     let before = move |safe: &ModelRequest| -> Result<(), ModelError> {
         // The adapter reauthorizes every attempt, including output-limit retries.
         let second = used.swap(true, Ordering::AcqRel);
-        if second && safe.max_output_tokens == OUTPUT {
+        if second && safe.max_output_tokens == limit {
             again.store(true, Ordering::Release);
         }
-        if second || safe.model != model || safe.max_output_tokens != OUTPUT {
+        if second || safe.model != model || safe.max_output_tokens != limit {
             return Err(ModelError::InvalidItem);
         }
         bound(safe, ceiling)?;

@@ -134,7 +134,7 @@ async fn replay_cart_retrospective() -> Result {
     let (access, project) = setup(temp.path(), &server)?;
     let store = access.project_store(&project)?;
     let job = store.schedule_review()?.ok_or("review")?;
-    let page = store.review_page(&job)?;
+    let page = store.review_page(&job, false)?;
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/retrospective-cart.json");
     let replay = ievolve_model::Replay::new(ievolve_model::Recording::load(&path)?)?;

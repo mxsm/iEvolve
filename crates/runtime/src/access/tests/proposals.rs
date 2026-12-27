@@ -26,7 +26,7 @@ pub(super) fn stage(access: &CloudAccess, project: &Path, text: &str, verified: 
             vec![]
         },
     };
-    assert!(store.save_review(store.review_page(&job)?, Some(finding))?);
+    assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
     crate::pack::offers::prepare(&store)?;
     Ok(())
 }

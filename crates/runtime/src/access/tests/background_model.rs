@@ -72,7 +72,7 @@ async fn one_background_request_is_tool_free_metered_and_recorded_after_redactio
     assert_eq!(trace.turns.len(), 1);
     let request = &trace.turns[0].request;
     assert_eq!(request.model, CLOUD_MODEL);
-    assert_eq!(request.max_output_tokens, 1024);
+    assert_eq!(request.max_output_tokens, 4096);
     assert!(request.tools.is_empty());
     let sent = server.received_requests().await.ok_or("requests")?;
     assert_eq!(sent.len(), 1);
@@ -354,6 +354,54 @@ async fn a_round_takes_one_bounded_step_at_a_time_until_all_topics_are_covered()
         .collect::<Vec<_>>();
     assert_eq!(batches.len(), 2);
     assert_eq!(batches[0], batches[1]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_largest_escaped_page_still_fits_the_reserved_maximum() -> Result {
+    use crate::background::Round;
+    use ievolve_evolve::Progress;
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let project = cart(temp.path())?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    example(&access, &project)?;
+    let root = access.consent.state_root(&project, false)?;
+    {
+        let store = ievolve_store::Store::open_in(&root, &*access.credentials)?;
+        store.allow_new_memory(true)?;
+        for i in 0..40 {
+            let draft = ievolve_store::memory::Draft {
+                topic: format!("Quotes {i}"),
+                text: "\"\\".repeat(200),
+                scope: "project".into(),
+                cues: vec!["\"".into()],
+            };
+            store.remember(draft, &"".into())?;
+            let session = store.create_session()?;
+            let kind = ievolve_store::evidence::Kind::Correction;
+            store.collect(&session, 1, kind, &"\"\\\n\t".repeat(2000), &"".into())?;
+        }
+    }
+    access.background(&project)?.control(Control::AllowCloud)?;
+    Mock::given(method("POST"))
+        .respond_with(answer_with_calls(json!([{
+            "type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"[]"}]
+        }])))
+        .expect(2)
+        .mount(&server)
+        .await;
+    for round in [Round::Retrospect, Round::Consolidate(true)] {
+        let progress = access.round(&project, round, None, || false).await?;
+        assert_eq!(progress, Progress::Advanced);
+    }
+    let sent = server.received_requests().await.ok_or("requests")?;
+    let largest = sent.iter().map(|r| r.body.len()).max().ok_or("none")?;
+    assert!((40_000..62_000).contains(&largest), "{largest}");
     Ok(())
 }
 

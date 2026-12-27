@@ -17,7 +17,11 @@ pub struct Review {
     pub quotes: Vec<Quote>,
 }
 
-use crate::{evidence::Kind, queue::Kind as Work};
+use crate::{
+    evidence::Kind,
+    excerpt::{GAP, excerpt},
+    queue::Kind as Work,
+};
 use ievolve_core::Verdict;
 use rusqlite::{OptionalExtension, params};
 use secrecy::SecretString;
@@ -44,6 +48,7 @@ Evidence [id,kind,excerpt]: {rows}"#
                 && s.chars().count() <= 500
                 && !s.contains("[REDACTED]")
                 && !s.contains("PRIVATE KEY-----")
+                && !s.contains(GAP.trim())
                 && !s.chars().any(|c| c.is_control() && c != '\n')
                 && crate::redact::redact(s, &SecretString::from("")) == s
         };
@@ -60,27 +65,10 @@ Evidence [id,kind,excerpt]: {rows}"#
     }
 }
 
-// Allow up to six rows, with room for JSON escaping, row metadata and the instructions.
-fn excerpt(text: &str) -> String {
-    if text.contains("PRIVATE KEY-----") {
-        return "[REDACTED]".into();
-    }
-    let mut room = 360usize;
-    text.chars()
-        .take_while(|c| {
-            let size = match c {
-                '"' | '\\' | '\n' | '\r' | '\t' => 2,
-                '\0'..='\x1f' => 6,
-                _ => c.len_utf8(),
-            };
-            let Some(left) = room.checked_sub(size) else {
-                return false;
-            };
-            room = left;
-            true
-        })
-        .collect()
-}
+// Up to six rows. The local room allows for JSON escaping, row metadata and
+// the instructions. A cloud model has more context.
+const LOCAL: usize = 360;
+const CLOUD: usize = 4_000;
 
 impl Store {
     pub(crate) fn init_reviews(&self) -> Result<(), StoreError> {
@@ -228,7 +216,7 @@ impl Store {
             .optional()?)
     }
 
-    pub fn review_page(&self, job: &Job) -> Result<ReviewPage, StoreError> {
+    pub fn review_page(&self, job: &Job, cloud: bool) -> Result<ReviewPage, StoreError> {
         self.init_reviews()?;
         let tx = self.db.unchecked_transaction()?;
         let snapshot = self.review_snapshot(job)?.ok_or(StoreError::InvalidQueue)?;
@@ -246,7 +234,8 @@ impl Store {
             let mut rows = statement.query(params![job.id, job.run])?;
             while let Some(row) = rows.next()? {
                 let e = self.evidence_row(row)?;
-                excerpts.push((e.id, e.kind, excerpt(&e.text)));
+                let room = if cloud { CLOUD } else { LOCAL };
+                excerpts.push((e.id, e.kind, excerpt(e.kind, &e.text, room)));
             }
         }
         if excerpts.is_empty() {
@@ -377,7 +366,7 @@ mod tests {
         drop(store);
         let store = Store::open_in(root.path(), &vault)?;
         assert_eq!(store.schedule_review()?, Some(job.clone()));
-        let page = store.review_page(&job)?;
+        let page = store.review_page(&job, false)?;
         let prompt = page.prompt()?;
         assert!(prompt.len() < 3000);
         for fragment in [
@@ -420,8 +409,8 @@ mod tests {
             .collect(&session, 2, Kind::Edit, "cart.rs changed", &key)?
             .ok_or("edit")?;
         let job = store.schedule_review()?.ok_or("review")?;
-        let page = store.review_page(&job)?;
-        let duplicate = store.review_page(&job)?;
+        let page = store.review_page(&job, false)?;
+        let duplicate = store.review_page(&job, false)?;
         let quote = Quote {
             id,
             quote: "Use cents in cart.rs.".into(),
@@ -471,7 +460,7 @@ mod tests {
             .collect(&store.create_session()?, 1, Kind::Edit, headers, &"".into())?
             .ok_or("edit")?;
         let job = store.schedule_review()?.ok_or("review")?;
-        let page = store.review_page(&job)?;
+        let page = store.review_page(&job, false)?;
         assert!(store.save_review(
             page,
             Some(Finding {
@@ -526,7 +515,7 @@ mod tests {
                 4 => finding.quotes[0].quote = " ".into(),
                 _ => {}
             }
-            let page = store.review_page(&job)?;
+            let page = store.review_page(&job, false)?;
             assert!(store.save_review(page, (variant != 5).then_some(finding))?);
         }
         let all = store.reviews()?;
@@ -559,12 +548,12 @@ mod tests {
         }
         let job = store.schedule_review()?.ok_or("job")?;
         let foreign = separate.schedule_review()?.ok_or("foreign")?;
-        assert!(!separate.save_review(store.review_page(&job)?, None)?);
+        assert!(!separate.save_review(store.review_page(&job, false)?, None)?);
         assert_eq!(separate.next_job()?, Some(foreign));
-        let page = store.review_page(&job)?;
+        let page = store.review_page(&job, false)?;
         store.collect(&job.run, 2, Kind::Edit, "order.rs changed", &"".into())?;
         assert!(!store.save_review(page, None)?);
-        let current = store.review_page(&job)?;
+        let current = store.review_page(&job, false)?;
         assert!(current.prompt()?.contains("order.rs changed"));
         store.set_collection(false)?;
         assert!(!store.save_review(current, None)?);
@@ -572,9 +561,9 @@ mod tests {
         store.set_collection(true)?;
         store.queue_control(Control::Pause)?;
         assert!(store.schedule_review()?.is_none());
-        assert!(store.review_page(&job).is_err());
+        assert!(store.review_page(&job, false).is_err());
         store.queue_control(Control::Resume)?;
-        let page = store.review_page(&job)?;
+        let page = store.review_page(&job, false)?;
         store.queue_control(Control::Clear)?;
         assert!(!store.save_review(page, None)?);
         assert!(store.reviews()?.is_empty());

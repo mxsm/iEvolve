@@ -245,7 +245,7 @@ async fn scripted_control_isolated_from_the_recordings() -> Result {
     let before = contents(project)?;
     let store = task.access.project_store(project)?;
     let job = store.schedule_review()?.ok_or("review")?;
-    let page = store.review_page(&job)?;
+    let page = store.review_page(&job, false)?;
     assert!(page.prompt()?.contains(CORRECTION));
     let answer =
         serde_json::json!({"cause":"Adjacent swaps only.","quotes":[{"id":1,"quote":CORRECTION}]});
@@ -294,7 +294,7 @@ async fn replay_missed_block_swap() -> Result {
     let before = contents(project)?;
     let store = task.access.project_store(project)?;
     let job = store.schedule_review()?.ok_or("review")?;
-    let page = store.review_page(&job)?;
+    let page = store.review_page(&job, false)?;
     let answer = replay_reply("retrospective", page.prompt()?).await?;
     assert!(store.save_review(page, crate::background::finding(&answer))?);
     offers::prepare(&store)?;

@@ -17,6 +17,8 @@ pub mod credentials;
 pub mod database;
 pub mod edits;
 pub mod evidence;
+#[cfg(feature = "learning")]
+mod excerpt;
 mod handoff;
 pub mod journal;
 pub mod memory;

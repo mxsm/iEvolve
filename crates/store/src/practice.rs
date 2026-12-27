@@ -239,7 +239,7 @@ mod tests {
                 quote: text.into(),
             }],
         };
-        assert!(store.save_review(store.review_page(&job)?, Some(finding))?);
+        assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
         assert!(store.offer_pack(job.id, &digest(b"check/code.rs"))?);
         Ok((store.pack_proposals()?.pop().ok_or("offer")?.id, id))
     }
