@@ -17,7 +17,7 @@ pub enum Notice {
     Prompt {
         approval: bool,
         preview: Option<ievolve_runtime::ReplacementPreview>,
-        details: String,
+        details: crate::decision::Details,
         command: Option<crate::decision::Command>,
         reply: Sender<String>,
     },
@@ -95,15 +95,12 @@ impl Dialog {
         event: &AgentEvent,
         preview: Option<ievolve_runtime::ReplacementPreview>,
     ) -> Result<Option<String>, RunError> {
-        let approval = match event {
-            AgentEvent::Question { .. } => false,
-            AgentEvent::ApprovalRequested { .. } => true,
+        let (approval, details) = match event {
+            AgentEvent::Question { .. } => (false, Default::default()),
+            AgentEvent::ApprovalRequested { request, effects } => {
+                (true, crate::decision::Details::new(request, effects))
+            }
             _ => return Ok(None),
-        };
-        let details = if let AgentEvent::ApprovalRequested { request, effects } = event {
-            format!("{request:?}\nEffects  {effects:?}")
-        } else {
-            String::new()
         };
         let (reply, rx) = mpsc::channel();
         let started = Instant::now();

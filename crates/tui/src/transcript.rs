@@ -1,5 +1,6 @@
 use ievolve_core::{AgentEvent, Check, CheckResult, Effect, Verdict};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     time::{Duration, Instant},
 };
@@ -68,11 +69,33 @@ impl Report {
     }
 }
 
+// Store local copy separately from raw payloads. Switching the display
+// language must not require replaying a session or parsing its output.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Message {
+    Raw(String),
+    Localized { english: String, chinese: String },
+    Approval(crate::decision::Details),
+}
+
+impl Message {
+    pub fn render(&self, language: crate::Language) -> Cow<'_, str> {
+        match self {
+            Self::Raw(text) => Cow::Borrowed(text),
+            Self::Localized { english, chinese } => Cow::Borrowed(match language {
+                crate::Language::English => english,
+                crate::Language::Chinese => chinese,
+            }),
+            Self::Approval(details) => Cow::Owned(details.text(language)),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Entry {
     Label {
         label: String,
-        text: String,
+        text: Message,
     },
     User {
         message: usize,
@@ -93,12 +116,15 @@ impl From<String> for Entry {
         let Some(at) = line.find("  ") else {
             return Self::Label {
                 label: String::new(),
-                text: line,
+                text: Message::Raw(line),
             };
         };
         let text = line.split_off(at + 2);
         line.truncate(at);
-        Self::Label { label: line, text }
+        Self::Label {
+            label: line,
+            text: Message::Raw(text),
+        }
     }
 }
 
@@ -112,7 +138,10 @@ impl From<&str> for Entry {
 impl Entry {
     pub fn as_line(&self) -> Option<String> {
         match self {
-            Self::Label { label, text } => Some(format!("{label}  {text}")),
+            Self::Label { label, text } => Some(format!(
+                "{label}  {}",
+                text.render(crate::Language::English)
+            )),
             _ => None,
         }
     }
@@ -158,6 +187,13 @@ impl Transcript {
 
     pub fn push(&mut self, line: String) {
         self.lines.push(line.into());
+    }
+
+    pub fn push_localized(&mut self, label: &'static str, english: String, chinese: String) {
+        self.lines.push(Entry::Label {
+            label: label.into(),
+            text: Message::Localized { english, chinese },
+        });
     }
 
     fn append(&mut self, entry: Entry) {
@@ -232,12 +268,16 @@ impl Transcript {
                 self.finish();
                 self.run = Run::default();
             }
-            MemoryLoaded { run, entries } => {
-                self.push(format!("Memory  Run {run} · loaded {entries:?}"))
-            }
-            MemoryCited { run, entries } => {
-                self.push(format!("Memory  Run {run} · used {entries:?}"))
-            }
+            MemoryLoaded { run, entries } => self.push_localized(
+                "Memory",
+                format!("Run {run} · loaded {entries:?}"),
+                format!("第 {run} 轮 · 已加载 {entries:?}"),
+            ),
+            MemoryCited { run, entries } => self.push_localized(
+                "Memory",
+                format!("Run {run} · used {entries:?}"),
+                format!("第 {run} 轮 · 已引用 {entries:?}"),
+            ),
             Notice(text) => self.push(format!("Notice  {text}")),
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
@@ -259,15 +299,20 @@ impl Transcript {
                     self.lines.truncate(self.checkpoints[i].1);
                     self.checkpoints.truncate(i);
                 }
-                self.push(format!("Restored before message #{message}"));
+                self.push_localized(
+                    "",
+                    format!("Restored before message #{message}"),
+                    format!("已恢复到消息 #{message} 之前"),
+                );
             }
             Plan(steps) => self.push(format!("Plan  {}", steps.join("\n"))),
             Question { question, options } => {
                 self.push(format!("Question  {question}\n{}", options.join("  /  ")))
             }
-            ApprovalRequested { request, effects } => {
-                self.push(format!("Review  {request:?}\nEffects  {effects:?}"))
-            }
+            ApprovalRequested { request, effects } => self.lines.push(Entry::Label {
+                label: "Review".into(),
+                text: Message::Approval(crate::decision::Details::new(&request, &effects)),
+            }),
             ToolStarted { id, name, effects } => {
                 if self.active.contains_key(&id) {
                     return;
@@ -329,12 +374,13 @@ impl Transcript {
                 let cost = usd_micros
                     .map(|n| format!("  ·  ${}.{:06}", n / 1_000_000, n % 1_000_000))
                     .unwrap_or_default();
-                self.push(format!(
-                    "Usage  {} in  ·  {} out{cost}",
-                    tokens.input, tokens.output
-                ));
+                self.push_localized(
+                    "Usage",
+                    format!("{} in  ·  {} out{cost}", tokens.input, tokens.output),
+                    format!("输入 {}  ·  输出 {}{cost}", tokens.input, tokens.output),
+                );
             }
-            Unknown { .. } => self.push("Unknown event".into()),
+            Unknown { .. } => self.push_localized("", "Unknown event".into(), "未知事件".into()),
         }
     }
 }

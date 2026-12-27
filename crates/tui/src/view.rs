@@ -458,6 +458,10 @@ fn entry_rows(
                 _ => MUTED,
             };
             let key = match label.as_str() {
+                "Agent" => l.text("Agent", "智能体"),
+                "Changes" => l.text("Changes", "变更"),
+                "Commands" => l.text("Commands", "命令"),
+                "Fork" => l.text("Fork", "分支"),
                 "Review" => l.text("Review", "审查"),
                 "Question" => l.text("Question", "提问"),
                 "Error" => l.text("Error", "错误"),
@@ -471,7 +475,7 @@ fn entry_rows(
                 "Notice" => l.text("Notice", "提示"),
                 _ => label,
             };
-            labeled(&mut rows, width, key, text, color);
+            labeled(&mut rows, width, key, &text.render(l), color);
         }
         Entry::User { message, goal } => {
             let id = format!("#{message}");
@@ -664,32 +668,32 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     }
     let mut keys = match view.status {
         Status::Watch | Status::StoppingReview => vec![],
-        Status::Reviewing => vec![("Esc", l.text("stop review", "停止审查"))],
-        Status::Question | Status::Approval => vec![
-            ("Enter", l.text("answer", "回复")),
-            ("Esc", l.text("stop", "停止")),
-        ],
+        Status::Reviewing => vec![("Esc", ("stop review", "停止审查"))],
+        Status::Question | Status::Approval => {
+            vec![("Enter", ("answer", "回复")), ("Esc", ("stop", "停止"))]
+        }
         Status::Attached => vec![
-            ("Enter", l.text("send with text", "随文本发送")),
-            ("Esc", l.text("remove image", "移除图片")),
+            ("Enter", ("send with text", "随文本发送")),
+            ("Esc", ("remove image", "移除图片")),
         ],
         Status::Ready | Status::Editing => {
             let mut keys = vec![
-                ("Enter", l.text("send", "发送")),
-                ("/", l.text("commands", "命令")),
-                ("/model", ""),
-                ("/review", ""),
+                ("Enter", ("send", "发送")),
+                ("/", ("commands", "命令")),
+                ("/model", ("", "")),
+                ("/review", ("", "")),
+                ("F4", ("中文", "English")),
             ];
             if view.images {
-                keys.push(("F6", l.text("paste image", "粘贴图片")));
+                keys.push(("F6", ("paste image", "粘贴图片")));
             }
             keys
         }
         Status::Stopping => vec![],
         _ => vec![
-            ("Enter", l.text("steer", "引导当前任务")),
-            ("Tab", l.text("queue", "排队")),
-            ("Esc", l.text("stop", "停止")),
+            ("Enter", ("steer", "引导当前任务")),
+            ("Tab", ("queue", "排队")),
+            ("Esc", ("stop", "停止")),
         ],
     };
     if !view.lines.is_empty()
@@ -699,27 +703,45 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         keys.push((
             "F3",
             if view.audit {
-                l.text("summary", "摘要")
+                ("summary", "摘要")
             } else {
-                l.text("details", "详情")
+                ("details", "详情")
             },
         ));
     }
     keys.extend([
-        ("PgUp/PgDn", l.text("scroll", "滚动")),
-        ("Ctrl+C", l.text("quit", "退出")),
+        ("PgUp/PgDn", ("scroll", "滚动")),
+        ("Ctrl+C", ("quit", "退出")),
     ]);
+    // Use the wider translation for wrapping so F4 never moves the editor.
+    let cells = |key: &str, en: &str, zh: &str| {
+        let label = en.width().max(zh.width());
+        key.width() + label + usize::from(label > 0)
+    };
+    let total: usize = keys.iter().map(|(k, (en, zh))| cells(k, en, zh)).sum();
+    let gaps = keys.len().saturating_sub(1);
+    let gap = if total + gaps <= width && total + 2 * gaps > width {
+        " "
+    } else {
+        "  "
+    };
     let mut rows = vec![];
     let mut line = Line::default();
-    for (key, action) in keys {
-        if line.width() > 0 && line.width() + key.width() + action.width() + 3 > width {
+    let mut used = 0;
+    for (key, (en, zh)) in keys {
+        let size = cells(key, en, zh);
+        if used > 0 && used + gap.len() + size > width {
             rows.push(line);
             line = Line::default();
+            used = 0;
         }
-        if line.width() > 0 {
-            line.push_span("  ");
+        if used > 0 {
+            line.push_span(gap);
+            used += gap.len();
         }
+        used += size;
         line.push_span(key.fg(AQUA));
+        let action = l.text(en, zh);
         if !action.is_empty() {
             line.push_span(format!(" {action}").fg(MUTED));
         }
@@ -727,8 +749,10 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     if let Some(message) = view.undo
         && matches!(view.status, Status::Ready | Status::Editing)
     {
-        let key = format!("/undo {message} {}", l.text("undo turn", "撤销本轮"));
-        if key.width() + line.width() + 2 > width {
+        let command = format!("/undo {message}");
+        let (en, zh) = ("undo turn", "撤销本轮");
+        let key = format!("{command} {}", l.text(en, zh));
+        if cells(&command, en, zh) + used + 2 > width {
             rows.push(line);
             line = Line::default();
         }
@@ -820,6 +844,7 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
     for (i, &name) in menu.names.iter().enumerate().skip(first).take(rows) {
         let description = match name {
             "model" => l.text("Switch model and reasoning effort", "切换模型与推理强度"),
+            "lang" => l.text("Switch language · en / zh-CN", "切换语言 · en / zh-CN"),
             "memory" => l.text("View project memory", "查看项目记忆"),
             "remember" => l.text("Remember a project requirement", "记住一条项目要求"),
             "review" => l.text("Review Git changes read-only", "只读审查 Git 变更"),
@@ -947,7 +972,9 @@ fn approval(
     let command = decision.command.as_ref().filter(|_| file.is_none());
     let mut cache = decision.cache.borrow_mut();
     if let Some(file) = file
-        && cache.as_ref().is_none_or(|(width, _)| *width != w)
+        && cache
+            .as_ref()
+            .is_none_or(|(width, language, _)| *width != w || *language != l)
     {
         let doc = crate::review::review(
             &file.path,
@@ -957,9 +984,9 @@ fn approval(
             w,
             l,
         );
-        *cache = Some((w, doc));
+        *cache = Some((w, l, doc));
     }
-    let review = cache.as_ref().map(|(_, doc)| doc);
+    let review = cache.as_ref().map(|(_, _, doc)| doc);
     let keys = if wide {
         l.text(
             "Enter Submit    PgUp/PgDn Scroll    Esc Stop",
@@ -971,7 +998,7 @@ fn approval(
     let mut hints = Line::from(keys).fg(MUTED);
     if let Some(doc) = review {
         let hint = if decision.full {
-            "  F2 Diff"
+            l.text("  F2 Diff", "  F2 差异")
         } else if doc.stats.is_none() {
             "  F2"
         } else {
@@ -1085,10 +1112,10 @@ fn approval(
             cmd.text
         )
     });
+    let details;
     let fallback = if review.is_none() {
-        summary
-            .as_ref()
-            .unwrap_or(&decision.details)
+        details = summary.unwrap_or_else(|| decision.details.text(l));
+        details
             .split('\n')
             .flat_map(|line| wrap(line, w))
             .collect::<Vec<_>>()
@@ -1401,7 +1428,7 @@ mod tests {
                 effects: vec![ievolve_core::Effect::Unknown],
             })
         };
-        let mut d = Decision::new(None, "raw request".into());
+        let mut d = Decision::new(None, crate::decision::Details::new("raw request", &[]));
         d.command = parse(
             "run_check {\"command\":\"grep cart.js\"}\nAllow the download proxy for this command? example.org",
         );
@@ -1473,6 +1500,93 @@ mod tests {
     }
 
     #[test]
+    fn history_and_audit_follow_the_language_without_rewriting_payloads() -> io::Result<()> {
+        use crate::Language::{Chinese, English};
+        use ievolve_core::{AgentEvent::*, Effect};
+        let mut chat = crate::transcript::Transcript::default();
+        chat.apply(Checkpoint { message: 4 });
+        chat.apply(Rewound { message: 4 });
+        chat.pending_goal = Some("User  Effects".into());
+        for event in [
+            Checkpoint { message: 4 },
+            MemoryLoaded {
+                run: 7,
+                entries: vec![2, 3],
+            },
+            MemoryCited {
+                run: 7,
+                entries: vec![3],
+            },
+            Text("Assistant  Effects".into()),
+            Notice("Notice  Effects".into()),
+            ApprovalRequested {
+                request: "run\nEffects  original".into(),
+                effects: vec![Effect::Unknown],
+            },
+            Usage {
+                tokens: ievolve_core::Usage {
+                    input: 7,
+                    output: 3,
+                    ..Default::default()
+                },
+                usd_micros: Some(42),
+            },
+            Unknown {
+                protocol: "test".into(),
+                payload: String::new(),
+            },
+        ] {
+            chat.apply(event);
+        }
+        chat.push_localized("Commands", "Run /model".into(), "运行 /model".into());
+        for language in [English, Chinese, English] {
+            for audit in [false, true] {
+                let (text, _) = screen(
+                    96,
+                    32,
+                    View {
+                        lines: &chat.lines,
+                        display: DisplayOptions {
+                            language,
+                            ..Default::default()
+                        },
+                        audit,
+                        status: Status::Ready,
+                        ..sample()
+                    },
+                )?;
+                for part in [
+                    "User  Effects",
+                    "Assistant  Effects",
+                    "Notice  Effects",
+                    language.text("Restored before message #4", "已恢复到消息 #4 之前"),
+                    language.text(
+                        "Memory  Run 7 · loaded [2, 3]",
+                        "记忆  第 7 轮 · 已加载 [2, 3]",
+                    ),
+                    language.text("Run 7 · used [3]", "第 7 轮 · 已引用 [3]"),
+                    language.text("Unknown event", "未知事件"),
+                    language.text("Commands  Run /model", "命令  运行 /model"),
+                ] {
+                    assert!(text.contains(part), "{part}\n{text}");
+                }
+                for part in [
+                    language.text(
+                        r#"Review  "run\nEffects  original""#,
+                        r#"审查  "run\nEffects  original""#,
+                    ),
+                    language.text("Effects  [Unknown]", "影响  [Unknown]"),
+                    language.text("Usage  7 in  ·  3 out", "用量  输入 7  ·  输出 3"),
+                    "$0.000042",
+                ] {
+                    assert_eq!(text.contains(part), audit, "{part}\n{text}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn waiting_longer_does_not_increase_displayed_work() {
         use std::time::Duration;
         let work = Duration::from_millis(30);
@@ -1517,7 +1631,10 @@ mod tests {
             },
             Entry::from("Usage  tokens"),
         ];
-        let mut d = Decision::new(None, "raw ".repeat(350));
+        let mut d = Decision::new(
+            None,
+            crate::decision::Details::new(&"raw ".repeat(350), &[]),
+        );
         d.command = Command::parse(&ievolve_core::AgentEvent::ApprovalRequested {
             request: format!(
                 "run_check {{\"command\":\"{}\"}}\nAllow the download proxy for this command? example.org",
@@ -1623,7 +1740,7 @@ mod tests {
                 before: Some(cart.into()),
                 after: cart.replace("totalCents(cart)", "totalCents(cart = [])"),
             }),
-            String::new(),
+            Default::default(),
         );
         for (w, h) in [(1, 1), (8, 3), (40, 12), (80, 24), (96, 24), (120, 32)] {
             for language in [crate::Language::Chinese, crate::Language::English] {
@@ -1656,7 +1773,10 @@ mod tests {
                         assert!(
                             commands.contains("❯ /memory")
                                 && commands.contains("/review")
-                                && commands.contains("8 "),
+                                && commands.contains(&format!(
+                                    "{} ",
+                                    ievolve_runtime::BUILTIN_COMMANDS.len()
+                                )),
                             "{commands}"
                         );
                     }
@@ -1875,6 +1995,44 @@ mod tests {
         );
         assert!(!backend.cursor_visible());
         assert!(!text.contains("steer") && !text.contains("send") && !text.contains("queue"));
+        Ok(())
+    }
+
+    #[test]
+    fn switching_language_keeps_the_draft_in_the_same_cell() -> io::Result<()> {
+        for width in [40, 72, 80, 96, 100, 120] {
+            for status in [Status::Editing, Status::Running, Status::Question] {
+                let mut position = None;
+                for language in [crate::Language::English, crate::Language::Chinese] {
+                    let draft = "草稿 draft";
+                    let (text, backend) = screen(
+                        width,
+                        24,
+                        View {
+                            display: DisplayOptions {
+                                language,
+                                ..Default::default()
+                            },
+                            input: draft,
+                            cursor: "草稿".len(),
+                            lines: &["You  first".into()],
+                            images: false,
+                            status,
+                            ..sample()
+                        },
+                    )?;
+                    assert!(text.contains(draft));
+                    let p = backend.cursor_position();
+                    assert_eq!(*position.get_or_insert(p), p, "{width} {status:?}");
+                    if width >= 80 && status == Status::Editing {
+                        assert!(
+                            text.contains(language.text("F4 中文", "F4 English")),
+                            "{text}"
+                        );
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -2110,6 +2268,62 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn switching_language_refreshes_the_pending_review_at_the_same_width() -> io::Result<()> {
+        use crate::Language::{Chinese, English};
+        use crate::decision::{Decision, Details};
+        let show = |decision: &Decision, language| {
+            screen(
+                96,
+                24,
+                View {
+                    status: Status::Approval,
+                    decision: Some(decision),
+                    input: "ye",
+                    cursor: 2,
+                    display: DisplayOptions {
+                        language,
+                        ..Default::default()
+                    },
+                    ..sample()
+                },
+            )
+            .map(|x| x.0)
+        };
+        let mut file = Decision::new(
+            Some(ievolve_runtime::ReplacementPreview {
+                path: "cart.js".into(),
+                before: None,
+                after: "original Effects".into(),
+            }),
+            Default::default(),
+        );
+        file.toggle();
+        let raw = Decision::new(
+            None,
+            Details::new("echo\nEffects  original", &[ievolve_core::Effect::Unknown]),
+        );
+        for language in [English, Chinese, English] {
+            let text = show(&file, language)?;
+            for part in [
+                "original Effects",
+                language.text("F2 Diff", "F2 差异"),
+                language.text("Before", "写入前"),
+                language.text("No final newline", "末尾无换行"),
+            ] {
+                assert!(text.contains(part), "{part}\n{text}");
+            }
+            let text = show(&raw, language)?;
+            assert!(text.contains(r"echo\nEffects  original"), "{text}");
+            assert!(
+                text.contains(language.text("Effects  [Unknown]", "影响  [Unknown]")),
+                "{text}"
+            );
+            assert!(file.full && file.readable.get() && raw.readable.get());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io::Result<()> {
         use crate::decision::Decision;
         let mut d = Decision::new(
@@ -2118,7 +2332,7 @@ mod tests {
                 before: Some("first\n".into()),
                 after: format!("{}last value\n", "中间行\n".repeat(40)),
             }),
-            String::new(),
+            Default::default(),
         );
         let draw_decision = |decision: &Decision, w, h| {
             screen(
@@ -2154,7 +2368,13 @@ mod tests {
         assert!(d.full && d.cache.borrow().is_none());
         let (_, tiny) = draw_decision(&d, 20, 5)?;
         assert!(!d.readable.get() && !tiny.cursor_visible());
-        let fallback = Decision::new(None, "command\\twith definition\nEffects  [Unknown]".into());
+        let fallback = Decision::new(
+            None,
+            crate::decision::Details::new(
+                "command\twith definition",
+                &[ievolve_core::Effect::Unknown],
+            ),
+        );
         let (text, _) = draw_decision(&fallback, 96, 24)?;
         assert!(
             text.contains("Effects  [Unknown]") && !text.contains("F2"),

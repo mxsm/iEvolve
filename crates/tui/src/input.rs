@@ -30,6 +30,7 @@ pub enum Intent {
     Stop,
     Compact,
     Models,
+    Language(Option<crate::Language>),
     Model(String, Option<String>),
     Scroll(isize),
     Send(String),
@@ -49,8 +50,8 @@ impl Editor {
             return None;
         }
         // Command names come from the runtime. Only their order is local.
-        const ORDER: [&str; 8] = [
-            "model", "memory", "remember", "review", "skills", "compact", "undo", "fork",
+        const ORDER: [&str; 9] = [
+            "model", "memory", "remember", "review", "skills", "compact", "undo", "fork", "lang",
         ];
         let mut names: Vec<_> = BUILTIN_COMMANDS
             .iter()
@@ -242,7 +243,16 @@ fn command(text: &str) -> Intent {
         return Intent::Compact;
     }
     let mut words = text.split_whitespace();
-    if words.next() == Some("/model") {
+    let command = words.next();
+    if command == Some("/lang") {
+        return match (words.next(), words.next()) {
+            (None, None) => Intent::Language(None),
+            (Some(tag), None) => crate::Language::parse(tag)
+                .map_or(Intent::Invalid, |lang| Intent::Language(Some(lang))),
+            _ => Intent::Invalid,
+        };
+    }
+    if command == Some("/model") {
         return match (words.next(), words.next(), words.next()) {
             (None, _, _) => Intent::Models,
             (Some(model), effort, None) => Intent::Model(model.into(), effort.map(str::to_owned)),
@@ -317,13 +327,14 @@ mod tests {
             input.menu(),
             Some(crate::input::Menu {
                 names: vec![
-                    "model", "memory", "remember", "review", "skills", "compact", "undo", "fork"
+                    "model", "memory", "remember", "review", "skills", "compact", "undo", "fork",
+                    "lang"
                 ],
                 selected: 0,
             })
         );
         idle(&mut input, Up);
-        assert_eq!(input.menu().map(|m| m.selected), Some(7));
+        assert_eq!(input.menu().map(|m| m.selected), Some(8));
         idle(&mut input, Char('m'));
         idle(&mut input, Down);
         assert_eq!(
@@ -345,6 +356,37 @@ mod tests {
         assert!(input.menu().is_none());
         idle(&mut input, Char('4'));
         assert_eq!(idle(&mut input, Enter), Intent::Undo(4));
+    }
+
+    #[test]
+    fn language_is_a_local_idle_command_only() {
+        use crate::Language::{Chinese, English};
+        for (text, expected) in [
+            ("/lang", None),
+            ("/lang en", Some(English)),
+            ("/lang zh", Some(Chinese)),
+            ("/lang zh-CN", Some(Chinese)),
+        ] {
+            assert_eq!(
+                press(text, Enter, false, false, false),
+                Intent::Language(expected)
+            );
+            assert_eq!(press(text, Enter, true, false, false), Intent::Invalid);
+            assert_eq!(
+                press(text, Enter, true, true, false),
+                Intent::Answer(text.into())
+            );
+        }
+        for text in ["/lang de", "/lang zh en"] {
+            assert_eq!(press(text, Enter, false, false, false), Intent::Invalid);
+        }
+        let mut editor = Editor::default();
+        for key in [Char('/'), Char('l'), Tab] {
+            assert_eq!(idle(&mut editor, key), Intent::None);
+        }
+        assert_eq!(editor.text, "/lang");
+        editor.pasted = true;
+        assert_eq!(idle(&mut editor, Enter), Intent::Invalid);
     }
 
     #[test]

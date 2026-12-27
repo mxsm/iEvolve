@@ -365,11 +365,12 @@ fn parse_tui(
         match pair[0].to_str() {
             Some(name @ ("--model" | "--effort")) => model.set(name, value)?,
             Some("--lang") if language.is_none() => {
-                language = Some(match value.to_str() {
-                    Some("en") => Language::English,
-                    Some("zh-CN") => Language::Chinese,
-                    _ => return Err(super::USAGE.into()),
-                })
+                language = Some(
+                    value
+                        .to_str()
+                        .and_then(Language::parse)
+                        .ok_or(super::USAGE)?,
+                );
             }
             Some("--theme") if theme.is_none() => {
                 theme = Some(match value.to_str() {
@@ -503,6 +504,14 @@ mod tests {
         assert_eq!(options.display.language, Language::Chinese);
         assert_eq!(options.display.theme, Theme::Dark);
         assert_eq!(options.display.motion, Motion::Off);
+        for (tag, expected) in [
+            ("en", Language::English),
+            ("zh", Language::Chinese),
+            ("zh-cn", Language::Chinese),
+        ] {
+            let args = ["--lang", tag].map(OsString::from);
+            assert_eq!(parse_tui(".".into(), &args)?.0.display.language, expected);
+        }
         for pair in flags.as_chunks::<2>().0 {
             let pair = pair.as_slice();
             assert!(parse_tui(".".into(), &[pair, pair].concat()).is_err());

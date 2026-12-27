@@ -187,19 +187,35 @@ impl App {
     }
 
     fn show_error(&mut self, code: &str) {
-        self.chat.push(match code {
-            "project_consent_required" => {
-                "Error  Run ievolve egress allow openai in this project first.".into()
+        let (label, en, zh) = match code {
+            "project_consent_required" => (
+                "Error",
+                "Run ievolve egress allow openai in this project first.",
+                "请先在本项目中运行 ievolve egress allow openai。",
+            ),
+            "credential_unavailable" => (
+                "Error",
+                "Import a credential with ievolve auth openai --from-file <path>.",
+                "请用 ievolve auth openai --from-file <path> 导入凭据。",
+            ),
+            "interrupted" => ("Stopped", "Completed work was kept.", "已保留完成的工作。"),
+            "image_attached" => (
+                "Error",
+                "Press Esc to remove the attached image first.",
+                "请先按 Esc 移除已附图片。",
+            ),
+            _ => {
+                let english = ievolve_runtime::model_hint(code);
+                let chinese = display::error_hint_zh(code);
+                let message = |hint: Option<&str>| {
+                    hint.map_or_else(|| code.to_owned(), |s| format!("{code}  {s}"))
+                };
+                self.chat
+                    .push_localized("Error", message(english), message(chinese.or(english)));
+                return;
             }
-            "credential_unavailable" => {
-                "Error  Import a credential with ievolve auth openai --from-file <path>.".into()
-            }
-            "interrupted" => "Stopped  Completed work was kept.".into(),
-            _ => match ievolve_runtime::model_hint(code) {
-                Some(hint) => format!("Error  {code}  {hint}"),
-                None => format!("Error  {code}"),
-            },
-        });
+        };
+        self.chat.push_localized(label, en.into(), zh.into());
     }
 
     fn memory(&mut self, command: &str) -> Result<(), String> {
@@ -219,22 +235,33 @@ impl App {
         }
         .map_err(|e| e.code)?;
         if view.lines.is_empty() {
-            self.chat.push("Memory  No entries.".into());
+            self.chat
+                .push_localized("Memory", "No entries.".into(), "暂无记录。".into());
         }
         for line in view.lines {
             self.chat.push(format!("Memory  {line}"));
         }
         if let Some(check) = view.check {
-            self.chat.push(format!(
-                "Memory  To run the command, use ievolve memory check {} in a shell.",
-                check.id
-            ));
+            let id = check.id;
+            self.chat.push_localized(
+                "Memory",
+                format!("To run the command, use ievolve memory check {id} in a shell."),
+                format!("请在终端中执行 ievolve memory check {id} 来运行检查。"),
+            );
         }
         if let Some(plan) = view.deletion {
             let id = plan.target;
-            self.chat.push(format!("Memory  Review everything above. To erase it, type /memory confirm-delete {id} now."));
+            self.chat.push_localized(
+                "Memory",
+                format!(
+                    "Review everything above. To erase it, type /memory confirm-delete {id} now."
+                ),
+                format!("请核对上方内容。如要删除，请输入 /memory confirm-delete {id}。"),
+            );
             if !plan.notes.is_empty() {
-                self.chat.push(format!("Memory  To erase the unconfirmed notes too, type /memory confirm-delete {id} notes instead."));
+                self.chat.push_localized("Memory",
+                    format!("To erase the unconfirmed notes too, type /memory confirm-delete {id} notes instead."),
+                    format!("如需同时删除未确认的笔记，请改用 /memory confirm-delete {id} notes。"));
             }
             self.deletion = Some(plan);
         }
@@ -290,7 +317,7 @@ impl App {
                     | Intent::PasteImage
             )
         {
-            return Err("Press Esc to remove the attached image first.".into());
+            return Err("image_attached".into());
         }
         match intent {
             Intent::ClearDraft=>self.picture=None,
@@ -319,20 +346,31 @@ impl App {
                 ));
             }
             Intent::Outside(_) => return Err("invalid_submission".into()),
+            Intent::Language(target) => {
+                if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
+                    return Err("invalid_submission".into());
+                }
+                let lang = &mut self.options.display.language;
+                *lang = target.unwrap_or_else(|| lang.switched());
+            }
             Intent::Models => {
-                self.chat
-                    .push("Model  Use /model <name> [effort] to switch.".into());
+                self.chat.push_localized("Model",
+                    "Use /model <name> [effort] to switch.".into(),
+                    "输入 /model <name> [effort] 切换模型。".into());
                 for p in PROFILES {
-                    self.chat.push(format!(
-                        "Model  {}  ·  {}  ·  {} tokens\n{}  ·  {}  ·  {}\nEffort  {}",
+                    let profile = |l: Language| format!(
+                        "{}  ·  {}  ·  {} {}\n{}  ·  {}  ·  {}\n{}  {}",
                         p.name,
                         p.destination,
                         p.context,
-                        if p.tools { "tools" } else { "no tools" },
-                        if p.images { "images" } else { "no images" },
+                        l.text("tokens", "词元"),
+                        if p.tools { l.text("tools", "支持工具") } else { l.text("no tools", "不支持工具") },
+                        if p.images { l.text("images", "支持图片") } else { l.text("no images", "不支持图片") },
                         p.edit_format,
+                        l.text("Effort", "推理强度"),
                         p.efforts.join(", ")
-                    ));
+                    );
+                    self.chat.push_localized("Model", profile(Language::English), profile(Language::Chinese));
                 }
             }
             Intent::Model(name, effort) => {
@@ -417,12 +455,13 @@ impl App {
                 self.options.project = path;
                 self.refresh_model()?;
                 self.chat = Transcript::default();
-                self.chat
-                    .push("Fork  New project. Cloud access requires separate permission.".into());
+                self.chat.push_localized("Fork",
+                    "New project. Cloud access requires separate permission.".into(),
+                    "已创建新项目。访问云端需要单独授权。".into());
             }
-            Intent::Invalid => self
-                .chat
-                .push("Use /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into()),
+            Intent::Invalid => self.chat.push_localized("",
+                "When idle, use /lang en, /lang zh-CN, /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory].\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into(),
+                "空闲时可用 /lang en、/lang zh-CN、/skills、/remember、/memory、/model、/compact、/undo N 或 /fork N [new-directory]。\n审查变更请用 /review、/review branch BRANCH BASE 或 /review commit ID。".into()),
         }
         self.scroll = 0;
         Ok(())
@@ -466,8 +505,11 @@ impl App {
                 self.queue.clear();
                 if pending > 0 {
                     let noun = if pending == 1 { "message" } else { "messages" };
-                    self.chat
-                        .push(format!("Stopped  {pending} queued {noun} left unsent."));
+                    self.chat.push_localized(
+                        "Stopped",
+                        format!("{pending} queued {noun} left unsent."),
+                        format!("队列中有 {pending} 条消息未发送。"),
+                    );
                 }
                 return None;
             }
@@ -600,6 +642,19 @@ impl App {
         } else {
             Status::Editing
         }
+    }
+
+    // This is a display action even when the editor is locked for review.
+    fn language_shortcut(&mut self, key: event::KeyEvent) -> bool {
+        if key.code != event::KeyCode::F(4)
+            || !key.modifiers.is_empty()
+            || key.kind != event::KeyEventKind::Press
+        {
+            return false;
+        }
+        let lang = &mut self.options.display.language;
+        *lang = lang.switched();
+        true
     }
 
     fn accepts_key(&self, key: crossterm::event::KeyEvent) -> bool {
@@ -742,6 +797,7 @@ impl App {
                 dirty = true;
             }
             match event {
+                Event::Key(key) if self.language_shortcut(key) => continue,
                 Event::Key(key) if self.accepts_key(key) => {
                     if key.code == event::KeyCode::F(3)
                         && key.kind == event::KeyEventKind::Press
@@ -803,7 +859,14 @@ fn interrupts_intro(event: &Event, changed_size: bool) -> bool {
 
 pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::error::Error>> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("An interactive terminal is required.".into());
+        return Err(options
+            .display
+            .language
+            .text(
+                "An interactive terminal is required.",
+                "请在交互式终端中运行此命令。",
+            )
+            .into());
     }
     let mut app = App::open(client, options)?;
     let mut terminal = ratatui::try_init()?;
@@ -927,12 +990,51 @@ mod tests {
     }
 
     #[test]
+    fn language_switch_keeps_drafts_and_never_answers_an_approval()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+        let mut app = app()?;
+        app.handle(Intent::Language(Some(Language::Chinese)))?;
+        assert_eq!(app.options.display.language, Language::Chinese);
+        app.handle(Intent::Language(None))?;
+        assert_eq!(app.options.display.language, Language::English);
+        assert!(app.worker.is_none() && app.chat.lines.is_empty() && app.options.id.is_none());
+        app.input.text = "你好 test".into();
+        app.input.cursor = "你好".len();
+        let (reply, rx) = std::sync::mpsc::channel();
+        app.prompt = Some(Prompt {
+            approval: true,
+            decision: Some(decision::Decision::new(None, Default::default())),
+            reply,
+            saved: std::mem::take(&mut app.input),
+        });
+        app.input.text = "ye".into();
+        app.input.cursor = 2;
+        let mut key = KeyEvent::from(KeyCode::F(4));
+        assert!(app.language_shortcut(key));
+        key.kind = KeyEventKind::Repeat;
+        assert!(!app.language_shortcut(key));
+        key.kind = KeyEventKind::Release;
+        assert!(!app.language_shortcut(key));
+        assert!(!app.language_shortcut(KeyEvent::new(KeyCode::F(4), KeyModifiers::ALT)));
+        assert_eq!(app.options.display.language, Language::Chinese);
+        assert_eq!(app.status(), Status::Approval);
+        assert!(rx.try_recv().is_err() && app.input.text == "ye" && app.input.cursor == 2);
+        assert!(!app.accepts_key(KeyCode::Enter.into()));
+        app.handle(Intent::Answer("no".into()))?;
+        assert_eq!(rx.recv()?, "no");
+        assert_eq!(app.input.text, "你好 test");
+        assert_eq!(app.input.cursor, "你好".len());
+        Ok(())
+    }
+
+    #[test]
     fn unreadable_approval_never_grants_permission() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = app()?;
         let (reply, rx) = std::sync::mpsc::channel();
         app.prompt = Some(Prompt {
             approval: true,
-            decision: Some(decision::Decision::new(None, "command".into())),
+            decision: Some(decision::Decision::new(None, Default::default())),
             reply,
             saved: Editor::default(),
         });

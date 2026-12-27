@@ -2,17 +2,43 @@ use crate::review::Review;
 use ievolve_runtime::ReplacementPreview;
 use std::cell::{Cell, RefCell};
 
+// Keep the two escaped audit fields separate. Only the heading follows the
+// display language, even if the request itself contains the word "Effects".
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Details {
+    request: String,
+    effects: String,
+}
+
+impl Details {
+    pub fn new(request: &str, effects: &[ievolve_core::Effect]) -> Self {
+        Self {
+            request: format!("{request:?}"),
+            effects: format!("{effects:?}"),
+        }
+    }
+
+    pub fn text(&self, language: crate::Language) -> String {
+        format!(
+            "{}\n{}  {}",
+            self.request,
+            language.text("Effects", "影响"),
+            self.effects
+        )
+    }
+}
+
 pub(crate) struct Decision {
     pub file: Option<ReplacementPreview>,
-    pub details: String,
+    pub details: Details,
     pub command: Option<Command>,
     pub full: bool,
     pub position: Cell<usize>,
     pub readable: Cell<bool>,
-    pub cache: RefCell<Option<(usize, Review)>>,
+    pub cache: RefCell<Option<(usize, crate::Language, Review)>>,
 }
 impl Decision {
-    pub fn new(file: Option<ReplacementPreview>, details: String) -> Self {
+    pub fn new(file: Option<ReplacementPreview>, details: Details) -> Self {
         Self {
             file,
             details,

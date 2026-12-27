@@ -12,12 +12,58 @@ pub enum Language {
     Chinese,
 }
 impl Language {
+    pub fn parse(tag: &str) -> Option<Self> {
+        if tag.eq_ignore_ascii_case("en") {
+            Some(Self::English)
+        } else if tag.eq_ignore_ascii_case("zh-CN") || tag.eq_ignore_ascii_case("zh") {
+            Some(Self::Chinese)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn switched(self) -> Self {
+        match self {
+            Self::English => Self::Chinese,
+            Self::Chinese => Self::English,
+        }
+    }
+
     pub(crate) fn text(self, en: &'static str, zh: &'static str) -> &'static str {
         match self {
             Self::English => en,
             Self::Chinese => zh,
         }
     }
+}
+
+// Keep the runtime code visible so users can search logs in either language.
+pub(crate) fn error_hint_zh(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "images_unsupported" => "此模型不支持图片。请选择支持图片的模型，或新建纯文本会话。",
+        "image_unavailable" => {
+            "请使用项目内可读的 PNG 或 JPEG。图片不能超过 4 MiB、单边 4096 像素或总计 800 万像素。无法读取忽略文件和链接。"
+        }
+        "image_limit" => "每条消息最多可附两张图片。",
+        "image_context_limit" => "图片超出剩余上下文容量。请缩小图片或新建会话。",
+        "clipboard_image_unavailable" => {
+            "剪贴板中没有可读图片。可用 @path 引用项目内的 PNG 或 JPEG。"
+        }
+        "unsupported_model" => "不支持该模型。输入 /model 查看可用模型。",
+        "unsupported_effort" => "不支持该推理强度。输入 /model 查看可用选项。",
+        "ollama_unavailable" => "请在本机启动 Ollama 后重试。",
+        "model_unavailable" => "请在 Ollama 中安装 qwen3:1.7b 后重试。",
+        "model_not_found" => "模型不可用。请检查模型名称和项目权限。",
+        "session_missing" => "找不到会话，请先发送一条消息或检查会话 ID。",
+        "session_busy" => "此会话正在其他终端中使用。",
+        "review_in_progress" => "正在审查变更，请等待完成或按 Esc 停止。",
+        "invalid_submission" => "当前无法提交，请检查输入和任务状态。",
+        "prompt_expired" => "本次确认已失效。",
+        "preview_required" => "请先预览要删除的内容。",
+        "verification_failed" => "项目检查未通过，请查看失败详情。",
+        "not_verified" => "未能完成验证，请查看检查记录。",
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

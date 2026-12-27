@@ -35,7 +35,7 @@ use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOu
 use serde_json::{json, value::to_raw_value};
 
 pub const COMMANDS: &[&str] = &[
-    "compact", "fork", "memory", "model", "remember", "review", "skills", "undo",
+    "compact", "fork", "lang", "memory", "model", "remember", "review", "skills", "undo",
 ];
 
 fn split(text: &str) -> Option<(&str, &str)> {

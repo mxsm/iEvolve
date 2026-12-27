@@ -180,7 +180,11 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve tui --lang zh-CN --theme dark --mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
 
-Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Display options apply to this terminal only. Paths, replies, model output and the literal approval word `yes` keep their original spelling. Each option accepts one value and can appear once.
+Use `ievolve tui --lang en` for English or `ievolve tui --lang zh-CN` for Simplified Chinese. The shorter `zh` also selects Simplified Chinese. Language tags are case-insensitive. Press F4 to switch languages without leaving the session, even during a run or approval. The draft, cursor, pending decision and original request stay intact. The switch only affects this terminal. Restarting without a language flag returns to English.
+
+The interface translates built-in controls and local status messages. Paths, code, model replies, command output, skill descriptions, error codes and the literal approval word `yes` keep their original spelling. Switching languages sends no message to the model and grants no permission.
+
+Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Each option accepts one value and can appear once.
 
 A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. The compact mark uses a single text cell with a gap before the name. Monochrome layouts and headers under 40 cells omit the mark. Watchers have no input cursor.
 
@@ -194,6 +198,7 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
+| `/lang` | While idle, toggle the interface language or set it directly with `/lang en` or `/lang zh-CN`. Like other built-ins, this command takes precedence over a skill named `lang`. |
 | `/remember TEXT` | Confirm a project requirement. |
 | `/skills` | Show commands, skills and which definition wins a name conflict. |
 | `/review` | While idle, start a [read-only review](#review-git-changes) in a separate session. |
@@ -203,6 +208,7 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | F3 | Toggle the full transcript outside prompts and Git review. The summary hides approval payloads, usage and successful check output, retains failures and shows commands in the final report. Switching views returns to the latest row. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
+| F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
