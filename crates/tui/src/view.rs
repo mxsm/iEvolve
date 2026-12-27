@@ -216,10 +216,11 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     } else {
         format!("{role} {mode}")
     };
-    let brand = if view.display.theme == Theme::Mono {
+    // U+2723 has a text presentation. U+2733 can become a two-cell emoji in Windows Terminal.
+    let brand = if view.display.theme == Theme::Mono || width < 40 {
         "iEvolve"
     } else {
-        "✳ iEvolve"
+        "✣  iEvolve"
     };
     let mut first = Line::from(brand.fg(AQUA).bold());
     let full_path = safe(view.project);
@@ -1419,6 +1420,20 @@ mod tests {
             timing(work, Duration::ZERO, crate::Language::English),
             "total 30 ms"
         );
+    }
+
+    #[test]
+    fn compact_mark_uses_one_cell_and_leaves_a_gap() {
+        for width in [40, 80, 96, 120] {
+            let line = header(&sample(), width).remove(0);
+            assert!(line.to_string().starts_with("✣  iEvolve"));
+            assert!(line.width() <= width);
+        }
+        assert_eq!("✣".width(), 1);
+        assert!(header(&sample(), 32)[0].to_string().starts_with("iEvolve"));
+        let mut mono = sample();
+        mono.display.theme = Theme::Mono;
+        assert!(header(&mono, 96)[0].to_string().starts_with("iEvolve"));
     }
 
     fn screen(w: u16, h: u16, view: View<'_>) -> io::Result<(String, TestBackend)> {
