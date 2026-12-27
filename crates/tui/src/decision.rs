@@ -33,7 +33,7 @@ pub(crate) struct Decision {
     pub details: Details,
     pub command: Option<Command>,
     pub full: bool,
-    pub position: Cell<usize>,
+    pub position: Cell<Option<usize>>,
     pub readable: Cell<bool>,
     pub cache: RefCell<Option<(usize, crate::Language, Review)>>,
 }
@@ -44,7 +44,7 @@ impl Decision {
             details,
             command: None,
             full: false,
-            position: Cell::new(0),
+            position: Cell::new(None),
             readable: Cell::new(false),
             cache: RefCell::default(),
         }
@@ -52,16 +52,17 @@ impl Decision {
     pub fn toggle(&mut self) {
         if self.file.is_some() || self.command.is_some() {
             self.full = !self.full;
-            self.position.set(0);
+            self.position.set(None);
             self.cache.take();
         }
     }
     pub fn scroll(&self, amount: isize) {
-        self.position.set(
+        self.position.set(Some(
             self.position
                 .get()
+                .unwrap_or_default()
                 .saturating_add_signed(-amount.clamp(-4, 4)),
-        );
+        ));
     }
 }
 

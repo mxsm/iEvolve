@@ -1197,8 +1197,11 @@ fn approval(
             .max(split.saturating_sub(u16::try_from(total).unwrap_or(u16::MAX).saturating_add(1)));
     }
     let height = usize::from(split - top);
-    let start = decision.position.get().min(total.saturating_sub(height));
-    decision.position.set(start);
+    let start = decision
+        .position
+        .get()
+        .unwrap_or_default()
+        .min(total.saturating_sub(height));
     if command.is_some() {
         let mut flags = Vec::new();
         if command.is_some_and(|c| c.proxy) {
@@ -1215,13 +1218,20 @@ fn approval(
         }
     }
     let mut rows = match review {
-        Some(doc) => doc.window(start, height),
-        None => fallback
-            .into_iter()
-            .skip(start)
-            .take(height)
-            .map(|part| Line::from(part.to_string()))
-            .collect(),
+        Some(doc) => {
+            let (offset, rows) = doc.viewport(decision.position.get(), height);
+            decision.position.set(Some(offset));
+            rows
+        }
+        None => {
+            decision.position.set(Some(start));
+            fallback
+                .into_iter()
+                .skip(start)
+                .take(height)
+                .map(|part| Line::from(part.to_string()))
+                .collect()
+        }
     };
     if view.display.theme == Theme::Dark {
         for line in &mut rows {
@@ -1656,7 +1666,7 @@ mod tests {
         for (w, h) in [(40, 12), (96, 24)] {
             for full in [false, true] {
                 d.full = full;
-                d.position.set(5);
+                d.position.set(Some(5));
                 let (text, b) = screen(
                     w,
                     h,
@@ -2185,6 +2195,52 @@ mod tests {
             !text.contains("type yes") && !text.contains("controller") && !text.contains("Enter")
         );
         assert!(!backend.cursor_visible());
+        Ok(())
+    }
+
+    #[test]
+    fn approval_opens_on_late_changes_and_keeps_the_header() -> io::Result<()> {
+        for n in [20usize, 200] {
+            for language in [crate::Language::Chinese, crate::Language::English] {
+                let before = format!("begin\n{}old\n", "middle\n".repeat(n - 2));
+                let mut d = crate::decision::Decision::new(
+                    Some(ievolve_runtime::ReplacementPreview {
+                        path: "cart.js".into(),
+                        after: before.replace("old", "new"),
+                        before: Some(before),
+                    }),
+                    Default::default(),
+                );
+                let render = |d: &crate::decision::Decision| {
+                    screen(
+                        80,
+                        20,
+                        View {
+                            status: Status::Approval,
+                            decision: Some(d),
+                            display: DisplayOptions {
+                                language,
+                                ..Default::default()
+                            },
+                            ..sample()
+                        },
+                    )
+                    .map(|s| s.0)
+                };
+                let first = render(&d)?;
+                for part in ["cart.js", "+1 -1", "- old", "+ new", "yes", &n.to_string()] {
+                    assert!(first.contains(part), "{first}");
+                }
+                for _ in 0..60 {
+                    d.scroll(5);
+                }
+                assert!(render(&d)?.contains("begin"));
+                d.toggle();
+                assert!(render(&d)?.contains("begin"));
+                d.toggle();
+                assert_eq!(first, render(&d)?);
+            }
+        }
         Ok(())
     }
 

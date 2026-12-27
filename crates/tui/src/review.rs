@@ -37,6 +37,31 @@ pub(crate) struct Review {
 }
 
 impl Review {
+    /// Pin a complete header when two or more code rows still fit. If the path
+    /// itself fills the viewport, keep every row accessible via scrolling.
+    pub fn viewport(&self, offset: Option<usize>, height: usize) -> (usize, Vec<Line<'static>>) {
+        let pinned = if height >= self.header.len() + 2 {
+            self.header.len()
+        } else {
+            0
+        };
+        let available = height - pinned;
+        let first = offset.unwrap_or_else(|| {
+            if pinned == 0 {
+                return 0;
+            }
+            self.rows
+                .iter()
+                .position(|r| matches!(r.kind, Kind::Add | Kind::Remove))
+                .unwrap_or_default()
+                .saturating_sub(available.saturating_sub(2).min(2))
+        });
+        let start = first.min(self.len().saturating_sub(height));
+        let mut lines = self.header[..pinned].to_vec();
+        lines.extend(self.window(start + pinned, available));
+        (start, lines)
+    }
+
     pub fn len(&self) -> usize {
         self.header.len() + self.rows.len()
     }

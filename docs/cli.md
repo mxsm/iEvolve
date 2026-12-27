@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+A file approval opens at the first changed row with nearby context. The path and line counts stay pinned when there is room for two code rows. PgUp and PgDn reach the rest of the document. F2 opens the full text at the beginning and returns to the first difference.
+
 Model notes identify assistant replies. A completed file write shows `pending verification` until a check result arrives or the run ends. Only independent checks determine the project verdict.
 
 For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve tui --lang zh-CN --theme dark --mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
