@@ -47,7 +47,14 @@ npm --prefix ievolve-app/ui exec -- tauri build
 
 The app has two halves. The Rust shell (`ievolve-app/src`) owns the windows and startup. The React UI (`ievolve-app/ui/src`) renders every page. In this phase all page data is sample data inside the UI, and the shell has no command that touches files, tools, or the network.
 
-**Windows and permissions.** There is one window so far, `main`. Its size and look are in `tauri.conf.json`, but `main_window.rs` creates it, because the navigation, new-window, and permission handlers can only be set in code. Permissions are granted by window label. Adding a command the UI can call takes four edits:
+**Windows and permissions.** The desktop app defines four windows in `tauri.conf.json`:
+
+- `main`: main application window.
+- `splash`: startup screen.
+- `approval`: approval dialog.
+- `tray`: tray panel.
+
+All four are created through `main_window.rs` so they share the navigation, new-window, and permission handlers. Each window has a capability file under `capabilities/` with its matching label. Permissions are granted by window label. Adding a command the UI can call takes four edits:
 
 1. The function in `commands.rs`.
 2. `generate_handler!` in `main.rs`.
