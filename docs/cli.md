@@ -196,6 +196,8 @@ For the [interactive walkthrough](assets/terminal/README.md), open a terminal in
 
 Use `ievolve tui --lang en` for English or `ievolve tui --lang zh-CN` for Simplified Chinese. The shorter `zh` also selects Simplified Chinese. Language tags are case-insensitive. Press F4 to switch languages without leaving the session, even during a run or approval. The draft, cursor, pending decision and original request stay intact. The switch only affects this terminal. Restarting without a language flag returns to English.
 
+When the language changes, the CLI requests a synchronized redraw of the header, transcript, prompt, shortcuts and cursor. Terminals without synchronized updates can still display intermediate changes.
+
 The interface translates built-in controls and local status messages. Paths, code, model replies, command output, skill descriptions, error codes and the literal approval word `yes` keep their original spelling. Switching languages sends no message to the model and grants no permission.
 
 Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Each option accepts one value and can appear once.

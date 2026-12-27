@@ -850,6 +850,28 @@ fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) -> Pos
     Position::new(row.x + (margin + cells) as u16, row.y)
 }
 
+/// Group the whole locale change, including cursor restoration, into one
+/// synchronized update. Ordinary frames keep their existing output path.
+pub(crate) fn present_frame<W: std::io::Write>(
+    term: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<W>>,
+    previous: crate::Language,
+    view: View<'_>,
+) -> std::io::Result<()> {
+    use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+    if previous == view.display.language {
+        return present(term, view);
+    }
+    #[cfg(windows)]
+    if !crossterm::ansi_support::supports_ansi() {
+        return present(term, view);
+    }
+    crossterm::queue!(term.backend_mut(), BeginSynchronizedUpdate)?;
+    let painted = present(term, view);
+    // End the update on a failed paint too, so the next frame is visible.
+    let ended = crossterm::execute!(term.backend_mut(), EndSynchronizedUpdate);
+    painted.and(ended)
+}
+
 // Ratatui shows the cursor before moving it. Keep it hidden across the
 // buffer diff, then restore it at the editor, never at the last changed cell.
 pub(crate) fn present<B: ratatui::backend::Backend>(
@@ -1532,6 +1554,46 @@ mod tests {
             audit: false,
         }
     }
+    #[test]
+    fn language_switch_groups_the_entire_approval_repaint() -> io::Result<()> {
+        use crate::Language::{Chinese, English};
+        use ratatui::{TerminalOptions, Viewport, backend::CrosstermBackend};
+        for (previous, language) in [(English, Chinese), (Chinese, English), (Chinese, Chinese)] {
+            let mut bytes = Vec::new();
+            {
+                let mut term = Terminal::with_options(
+                    CrosstermBackend::new(&mut bytes),
+                    TerminalOptions {
+                        viewport: Viewport::Fixed(Rect::new(0, 0, 96, 26)),
+                    },
+                )?;
+                let mut view = sample();
+                view.display.language = language;
+                view.status = Status::Approval;
+                view.input = "ye";
+                view.cursor = 2;
+                let d = crate::decision::Decision::new(None, Default::default());
+                view.decision = Some(&d);
+                present_frame(&mut term, previous, view)?;
+            }
+            let output = String::from_utf8(bytes).map_err(io::Error::other)?;
+            #[cfg(windows)]
+            if !crossterm::ansi_support::supports_ansi() {
+                assert!(!output.contains("?2026"));
+                continue;
+            }
+            assert!(output.contains("ye") && output.contains("Enter"));
+            if previous == language {
+                assert!(!output.contains("?2026"));
+            } else {
+                assert!(output.starts_with("\x1b[?2026h\x1b[?25l"));
+                assert!(output.ends_with("\x1b[?25h\x1b[?2026l"));
+                assert_eq!(output.matches("?2026").count(), 2);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn animated_repaints_restore_the_editor_and_watch_hides_it() -> io::Result<()> {
         let mut term = Terminal::new(TestBackend::new(96, 26)).map_err(io::Error::other)?;

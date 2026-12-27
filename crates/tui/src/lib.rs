@@ -679,6 +679,7 @@ impl App {
         let mut prior = None;
         let mut handoff = motion::Handoff::default();
         let mut last_caption = None;
+        let mut displayed_language = self.options.display.language;
         let mut last_jobs = Vec::new();
         let mut size = terminal.size()?;
         #[cfg(feature = "learning")]
@@ -764,8 +765,9 @@ impl App {
                         format!("{} · {} · {target}", s.model, s.effort)
                     })
                     .unwrap_or_default();
-                view::present(
+                view::present_frame(
                     terminal,
+                    displayed_language,
                     view::View {
                         project,
                         model: &model,
@@ -798,6 +800,7 @@ impl App {
                         audit: self.audit,
                     },
                 )?;
+                displayed_language = self.options.display.language;
             }
             let delay = if self.worker.is_some() {
                 Duration::from_millis(25)
