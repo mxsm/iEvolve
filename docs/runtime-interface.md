@@ -196,6 +196,10 @@ Use `CloudAccess::configure_egress` only after showing the complete replacement 
 
 ## External agent turns
 
+`CloudAccess::local_pi` takes a project, `agents::dsh::Task` and a mutable `agents::Controller` on a blocking thread. It uses the shared sandbox, model proxy and independently verified `Proposal`. The task is local-only. Enabling task MCP is an error. Show the launch request first and each subsequent `{id, tool, args}` request in full. Return true only for the displayed call. A refusal ends the turn. Keep `cancelled()` responsive while waiting for input.
+
+Pi must confirm its extension and report the pinned local model before receiving a goal. The adapter checks every approval against the pending RPC call and every collected edit against the expected bytes. It requires a successful model reply, final assistant message and settled session. No RPC event can stand in for a check result. The runtime retains the same review, recovery and deletion controls as the other external agents.
+
 The controller in `agents::drive` handles a single confined ACP worker. It offers no host file or terminal operations and delegates only one-time permission requests to a live controller. Cancellation first asks the agent to stop the current turn. A time limit or failure still permits safe collection from the private workspace after the agent exits. Treat updates, trace messages and proposed changes as private, untrusted data. The caller must verify changes on a fresh copy before offering them for acceptance.
 
 A host that opts into `Agent::open_proxied` must handle model frames in the controller. The default denies them. Call `CloudAccess::agent_request` on the blocking controller thread with the run's fixed route, deadline and cancellation signal. It records a connection decision before making a request. A malformed frame has an empty body and produces a blocked entry for `invalid`. The broker buffers at most 1 MiB per request and response and accepts no redirects. Keep any credential on the host. The provider transport alone grants no permission to start a paid run.

@@ -1,6 +1,71 @@
 use super::*;
 use std::fs;
 type Test = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+#[ignore = "exercises Pi RPC and the shared verifier in the real sandbox"]
+fn pi_proposals_use_frozen_checks_and_explicit_publication() -> Test {
+    use super::super::pi::tests::{Owner, simulate};
+    for mode in ["accept", "testonly", "crash", "cancel"] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        fs::create_dir(&root)?;
+        let original = vec![
+            ("code".to_owned(), "one\n".to_owned()),
+            ("test_code.py".to_owned(), "one\n".to_owned()),
+        ];
+        for (path, text) in &original {
+            fs::write(root.join(path), text)?;
+        }
+        let mut owner = Owner::default();
+        owner.cancel = mode == "cancel";
+        let attempt = simulate(mode, &original, &mut owner)?;
+        let access = isolated(temp.path())?;
+        let command = if mode == "testonly" {
+            "grep -qx two test_code.py"
+        } else {
+            "grep -qx two code"
+        };
+        let required = [Check {
+            requirement: "test".into(),
+            command: command.into(),
+        }];
+        let proposal = access
+            .evaluate_agent(
+                &root,
+                original,
+                attempt,
+                Usage::default(),
+                review::Checks {
+                    required: &required,
+                    tools: &[],
+                    deadline: Instant::now() + Duration::from_secs(20),
+                },
+            )?
+            .receipt(&access, "pi")?;
+        assert_eq!(fs::read_to_string(root.join("code"))?, "one\n");
+        assert_eq!(fs::read_to_string(root.join("test_code.py"))?, "one\n");
+        match mode {
+            "accept" => {
+                assert_eq!(proposal.verdict(), Verdict::Passed);
+                proposal.accept(&access)?;
+                assert_eq!(fs::read_to_string(root.join("code"))?, "two\n");
+            }
+            "testonly" => {
+                assert_eq!(proposal.verdict(), Verdict::Failed);
+                assert!(proposal.depends_on_changed_tests());
+                assert!(proposal.accept(&access).is_err());
+            }
+            _ => {
+                assert_eq!(proposal.verdict(), Verdict::NotVerified);
+                assert!(proposal.results.is_empty());
+                assert!(proposal.accept(&access).is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn check_rules_are_frozen_and_conflicts_fail() -> Test {
     let root = tempfile::tempdir()?;

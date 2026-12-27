@@ -1,9 +1,10 @@
-//! Controller-side ACP exchange for one already confined process.
+//! Controller-side adapters for isolated external agents.
 use ievolve_executors::Client;
 pub(crate) mod brief;
 pub mod codex;
 pub mod dsh;
 pub mod judge;
+pub mod pi;
 use ievolve_sandbox::{Agent, Frame, Update};
 use serde_json::Value;
 use std::{

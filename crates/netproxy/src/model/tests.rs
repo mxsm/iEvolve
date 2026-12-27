@@ -188,6 +188,16 @@ fn codex_rejects_hosted_tools_and_state_and_caps_the_output()
 #[test]
 fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
 -> Result<(), Box<dyn std::error::Error>> {
+    cancel_idle_model(false)
+}
+
+#[test]
+fn cancelling_an_idle_pi_stream_closes_the_local_connection()
+-> Result<(), Box<dyn std::error::Error>> {
+    cancel_idle_model(true)
+}
+
+fn cancel_idle_model(local: bool) -> Result<(), Box<dyn std::error::Error>> {
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -208,9 +218,15 @@ fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
                 buffer.extend_from_slice(&b[..n]);
             }
             let request=String::from_utf8_lossy(&buffer);
+            if local {
+                assert!(request.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
+                assert!(request.contains("host: 127.0.0.1:11434\r\n"));
+                assert!(!request.contains("authorization:"));
+            } else {
             assert!(request.starts_with("POST /v1/responses HTTP/1.1\r\n"));
             assert!(request.contains("host: api.openai.com\r\n"));
             assert!(request.contains("authorization: Bearer test-only\r\n"));
+            }
             client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: ")?;
             cancelled.store(true,Ordering::Release);
             match client.read(&mut [0;1]){
@@ -220,9 +236,13 @@ fn cancelling_an_idle_codex_stream_closes_the_signed_connection()
             }
         });
         let key = SecretString::from("test-only");
-        let route = Model::Codex {
-            key: &key,
-            task_mcp: false,
+        let route = if local {
+            Model::Ollama
+        } else {
+            Model::Codex {
+                key: &key,
+                task_mcp: false,
+            }
         };
         let began = std::time::Instant::now();
         let result = bounded(

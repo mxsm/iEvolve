@@ -566,11 +566,29 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 
 ## External agents
 
-The runtime can exchange a single ACP turn with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
+The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.
 
 See the [three-agent comparison](experiments/stage-comparison.md) to replay the same checks on a successful change, an interrupted run and a rejected patch.
+
+### Run Pi with local Ollama
+
+Use the Linux x86-64 binary from [Pi 1.12.0](https://github.com/earendil-works/pi/releases/tag/v1.12.0). Check the archive SHA-256 against `993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966`. Put only `pi`, `package.json`, `theme/dark.json` and `theme/light.json` in a dedicated Linux program directory. Keep `pi` executable. The launcher verifies all four file digests inside the sandbox.
+
+Start [local Ollama](#choose-a-model) with cloud access disabled and the tested `qwen3:1.7b` weights. Use a live terminal and run from the project root.
+
+```sh
+ievolve sandbox check
+ievolve agent pi <linux-program-folder> --max-seconds 300 --check 'unit=python3 -m unittest' 'Fix the failing total in cart.py'
+ievolve egress log
+```
+
+Pi runs only in the system sandbox. It has a fresh profile, a separate working directory and a private loopback bridge to the local model. A missing sandbox, an unexpected installation or a failed extension handshake prevents the task from starting. The runtime refuses staged Pi and agent profiles. It never loads project extensions or personal Pi sessions. There is no cloud fallback or task MCP support.
+
+Review the checks and memory references in the launch request. Pi can request a read or a single exact replacement in a previously read file. Both require a separate confirmation with the exact arguments. Declining ends the attempt. Hidden paths, new files, shell commands and edits to `ievolve-checks.json` are unavailable. The host checks returned bytes against approved replacements and runs the frozen checks independently, including the original tests if Pi changed them. Review the proposal before accepting it.
+
+The time limit covers work and verification. Choose 1 to 3600 seconds, with a default of 300. The bridge allows up to eight local requests. Cancellation stops the isolated process and closes the active model connection. Interrupted proposals cannot pass. Treat optional live-build recordings as private because they include the prompt, file contents and replies.
 
 ### Run DSH with local Ollama
 

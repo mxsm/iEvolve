@@ -20,6 +20,13 @@ struct Options<'a> {
 fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
     parse_for(args, false)
 }
+fn parse_pi<'a>(args: &[&'a str]) -> Result<Options<'a>> {
+    let parsed = parse(args)?;
+    if parsed.account.is_some() || parsed.task_mcp || parsed.task.goal.starts_with("--") {
+        return Err(super::USAGE.into());
+    }
+    Ok(parsed)
+}
 fn parse_codex<'a>(args: &[&'a str]) -> Result<Options<'a>> {
     parse_for(args, true)
 }
@@ -112,10 +119,25 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-struct Console(Arc<AtomicBool>, bool);
+struct Console {
+    cancelled: Arc<AtomicBool>,
+    task_mcp: bool,
+    pi: bool,
+}
+
+fn wait_for_pi_approval(reply: std::sync::mpsc::Receiver<bool>, cancelled: &AtomicBool) -> bool {
+    while !cancelled.load(Ordering::Acquire) {
+        match reply.recv_timeout(Duration::from_millis(40)) {
+            Ok(yes) => return yes && !cancelled.load(Ordering::Acquire),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break,
+        }
+    }
+    false
+}
 impl Controller for Console {
     fn task_mcp(&self) -> bool {
-        self.1
+        self.task_mcp
     }
     fn progress(&mut self, update: &Value) {
         let event = update["sessionUpdate"].as_str().unwrap_or("update");
@@ -137,27 +159,40 @@ impl Controller for Console {
         }
     }
     fn cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.cancelled.load(Ordering::Acquire)
     }
     fn approve(&mut self, request: &Value) -> bool {
-        super::egress::confirm(
-            &format!("Requested action\n{}", display_request(request)),
-            "this isolated run only",
-        )
-        .is_ok()
+        let prompt = format!("Requested action\n{}", display_request(request));
+        let ask = move || super::egress::confirm(&prompt, "this isolated run only").is_ok();
+        if !self.pi {
+            return ask();
+        }
+        // A terminal read can remain blocked after Ctrl-C. Only this one-shot
+        // CLI reader may outlive the attempt, never the sandbox or a grant.
+        let (answer, reply) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = answer.send(ask());
+        });
+        wait_for_pi_approval(reply, &self.cancelled)
     }
 }
 
 pub(super) async fn run(args: Vec<OsString>) -> Result {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let mut owner = Console(Arc::clone(&cancelled), false);
+    let pi = args.first().is_some_and(|s| s == "pi");
+    let mut owner = Console {
+        cancelled: Arc::clone(&cancelled),
+        task_mcp: false,
+        pi,
+    };
     let mut job =
         tokio::task::spawn_blocking(move || blocking(args, &mut owner).map_err(|e| e.to_string()));
     tokio::select! {
         result=&mut job=>result??,
         _=tokio::signal::ctrl_c()=>{
             cancelled.store(true,Ordering::Release);
-            eprintln!("Cancelling the isolated task. Decline any pending approval.");
+            if pi { eprintln!("Cancelling the isolated Pi task."); }
+            else { eprintln!("Cancelling the isolated task. Decline any pending approval."); }
             job.await??;
         }
     }
@@ -215,7 +250,7 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
         let run = access.recover_agent(&project, id, mode, record, owner)?;
         return review(run, &access, &project, owner);
     }
-    let [kind @ ("dsh" | "codex"), rest @ ..] = args.as_slice() else {
+    let [kind @ ("dsh" | "codex" | "pi"), rest @ ..] = args.as_slice() else {
         return Err(super::USAGE.into());
     };
     let Options {
@@ -224,12 +259,14 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
         record,
         account,
         codex,
-    } = if *kind == "codex" {
+    } = if *kind == "pi" {
+        parse_pi(rest)?
+    } else if *kind == "codex" {
         parse_codex(rest)?
     } else {
         parse(rest)?
     };
-    owner.1 = task_mcp;
+    owner.task_mcp = task_mcp;
     if let Some(output) = record {
         super::question::validate_record(output, &project)?;
         super::egress::confirm(
@@ -239,7 +276,9 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
             "recording this run",
         )?;
     }
-    let version = if codex.is_some() {
+    let version = if *kind == "pi" {
+        ievolve_runtime::agents::pi::VERSION
+    } else if codex.is_some() {
         ievolve_runtime::agents::codex::VERSION
     } else {
         DSH_VERSION
@@ -267,7 +306,15 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
             LOCAL_LIMITS.tokens,
             LOCAL_LIMITS.cost
         );
-        access.local_dsh(&project, task, owner)?
+        if *kind == "pi" {
+            eprintln!(
+                "Pi requires a Linux x64 sandbox and uses {}. Approve each read and edit separately.",
+                ievolve_runtime::LOCAL_MODEL
+            );
+            access.local_pi(&project, task, owner)?
+        } else {
+            access.local_dsh(&project, task, owner)?
+        }
     };
     if let Some(path) = record {
         serde_json::to_writer_pretty(std::fs::File::create_new(path)?, &run.attempt().trace)?;
@@ -349,6 +396,71 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pi_cancellation_does_not_wait_for_a_pending_approval() {
+        use std::{sync::mpsc, thread};
+        let (prompt, reply) = mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let signal = cancelled.clone();
+        let delayed = thread::spawn(move || {
+            signal.store(true, Ordering::Release);
+            thread::sleep(Duration::from_millis(250));
+            let _ = prompt.send(true);
+        });
+        let approved = wait_for_pi_approval(reply, &cancelled);
+        assert!(delayed.join().is_ok());
+        assert!(!approved);
+    }
+    #[test]
+    fn pi_only_accepts_local_sandbox_options() -> Result {
+        let options = parse_pi(&[
+            "/opt/pi",
+            "--max-seconds",
+            "180",
+            "--check",
+            "unit=test x = x",
+            "--check",
+            "lint=true",
+            "fix the example",
+        ])?;
+        assert_eq!(options.task.installation, "/opt/pi");
+        assert_eq!(options.task.limit, Duration::from_secs(180));
+        assert_eq!(options.task.goal, "fix the example");
+        assert_eq!(options.task.checks.len(), 2);
+        assert_eq!(options.task.checks[0].command, "test x = x");
+        assert_eq!(options.task.checks[1].requirement, "lint");
+        assert!(!options.task_mcp && options.account.is_none() && options.codex.is_none());
+        assert_eq!(
+            parse_pi(&["/opt/pi", "task"])?.task.limit,
+            Duration::from_secs(300)
+        );
+        for flags in [
+            vec!["--task-mcp"],
+            vec!["--dsh-home", "profile", "--max-requests", "2"],
+            vec!["--max-requests", "2"],
+            vec!["--no-sandbox"],
+            vec!["--mode", "auto"],
+            vec!["--model", "other"],
+            vec!["--max-seconds", "0"],
+            vec!["--max-seconds", "3601"],
+            vec!["--max-seconds", "60", "--max-seconds", "30"],
+            vec!["--check", "unpaired"],
+        ] {
+            let mut args = vec!["/opt/pi"];
+            args.extend(flags);
+            args.push("task");
+            assert!(parse_pi(&args).is_err(), "{args:?}");
+        }
+        assert!(parse_pi(&["/opt/pi", "--no-sandbox"]).is_err());
+        let trace = parse_pi(&["/opt/pi", "--record", "sample.json", "task"]);
+        if cfg!(feature = "live") {
+            assert_eq!(trace?.record, Some(Path::new("sample.json")));
+        } else {
+            assert!(trace.is_err());
+        }
+        Ok(())
+    }
+
     #[test]
     fn cloud_requires_an_explicit_profile_and_request_cap() -> Result {
         for flags in [

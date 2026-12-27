@@ -24,6 +24,7 @@ const USAGE: &str = "Usage: ievolve
        ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
        ievolve agent dsh <linux-program-folder> [--task-mcp] [--dsh-home PATH --max-requests N] [--max-seconds N] [--check requirement=command] <goal>
        ievolve agent codex <linux-program-folder> [--task-mcp] --max-requests N [--max-seconds N] [--check requirement=command] <goal>
+       ievolve agent pi <linux-program-folder> [--max-seconds N] [--check requirement=command] <goal>
        ievolve agent continue|restart <run-id>
        ievolve agent delete <run-id>
        ievolve egress allow openai

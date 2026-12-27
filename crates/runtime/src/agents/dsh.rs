@@ -1,4 +1,4 @@
-//! A single isolated DSH task and its independently checked proposal.
+//! Shared launch, model budget and independent verification for external agents.
 use super::{Attempt, Controller, brief::Brief, judge::TestChanges};
 use crate::CloudAccess;
 use ievolve_core::{Check, CheckResult, Verdict};
@@ -28,6 +28,7 @@ pub struct Login<'a> {
 #[derive(Clone, Copy)]
 enum Target<'a> {
     Local,
+    Pi,
     Dsh(Login<'a>),
     Codex(u32),
 }
@@ -219,6 +220,16 @@ impl CloudAccess {
         self.run_agent(project, task, owner, Target::Local)
     }
 
+    /// Pi has no host execution mode or alternate model route.
+    pub fn local_pi(
+        &self,
+        project: &Path,
+        task: Task<'_>,
+        owner: &mut dyn Controller,
+    ) -> io::Result<Proposal> {
+        self.run_agent(project, task, owner, Target::Pi)
+    }
+
     pub fn signed_dsh(
         &self,
         project: &Path,
@@ -253,6 +264,7 @@ impl CloudAccess {
         target: Target<'_>,
     ) -> io::Result<Proposal> {
         let codex = matches!(target, Target::Codex(_));
+        let pi = matches!(target, Target::Pi);
         let login = if let Target::Dsh(login) = target {
             Some(login)
         } else {
@@ -260,6 +272,7 @@ impl CloudAccess {
         };
         let max_requests = match target {
             Target::Local => u32::MAX,
+            Target::Pi => 8,
             Target::Dsh(login) => login.requests,
             Target::Codex(n) => n,
         };
@@ -310,10 +323,18 @@ impl CloudAccess {
             launch_request["references_for_this_provider_only"] =
                 Value::Array(brief.entries.iter().map(super::brief::reference).collect());
         } else {
+            if pi {
+                launch_request["action"]="Use pinned Pi in a disposable sandbox with local Ollama. Approve each read or edit separately. The host runs the checks independently.".into();
+                launch_request["model"] = crate::LOCAL_MODEL.into();
+                launch_request["max_requests"] = max_requests.into();
+            }
             launch_request["local_memory_ids"] =
                 Value::Array(brief.entries.iter().map(|e| e.id.into()).collect());
         }
         let mcp = owner.task_mcp();
+        if pi && mcp {
+            return Err(io::Error::other("Pi does not support task MCP."));
+        }
         if mcp {
             launch_request["task_mcp"]="Search project references, submit outside candidates if collection is enabled and request a one-time release of staged text.".into();
         }
@@ -367,7 +388,7 @@ impl CloudAccess {
         let deadline = Instant::now() + task.limit;
         let server = if mcp {
             let destination = match target {
-                Target::Local => None,
+                Target::Local | Target::Pi => None,
                 Target::Codex(_) => Some("api.openai.com"),
                 Target::Dsh(_) => Some("api.deepseek.com"),
             };
@@ -381,7 +402,9 @@ impl CloudAccess {
         } else {
             None
         };
-        let agent = if codex {
+        let agent = if pi {
+            super::pi::launch(original.clone(), task.installation, task.limit)?
+        } else if codex {
             super::codex::launch(original.clone(), task.installation, task.limit, mcp)?
         } else {
             launch(
@@ -406,7 +429,9 @@ impl CloudAccess {
             usage: Usage::default(),
             failed: false,
         };
-        let mut attempt = if codex {
+        let mut attempt = if pi {
+            super::pi::drive(agent, &brief.prompt, &original, &mut worker)?
+        } else if codex {
             super::codex::drive(agent, &brief.prompt, &original, &mut worker)?
         } else {
             super::drive(agent, &brief.prompt, &mut worker)?
@@ -415,6 +440,11 @@ impl CloudAccess {
             attempt.trace.extend(service.log);
         }
         match attempt.status.status {
+            Some(78) if pi => {
+                return Err(io::Error::other(
+                    "Expected the pinned Pi 1.12.0 Linux x86-64 installation with only pi, package.json and the two theme files.",
+                ));
+            }
             Some(78) if codex => {
                 return Err(io::Error::other(
                     "Expected the tested Codex 0.137.0 Linux x86-64 binary in its own directory.",
@@ -425,7 +455,7 @@ impl CloudAccess {
                     "DSH 0.3.0-rc.4 and Node 24.24.0 are required. Check the isolated installation.",
                 ));
             }
-            Some(79) => {
+            Some(79) if !pi && !codex => {
                 return Err(io::Error::other(
                     "DSH effective profile changed. Session uploads, telemetry and feedback must be disabled.",
                 ));
@@ -455,7 +485,16 @@ impl CloudAccess {
                 deadline,
             },
         )?
-        .receipt(self, if codex { "codex" } else { "dsh" })?
+        .receipt(
+            self,
+            if pi {
+                "pi"
+            } else if codex {
+                "codex"
+            } else {
+                "dsh"
+            },
+        )?
         .preserve(
             self,
             task.goal,
