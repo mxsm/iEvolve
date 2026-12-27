@@ -3,6 +3,7 @@ type Test = io::Result<()>;
 
 #[derive(Default)]
 struct Owner {
+    finish: Option<String>,
     approvals: Vec<Value>,
     requests: usize,
     refuse: bool,
@@ -20,9 +21,11 @@ impl Controller for Owner {
     }
     fn model(&mut self, _: &[u8]) -> (u16, Vec<u8>) {
         self.requests += 1;
+        let finish = self.finish.as_deref().unwrap_or("stop");
+        let event = json!({"choices":[{"finish_reason":finish}]});
         (
             200,
-            b"data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".to_vec(),
+            format!("data: {event}\n\ndata: [DONE]\n\n").into_bytes(),
         )
     }
 }
@@ -199,5 +202,107 @@ fn a_declined_call_cannot_start_more_work() -> Test {
     assert!(s.model(REQUEST, &mut owner).is_err());
     assert!(s.receive(finish(&read), &mut owner).is_err());
     assert_eq!(owner.requests, 1);
+    Ok(())
+}
+
+const CART: &str = "def total(a, b):\n    return a - b\n";
+const CASE: &str = "from cart import total\nassert total(20, 10) == 30\n";
+
+#[test]
+fn replay_local_pi_cart_exchange() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = cart_changes()?;
+    Ok(())
+}
+
+fn cart_changes() -> Result<(String, ievolve_core::Check), Box<dyn std::error::Error>> {
+    use crate::agents::{ConsentStore, brief::Brief};
+    use ievolve_store::memory::Audience;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../../tests/fixtures/pi/cart.json"
+    ))?;
+    assert_eq!(fixture["version"], crate::agents::pi::VERSION);
+    let root = tempfile::tempdir()?;
+    let project = root.path().join("cart");
+    std::fs::create_dir(&project)?;
+    std::fs::write(project.join("cart.py"), CART)?;
+    std::fs::write(project.join("test_cart.py"), CASE)?;
+    let mut access = crate::CloudAccess::system()?;
+    access.credentials = crate::access::test_credentials();
+    access.consent = std::sync::Arc::new(ConsentStore::new(root.path().join("state")));
+    let check: ievolve_core::Check = serde_json::from_value(fixture["check"].clone())?;
+    let brief = Brief::prepare(
+        &access,
+        &project,
+        fixture["goal"].as_str().ok_or("missing task")?,
+        std::slice::from_ref(&check),
+        Audience::Local,
+    )?;
+    let files = vec![
+        ("cart.py".into(), CART.into()),
+        ("test_cart.py".into(), CASE.into()),
+    ];
+    let mut s = Session {
+        goal: &brief.prompt,
+        files: &files,
+        ..Default::default()
+    };
+    let mut owner = Owner::default();
+    let mut replies = std::collections::VecDeque::new();
+    for item in fixture["exchange"].as_array().ok_or("missing events")? {
+        if let Some(reply) = item.get("client") {
+            assert_eq!(replies.pop_front().as_ref(), Some(reply));
+            continue;
+        }
+        assert!(replies.is_empty());
+        let event = item.get("server").ok_or("missing event")?;
+        if event["type"] == "message_end" && event["message"]["role"] == "assistant" {
+            // The private RPC trace contains assistant stop reasons, not raw HTTP frames.
+            owner.finish = Some(
+                event["message"]["rawStopReason"]
+                    .as_str()
+                    .ok_or("missing stop reason")?
+                    .to_owned(),
+            );
+            s.model(REQUEST, &mut owner)?;
+        }
+        replies.extend(s.receive(event.clone(), &mut owner)?);
+    }
+    assert!(replies.is_empty());
+    assert_eq!(s.phase, Phase::Settled);
+    // The model requested both tools in the same turn.
+    assert_eq!(owner.requests, 2);
+    assert_eq!(owner.approvals.len(), 2);
+    assert_eq!(owner.approvals[0]["tool"], "read");
+    assert_eq!(owner.approvals[1]["tool"], "edit");
+    assert!(s.authorized(&[(
+        "cart.py".into(),
+        "def total(a, b):\n    return a + b\n".into()
+    )]));
+    assert!(!s.authorized(&[("test_cart.py".into(), "pass".into())]));
+
+    Ok((s.edits.remove("cart.py").ok_or("missing edit")?, check))
+}
+
+#[test]
+#[ignore = "replay the approved Pi edit and run the frozen test in a real sandbox"]
+fn verify_local_pi_cart_before_and_after_the_edit() -> Result<(), Box<dyn std::error::Error>> {
+    let (after, check) = cart_changes()?;
+    assert_eq!(check.command, "python3 test_cart.py");
+    for (code, expected) in [(CART, 1), (after.as_str(), 0)] {
+        let files = vec![
+            ("cart.py".into(), code.into()),
+            ("test_cart.py".into(), CASE.into()),
+        ];
+        let (result, changes) = ievolve_sandbox::run_cancellable(
+            files,
+            &check.command,
+            false,
+            Duration::from_secs(15),
+            &[],
+            || false,
+        )?;
+        assert_eq!(result.status, Some(expected));
+        assert!(changes.is_empty());
+    }
     Ok(())
 }

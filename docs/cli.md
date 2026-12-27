@@ -592,6 +592,8 @@ Review the checks and memory references in the launch request. Pi can request a 
 
 The time limit covers work and verification. Choose 1 to 3600 seconds, with a default of 300. The bridge allows up to eight local requests. Cancellation stops the isolated process and closes the active model connection. Interrupted proposals cannot pass. Treat optional live-build recordings as private because they include the prompt, file contents and replies.
 
+The [cart example](../tests/fixtures/pi/cart.json) records a local Pi run that corrected subtraction in a total. The offline test replays the RPC events and approvals, using the recorded stop reasons to simulate the model bridge. A separate sandbox test runs the same Python check on the original and corrected copies. Neither test needs Pi, a model or a sign-in.
+
 ### Run DSH with local Ollama
 
 Use a dedicated Linux program directory containing the Node 24.24.0 executable as `node` and `@deepseek-ai/dsh@0.3.0-rc.4` with its dependencies under `node_modules`. Keep profiles, credentials and unrelated files out of this directory. The agent can read the whole directory. Start Ollama on loopback with cloud access disabled and the local `qwen3:1.7b` model. No sign-in is needed.
