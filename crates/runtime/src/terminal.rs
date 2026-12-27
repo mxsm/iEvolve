@@ -27,6 +27,19 @@ impl Gate {
                 .available
                 .get_or_init(|| ievolve_sandbox::self_check().is_ok())
     }
+    /// The user's own settings are the approval for a hook. It runs without a
+    /// network in a disposable copy, so the mode only limits publishing edits.
+    /// Policy denials still apply, and there is no fallback to the host.
+    pub(crate) fn hook_allowed(&self) -> Result<bool, RunError> {
+        self.commands.ensure_running()?;
+        let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
+        Ok(evaluation.sandbox.is_some()
+            && evaluation.decision != Decision::Deny
+            && *self
+                .available
+                .get_or_init(|| ievolve_sandbox::self_check().is_ok()))
+    }
+
     pub(crate) fn authorize(
         &self,
         call: &ToolCall,

@@ -99,11 +99,7 @@ impl Changes {
             .map_err(|_| error("hook_unavailable"))?,
         };
         let commands = &self.gate.commands;
-        if self
-            .gate
-            .authorize(&call, crate::terminal::needs_git_confirmation(command))?
-            .is_some()
-        {
+        if !self.gate.hook_allowed()? {
             return Err(error("hook_refused"));
         }
         let key = commands.checked_key(&call)?;

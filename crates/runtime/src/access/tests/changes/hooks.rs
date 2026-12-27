@@ -317,6 +317,90 @@ async fn hooks_cannot_write_a_path_denied_by_the_user() -> Result {
     Ok(())
 }
 
+#[derive(Default)]
+struct Approver(std::sync::Mutex<Vec<String>>);
+impl crate::User for Approver {
+    fn answer(
+        &self,
+        event: &AgentEvent,
+    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        if let (AgentEvent::ApprovalRequested { request, .. }, Ok(mut seen)) =
+            (event, self.0.lock())
+        {
+            seen.push(request.clone());
+        }
+        Ok(Some("yes".into()))
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the installed sandbox and helper"]
+async fn hooks_need_no_approval_but_their_edits_do() -> Result {
+    let deny = before_read(
+        "deny",
+        "private",
+        r#"printf '%s' '{"decision":"block","reason":"restricted document"}'"#,
+    );
+    let mut format = hook("format", "after_tool", "sed -i s/two/three/ code");
+    format["tool"] = json!("edit");
+    for mode in [PermissionMode::ReadOnly, PermissionMode::Ask] {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("project");
+        let server = MockServer::start().await;
+        let hooks = vec![
+            hook("start", "run_start", "true"),
+            hook("any", "before_tool", "true"),
+            deny.clone(),
+            format.clone(),
+        ];
+        let access = fixture(tmp.path(), &server, hooks, "true")?;
+        let mut calls = vec![
+            call("read", "read", json!({"path":"code"})),
+            call("denied", "read", json!({"path":"private"})),
+        ];
+        let mut task = options();
+        if mode == PermissionMode::Ask {
+            task.checks[0].command = "grep -qx three code".into();
+            calls.push(call(
+                "edit",
+                "edit",
+                json!({"path":"code","old_string":"one","new_string":"two"}),
+            ));
+        } else {
+            task.checks.clear();
+            task.writes = Writes::Disabled;
+        }
+        mock(&server, Value::Array(calls)).await;
+        complete(&server).await;
+        let user = Approver::default();
+        task.mode = mode;
+        task.user = Some(&user);
+        let mut events = vec![];
+        access
+            .run(&root, "read code", task, |e| {
+                events.push(e);
+                Ok(())
+            })
+            .await?;
+        for (id, ok) in [("read", true), ("denied", false)] {
+            assert!(events.contains(&AgentEvent::ToolFinished { id: id.into(), ok }));
+        }
+        assert_eq!(notice(&events, "Hook start at run_start", "allow"), 1);
+        let asked = user.0.lock().map_err(|_| "poisoned")?.clone();
+        if mode == PermissionMode::ReadOnly {
+            assert_eq!(asked, Vec::<String>::new());
+            assert_eq!(fs::read(root.join("code"))?, b"one\n");
+        } else {
+            // The agent's edit, the hook's formatting and the acceptance check.
+            assert_eq!(asked.len(), 3, "{asked:?}");
+            assert!(asked[1].contains("three") && asked[2].starts_with("run_check"));
+            assert!(asked.iter().all(|s| !s.contains("sed -i")), "{asked:?}");
+            assert_eq!(fs::read(root.join("code"))?, b"three\n");
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn ignore_project_hooks_once_even_with_an_invalid_configuration() -> Result {
     let temp = tempfile::tempdir()?;
