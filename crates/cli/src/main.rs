@@ -6,6 +6,8 @@ mod interactive;
 mod mcp;
 mod memory;
 mod question;
+#[cfg(feature = "learning")]
+mod queue;
 mod toolchains;
 use std::{env, error::Error, path::Path, process::ExitCode};
 
@@ -96,6 +98,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
         [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
         [cmd, rest @ ..] if cmd == "agent" => agent::run(rest.to_vec()).await?,
+        #[cfg(feature = "learning")]
+        [cmd, rest @ ..] if cmd == "queue" => queue::run(rest)?,
         #[cfg(feature = "learning")]
         [cmd, check, folder] if cmd == "pack" && check == "check" => {
             let pack = ievolve_runtime::pack::check_pack(Path::new(folder))?;

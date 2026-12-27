@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(feature = "learning")]
+pub mod background;
 pub mod blob;
 mod cipher;
 pub mod consent;
@@ -16,6 +18,8 @@ pub mod evidence;
 mod handoff;
 pub mod journal;
 pub mod memory;
+#[cfg(feature = "learning")]
+pub mod queue;
 pub mod redact;
 mod search;
 mod watch;
@@ -36,6 +40,9 @@ pub enum StoreError {
     Missing,
     #[error("invalid memory request or stale deletion preview")]
     InvalidMemory,
+    #[cfg(feature = "learning")]
+    #[error("invalid queue operation")]
+    InvalidQueue,
 }
 
 /// An owned journal with an exclusive session lock, independent of the catalog.
@@ -49,6 +56,16 @@ pub struct Store {
 }
 
 impl Store {
+    /// An idle worker can hold the catalog briefly as a foreground task
+    /// starts. Never wait on the separate session writer lock.
+    pub fn for_session(root: &Path, vault: &dyn Credentials) -> Result<Self, StoreError> {
+        if cfg!(feature = "learning") {
+            Self::wait_in(root, vault)
+        } else {
+            Self::open_in(root, vault)
+        }
+    }
+
     pub fn open(root: &Path) -> Result<Self, StoreError> {
         Self::open_in(root, &SystemCredentials)
     }

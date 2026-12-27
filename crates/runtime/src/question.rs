@@ -167,6 +167,10 @@ impl CloudAccess {
                     error("session_missing")
                 }
             })?;
+        #[cfg(feature = "learning")]
+        let _foreground = self
+            .foreground(&project)
+            .map_err(|_| error("session_failed"))?;
         let vault = self.credentials.clone();
         let _lease = id.map(|id| self.control_for(&root, id)).transpose()?;
         let selection = match (explicit, id) {

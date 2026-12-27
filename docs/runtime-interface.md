@@ -61,6 +61,12 @@ Use `mcp_status` for local inspection. Show the full `mcp_plan` notice, project 
 
 The runtime can adapt an already authorized sandbox process to the MCP SDK. The transport opens no project configuration, grants no permissions and starts no server on its own. A caller must supply a filtered read-only snapshot, an exact argument vector, a selected environment and a deadline. Treat all returned descriptions and results as outside content. Never pass the transport or a raw process handle to a webview.
 
+## Background queue
+
+With `learning`, use `CloudAccess::background(project)` to inspect the queue or change the user's settings. Confirm enabling work, cloud access and clearing jobs with the user first. Keep the queue outside model tools. Job keys contain a run ID and kind. Never put evidence or instructions in an ID.
+
+Drive `Queue::drive` only for the lifetime of the host. Its first callback waits for an idle opportunity and supplies local availability and a worst-case cloud charge. Return `None` to stop. The second callback performs one bounded step with the selected provider and reports actual usage and completion. It must respect the reservation, enforce current project consent at dispatch and make durable outputs idempotent by job and cursor. A dropped future leaves the checkpoint unchanged. A subsequent worker may repeat the interrupted step. Advancing a cleared job cannot revive it.
+
 ## Capability pack inspection
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.

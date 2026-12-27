@@ -463,7 +463,7 @@ impl Session {
         if id.is_some() && !root.try_exists().map_err(|_| failed())? {
             return Err(storage_error(StoreError::Missing));
         }
-        let store = Store::open_in(root, vault).map_err(storage_error)?;
+        let store = Store::for_session(root, vault).map_err(storage_error)?;
         let id = match id {
             Some(id) => id.to_owned(),
             None => store.create_session().map_err(storage_error)?,

@@ -1,0 +1,18 @@
+[package]
+name = "ievolve-evolve"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+learning = ["dep:ievolve-store", "ievolve-store/learning", "dep:serde"]
+
+[dependencies]
+ievolve-store = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true

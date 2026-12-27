@@ -138,6 +138,10 @@ impl CloudAccess {
         let project = project
             .canonicalize()
             .map_err(|_| error("invalid_project"))?;
+        #[cfg(feature = "learning")]
+        let _foreground = self
+            .foreground(&project)
+            .map_err(|_| error("session_failed"))?;
         let record = record.map(|p| recording(&project, p)).transpose()?;
         let selection = self.selection.clone().unwrap_or_default();
         self.authorize_model(&project, &selection)?;

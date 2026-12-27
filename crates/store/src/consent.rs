@@ -342,7 +342,7 @@ fn publish(file: &Path, data: &[u8]) -> Result<(), ConsentError> {
     Ok(())
 }
 
-fn create_directory(path: &Path) -> io::Result<()> {
+pub(super) fn create_directory(path: &Path) -> io::Result<()> {
     let builder = fs::DirBuilder::new();
     #[cfg(unix)]
     let builder = {
@@ -402,7 +402,7 @@ fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
 }
 
 /// Validate the opened file before reading, locking or writing through it.
-fn checked_file(path: &Path, create: bool) -> Result<Option<fs::File>, ConsentError> {
+pub(super) fn checked_file(path: &Path, create: bool) -> Result<Option<fs::File>, ConsentError> {
     let mut options = fs::File::options();
     options
         .read(true)

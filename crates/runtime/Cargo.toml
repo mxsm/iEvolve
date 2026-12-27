@@ -9,13 +9,14 @@ publish = false
 
 [features]
 live = []
-learning = ["ievolve-policy/learning", "ievolve-tools/learning"]
+learning = ["dep:ievolve-evolve", "ievolve-evolve/learning", "ievolve-policy/learning", "ievolve-store/learning", "ievolve-tools/learning"]
 
 [dependencies]
 getrandom.workspace = true
 hex.workspace = true
 ievolve-authz.workspace = true
 ievolve-core.workspace = true
+ievolve-evolve = { workspace = true, optional = true }
 ievolve-executors.workspace = true
 ievolve-kernel.workspace = true
 ievolve-mcp.workspace = true

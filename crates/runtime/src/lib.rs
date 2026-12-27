@@ -1,6 +1,8 @@
 //! Configuration and assembly of the kernel.
 mod access;
 pub mod agents;
+#[cfg(feature = "learning")]
+pub mod background;
 pub use access::*;
 mod capture;
 mod changes;

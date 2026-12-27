@@ -226,6 +226,8 @@ impl CloudAccess {
         owner: &mut (dyn Controller + Send),
     ) -> io::Result<Proposal> {
         let project = project.canonicalize()?;
+        #[cfg(feature = "learning")]
+        let _foreground = self.foreground(&project)?;
         let draft = Pending::load(self, &project, id)?;
         let (input, limits) = draft.prepare(&project, mode)?;
         let base = review::snapshot(&project)?;

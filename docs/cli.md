@@ -268,6 +268,25 @@ Set a rule with an effect (`read`, `write`, `send` or `unknown`) and a timeout o
 
 The model gets a directory of names and purposes. A single `mcp_call` tool takes the server and tool names and an arguments string. An empty string retrieves the definition. A JSON object encoded as text calls the tool. Discovery is limited to eight pages and 512 tools per server. Definitions and results are limited to 64 KiB each.
 
+## Manage background work
+
+Build with `cargo build -p ievolve-cli --features learning`. Background work starts disabled in each project. Run these commands at the project root.
+
+| Command | Effect |
+| --- | --- |
+| `ievolve queue status` | Show settings, pending jobs and checkpoints, foreground activity and today's background allowance and usage in millionths of a dollar. |
+| `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
+| `ievolve queue pause` or `ievolve queue resume` | Stop after the current step or allow work to continue. |
+| `ievolve queue clear` | Confirm before discarding pending work. The same run and job kind stay retired. Spending stays recorded. |
+| `ievolve queue off` | Stop taking work, retain unfinished jobs and revoke background cloud permission. |
+| `ievolve queue allow-cloud` or `ievolve queue revoke-cloud` | Separately allow or stop cloud use for background work. Granting requires an interactive terminal, an enabled queue and project OpenAI access. |
+
+Only one background step runs at a time in a user profile. Foreground tasks take priority. A running step can finish its checkpoint, then work waits until all foreground tasks finish. Jobs with higher priority run first. Ties follow arrival order. Each project database keeps the last completed step. Exiting stops work and the next worker resumes at that checkpoint. No service is installed.
+
+The worker prefers a local model. A local-only project cannot use a cloud model. If local inference is unavailable and both grants are present, the first cloud choice is `gpt-6-luna`. The daily cloud limit is USD 0.50 across projects, reset at midnight UTC. Each step reserves its maximum before dispatch. An interrupted request with unknown usage keeps its reservation. Foreground tasks have separate limits.
+
+These controls manage the queue. This build has no automatic job producer yet.
+
 ## Check a capability pack
 
 Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.

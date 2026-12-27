@@ -277,6 +277,8 @@ impl CloudAccess {
             Target::Codex(n) => n,
         };
         let project = project.canonicalize()?;
+        #[cfg(feature = "learning")]
+        let _foreground = self.foreground(&project)?;
         if task.limit.is_zero()
             || task.limit > Duration::from_secs(3600)
             || review::clean(task.goal) != task.goal

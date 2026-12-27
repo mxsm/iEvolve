@@ -2181,6 +2181,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ievolve-evolve"
+version = "0.1.0"
+dependencies = [
+ "ievolve-store",
+ "serde",
+]
+
+[[package]]
 name = "ievolve-executors"
 version = "0.1.0"
 dependencies = [
@@ -2280,6 +2288,7 @@ dependencies = [
  "hex",
  "ievolve-authz",
  "ievolve-core",
+ "ievolve-evolve",
  "ievolve-executors",
  "ievolve-kernel",
  "ievolve-mcp",

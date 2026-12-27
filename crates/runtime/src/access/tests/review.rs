@@ -103,6 +103,8 @@ async fn review_uses_an_isolated_request_and_reports_omissions() -> Result {
             },
             control,
             |update| {
+                #[cfg(feature = "learning")]
+                assert!(access.consent.foreground_active().unwrap_or_default());
                 match update.event {
                     AgentEvent::Text(body) => output.push_str(&body),
                     AgentEvent::Notice(note) => notices.push(note),

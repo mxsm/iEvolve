@@ -89,9 +89,11 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
         "sandbox" => matches!(to, "core" | "process" | "netproxy"),
         "workspace" => matches!(to, "core" | "process"),
         "supervisor" => matches!(to, "core" | "authz" | "store" | "workspace"),
+        "evolve" => to == "store",
         "runtime" => matches!(
             to,
             "core"
+                | "evolve"
                 | "executors"
                 | "kernel"
                 | "mcp"
@@ -117,6 +119,20 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_runtime_assembles_the_queue() {
+        for dev in [false, true] {
+            assert!(allowed("runtime", "evolve", dev));
+            assert!(allowed("evolve", "store", dev));
+            for name in ["kernel", "cli", "tui", "app", "store", "model", "authz"] {
+                assert!(!allowed(name, "evolve", dev));
+            }
+            for name in ["model", "runtime", "authz", "sandbox", "process"] {
+                assert!(!allowed("evolve", name, dev));
+            }
+        }
+    }
 
     #[test]
     fn policy_cannot_reach_authorization_or_execution() {

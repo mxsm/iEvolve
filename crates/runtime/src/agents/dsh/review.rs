@@ -287,6 +287,8 @@ impl Proposal {
     }
 
     fn publish(self, access: &CloudAccess) -> io::Result<()> {
+        #[cfg(feature = "learning")]
+        let _foreground = access.foreground(&self.project)?;
         if self.attempt.changes.is_empty() {
             return Err(refused());
         }
