@@ -84,7 +84,7 @@ fn reference(git: &Path, name: &str) -> Result<Option<Oid>> {
     Ok(None)
 }
 
-fn head(git: &Path) -> Result<Option<Oid>> {
+pub(super) fn head(git: &Path) -> Result<Option<Oid>> {
     let raw = metadata(git, "HEAD", 2048)?.ok_or(Error::Invalid)?;
     match raw.trim().strip_prefix("ref: ") {
         Some(name) => reference(git, name),

@@ -1,6 +1,8 @@
 //! Inspect a single capability pack without activating or installing anything.
 use ievolve_policy::pack::Pack;
 use std::path::Path;
+pub(crate) mod history;
+pub use history::{History, Hit};
 pub(crate) mod offers;
 pub(crate) mod proposal;
 pub use offers::Offer;

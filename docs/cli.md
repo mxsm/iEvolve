@@ -300,7 +300,8 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | `ievolve queue consolidate` | Ask for one round now, even with fewer than five new sessions. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
-| `ievolve queue proposals` | List validated pack proposals, their review IDs and positive and negative examples. |
+| `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. |
+| `ievolve queue proposals` | List proposals that passed the static and history checks, their review IDs and both examples. |
 | `ievolve queue reject ID "reason"` | Reject a proposal in this project. Give one nonempty line of at most 500 characters. |
 | `ievolve queue rejections` | Show the stable change identifiers and reasons saved for this project. |
 | `ievolve queue pause` or `ievolve queue resume` | Stop after the current step or allow work to continue. |
@@ -321,6 +322,10 @@ The model receives bounded excerpts from project evidence. It has no tools and c
 ### Inspect a proposed regression check
 
 When a verified quote identifies a single supported source path, iEvolve can propose one requirement. Before finishing a change to that exact file, cite the regression test for the missed case and its results before and after the fix. The path must be unambiguous and project relative. Guesses cannot produce proposals. The program constructs the pack from a fixed template, runs the static checker and checks a matching and a nonmatching example. No command, permission, approval or active skill is added.
+
+History replay reads up to 20 commits from HEAD along the first parent, newest first. It compares the target file with its previous version and omits comparisons it cannot safely inspect. The report gives the commit ID, `applies` and `suspicious` for each comparison. A hit that appears to change only whitespace or whole-line comments is suspicious. This heuristic can miss cosmetic edits or flag meaningful changes.
+
+The `reason` field explains why a proposal stopped. It needs at least one match that looks substantive. Missing history, reserved paths, no matches and exclusively suspicious matches all stop here. Results are recomputed locally, so they can change as the branch moves. This runs no hooks and sends no commits or code to a model.
 
 Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 

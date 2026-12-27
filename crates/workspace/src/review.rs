@@ -1,8 +1,12 @@
 //! Read-only review of a Git working tree or committed changes.
 mod history;
 mod ignore;
+#[cfg(feature = "learning")]
+mod past;
 use crate::{Error, Result, directory, is_link, scan};
 use git2::{Oid, Repository, Tree};
+#[cfg(feature = "learning")]
+pub use past::{PastChange, past};
 use std::{
     collections::BTreeMap,
     io::Read,

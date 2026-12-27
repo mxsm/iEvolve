@@ -1,7 +1,7 @@
 use ievolve_runtime::{CloudAccess, background::Control};
 use std::{env, error::Error, ffi::OsString};
 
-const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews|proposals|rejections|reject ID REASON";
+const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews|history|proposals|rejections|reject ID REASON";
 
 pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if let [cmd, number, reason] = args
@@ -19,6 +19,13 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let project = env::current_dir()?.canonicalize()?;
     let command = arg.to_str().ok_or(USAGE)?;
     let (control, notice) = match command {
+        "history" => {
+            println!(
+                "{}",
+                serde_json::to_string(&CloudAccess::system()?.pack_history(&project)?)?
+            );
+            return Ok(());
+        }
         "proposals" => {
             println!(
                 "{}",

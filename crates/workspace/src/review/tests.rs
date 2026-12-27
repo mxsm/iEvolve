@@ -2,7 +2,7 @@ use super::*;
 use git2::{Oid, Repository, RepositoryInitOptions, Signature};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
-fn fixture() -> crate::Result<(tempfile::TempDir, Repository)> {
+pub(super) fn fixture() -> crate::Result<(tempfile::TempDir, Repository)> {
     let dir = tempfile::tempdir()?;
     let repo = Repository::init_opts(
         dir.path(),
@@ -13,7 +13,11 @@ fn fixture() -> crate::Result<(tempfile::TempDir, Repository)> {
     Ok((dir, repo))
 }
 
-fn commit(repo: &Repository, parents: &[Oid], files: &[(&str, &str)]) -> crate::Result<Oid> {
+pub(super) fn commit(
+    repo: &Repository,
+    parents: &[Oid],
+    files: &[(&str, &str)],
+) -> crate::Result<Oid> {
     let author = Signature::now("Fixture", "fixture@example.invalid")?;
     let mut tree = repo.treebuilder(None)?;
     for (name, text) in files {
@@ -34,7 +38,7 @@ fn commit(repo: &Repository, parents: &[Oid], files: &[(&str, &str)]) -> crate::
 }
 
 // Include every byte in .git, including refs, logs, index, and objects.
-fn snapshot(root: &Path) -> crate::Result<BTreeMap<PathBuf, Vec<u8>>> {
+pub(super) fn snapshot(root: &Path) -> crate::Result<BTreeMap<PathBuf, Vec<u8>>> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(root)? {
         let path = entry?.path();
@@ -47,7 +51,7 @@ fn snapshot(root: &Path) -> crate::Result<BTreeMap<PathBuf, Vec<u8>>> {
     Ok(files)
 }
 
-fn traps(repo: &Repository) -> crate::Result<()> {
+pub(super) fn traps(repo: &Repository) -> crate::Result<()> {
     fs::create_dir_all(repo.path().join("hooks"))?;
     fs::create_dir_all(repo.path().join("info"))?;
     fs::write(

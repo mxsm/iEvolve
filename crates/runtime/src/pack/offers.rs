@@ -51,14 +51,17 @@ impl CloudAccess {
         // Recover proposals if the previous session ended between saving its
         // explanation and running the static check.
         prepare(&store)?;
-        checked(&store)
+        super::history::eligible(&store, project)
     }
 
     pub fn reject_proposal(&self, project: &Path, id: i64, reason: &str) -> Result<(), StoreError> {
         let store = self
             .project_store(project)
             .map_err(|_| StoreError::InvalidQueue)?;
-        if !checked(&store)?.iter().any(|p| p.id == id) {
+        if !super::history::eligible(&store, project)?
+            .iter()
+            .any(|p| p.id == id)
+        {
             return Err(StoreError::InvalidQueue);
         }
         let key = self
