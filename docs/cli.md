@@ -277,6 +277,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | --- | --- |
 | `ievolve queue status` | Show settings, pending jobs and checkpoints, foreground activity and today's background allowance and usage in millionths of a dollar. |
 | `ievolve queue on` | Enable background work after interactive confirmation. Evidence collection has its own controls. |
+| `ievolve queue consolidate` | Ask for one round now, even with fewer than five new sessions. All permissions and limits still apply. |
 | `ievolve queue pause` or `ievolve queue resume` | Stop after the current step or allow work to continue. |
 | `ievolve queue clear` | Confirm before discarding pending work. The same run and job kind stay retired. Spending stays recorded. |
 | `ievolve queue off` | Stop taking work, retain unfinished jobs and revoke background cloud permission. |
@@ -286,7 +287,13 @@ Only one background step runs at a time in a user profile. Foreground tasks take
 
 The worker prefers a local model. A local-only project cannot use a cloud model. If local inference is unavailable and both grants are present, the first cloud choice is `gpt-6-luna`. The daily cloud limit is USD 0.50 across projects, reset at midnight UTC. Each step reserves its maximum before dispatch. An interrupted request with unknown usage keeps its reservation. Foreground tasks have separate limits.
 
-These controls manage the queue. This build has no automatic job producer yet.
+### Organize evidence into memory proposals
+
+Enable both evidence collection and background work to use this feature. While the interactive terminal is idle it checks for new evidence every 30 seconds. A round starts after five sessions have contributed new evidence or the oldest waiting excerpt has waited a day. A viewer never runs the worker. With no new evidence, the worker skips even the local model probe.
+
+A round reads up to 32 excerpts across at most ten sessions in this project. Corrections, repairs and conflicts come first. The worker uses one tool-free request to suggest changes to one topic. It can suggest an addition, a merge, a link, a recall cue or an outdated entry. Only entries allowed for cloud use can accompany evidence in a cloud request. The worker checks each quote against its named excerpt and discards unsupported suggestions.
+
+Suggestions stay outside searchable memory until you confirm them. Unhandled suggestions expire after 30 days. Closing the terminal during a request leaves the round unfinished. The next worker starts it again. If you edit the topic during a round, the worker leaves your version alone and defers the round.
 
 ## Check a capability pack
 

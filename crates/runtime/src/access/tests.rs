@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(feature = "learning")]
 mod background;
+#[cfg(feature = "learning")]
+mod background_model;
 mod brief;
 mod delegation;
 mod evidence;

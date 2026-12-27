@@ -148,6 +148,27 @@ impl<'a> Queue<'a> {
         capacity: Capacity,
         execute: impl AsyncFnOnce(Job, Provider) -> Result<Checkpoint, StoreError>,
     ) -> Result<Progress, StoreError> {
+        self.process(
+            capacity,
+            None,
+            async move |job, provider| {
+                let result = execute(job, provider).await?;
+                Ok((result.done, result.used_micros))
+            },
+            |store, job, done| store.advance_job(job, done),
+        )
+        .await
+    }
+
+    /// Settle the reservation before committing the staged output and its
+    /// checkpoint in a single store transaction. No store lock spans inference.
+    pub async fn process<T>(
+        &self,
+        capacity: Capacity,
+        expected: Option<&Job>,
+        execute: impl AsyncFnOnce(Job, Provider) -> Result<(T, u64), StoreError>,
+        commit: impl FnOnce(&Store, &Job, T) -> Result<bool, StoreError>,
+    ) -> Result<Progress, StoreError> {
         let mut worker = match self.consent.worker() {
             Ok(worker) => worker,
             Err(StoreError::Busy) => return Ok(Progress::Busy),
@@ -168,6 +189,9 @@ impl<'a> Queue<'a> {
             let Some(job) = store.next_job()? else {
                 return Ok(Progress::Empty);
             };
+            if expected.is_some_and(|e| e != &job) {
+                return Ok(Progress::Busy);
+            }
             (job, settings)
         };
         let provider = if capacity.local {
@@ -212,13 +236,13 @@ impl<'a> Queue<'a> {
             }
             return Ok(reason);
         }
-        let result = execute(job.clone(), provider).await?;
+        let (result, used) = execute(job.clone(), provider).await?;
         if cloud {
-            worker.settle(result.used_micros)?;
-        } else if result.used_micros != 0 {
+            worker.settle(used)?;
+        } else if used != 0 {
             return Err(StoreError::InvalidQueue);
         }
-        if self.store()?.advance_job(&job, result.done)? {
+        if commit(&self.store()?, &job, result)? {
             Ok(Progress::Advanced)
         } else {
             Ok(Progress::Cleared)

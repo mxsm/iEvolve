@@ -2,15 +2,22 @@ use ievolve_runtime::{CloudAccess, background::Control};
 use std::{env, error::Error, ffi::OsString};
 
 const USAGE: &str =
-    "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud";
+    "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate";
 
-pub(super) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let [arg] = args else {
         return Err(USAGE.into());
     };
     let project = env::current_dir()?.canonicalize()?;
     let command = arg.to_str().ok_or(USAGE)?;
     let (control, notice) = match command {
+        "consolidate" => {
+            let state = CloudAccess::system()?
+                .consolidate(&project, true, None)
+                .await?;
+            println!("{state:?}");
+            return Ok(());
+        }
         "status" => (None, None),
         "on" => (
             Some(Control::Enable),

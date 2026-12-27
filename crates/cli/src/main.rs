@@ -99,7 +99,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
         [cmd, rest @ ..] if cmd == "agent" => agent::run(rest.to_vec()).await?,
         #[cfg(feature = "learning")]
-        [cmd, rest @ ..] if cmd == "queue" => queue::run(rest)?,
+        [cmd, rest @ ..] if cmd == "queue" => queue::run(rest).await?,
         #[cfg(feature = "learning")]
         [cmd, check, folder] if cmd == "pack" && check == "check" => {
             let pack = ievolve_runtime::pack::check_pack(Path::new(folder))?;

@@ -11,6 +11,8 @@ pub mod background;
 pub mod blob;
 mod cipher;
 pub mod consent;
+#[cfg(feature = "learning")]
+pub mod consolidation;
 pub mod credentials;
 pub mod database;
 pub mod edits;

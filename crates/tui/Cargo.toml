@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+learning = ["ievolve-runtime/learning"]
+
 [dependencies]
 arboard.workspace = true
 crossterm.workspace = true

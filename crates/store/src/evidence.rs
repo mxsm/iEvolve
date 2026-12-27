@@ -146,26 +146,30 @@ impl Store {
         let mut rows = statement.query(rusqlite::params_from_iter(query))?;
         let mut entries = vec![];
         while let Some(r) = rows.next()? {
-            let text = match r.get::<_, Option<String>>(7)? {
-                Some(body) => body,
-                None => self.evidence_file(&r.get::<_, String>(8)?)?,
-            };
-            entries.push(Evidence {
-                id: r.get(0)?,
-                session: r.get(1)?,
-                sequence: r
-                    .get::<_, i64>(2)?
-                    .try_into()
-                    .map_err(|_| StoreError::Corrupt)?,
-                collected_at: r.get(3)?,
-                kind: serde_json::from_value(serde_json::Value::String(r.get(4)?))
-                    .map_err(|_| StoreError::Corrupt)?,
-                source: r.get(5)?,
-                important: r.get(6)?,
-                text,
-            });
+            entries.push(self.evidence_row(r)?);
         }
         Ok(entries)
+    }
+
+    pub(crate) fn evidence_row(&self, r: &rusqlite::Row<'_>) -> Result<Evidence, StoreError> {
+        let text = match r.get::<_, Option<String>>(7)? {
+            Some(body) => body,
+            None => self.evidence_file(&r.get::<_, String>(8)?)?,
+        };
+        Ok(Evidence {
+            id: r.get(0)?,
+            session: r.get(1)?,
+            sequence: r
+                .get::<_, i64>(2)?
+                .try_into()
+                .map_err(|_| StoreError::Corrupt)?,
+            collected_at: r.get(3)?,
+            kind: serde_json::from_value(serde_json::Value::String(r.get(4)?))
+                .map_err(|_| StoreError::Corrupt)?,
+            source: r.get(5)?,
+            important: r.get(6)?,
+            text,
+        })
     }
 
     pub(crate) fn evidence_file(&self, hash: &str) -> Result<String, StoreError> {

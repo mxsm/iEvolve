@@ -102,7 +102,7 @@ impl Source<'_> {
 }
 
 impl Draft {
-    fn prepare(mut self, key: &SecretString) -> Result<Self> {
+    pub(crate) fn prepare(mut self, key: &SecretString) -> Result<Self> {
         let clean = |input: &str, max: usize| -> Result<String> {
             let masked = redact(input.trim(), key);
             if masked.is_empty()

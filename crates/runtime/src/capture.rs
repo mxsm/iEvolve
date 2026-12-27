@@ -29,7 +29,7 @@ impl Capture {
         Ok(())
     }
 
-    fn finish(&self, events: Vec<ModelEvent>) -> Result<(), ModelError> {
+    pub(crate) fn finish(&self, events: Vec<ModelEvent>) -> Result<(), ModelError> {
         let mut state = self.0.lock().map_err(|_| ModelError::InvalidItem)?;
         let request = state.request.take().ok_or(ModelError::InvalidItem)?;
         state.turns.push(Turn { request, events });

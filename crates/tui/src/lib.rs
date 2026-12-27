@@ -622,10 +622,20 @@ impl App {
         let mut prior = None;
         let mut last_jobs = Vec::new();
         let mut size = terminal.size()?;
+        #[cfg(feature = "learning")]
+        let idle = if self.watch {
+            None
+        } else {
+            self.client.idle_worker(&self.options.project).ok()
+        };
         loop {
             dirty |= self.drain(size.width);
             let now = Instant::now();
             let status = self.status();
+            #[cfg(feature = "learning")]
+            if let Some(worker) = &idle {
+                worker.update(&self.options.project, status == Status::Ready);
+            }
             let running = status == Status::Running && self.scroll == 0;
             let animate =
                 self.options.display.motion == Motion::Full && !(running && self.streaming);

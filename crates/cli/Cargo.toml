@@ -20,7 +20,7 @@ tokio = { workspace = true, features = ["signal"] }
 
 [features]
 live = []
-learning = ["ievolve-runtime/learning"]
+learning = ["ievolve-runtime/learning", "ievolve-tui/learning"]
 
 [dev-dependencies]
 tempfile.workspace = true

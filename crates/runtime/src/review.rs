@@ -58,7 +58,7 @@ impl ReviewTarget {
     }
 }
 
-fn recording(project: &Path, path: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn recording(project: &Path, path: &Path) -> Result<PathBuf, RunError> {
     let invalid = || error("invalid_recording");
     let parent = path
         .parent()
