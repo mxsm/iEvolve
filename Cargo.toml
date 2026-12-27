@@ -20,6 +20,7 @@ unicode-width = "0.2.2"
 chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 getrandom = "0.4.4"
 git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
+globset = "0.4.22"
 ignore = "0.4.35"
 hex = "0.4.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
@@ -68,6 +69,7 @@ sha2 = "0.11.3"
 tempfile = "3.27.0"
 thiserror = "2.0.24"
 time = "0.3.55"
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.55.0", features = ["time", "sync", "rt", "macros"] }
 wiremock = "0.6.5"
 winapi-util = "0.1.11"

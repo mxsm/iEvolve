@@ -1,8 +1,16 @@
 //! Policy can veto a call or require more evidence. It never authorizes a call.
+#[cfg(feature = "learning")]
+pub mod pack;
+
 use ievolve_core::Effect;
 use std::{collections::BTreeSet, str::FromStr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "learning",
+    derive(serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum Moment {
     RunStart,
     BeforeFirstWrite,

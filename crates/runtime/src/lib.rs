@@ -23,6 +23,8 @@ mod interface;
 pub mod mcp;
 mod memory;
 mod meter;
+#[cfg(feature = "learning")]
+pub mod pack;
 pub use memory::{Deletion, MemoryCheck, MemoryView};
 mod profiles;
 pub use profiles::*;

@@ -7,8 +7,16 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+learning = ["dep:globset", "dep:ievolve-skills", "dep:serde", "dep:serde-saphyr", "dep:toml"]
+
 [dependencies]
+globset = { workspace = true, optional = true }
 ievolve-core.workspace = true
+ievolve-skills = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde-saphyr = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
 
 [lints]
 workspace = true

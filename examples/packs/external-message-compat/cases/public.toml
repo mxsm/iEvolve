@@ -1,0 +1,2 @@
+paths = ["api/messages/order.proto"]
+applies = true

@@ -278,3 +278,82 @@ fn skill_loading_rechecks_the_header_links_and_ignore_rules() -> Result {
     assert!(file.read().is_none());
     Ok(())
 }
+
+#[test]
+fn capability_packs_are_never_ordinary_skills() -> Result {
+    use ievolve_tools::SkillFile;
+    for prefix in [".agents/skills", ".claude/skills", "skills"] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let base = root.join(prefix);
+        skill(&base, "sample", "not a command")?;
+        let dir = base.join("sample");
+        fs::create_dir(dir.join("scripts"))?;
+        fs::write(dir.join("scripts/item"), "inert")?;
+        let discover = || {
+            if prefix == "skills" {
+                SkillFile::user(root)
+            } else {
+                SkillFile::project(root)
+            }
+        };
+        let file = discover().pop().ok_or("ordinary skill unavailable")?;
+        assert!(file.read().is_some());
+        if prefix == "skills" {
+            assert!(file.script("item").is_some());
+        }
+        fs::write(dir.join("policy.toml"), "schema = 1")?;
+        fs::write(dir.join("checks.toml"), "[checks]")?;
+        assert!(discover().is_empty());
+        assert!(file.read().is_none());
+        assert!(file.script("item").is_none());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_skill_directory_excludes_pack() -> Result {
+    use ievolve_model::{Recording, openai::response_body};
+    let tape = Recording::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/pack.json"),
+    )?;
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("sample");
+    let dest = project.join(".agents/skills/external-message-compat");
+    fs::create_dir_all(dest.join("cases"))?;
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/packs/external-message-compat");
+    for file in [
+        "SKILL.md",
+        "policy.toml",
+        "checks.toml",
+        "cases/internal.toml",
+        "cases/public.toml",
+    ] {
+        fs::copy(source.join(file), dest.join(file))?;
+    }
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let mut access = temporary(temp.path(), &server, vault);
+    access.bundled_skills = crate::skills::BUNDLED;
+    access.set(&project, true)?;
+    super::interface::replay_responses(&server, &tape).await;
+    let limits = crate::Limits {
+        usd_micros: 150_000,
+        seconds: 90,
+        turns: 2,
+        ..crate::DEFAULT_LIMITS
+    };
+    access.run_session(&project, None, "Use only the supplied skill directory. Reply with the names of the available skills, one per line. Do not call any tools.", limits, None, |_| Ok(())).await?;
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), tape.turns.len());
+    assert!(!sent.is_empty());
+    for (req, turn) in sent.iter().zip(&tape.turns) {
+        assert!(req.body == response_body(&turn.request)?);
+        let body = std::str::from_utf8(&req.body)?;
+        assert!(body.contains("explain-code"));
+        assert!(!body.contains("external-message-compat"));
+    }
+    Ok(())
+}

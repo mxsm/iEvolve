@@ -9,6 +9,8 @@ pub use hook_config::hook_settings;
 mod images;
 pub use images::{Picture, image_path, project_image};
 mod instructions;
+#[cfg(feature = "learning")]
+pub mod pack;
 mod scan;
 mod skills;
 mod staging;

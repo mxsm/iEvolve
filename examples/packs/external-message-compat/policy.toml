@@ -1,0 +1,37 @@
+schema = 1
+id = "external-message-compat"
+version = 1
+title = "Preserve public message compatibility"
+
+[match]
+paths = ["**/messages/**", "**/*.proto", "**/*.avsc"]
+question = "Does this change alter a public message field, type or default?"
+on_uncertain = "ask"
+
+[none_of]
+paths = ["**/tests/**", "**/internal/**"]
+
+[[action]]
+at = "run_start"
+do = "load_skill"
+
+[[action]]
+at = "before_first_write"
+do = "require_evidence"
+key = "supported_versions"
+prompt = "List the supported clients and cite their version requirements."
+
+[[action]]
+at = "before_finish"
+do = "run_check"
+check = "replay-old-messages"
+on_missing = "report_unknown"
+
+[[action]]
+at = "on_failure"
+do = "limit_retry"
+max = 2
+
+[budget]
+extra_tokens = 4000
+extra_seconds = 180

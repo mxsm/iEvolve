@@ -268,6 +268,29 @@ Set a rule with an effect (`read`, `write`, `send` or `unknown`) and a timeout o
 
 The model gets a directory of names and purposes. A single `mcp_call` tool takes the server and tool names and an arguments string. An empty string retrieves the definition. A JSON object encoded as text calls the tool. Discovery is limited to eight pages and 512 tools per server. Definitions and results are limited to 64 KiB each.
 
+## Check a capability pack
+
+Learning is off by default. To check the [sample pack](../examples/packs/external-message-compat) from the repository root, build with the optional feature.
+
+```sh
+cargo run -p ievolve-cli --features learning -- pack check examples/packs/external-message-compat
+```
+
+`ievolve pack check <folder>` reads only that folder. It prints the ID, version and counts on success, or gives a reason and exits with a failure status. It never installs the pack, contacts a model, asks for approval or executes a command. A valid pack has no effect on tasks. Even with learning disabled, skill discovery and loading skip folders with both `policy.toml` and `checks.toml` beside `SKILL.md`.
+
+Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
+
+| File | Contents |
+| --- | --- |
+| `SKILL.md` | A YAML header with just `name` (matching the policy ID) and `description`, followed by instructions. |
+| `policy.toml` | Schema 1, an ID, a positive integer version, a title, optional numeric priority, path rules and one to 32 actions. |
+| `checks.toml` | A `[checks]` table mapping names to single-line commands. Each command requires separate user approval before execution. The pack cannot supply that approval. |
+| `cases/*.toml` | Up to 32 examples with distinct sets of project-relative `paths` and an `applies` boolean. Include a positive example and a counterexample. |
+
+`[match]` lists path globs, an optional question and an optional `on_uncertain` response (`ask` by default, `apply` or `skip`). Use forward slashes and `**` for recursive matches. Put exclusions in `[none_of].paths`. The optional `[budget]` requests extra tokens and seconds. The checker validates the format without deciding whether the examples match.
+
+At `run_start` a rule can supply guidance or the skill. It can request evidence at `before_first_write`, `before_tool` or `before_finish`, name a check at `after_tool` or `before_finish`, or limit retries at `on_failure`. A missing result stays unknown. A rule cannot grant access, change acceptance criteria, embed a command or declare success.
+
 ## Use a skill
 
 Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.

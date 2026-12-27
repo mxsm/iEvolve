@@ -9,6 +9,7 @@ publish = false
 
 [features]
 live = []
+learning = ["ievolve-policy/learning", "ievolve-tools/learning"]
 
 [dependencies]
 getrandom.workspace = true

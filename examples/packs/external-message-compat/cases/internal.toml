@@ -1,0 +1,2 @@
+paths = ["internal/logs/event.proto"]
+applies = false

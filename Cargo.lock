@@ -2250,7 +2250,12 @@ dependencies = [
 name = "ievolve-policy"
 version = "0.1.0"
 dependencies = [
+ "globset",
  "ievolve-core",
+ "ievolve-skills",
+ "serde",
+ "serde-saphyr",
+ "toml",
 ]
 
 [[package]]

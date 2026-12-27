@@ -96,6 +96,19 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
         [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
         [cmd, rest @ ..] if cmd == "agent" => agent::run(rest.to_vec()).await?,
+        #[cfg(feature = "learning")]
+        [cmd, check, folder] if cmd == "pack" && check == "check" => {
+            let pack = ievolve_runtime::pack::check_pack(Path::new(folder))?;
+            println!(
+                "{} v{} passed static checks (cases={}, unapproved commands={}). Nothing ran.",
+                pack.id(),
+                pack.version(),
+                pack.cases().len(),
+                pack.check_count()
+            );
+        }
+        #[cfg(feature = "learning")]
+        [cmd, ..] if cmd == "pack" => return Err("Usage: ievolve pack check <folder>".into()),
         _ => return Err(USAGE.into()),
     }
     Ok(())

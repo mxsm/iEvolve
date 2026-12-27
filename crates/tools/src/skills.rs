@@ -20,6 +20,14 @@ fn prefix(root: &Directory, user: bool) -> io::Result<&'static str> {
     }
 }
 
+// The two manifests identify a pack even in builds without learning support.
+// Treat unreadable entries as present so a link cannot hide a manifest.
+fn ordinary(dir: &Directory) -> bool {
+    ["policy.toml", "checks.toml"].iter().any(
+        |name| matches!(dir.is_dir(name), Err(error) if error.kind() == io::ErrorKind::NotFound),
+    )
+}
+
 impl SkillFile {
     pub fn name(&self) -> &str {
         &self.name
@@ -69,6 +77,9 @@ impl SkillFile {
                 {
                     return None;
                 }
+                if !ordinary(&dir.child(&name).ok()?) {
+                    return None;
+                }
                 let path = format!("{prefix}/{name}/SKILL.md");
                 let header = scan::header(&root, &path).ok()?;
                 Some(Self {
@@ -79,6 +90,17 @@ impl SkillFile {
                 })
             })
             .collect())
+    }
+
+    fn still_ordinary(&self) -> Option<()> {
+        let mut dir = self.root.pin_project().ok()?;
+        let mut parents = vec![];
+        for part in self.path.strip_suffix("/SKILL.md")?.split('/') {
+            let child = dir.child(part).ok()?;
+            parents.push(dir);
+            dir = child;
+        }
+        ordinary(&dir).then_some(())
     }
 
     pub fn script(&self, file: &str) -> Option<String> {
@@ -95,12 +117,14 @@ impl SkillFile {
             return None;
         }
         let bytes = scan::current(&self.root, &path).ok()??;
+        self.still_ordinary()?;
         String::from_utf8(bytes).ok()
     }
 
     pub fn read(&self) -> Option<String> {
         let path = scan::relative(self.path.clone()).ok()?;
         let bytes = scan::current(&self.root, &path).ok()??;
+        self.still_ordinary()?;
         let text = String::from_utf8(bytes).ok()?;
         text.starts_with(&self.header).then_some(text)
     }
