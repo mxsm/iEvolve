@@ -6,10 +6,14 @@ struct Owner {
     seen: Vec<Value>,
     cancel: bool,
     allow: bool,
+    evidence: bool,
 }
 impl Controller for Owner {
     fn task_mcp(&self) -> bool {
         true
+    }
+    fn record_evidence(&self) -> bool {
+        self.evidence
     }
     fn approve(&mut self, request: &Value) -> bool {
         self.answers.push(request.clone());
@@ -28,6 +32,39 @@ fn session() -> Session {
         turn: "r".into(),
         ..Default::default()
     }
+}
+
+#[test]
+fn record_evidence_needs_a_task_grant_and_keeps_arguments_out_of_traces() -> Test {
+    let mut state = session();
+    let mut owner = Owner::default();
+    let args = json!({"pack":"client","key":"versions","source":"unavailable","reference":"","quote":"","reason":"private reason"});
+    let item = json!({"method":"item/started","params":{"threadId":"t","turnId":"r","item":{"id":"call","type":"mcpToolCall","server":"ievolve","tool":"record_evidence","arguments":args}}});
+    assert!(state.handle(&item, &[], &mut owner).is_err());
+    assert!(state.mcp_pending.is_empty());
+    owner.evidence = true;
+    let mut forged = item.clone();
+    forged["params"]["item"]["arguments"]["approved"] = true.into();
+    assert!(state.handle(&forged, &[], &mut owner).is_err());
+    state.handle(&item, &[], &mut owner)?;
+    let ask = json!({"id":1,"method":"mcpServer/elicitation/request","params":{"serverName":"ievolve","mode":"form","threadId":"t","turnId":"r","requestedSchema":{"properties":{},"type":"object"},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_params":args}}});
+    owner.evidence = false;
+    assert!(state.handle(&ask, &[], &mut owner).is_err());
+    assert!(owner.answers.is_empty());
+    owner.evidence = true;
+    let answer = state.handle(&ask, &[], &mut owner)?;
+    assert_eq!(answer["result"]["action"], "decline");
+    assert_eq!(owner.answers[0]["arguments"], args);
+    for event in [item, ask] {
+        for enabled in [true, false] {
+            assert!(
+                !server_trace(&event, enabled)
+                    .to_string()
+                    .contains("private reason")
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]

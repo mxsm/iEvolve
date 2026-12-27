@@ -24,7 +24,7 @@ pub(crate) struct Evidence {
 #[derive(Default)]
 struct State {
     requirements: BTreeMap<(String, String), Status>,
-    results: VecDeque<Observation>,
+    results: Observations,
 }
 
 enum Status {
@@ -37,6 +37,34 @@ struct Observation {
     id: String,
     file: Option<String>,
     output: String,
+}
+
+/// Keep the same limits and exact call binding for both kinds of agent.
+#[derive(Default)]
+pub(crate) struct Observations(VecDeque<Observation>);
+
+impl Observations {
+    fn push(&mut self, result: Observation) {
+        if self.0.iter().any(|r| r.id == result.id) {
+            return;
+        }
+        if self.0.len() == MAX_RESULTS {
+            self.0.pop_front();
+        }
+        self.0.push_back(result);
+    }
+
+    pub(crate) fn released(&mut self, id: &str, output: &str) {
+        if let Some(result) = Observation::new(id, output, None) {
+            self.push(result);
+        }
+    }
+
+    pub(crate) fn contains(&self, id: &str, quote: &str) -> bool {
+        self.0
+            .iter()
+            .any(|r| r.id == id && r.output.contains(quote))
+    }
 }
 
 fn unavailable<T>(_: T) -> RunError {
@@ -92,13 +120,7 @@ impl Evidence {
         let Some(result) = Observation::from_tool(call, out) else {
             return Ok(());
         };
-        let mut state = self.lock()?;
-        if !state.results.iter().any(|r| r.id == result.id) {
-            if state.results.len() == MAX_RESULTS {
-                state.results.pop_front();
-            }
-            state.results.push_back(result);
-        }
+        self.lock()?.results.push(result);
         Ok(())
     }
 
@@ -153,15 +175,9 @@ impl Evidence {
         let quote = &request.quote;
         let outcome = match request.source {
             Source::Unavailable => Status::Unavailable,
-            Source::Tool
-                if results
-                    .iter()
-                    .any(|r| r.id == *reference && r.output.contains(quote)) =>
-            {
-                Status::Cited
-            }
+            Source::Tool if results.contains(reference, quote) => Status::Cited,
             Source::File
-                if results.iter().any(|r| r.shows(reference, quote))
+                if results.0.iter().any(|r| r.shows(reference, quote))
                     && self.current(reference, quote) =>
             {
                 Status::Cited
@@ -197,6 +213,14 @@ impl Evidence {
 }
 
 impl Observation {
+    fn new(id: &str, output: &str, file: Option<String>) -> Option<Self> {
+        (output.len() <= MAX_OUTPUT && identifier(id) && safe(output)).then(|| Self {
+            id: id.to_owned(),
+            file,
+            output: output.to_owned(),
+        })
+    }
+
     fn from_tool(call: &ToolCall, out: &ToolOutput) -> Option<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -204,7 +228,7 @@ impl Observation {
             path: String,
         }
 
-        if out.image.is_some() || out.output.len() > MAX_OUTPUT || !identifier(&call.call_id) {
+        if out.image.is_some() || out.output.len() > MAX_OUTPUT {
             return None;
         }
         let file = match call.name.as_str() {
@@ -229,11 +253,7 @@ impl Observation {
             "run_check" | "shell" | "process" if out.ok || failed_command(&out.output) => None,
             _ => return None,
         };
-        safe(&out.output).then(|| Self {
-            id: call.call_id.clone(),
-            file,
-            output: out.output.clone(),
-        })
+        Self::new(&call.call_id, &out.output, file)
     }
 
     fn shows(&self, path: &str, quote: &str) -> bool {
@@ -268,7 +288,7 @@ fn identifier(value: &str) -> bool {
 // tagged objects, which serde would otherwise allow for a unit variant.
 #[derive(Deserialize)]
 #[serde(try_from = "String")]
-enum Source {
+pub(crate) enum Source {
     File,
     Tool,
     Unavailable,
@@ -289,26 +309,34 @@ impl TryFrom<String> for Source {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    pack: String,
-    key: String,
-    source: Source,
-    reference: String,
-    quote: String,
+pub(crate) struct Request {
+    pub(crate) pack: String,
+    pub(crate) key: String,
+    pub(crate) source: Source,
+    pub(crate) reference: String,
+    pub(crate) quote: String,
     reason: String,
 }
 
 impl Request {
     fn parse(call: &ToolCall) -> Result<Self, RunError> {
+        let request = Self::arguments(call.arguments.get())?;
+        if call.name != NAME
+            || !identifier(&call.call_id)
+            || matches!(request.source, Source::Tool) && request.reference == call.call_id
+        {
+            return Err(RunError {
+                code: "invalid_arguments".into(),
+            });
+        }
+        Ok(request)
+    }
+
+    pub(crate) fn arguments(raw: &str) -> Result<Self, RunError> {
         let invalid = || RunError {
             code: "invalid_arguments".into(),
         };
-        let raw = call.arguments.get();
-        if call.name != NAME
-            || !identifier(&call.call_id)
-            || raw.len() > 16384
-            || !raw.trim_start().starts_with('{')
-        {
+        if raw.len() > 16384 || !raw.trim_start().starts_with('{') {
             return Err(invalid());
         }
         let request: Self = serde_json::from_str(raw).map_err(|_| invalid())?;
@@ -324,7 +352,7 @@ impl Request {
             reason.is_empty() && !quote.trim().is_empty() && quote.len() <= 4096 && safe(quote);
         let valid = match source {
             Source::File => cited && allowed(reference),
-            Source::Tool => cited && identifier(reference) && *reference != call.call_id,
+            Source::Tool => cited && identifier(reference),
             Source::Unavailable => {
                 reference.is_empty()
                     && quote.is_empty()

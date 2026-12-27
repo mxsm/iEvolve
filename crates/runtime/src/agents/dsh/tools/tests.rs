@@ -26,6 +26,175 @@ fn draft(text: &str) -> Draft {
     }
 }
 
+#[cfg(feature = "learning")]
+#[test]
+fn withheld_file_citation_never_commits_before_the_after_hook() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let access = super::super::tests::isolated(tmp.path())?;
+    let root = tmp.path().join("sample");
+    fs::create_dir(&root)?;
+    fs::create_dir_all(tmp.path().join("state"))?;
+    let settings = json!({"sandbox":true,"hooks":[{
+        "name":"withhold","at":"after_tool","tool":"record_evidence","path":"clients.txt",
+        "command":"true","timeout_seconds":1,"on_error":"block"
+    }]});
+    fs::write(tmp.path().join("state/hooks.json"), settings.to_string())?;
+    let files = vec![("clients.txt".into(), "supports v1".into())];
+    let evidence = Citations::default();
+    evidence.require("client", "versions");
+    let tools = Tools::new(
+        &access,
+        &root,
+        &files,
+        None,
+        Instant::now() + Duration::from_secs(20),
+    )
+    .with_evidence(evidence.clone());
+    // An expired hook budget stops only the matching hook, before any process starts.
+    let mut hooks = super::super::hooks::Hooks::new(
+        access.personal_hooks(&root, &"".into())?,
+        "".into(),
+        vec![],
+        Instant::now(),
+        files.clone(),
+    );
+    let mut owner = Console::default();
+    let citation = json!({"pack":"client","key":"versions","source":"file","reference":"clients.txt","quote":"v1","reason":""});
+    assert!(
+        tools
+            .task
+            .record(&citation, &mut owner, Some(&mut hooks))
+            .is_none()
+    );
+    assert_eq!(evidence.result("client", "versions"), None);
+    assert!(tools.task.record(&citation, &mut owner, None).is_some());
+    assert_eq!(
+        evidence.result("client", "versions"),
+        Some(("file", "confirmed"))
+    );
+    Ok(())
+}
+
+#[cfg(feature = "learning")]
+#[test]
+fn record_evidence_is_task_local_and_only_observes_released_text() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let access = super::super::tests::isolated(tmp.path())?;
+    let root = tmp.path().join("sample");
+    fs::create_dir(&root)?;
+    let domain = "api.openai.com";
+    access.set(&root, true).map_err(|_| "consent")?;
+    let mut settings = access.consent.settings(&root)?;
+    settings.domains.insert(domain.into());
+    access.consent.configure(&root, &settings)?;
+    let files = vec![("a".into(), "released text".into())];
+    let make = || {
+        Tools::new(
+            &access,
+            &root,
+            &files,
+            Some(domain),
+            Instant::now() + Duration::from_secs(20),
+        )
+    };
+    let mut owner = Console::default();
+    let evidence = Citations::default();
+    evidence.require("client", "versions");
+    evidence.require("client", "pending");
+    let mut tools = make().with_evidence(evidence.clone());
+    let initialize = |tools: &mut Tools, owner: &mut Console| -> io::Result<()> {
+        tools.reply(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+            owner,
+            None,
+        )?;
+        tools.reply(
+            br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            owner,
+            None,
+        )?;
+        Ok(())
+    };
+    let call = |tools: &mut Tools,
+                owner: &mut Console,
+                id: u64,
+                name: &str,
+                args: &Value|
+     -> io::Result<Value> {
+        let request = json!({"jsonrpc":"2.0","method":"tools/call","id":id,"params":{"name":name,"arguments":args}});
+        let bytes = tools.reply(&serde_json::to_vec(&request)?, owner, None)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    };
+    let citation = json!({"pack":"client","key":"versions","source":"tool","reference":"3","quote":"released text","reason":""});
+    let mut plain = make();
+    initialize(&mut plain, &mut owner)?;
+    assert!(!plain.has_evidence());
+    assert_eq!(
+        call(&mut plain, &mut owner, 2, "record_evidence", &citation)?["error"]["code"],
+        -32602
+    );
+    assert!(tools.has_evidence());
+    initialize(&mut tools, &mut owner)?;
+    for (id, allow) in [(2, false), (3, true)] {
+        owner.allow = allow;
+        let result = call(
+            &mut tools,
+            &mut owner,
+            id,
+            "request_approval",
+            &json!({"path":"a"}),
+        )?;
+        assert_eq!(result["result"]["isError"], !allow);
+        if allow {
+            let text = result["result"]["content"][0]["text"]
+                .as_str()
+                .ok_or("text")?;
+            let body: Value = serde_json::from_str(text)?;
+            assert_eq!(body["reference"], "3");
+        }
+    }
+    let mut denied = citation.clone();
+    denied["reference"] = "2".into();
+    assert_eq!(
+        call(&mut tools, &mut owner, 4, "record_evidence", &denied)?["result"]["isError"],
+        true
+    );
+    assert_eq!(
+        evidence.result("client", "versions"),
+        Some(("tool", "rejected"))
+    );
+    assert_eq!(
+        call(&mut tools, &mut owner, 5, "record_evidence", &citation)?["result"]["isError"],
+        false
+    );
+    assert_eq!(
+        evidence.result("client", "versions"),
+        Some(("tool", "confirmed"))
+    );
+    assert_eq!(
+        call(&mut tools, &mut owner, 5, "record_evidence", &citation)?["error"]["code"],
+        -32600
+    );
+    let pending = json!({"pack":"client","key":"pending","source":"unavailable","reference":"","quote":"","reason":"private reason"});
+    owner.cancel = true;
+    assert_eq!(
+        call(&mut tools, &mut owner, 6, "record_evidence", &pending)?["result"]["isError"],
+        true
+    );
+    owner.cancel = false;
+    access.set(&root, false).map_err(|_| "revoke")?;
+    assert_eq!(
+        call(&mut tools, &mut owner, 7, "record_evidence", &pending)?["result"]["isError"],
+        true
+    );
+    assert_eq!(evidence.result("client", "pending"), None);
+    assert_eq!(owner.requests.len(), 2);
+    assert!(!serde_json::to_string(&tools.log)?.contains("private reason"));
+    assert!(!serde_json::to_string(&tools.log)?.contains("released text"));
+    assert!(!serde_json::to_string(&plain.log)?.contains("released text"));
+    Ok(())
+}
+
 #[test]
 fn search_is_bound_to_the_project_audience_and_current_consent() -> Test {
     let tmp = tempfile::tempdir()?;
@@ -241,6 +410,7 @@ fn private_codex_server_lists_the_three_task_tools_before_inference() -> Test {
     let route = crate::agents::Model::Codex {
         key: &key,
         task_mcp: true,
+        record_evidence: false,
     };
     let mut target = None;
     route.send(

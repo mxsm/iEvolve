@@ -1,0 +1,151 @@
+//! Exercise the actual Codex opening brief through a read-only model session.
+//! The host's independent checks and evidence decisions are tested separately.
+use super::*;
+#[cfg(feature = "live")]
+use crate::access::tests::example_provider;
+use crate::access::tests::replay_responses;
+use ievolve_core::AgentEvent;
+use ievolve_model::{Recording, openai::response_body};
+use wiremock::MockServer;
+
+const LIMITS: crate::Limits = crate::Limits {
+    turns: 3,
+    tokens: 32_000,
+    seconds: 90,
+    usd_micros: 250_000,
+};
+
+#[tokio::test]
+async fn replay_external_pack_cart() -> Test {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/external-pack-cart.json");
+    cart(&path, None).await
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid read-only session with the external cart brief"]
+async fn record_external_pack_cart() -> Test {
+    let path = std::env::var_os("IEVOLVE_TEST_EXTERNAL_PACK_RECORD").ok_or("recording path")?;
+    cart(Path::new(&path), Some(example_provider)).await
+}
+
+fn opening(worker: &Path) -> Test<String> {
+    let host = tempfile::tempdir()?;
+    let root = host.path().join("cart");
+    let access = isolated(host.path())?;
+    let version = sample(host.path(), &access, &root, CHECK)?;
+    activate(&access, &root, &version)?;
+    let mut packs = Packs::open(&access, &root, GOAL, "codex", false)?;
+    let mut brief = Brief::prepare(&access, &root, GOAL, &[], Audience::Cloud)?;
+    let mut launch = json!({});
+    packs.prepare(&mut brief, &mut launch)?;
+    assert!(launch.to_string().contains(CHECK));
+    for reference in [
+        GOAL,
+        "cart-review",
+        "Amounts are integer cents.",
+        "Cite the cart function declaration.",
+        "record_evidence",
+        "final reply",
+    ] {
+        assert!(brief.prompt.contains(reference));
+    }
+    for private in [
+        "task MCP",
+        "policy.toml",
+        "checks.toml",
+        CHECK,
+        "approval",
+        "approved",
+        "active_version",
+        "content_sha",
+        "matched_at_start",
+        &version.content_sha,
+    ] {
+        assert!(!brief.prompt.contains(private));
+    }
+    fs::create_dir(worker)?;
+    fs::copy(root.join("cart.js"), worker.join("cart.js"))?;
+    Ok(brief.prompt)
+}
+
+type ExampleProvider = fn(CloudAccess) -> Test<CloudAccess>;
+
+async fn cart(path: &Path, live: Option<ExampleProvider>) -> Test {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("cart");
+    let prompt = opening(&project)?;
+    let server = MockServer::start().await;
+    let mut access = isolated(tmp.path())?.with_model(crate::select("gpt-6-luna", Some("none"))?);
+    access.bundled_skills = &[];
+    access.endpoint = server.uri();
+    access.set(&project, true)?;
+    assert!(access.pack_versions(&project)?.is_empty());
+    let (access, record) = if let Some(provider) = live {
+        let output = crate::review::recording(&project.canonicalize()?, path)?;
+        (provider(access)?, Some(output))
+    } else {
+        access
+            .credentials
+            .save(crate::access::NAME, &"synthetic-only-credential".into())?;
+        replay_responses(&server, &Recording::load(path)?).await;
+        (access, None)
+    };
+
+    let mut receipts = Vec::new();
+    let result = access
+        .run_session(
+            &project,
+            None,
+            &prompt,
+            LIMITS,
+            record.as_deref(),
+            |event| {
+                match event {
+                    AgentEvent::Pack(_) => panic!("worker received a pack"),
+                    AgentEvent::Usage {
+                        tokens,
+                        usd_micros: Some(cost),
+                    } => receipts.push((tokens, cost)),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await;
+    let cost: u64 = receipts.iter().map(|(_, cost)| cost).sum();
+    if live.is_some() {
+        let input: u64 = receipts.iter().map(|(tokens, _)| tokens.input).sum();
+        let output: u64 = receipts.iter().map(|(tokens, _)| tokens.output).sum();
+        eprintln!(
+            "External pack, {} receipts, {cost} microdollars, {input} input and {output} output tokens",
+            receipts.len()
+        );
+    }
+    result?;
+    let recording = Recording::load(path)?;
+    assert_eq!(recording.model, "gpt-6-luna");
+    assert_eq!(recording.effort, "none");
+    assert_eq!(recording.turns.len(), receipts.len());
+    assert!(cost <= LIMITS.usd_micros);
+    let sent = server.received_requests().await.ok_or("requests")?;
+    if live.is_none() {
+        assert_eq!(sent.len(), recording.turns.len());
+    }
+    for (index, turn) in recording.turns.iter().enumerate() {
+        let body = response_body(&turn.request)?;
+        let request: Value = serde_json::from_slice(&body)?;
+        let input = request["input"].as_array().ok_or("missing input")?;
+        let mut users = input.iter().filter(|item| item["role"] == "user");
+        assert_eq!(users.next().ok_or("missing user")?["content"], prompt);
+        assert!(users.next().is_none());
+        assert!(!std::str::from_utf8(&body)?.contains(CHECK));
+        let tools = request["tools"].as_array().ok_or("missing tools")?;
+        assert!(tools.iter().all(|tool| tool["name"] != "record_evidence"));
+        if live.is_none() {
+            assert!(sent[index].body == body, "request {} changed", index + 1);
+        }
+    }
+    Ok(())
+}

@@ -13,6 +13,14 @@ use std::{
 };
 
 pub trait Controller {
+    /// Only a task with a pending pack requirement can advertise this tool.
+    fn record_evidence(&self) -> bool {
+        false
+    }
+    /// A completed host-side read. True stops the attempt at a retry ceiling.
+    fn original(&mut self, _id: &Value, _args: &Value, _found: bool) -> bool {
+        false
+    }
     fn task_mcp(&self) -> bool {
         false
     }

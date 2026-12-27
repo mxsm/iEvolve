@@ -24,14 +24,17 @@ impl Native {
         action: &str,
         result: &str,
     ) -> Result<()> {
-        self.changes.gate.channel.request(super::event(
-            &entry.pin,
-            &entry.benefit,
-            at,
-            reason,
-            action,
-            result,
-        ))?;
+        self.changes
+            .gate
+            .channel
+            .request(ievolve_core::AgentEvent::Pack(super::entry(
+                &entry.pin,
+                &entry.benefit,
+                at,
+                reason,
+                action,
+                result,
+            )))?;
         Ok(())
     }
 

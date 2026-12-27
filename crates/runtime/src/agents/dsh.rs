@@ -49,6 +49,7 @@ pub struct Usage {
 type Files = Vec<(String, String)>;
 
 pub struct Proposal {
+    pack_events: Vec<ievolve_core::PackEvent>,
     pub id: String,
     /// Results with the original version of every existing test.
     pub results: Vec<CheckResult>,
@@ -64,8 +65,14 @@ pub struct Proposal {
     depends_on_tests: bool,
 }
 mod account;
+#[cfg(feature = "learning")]
+mod citations;
 mod hooks;
+#[cfg(feature = "learning")]
+mod packs;
 mod recovery;
+#[cfg(feature = "learning")]
+mod retries;
 pub use recovery::Recovery;
 mod review;
 #[cfg(test)]
@@ -101,6 +108,8 @@ impl Usage {
 }
 
 struct Worker<'a> {
+    #[cfg(feature = "learning")]
+    packs: packs::Packs,
     account: Option<account::Account>,
     tools: Option<tools::Tools<'a>>,
     codex: bool,
@@ -161,6 +170,13 @@ fn resolve(paths: &[&str]) -> Option<Vec<String>> {
 }
 
 impl Controller for Worker<'_> {
+    fn record_evidence(&self) -> bool {
+        self.tools.as_ref().is_some_and(tools::Tools::has_evidence)
+    }
+    #[cfg(feature = "learning")]
+    fn original(&mut self, id: &Value, args: &Value, found: bool) -> bool {
+        self.packs.original(id, args, found)
+    }
     fn task_mcp(&self) -> bool {
         self.tools.is_some()
     }
@@ -171,6 +187,8 @@ impl Controller for Worker<'_> {
             .reply(message, self.user, self.hooks.as_mut())
     }
     fn progress(&mut self, update: &Value) {
+        #[cfg(feature = "learning")]
+        self.packs.progress(update);
         if update["sessionUpdate"] == "tool_call_update"
             && update["status"] == "failed"
             && let Some(id) = update["toolCallId"].as_str()
@@ -197,6 +215,10 @@ impl Controller for Worker<'_> {
         self.user.approve(detail)
     }
     fn cancelled(&self) -> bool {
+        #[cfg(feature = "learning")]
+        if self.packs.stopped {
+            return true;
+        }
         self.failed
             || self.halted.is_some()
             || self.user.cancelled()
@@ -226,6 +248,11 @@ impl Worker<'_> {
     }
 
     fn relay(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
+        #[cfg(feature = "learning")]
+        if self.packs.stopped || !self.packs.current(self.access, self.project) {
+            self.failed = true;
+            return (403, vec![]);
+        }
         if self.usage.requests >= self.max_requests
             || self
                 .account
@@ -247,6 +274,7 @@ impl Worker<'_> {
             super::Model::Codex {
                 key: &openai,
                 task_mcp: self.tools.is_some(),
+                record_evidence: self.record_evidence(),
             }
         } else if let Some(account) = &self.account {
             super::Model::DshAccount {
@@ -272,6 +300,7 @@ fn launch(
     limit: Duration,
     cloud: bool,
     mcp: bool,
+    evidence: bool,
 ) -> io::Result<Agent> {
     let args = [
         "/usr/bin/python3",
@@ -286,7 +315,7 @@ fn launch(
         include_str!("dsh/patch.json"),
     ]
     .map(String::from);
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         ("DSH_HOME".into(), "/home/user/dsh".into()),
         ("DSH_TELEMETRY_DISABLED".into(), "1".into()),
         (
@@ -296,6 +325,9 @@ fn launch(
         ("IEVOLVE_LOCAL_TOKEN".into(), "local".into()),
     ]);
     if mcp {
+        if evidence {
+            env.insert("IEVOLVE_DSH_RECORD_EVIDENCE".into(), "1".into());
+        }
         Agent::open_task(files, &args, &env, &[folder.to_owned()], limit, false)
     } else {
         Agent::open_proxied(files, &args, &env, &[folder.to_owned()], limit)
@@ -453,6 +485,20 @@ impl CloudAccess {
         if pi && mcp {
             return Err(io::Error::other("Pi does not support task MCP."));
         }
+        let agent_name = if pi {
+            "pi"
+        } else if codex {
+            "codex"
+        } else {
+            "dsh"
+        };
+        #[cfg(feature = "learning")]
+        let (brief, packs) = {
+            let mut brief = brief;
+            let mut packs = packs::Packs::open(self, &project, task.goal, agent_name, mcp)?;
+            packs.prepare(&mut brief, &mut launch_request)?;
+            (brief, packs)
+        };
         if mcp {
             launch_request["task_mcp"]="Search project references, submit outside candidates if collection is enabled and request a one-time release of staged text.".into();
         }
@@ -501,6 +547,10 @@ impl CloudAccess {
         if !brief.permitted(self, &project) {
             return Err(io::Error::other("Project memory changed before launch"));
         }
+        #[cfg(feature = "learning")]
+        if !packs.current(self, &project) {
+            return Err(io::Error::other("Pack selection changed before launch"));
+        }
         // Ensure encrypted recovery can be opened before giving the worker a copy.
         drop(self.project_store(&project).map_err(io::Error::other)?);
         let deadline = Instant::now() + task.limit;
@@ -532,6 +582,8 @@ impl CloudAccess {
         } else {
             original.clone()
         };
+        #[cfg(feature = "learning")]
+        let shown = packs.visible(shown);
         let server = if mcp {
             let destination = match target {
                 Target::Local | Target::Pi => None,
@@ -548,6 +600,8 @@ impl CloudAccess {
         } else {
             None
         };
+        #[cfg(feature = "learning")]
+        let server = server.map(|tools| packs.attach(tools));
         let agent = if pi {
             super::pi::launch(shown.clone(), task.installation, task.limit)?
         } else if codex {
@@ -559,10 +613,13 @@ impl CloudAccess {
                 task.limit,
                 account.is_some(),
                 mcp,
+                server.as_ref().is_some_and(tools::Tools::has_evidence),
             )
             .map_err(|_| unavailable())?
         };
         let mut worker = Worker {
+            #[cfg(feature = "learning")]
+            packs,
             tools: server,
             account,
             max_requests,
@@ -625,53 +682,47 @@ impl CloudAccess {
             turns: worker.max_requests.min(crate::DEFAULT_LIMITS.turns),
             ..crate::DEFAULT_LIMITS
         };
-        let Worker {
-            usage,
-            mut hooks,
-            mut halted,
-            ..
-        } = worker;
+        #[cfg(feature = "learning")]
+        let mut packs = std::mem::take(&mut worker.packs);
+        #[cfg(feature = "learning")]
+        if packs.stopped {
+            attempt.stop = "pack_retry_limit".into();
+        }
+        let usage = std::mem::take(&mut worker.usage);
+        let mut hooks = worker.hooks.take();
+        let mut halted = worker.halted.take();
+        drop(worker);
         if let Some(hooks) = &mut hooks {
             halted = halted.or(hooks.finish(&mut attempt, owner));
         }
         if let Some(reason) = halted {
             hooks::notice(owner, &format!("Stopped by a personal hook. {reason}"));
         }
-        let proposal = self.evaluate_agent(
-            &project,
-            original,
-            attempt,
-            usage,
-            review::Checks {
-                required: &checks,
-                tools: &tools,
-                deadline,
-            },
-        )?;
+        let verification = || review::Checks {
+            required: &checks,
+            tools: &tools,
+            deadline,
+        };
+        let proposal = self.evaluate_agent(&project, original, attempt, usage, verification())?;
+        #[cfg(feature = "learning")]
+        let proposal = {
+            let mut proposal = proposal;
+            packs.finish(self, &mut proposal, &shown, &verification(), owner)?;
+            proposal
+        };
         if let Some(hooks) = &mut hooks
             && proposal.verdict() != Verdict::Passed
             && !owner.cancelled()
         {
             hooks.failed(&proposal.attempt().changes, owner);
         }
-        proposal
-            .receipt(
-                self,
-                if pi {
-                    "pi"
-                } else if codex {
-                    "codex"
-                } else {
-                    "dsh"
-                },
-            )?
-            .preserve(
-                self,
-                task.goal,
-                &checks,
-                task.limit.as_secs(),
-                deadline,
-                budget,
-            )
+        proposal.receipt(self, agent_name)?.preserve(
+            self,
+            task.goal,
+            &checks,
+            task.limit.as_secs(),
+            deadline,
+            budget,
+        )
     }
 }

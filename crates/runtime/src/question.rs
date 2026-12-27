@@ -314,14 +314,14 @@ impl CloudAccess {
                 if !active.iter().any(|p| p.pin == pin) {
                     early(
                         &mut session,
-                        crate::pack::native::event(
+                        AgentEvent::Pack(crate::pack::native::entry(
                             &pin,
                             "unproven",
                             ievolve_policy::Moment::RunStart,
                             "disabled_or_withdrawn",
                             "resume",
                             "skip",
-                        ),
+                        )),
                     )?;
                 }
             }

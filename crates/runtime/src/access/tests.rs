@@ -16,7 +16,7 @@ mod memory;
 mod pack_actions;
 mod pictures;
 #[cfg(feature = "learning")]
-mod pins;
+pub(crate) mod pins;
 #[cfg(feature = "learning")]
 mod practice;
 #[cfg(feature = "learning")]
@@ -821,6 +821,10 @@ mod control;
 mod egress;
 mod gate;
 mod interface;
+#[cfg(feature = "learning")]
+pub(crate) use interface::replay_responses;
+#[cfg(all(feature = "learning", feature = "live"))]
+pub(crate) use practice::example_provider;
 mod kills;
 mod real_task;
 mod recovery;

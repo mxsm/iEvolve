@@ -151,6 +151,7 @@ impl Controller for Console {
                 eprintln!("{}", update["title"].as_str().unwrap_or_default());
                 return;
             }
+            "pack" => &update["title"],
             _ => &Value::Null,
         };
         if detail.is_null() {

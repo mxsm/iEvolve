@@ -35,15 +35,15 @@ pub(crate) struct Pinned {
     pub benefit: String,
 }
 
-pub(crate) fn event(
+pub(crate) fn entry(
     pin: &PackPin,
     benefit: &str,
     at: Moment,
     reason: &str,
     action: &str,
     result: &str,
-) -> AgentEvent {
-    AgentEvent::Pack(ievolve_core::PackEvent {
+) -> ievolve_core::PackEvent {
+    ievolve_core::PackEvent {
         id: pin.id.clone(),
         version: pin.version,
         content_sha: pin.content_sha.clone(),
@@ -52,7 +52,7 @@ pub(crate) fn event(
         action: action.into(),
         result: result.into(),
         effect_claim: benefit.into(),
-    })
+    }
 }
 
 fn reason(value: Reason, cached: bool) -> &'static str {
@@ -93,9 +93,27 @@ pub(crate) fn pin(
     } else {
         selected = store.active_packs().map_err(invalid)?;
     }
+    let bundles = verified(&store, selected)?;
+    drop(store);
+    if session.pack_pins().is_none() {
+        session.pin_packs(bundles.iter().map(|p| p.pin.clone()).collect())?;
+    }
+    for p in disabled {
+        session.pack_note(&format!(
+            "{} v{} skipped on resume: disabled or approval withdrawn. Benefit unproven.",
+            p.id, p.version
+        ))?;
+    }
+    Ok(bundles)
+}
+
+pub(crate) fn verified(
+    store: &ievolve_store::Store,
+    selected: Vec<super::Version>,
+) -> Result<Vec<Pinned>> {
     let mut bundles = Vec::new();
     for version in selected {
-        let source = catalog::read(&store, &version).map_err(invalid)?;
+        let source = catalog::read(store, &version).map_err(invalid)?;
         let pack = super::parse(&source).map_err(invalid)?;
         let pin = PackPin {
             id: version.id,
@@ -108,17 +126,7 @@ pub(crate) fn pin(
             benefit: version.effect_claim,
         });
     }
-    drop(store);
     bundles.sort_by(|a, b| (a.pack.priority(), a.pack.id()).cmp(&(b.pack.priority(), b.pack.id())));
-    if session.pack_pins().is_none() {
-        session.pin_packs(bundles.iter().map(|p| p.pin.clone()).collect())?;
-    }
-    for p in disabled {
-        session.pack_note(&format!(
-            "{} v{} skipped on resume: disabled or approval withdrawn. Benefit unproven.",
-            p.id, p.version
-        ))?;
-    }
     Ok(bundles)
 }
 

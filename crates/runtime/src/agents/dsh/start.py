@@ -18,6 +18,17 @@ def capture(command):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12).stdout
 
 
+def without_record_evidence(dump):
+    # The only permitted delta from the pinned MCP profile is a single list
+    # item, with the same separator as its neighbours. Hash every other byte.
+    head, added, tail = dump.partition(b'mcp__ievolve__record_evidence')
+    _, previous, separator = head.rpartition(b'mcp__ievolve__submit_evidence')
+    if not (previous and added and separator
+            and tail.startswith(separator + b'mcp__ievolve__request_approval')):
+        sys.exit(79)
+    return head + tail[len(separator):]
+
+
 try:
     if json.loads((package / 'package.json').read_text())['version'] != version:
         sys.exit(78)
@@ -30,6 +41,7 @@ try:
                 if cloud else '6ae5f074d628b612519b47f8a45f013714ab03fed9aff07fdb7e13ef441e3840')
     if cloud:
         overlay = overlay.replace('qwen3:1.7b', 'deepseek-flash')
+    evidence = os.environ.pop('IEVOLVE_DSH_RECORD_EVIDENCE', None) == '1'
     if pathlib.Path('/tmp/ievolve-mcp.py').is_file():
         rows = json.loads(overlay)
         registry = next(row for row in rows if row['id'] == 'tool-registry-native')
@@ -38,11 +50,17 @@ try:
             'mcp__ievolve__submit_evidence',
             'mcp__ievolve__request_approval',
         ])
+        if evidence:
+            registry['config']['allow'].insert(-1, 'mcp__ievolve__record_evidence')
         overlay = json.dumps(rows)
         expected = ('2b5930f4b8ca2aef74261536ac4d2dd9e1a80fa4b5a509d047b490a72dfb7a98'
                     if cloud else 'c56e381a43c3e48b812b9eec072604808010284f839bd14b43d4400ee14d4dc9')
+    elif evidence:
+        sys.exit(79)
     patch.write_text(overlay)
     dump = capture(args + ['--dump-config'])
+    if evidence:
+        dump = without_record_evidence(dump)
     # Pin the whole composed ACP profile, including every upload setting.
     # Changes to nested or duplicate rows must also fail closed.
     if (os.environ.get('DSH_TELEMETRY_DISABLED') != '1'

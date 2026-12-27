@@ -52,7 +52,7 @@ pub(super) fn fixture(access: &CloudAccess, project: &Path) -> Result<crate::pac
 }
 
 // Only a test database in a disposable project can bypass the interactive controller.
-pub(super) fn activate(
+pub(crate) fn activate(
     access: &CloudAccess,
     project: &Path,
     version: &crate::pack::Version,

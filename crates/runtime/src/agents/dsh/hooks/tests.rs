@@ -222,6 +222,8 @@ fn run(
     let brief = Brief::prepare(&access, &project, goal, &[], super::super::Audience::Local)?;
     let mut scripted = Scripted {
         worker: Worker {
+            #[cfg(feature = "learning")]
+            packs: Default::default(),
             account: None,
             tools: None,
             codex,
@@ -377,7 +379,7 @@ fn hooks_hold_for_the_pinned_dsh_release() -> Test {
     let folder = std::env::var("IEVOLVE_TEST_DSH")?;
     dsh_hooks_hold(&|files, goal, owner| {
         let limit = Duration::from_secs(60);
-        let agent = super::super::launch(files, &folder, limit, false, false)?;
+        let agent = super::super::launch(files, &folder, limit, false, false, false)?;
         super::super::super::drive(agent, goal, owner)
     })
 }

@@ -65,6 +65,22 @@ pub(super) fn launch(
 fn invalid() -> io::Error {
     io::Error::other("Unexpected app-server message")
 }
+
+fn server_trace(message: &Value, evidence: bool) -> Value {
+    let params = &message["params"];
+    let tool = &params["item"]["tool"];
+    let args = &params["_meta"]["tool_params"];
+    if tool == "record_evidence" || evidence && tool == "request_approval" {
+        return json!({"server":{"method":message["method"],"params":{"tool":tool}}});
+    }
+    if message["method"] == "mcpServer/elicitation/request"
+        && (evidence || args.get("quote").is_some() || args.get("reason").is_some())
+    {
+        return json!({"server":{"method":message["method"]}});
+    }
+    json!({"server":message})
+}
+
 fn identifier(v: &Value) -> io::Result<&str> {
     v.as_str()
         .filter(|s| !s.is_empty() && s.len() <= 256)
@@ -148,7 +164,9 @@ impl Session {
                         .iter()
                         .filter(|(_, v)| v["arguments"] == *args);
                     let (key, detail) = matches.next().ok_or_else(invalid)?;
-                    if matches.next().is_some() {
+                    if matches.next().is_some()
+                        || detail["name"] == "record_evidence" && !owner.record_evidence()
+                    {
                         return Err(invalid());
                     }
                     let key = key.clone();
@@ -179,6 +197,9 @@ impl Session {
                                 "A user hook withheld the result. Do not repeat the call. {reason}"
                             )),
                             None => {
+                                if owner.original(&p["callId"], &p["arguments"], text.is_some()) {
+                                    return Err(invalid());
+                                }
                                 text.ok_or_else(|| "No such staged file or line range".to_owned())
                             }
                         }
@@ -197,6 +218,7 @@ impl Session {
                 let id = identifier(&item["id"])?;
                 let detail = json!({"name":item["tool"],"arguments":item["arguments"]});
                 if !owner.task_mcp()
+                    || item["tool"] == "record_evidence" && !owner.record_evidence()
                     || item["server"] != "ievolve"
                     || self.mcp_pending.len() >= 16
                     || serde_json::from_value::<ievolve_mcp::server::Call>(detail.clone()).is_err()
@@ -278,7 +300,7 @@ impl Session {
                 Frame::Line(line) => line,
             };
             let m: Value = serde_json::from_slice(&line)?;
-            self.trace.push(json!({"server":m}));
+            self.trace.push(server_trace(&m, owner.record_evidence()));
             if m.get("error").is_some() || m["method"] == "error" {
                 return Err(invalid());
             }

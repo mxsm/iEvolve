@@ -138,6 +138,7 @@ fn codex_rejects_hosted_tools_and_state_and_caps_the_output()
     let model = Model::Codex {
         key: &key,
         task_mcp: false,
+        record_evidence: false,
     };
     let valid = serde_json::json!({"stream":true,"model":"gpt-5.4-mini","input":[{"role":"user","type":"message","content":[{"type":"input_text","text":"test"}]}],"store":false,"tools":[{"type":"custom","name":"apply_patch"}]});
     let raw = serde_json::to_vec(&valid)?;
@@ -242,6 +243,7 @@ fn cancel_idle_model(local: bool) -> Result<(), Box<dyn std::error::Error>> {
             Model::Codex {
                 key: &key,
                 task_mcp: false,
+                record_evidence: false,
             }
         };
         let began = std::time::Instant::now();
@@ -269,10 +271,55 @@ fn only_the_task_namespace_and_three_local_functions_are_valid() {
     let mut tool = serde_json::json!({"name":"mcp__ievolve","type":"namespace","tools":[
         {"type":"function","name":"search_memory"},{"type":"function","name":"request_approval"},{"type":"function","name":"submit_evidence"}
     ]});
-    assert!(task_namespace(&tool));
+    assert!(task_namespace(&tool, false));
+    assert!(!task_namespace(&tool, true));
     tool["tools"][1]["type"] = "web_search".into();
-    assert!(!task_namespace(&tool));
+    assert!(!task_namespace(&tool, false));
     tool["tools"][1]["type"] = "function".into();
     tool["tools"][1]["name"] = "write_memory".into();
-    assert!(!task_namespace(&tool));
+    assert!(!task_namespace(&tool, false));
+}
+
+#[test]
+fn record_evidence_requires_both_task_mcp_and_the_host_capability()
+-> Result<(), Box<dyn std::error::Error>> {
+    let key = SecretString::from("test-only");
+    let route = |task_mcp, record_evidence| Model::Codex {
+        key: &key,
+        task_mcp,
+        record_evidence,
+    };
+    let mut request = serde_json::json!({
+        "stream":true,"model":"gpt-5.4-mini","store":false,
+        "input":[{"type":"message","content":[{"type":"input_text","text":"test"}]}],
+        "tools":[{"name":"mcp__ievolve","type":"namespace","tools":[
+            {"type":"function","name":"search_memory"},
+            {"type":"function","name":"request_approval"},
+            {"type":"function","name":"submit_evidence"},
+            {"type":"function","name":"record_evidence"}
+        ]}]
+    });
+    let body = serde_json::to_vec(&request)?;
+    for (mcp, evidence) in [(false, false), (true, false), (false, true)] {
+        assert!(route(mcp, evidence).body(&body).is_none());
+    }
+    let allowed = route(true, true);
+    assert!(allowed.body(&body).is_some());
+    for tool in [
+        serde_json::json!({"name":"record_evidence","type":"web_search"}),
+        serde_json::json!({"name":"submit_evidence","type":"function"}),
+        serde_json::json!({"name":"run_check","type":"function"}),
+    ] {
+        request["tools"][0]["tools"][3] = tool;
+        assert!(allowed.body(&serde_json::to_vec(&request)?).is_none());
+    }
+    for name in ["record_evidence", "mcp__ievolve__record_evidence"] {
+        request["tools"] = serde_json::json!([{"type":"function","name":name}]);
+        assert!(
+            route(false, false)
+                .body(&serde_json::to_vec(&request)?)
+                .is_none()
+        );
+    }
+    Ok(())
 }

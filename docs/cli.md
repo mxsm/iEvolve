@@ -456,7 +456,7 @@ ievolve run --json --without-packs "Which readers use messages/order.proto?"
 ievolve resume --json <session-id> --without-packs "Continue checking the readers"
 ```
 
-The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Project settings and approvals stay unchanged. The flag is unavailable for `tui` and `/review`.
+The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Project settings and approvals stay unchanged. The flag is unavailable for `tui`, `/review` and [external agents](#how-packs-apply-to-external-agents).
 
 When restoring the conversation, iEvolve removes earlier pack guidance and pack repair feedback that it added to the model's instructions. User messages, model replies and tool history remain, so they can still mention a pack. Skipping packs leaves earlier edits and saved events intact.
 
@@ -475,7 +475,7 @@ The model gets `record_evidence` only if a pinned pack declares `require_evidenc
 
 For example, the [sample pack](../examples/packs/external-message-compat/policy.toml) asks for supported client versions before the first matching write. If a shell command changes a message file without naming it, iEvolve can still ask for the citation before finishing.
 
-Extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
+On native tasks, extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
 
 The optional `[budget]` sets `extra_tokens` for guidance and match questions and `extra_seconds` for match questions and checks. Omitting the table gives the pack zero of each. If the pack runs out before required work completes, the task stays unverified. The task's own limits still apply.
 
@@ -602,7 +602,7 @@ The same settings apply to `ievolve agent dsh`, `ievolve agent codex` and `ievol
 | `after_tool` for a read | A veto keeps the result from the model and ends the run. | A veto replaces the result with the reason. |
 | `after_tool` for an edit | Runs once for each file of the finished proposal. Hook changes join the proposal before the checks and your review. | The same |
 
-Tools are named `read`, `edit` and `write` (a new file), or by the names of the [three project tools](#give-an-agent-three-project-tools). Before the agent finishes, hooks see the original project files, not the agent's unfinished edits. When hooks are enabled, DSH and Pi also stop if the host cannot tell which project file a call uses. If a hook stops a run or a named check fails, the proposal cannot be accepted. Recovery still works.
+Tools are named `read`, `edit` and `write` (a new file), or by the names of the [task MCP tools](#give-an-agent-project-tools). Before the agent finishes, hooks see the original project files. For `record_evidence` over MCP, hooks can see the cited file path and whether the call succeeded. A veto leaves the request pending. When hooks are enabled, DSH and Pi also stop if the host cannot tell which project file a call uses. If a hook stops a run or a named check fails, the proposal cannot be accepted.
 
 ### Try a read guard and a formatter
 
@@ -818,6 +818,36 @@ An external worker can use a separate, single-purpose model proxy. It accepts up
 
 See the [three-agent comparison](experiments/stage-comparison.md) to replay the same checks on a successful change, an interrupted run and a rejected patch.
 
+### How packs apply to external agents
+
+With `learning`, iEvolve matches active, approved packs against the goal and uncommitted changes before launching DSH, Codex or Pi. It matches again on collected changes. If a match needs a model question, iEvolve uses `on_uncertain` without sending the question. The pack applies unless the setting is `skip`.
+
+Review the versions, benefit labels, references and conditional check commands in the launch request. Your approval authorizes those checks for this run. The worker receives matching guidance, skill text and evidence requests as untrusted references. The host keeps the pack rules and check commands. With active packs, files named `policy.toml` and `checks.toml` stay out of the worker's copy. Proposals that touch these files cannot pass.
+
+#### Evidence requests
+
+iEvolve checks for missing citations after collecting the proposal. An evidence request cannot block an external worker's first write. With [task MCP](#give-an-agent-project-tools), DSH and Codex call `record_evidence` with the JSON object below as arguments. Without task MCP, including on Pi, only the completed final reply counts. Each citation starts a new line with `record_evidence`, a space and the object.
+
+```text
+record_evidence {"pack":"external-message-compat","key":"supported_versions","source":"file","reference":"clients.txt","quote":"Support reader v1","reason":""}
+```
+
+Use the requested `pack` and `key`. For `file`, give a project-relative path and an exact quote from the worker's original staged file. For `tool`, give the call ID and an exact quote from a result listed below. Leave `reason` empty for both. For `unavailable`, leave `reference` and `quote` empty and explain why in `reason`. Missing, rejected or unavailable evidence prevents acceptance.
+
+| Citation route | Eligible tool result from this task |
+| --- | --- |
+| DSH or Codex with task MCP | Text released through `request_approval`. Copy the `reference` string returned with the text. |
+| DSH or Pi final reply | Successful `read` result |
+| Codex final reply | Successful `read_original` result |
+
+#### Checks and retries
+
+After a successful turn, iEvolve runs authorized checks for packs that matched at either stage and remain approved. Even `after_tool` checks wait until collection. Each check runs offline in a disposable copy within the remaining pack and task time. When tests change, pack checks must pass on the original tests before running on the proposed tests.
+
+The terminal reports pack decisions and action results after collection. A failed or incomplete pack check blocks acceptance. So does a late match that required guidance or evidence the worker never received. Your acceptance checks still apply.
+
+The lowest retry limit matched at launch applies to repeated failures with the same tool, arguments and error. iEvolve can compare linked DSH `read` and `edit` results and Codex `read_original` lookups. Pi exposes no comparable retry sequence. The terminal reports `observed`, `stopped` or `not_observable`. A stop ends the attempt with `pack_retry_limit`. A limit first matched after collection cannot stop earlier retries.
+
 ### Run Pi with local Ollama
 
 Use the Linux x86-64 binary from [Pi 1.12.0](https://github.com/earendil-works/pi/releases/tag/v1.12.0). Check the archive SHA-256 against `993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966`. Put only `pi`, `package.json`, `theme/dark.json` and `theme/light.json` in a dedicated Linux program directory. Keep `pi` executable. The launcher verifies all four file digests inside the sandbox.
@@ -894,21 +924,24 @@ The model receives the task, instructions, cloud-visible references, checks and 
 
 Press Ctrl+C to cancel an active turn. The host interrupts the turn, drops any pending model connection and stops the isolated process tree. If an approval prompt is waiting, decline it. See the [recorded example](../tests/fixtures/acp/codex-brief.json) and [sandbox experiment](experiments/agents.md#signed-follow-up-for-40).
 
-### Give an agent three project tools
+### Give an agent project tools
 
-Add `--task-mcp` to `ievolve agent dsh` or `ievolve agent codex` to offer three MCP tools for this task. The default is off. Review the launch request. The agent starts its stdio client inside the private workspace. Its Unix socket exists only in the task's sandbox. No host port is opened.
+Add `--task-mcp` to `ievolve agent dsh` or `ievolve agent codex` to offer three MCP tools. A matching pack that requests evidence at launch adds `record_evidence`. Task MCP is off by default. Review the launch request. The agent starts its stdio client inside the private workspace. Its Unix socket exists only in the task's sandbox. No host port is opened.
 
 | Tool | What the agent can request |
 | --- | --- |
 | `search_memory` | Up to ten matching project references with a source, creation time and ID. The results are untrusted reference material. A cloud model cannot retrieve local-only entries. Review the exact results before sharing them with that provider. A change to a returned entry stops the next send. |
 | `submit_evidence` | One observation up to 500 characters when the project has enabled evidence collection. It is stored as outside content and a candidate. Inspect it with `ievolve memory show ID` and confirm it yourself with `ievolve memory confirm ID` if it is correct. |
-| `request_approval` | A single release of original text from a staged file, up to 8 KiB. Review the exact text and destination. Each new request needs a separate decision. This tool grants no new paths, command execution or network access. |
+| `request_approval` | A single release of original text from a staged file, up to 8 KiB. Review the exact text and destination. Each new request needs a separate decision. When citations are enabled, eligible releases include a `reference` string for `record_evidence`. This tool grants no new paths, command execution or network access. |
+| `record_evidence` | Answer a pending [pack citation request](#how-packs-apply-to-external-agents) for this task only. It creates no memory candidate and grants no permission. |
 
 Codex can ask for a tool call before the host asks whether to release its result. These decisions apply only to that invocation. A private recording can include tool exchanges. The [two example recordings](../tests/fixtures/acp/task-mcp.json) omit private metadata.
 
 ### Recover a failed or interrupted agent run
 
 A run that fails verification or stops partway saves its supported edits, original goal, checks and remaining limits in the project's encrypted store. The account grant and agent conversation stay out of that record. The host checks storage before launch. Keep the run ID printed by the CLI.
+
+If a pack applied at launch or after collection, both `agent continue` and `agent restart` stop before using any remaining allowance. The isolated recovery session cannot verify the original pack requirements. Start a fresh task in the project. You can still delete the saved run.
 
 ```sh
 ievolve agent continue <run-id>

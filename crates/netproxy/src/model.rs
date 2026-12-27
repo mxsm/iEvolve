@@ -6,6 +6,7 @@ pub enum Model<'a> {
     Ollama,
     Codex {
         task_mcp: bool,
+        record_evidence: bool,
         key: &'a SecretString,
     },
     DshAccount {
@@ -47,21 +48,23 @@ fn safe(value: &Value) -> bool {
 
 // Stateless text and local tool calls only. Reconstruct the request so
 // metadata, routing hints and per-session cache identifiers stay local.
-fn task_namespace(tool: &Value) -> bool {
+fn task_namespace(tool: &Value, record_evidence: bool) -> bool {
+    let required = ["request_approval", "search_memory", "submit_evidence"];
     tool["type"] == "namespace"
         && tool["name"] == "mcp__ievolve"
         && tool["tools"].as_array().is_some_and(|a| {
-            a.len() == 3
-                && ["request_approval", "search_memory", "submit_evidence"]
-                    .iter()
+            a.len() == required.len() + usize::from(record_evidence)
+                && required
+                    .into_iter()
+                    .chain(record_evidence.then_some("record_evidence"))
                     .all(|name| {
                         a.iter()
-                            .any(|item| item["type"] == "function" && item["name"] == *name)
+                            .any(|item| item["type"] == "function" && item["name"] == name)
                     })
         })
 }
 
-fn responses(mut json: Value, task_mcp: bool) -> Option<Vec<u8>> {
+fn responses(mut json: Value, task_mcp: bool, record_evidence: bool) -> Option<Vec<u8>> {
     if json["model"] != "gpt-5.4-mini"
         || json["stream"] != true
         || json["store"] != false
@@ -88,7 +91,11 @@ fn responses(mut json: Value, task_mcp: bool) -> Option<Vec<u8>> {
             tools.as_array().is_some_and(|a| {
                 a.iter().all(|tool| {
                     matches!(tool["type"].as_str(), Some("function" | "custom"))
-                        || task_mcp && task_namespace(tool)
+                        && !matches!(
+                            tool["name"].as_str(),
+                            Some("record_evidence" | "mcp__ievolve__record_evidence")
+                        )
+                        || task_mcp && task_namespace(tool, record_evidence)
                 })
             })
         })
@@ -140,11 +147,16 @@ impl Model<'_> {
             return None;
         }
         let mut json: Value = serde_json::from_slice(raw).ok()?;
-        if let Self::Codex { key, task_mcp } = self {
+        if let Self::Codex {
+            key,
+            task_mcp,
+            record_evidence,
+        } = self
+        {
             if key.expose_secret().is_empty() || raw.len() > 98304 {
                 return None;
             }
-            return responses(json, *task_mcp);
+            return responses(json, *task_mcp, *record_evidence);
         }
         let expected = match self {
             Self::Ollama => "qwen3:1.7b",

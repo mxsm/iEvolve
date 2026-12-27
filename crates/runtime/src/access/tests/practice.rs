@@ -283,7 +283,7 @@ async fn record_cart_practice() -> Result {
 }
 
 #[cfg(feature = "live")]
-pub(super) fn example_provider(mut access: CloudAccess) -> Result<CloudAccess> {
+pub(crate) fn example_provider(mut access: CloudAccess) -> Result<CloudAccess> {
     // Only the provider reads an existing credential. Project keys stay in memory.
     struct ExampleKeys(Arc<dyn Credentials>);
     impl Credentials for ExampleKeys {

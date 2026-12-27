@@ -137,7 +137,7 @@ impl CloudAccess {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 pub(crate) fn test_credentials() -> Arc<dyn Credentials> {

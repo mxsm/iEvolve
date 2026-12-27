@@ -5,6 +5,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 fn pending(root: &Path) -> io::Result<Pending> {
     let base = review::snapshot(root)?;
     Ok(Pending {
+        needs_packs: false,
         base: fingerprint(&base)?,
         goal: "Change retries to five".into(),
         changes: vec![("client.ini".into(), "retries=3".into())],
@@ -17,6 +18,22 @@ fn pending(root: &Path) -> io::Result<Pending> {
         turns: 3,
         tokens: 250000,
     })
+}
+
+#[test]
+fn an_isolated_recovery_cannot_drop_the_original_pack_requirements() -> Test {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("cart");
+    fs::create_dir(&root)?;
+    let mut draft = pending(&root)?;
+    let old = serde_json::to_vec(&draft)?;
+    assert!(!std::str::from_utf8(&old)?.contains("needs_packs"));
+    assert_eq!(serde_json::from_slice::<Pending>(&old)?, draft);
+    draft.needs_packs = true;
+    for mode in [Recovery::Continue, Recovery::Restart] {
+        assert!(draft.prepare(&root, mode).is_err());
+    }
+    Ok(())
 }
 
 #[test]

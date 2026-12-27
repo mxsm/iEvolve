@@ -536,6 +536,7 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
         limit,
         false,
         false,
+        false,
     )?;
     let (mut client, init) = ievolve_executors::Client::start(goal)?;
     agent.send(&serde_json::to_vec(&init)?)?;
@@ -634,6 +635,8 @@ fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
     let brief = Brief::prepare(&access, &project, "goal", &[], Audience::Cloud)?;
     let mut user = super::super::tests::Observer::default();
     let mut worker = Worker {
+        #[cfg(feature = "learning")]
+        packs: Default::default(),
         access: &access,
         project: &project,
         account: Some(account),

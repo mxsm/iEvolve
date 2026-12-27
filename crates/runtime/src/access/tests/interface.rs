@@ -273,7 +273,7 @@ async fn json_lines_and_a_reconnecting_client_share_the_durable_stream() -> Resu
     Ok(())
 }
 
-pub(super) async fn replay_responses(server: &MockServer, recording: &ievolve_model::Recording) {
+pub(crate) async fn replay_responses(server: &MockServer, recording: &ievolve_model::Recording) {
     for turn in &recording.turns {
         let items = turn
             .events

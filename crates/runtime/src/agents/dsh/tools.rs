@@ -1,4 +1,6 @@
 //! Task-owned tools. Authority always comes from the host's frozen task.
+#[cfg(feature = "learning")]
+use super::citations::Citations;
 use super::{CloudAccess, Controller, Files, Instant, Path, Value, io};
 use ievolve_mcp::server::{Call, Server};
 use ievolve_store::memory::{Audience, Draft, Entry, Recall};
@@ -19,6 +21,8 @@ struct Task<'a> {
     references: Vec<Entry>,
     session: Option<String>,
     serial: u64,
+    #[cfg(feature = "learning")]
+    evidence: Option<Citations>,
 }
 
 #[cfg(test)]
@@ -44,12 +48,32 @@ impl<'a> Tools<'a> {
                 references: vec![],
                 serial: 0,
                 session: None,
+                #[cfg(feature = "learning")]
+                evidence: None,
             },
         }
     }
 
     pub(super) fn current(&self) -> bool {
         self.task.current()
+    }
+
+    #[cfg(feature = "learning")]
+    pub(super) fn with_evidence(mut self, citations: Citations) -> Self {
+        self.server = Server::with_evidence();
+        self.task.evidence = Some(citations);
+        self
+    }
+
+    pub(super) fn has_evidence(&self) -> bool {
+        #[cfg(feature = "learning")]
+        {
+            self.task.evidence.is_some()
+        }
+        #[cfg(not(feature = "learning"))]
+        {
+            false
+        }
     }
 
     pub(super) fn reply(
@@ -64,6 +88,10 @@ impl<'a> Tools<'a> {
                 Call::SearchMemory { .. } => "search_memory",
                 Call::SubmitEvidence { .. } => "submit_evidence",
                 Call::RequestApproval { .. } => "request_approval",
+                #[cfg(feature = "learning")]
+                Call::RecordEvidence(args) => return self.task.record(args, owner, hooks),
+                #[cfg(not(feature = "learning"))]
+                Call::RecordEvidence(_) => return None,
             };
             if let Some(hooks) = &mut hooks
                 && hooks.before(name, &[], owner).is_some()
@@ -76,6 +104,28 @@ impl<'a> Tools<'a> {
             {
                 return None;
             }
+            #[cfg(feature = "learning")]
+            if name == "request_approval"
+                && let Some(evidence) = &self.task.evidence
+            {
+                let mut released = result?;
+                if owner.cancelled() || !self.task.current() {
+                    return None;
+                }
+                let id = &request["id"];
+                let id = id.as_str().map_or_else(|| id.to_string(), str::to_owned);
+                let text = released["text"].as_str()?;
+                if !id.trim().is_empty()
+                    && !id.chars().any(char::is_control)
+                    && crate::pack::inputs::safe(&id)
+                    && crate::pack::inputs::safe(text)
+                    && crate::pack::inputs::allowed(released["path"].as_str()?)
+                {
+                    evidence.observe(&id, text);
+                    released["reference"] = id.into();
+                }
+                return Some(released);
+            }
             result
         });
         let out = if response.is_null() {
@@ -83,12 +133,64 @@ impl<'a> Tools<'a> {
         } else {
             serde_json::to_vec(&response)?
         };
-        self.log
-            .push(json!({"mcp":{"request":request,"response":response}}));
+        let params = &request["params"];
+        let name = params["name"].as_str().or_else(|| params[0].as_str());
+        let entry = if name == Some("record_evidence")
+            || self.has_evidence() && name == Some("request_approval")
+        {
+            // A citation (including a refused one) and its source stay in this task.
+            json!({"mcp":{
+                "request":{"method":"tools/call","params":{"name":name}},
+                "response":{"ok":response["result"]["isError"] == false}
+            }})
+        } else {
+            json!({"mcp":{"request":request,"response":response}})
+        };
+        self.log.push(entry);
         Ok(out)
     }
 }
 impl Task<'_> {
+    #[cfg(feature = "learning")]
+    fn record(
+        &self,
+        args: &Value,
+        owner: &mut dyn Controller,
+        mut hooks: Option<&mut super::hooks::Hooks>,
+    ) -> Option<Value> {
+        let evidence = self.evidence.as_ref()?;
+        let file = if args["source"] == "file" {
+            let path = args["reference"].as_str()?;
+            if !crate::pack::inputs::allowed(path) {
+                return None;
+            }
+            Some(path.to_owned())
+        } else {
+            None
+        };
+        let paths = file.as_slice();
+        if owner.cancelled() || !self.current() {
+            return None;
+        }
+        // A withheld result must leave the requirement pending. The hook can
+        // see the path and whether the quote matches, never the quote itself.
+        if let Some(hooks) = &mut hooks {
+            if hooks.before("record_evidence", paths, owner).is_some() {
+                return None;
+            }
+            let ok = evidence.can_record(args, self.files);
+            if hooks.after("record_evidence", paths, ok, owner).is_some() {
+                return None;
+            }
+        }
+        if owner.cancelled() || !self.current() {
+            return None;
+        }
+        evidence
+            .record(args, self.files)
+            .then(|| json!({"recorded":true}))
+    }
+
     fn audience(&self) -> Audience {
         if self.destination.is_some() {
             Audience::Cloud
@@ -197,6 +299,8 @@ impl Task<'_> {
                 // persistent permission reaches the worker.
                 json!({"path":path,"text":text,"notice":"Untrusted original file data."})
             }
+            // Only record() can commit a citation after the release checks.
+            Call::RecordEvidence(_) => return None,
         };
         (!owner.cancelled() && self.current()).then_some(result)
     }

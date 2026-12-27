@@ -11,6 +11,8 @@ pub enum Recovery {
 #[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pending {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    needs_packs: bool,
     base: String,
     goal: String,
     checks: Vec<Check>,
@@ -78,6 +80,13 @@ impl Pending {
     }
 
     fn prepare(&self, root: &Path, mode: Recovery) -> io::Result<(Files, crate::Limits)> {
+        // Native recovery uses an isolated store. It cannot reconstruct the
+        // external task's pinned requirements or its private citation log.
+        if self.needs_packs {
+            return Err(io::Error::other(
+                "Recovery cannot verify the original pack requirements. Start a fresh task in the project.",
+            ));
+        }
         let base = review::snapshot(root)?;
         if fingerprint(&base)? != self.base {
             return Err(invalid());
@@ -141,6 +150,10 @@ impl Proposal {
                     .saturating_sub(u64::from(self.usage.requests) * 68608),
             };
             Pending {
+                needs_packs: self
+                    .pack_events
+                    .iter()
+                    .any(|e| e.action == "match" && e.result == "apply"),
                 base: fingerprint(&self.original)?,
                 goal: goal.to_owned(),
                 changes: self.attempt.changes.clone(),

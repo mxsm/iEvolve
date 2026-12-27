@@ -274,10 +274,34 @@ Use `CloudAccess::codex` with the same task, a live controller and a request cap
 
 Use `CloudAccess::signed_dsh` for a separate paid turn only. Pass a host-selected `Login` with the dedicated DSH profile and a request limit of 1 to 8. Show the whole launch request, including the destination, references and bounds. Treat costs as unknown. Never put the profile in a tool folder. The runtime checks the signed model listing after approval, then rechecks the account, referenced records and project domain on each model request.
 
-Inspect the returned proposal's verdict, per-check results, usage, status and immutable preview. Show `tests`, which lists the tests and check settings that the agent changed or added. If `changed_results` is present, `results` comes from the original tests and decides the verdict. Ask the user before calling `Proposal::accept` with the same access object. When `depends_on_changed_tests` is true, show both sets of results and ask about the new tests, then call `Proposal::accept_with_changed_tests`. Dropping the proposal leaves the checkout unchanged. The temporary worker session is already gone by the time a proposal exists. Use `CloudAccess::delete_agent_run` with the same project and run ID to remove the receipt. Explicit test exports are separate.
+Inspect the returned proposal's verdict, per-check results, usage, status and immutable preview. Show `tests`, which lists the tests and check settings that the agent changed or added. If `changed_results` is present, `results` comes from the original tests. Use `Proposal::verdict()` for the overall result, including any [pack requirements](#external-pack-actions). Ask the user before calling `Proposal::accept` with the same access object. When `depends_on_changed_tests` is true, show both sets of results and ask about the new tests, then call `Proposal::accept_with_changed_tests`. Dropping the proposal leaves the checkout unchanged. The temporary worker session is already gone by the time a proposal exists. Use `CloudAccess::delete_agent_run` with the same project and run ID to remove the receipt. Explicit test exports are separate.
 
 Failed or interrupted runs retain an encrypted recovery record keyed by the receipt ID. From a Tokio blocking worker, call `CloudAccess::recover_agent` with `Recovery::Continue` to use the remaining allowance or `Recovery::Restart` for a clean local attempt. Show the recovery approval in full. The runtime reserves a continuation once, operates on a private copy with local inference and returns a new proposal requiring the same independent review. A changed project blocks both options. Deleting a run also removes its saved edits.
 
+If a pack applied at either match stage, `recover_agent` refuses both recovery modes before reserving any allowance. The isolated recovery store cannot verify the pinned pack requirements. Direct the user to start a fresh task in the project.
+
+### External pack actions
+
+With `learning`, the runtime pins approved versions for [DSH, Codex and Pi](cli.md#how-packs-apply-to-external-agents). Display the complete launch request. Each entry in `packs` gives `id`, `version`, `content_sha`, `effect_claim`, `matched_at_start` and the named commands in `conditional_offline_checks_after_collection`. Only `pack_references` enters the worker prompt as pack context. Approval covers the listed conditional commands for this task. The runtime rechecks the pinned versions before launch, on model requests and after collection.
+
+The runtime matches again on collected changes. For matches at either stage, it evaluates citations and runs authorized checks on disposable copies after a completed turn. Keep `results` and `changed_results` separate from pack results. A failed or incomplete pack requirement prevents both acceptance paths. Missing guidance on a late match is reported as `reference` with `not_supplied`.
+
+After collection, `Controller::progress` delivers `sessionUpdate` set to `pack`, a display `title` and a `pack` object with the [PackEvent fields](#pack-events). Read `Proposal::pack_events()` for the host's decisions. The receipt includes `pack_events` when present and the trace includes `host_pack` entries. Treat worker output as untrusted. Keep the benefit label visible even for a passing check.
+
+The opening `limit_retry` result is `when_observable`. Only linked DSH read or edit outcomes and host-handled Codex `read_original` results can count. Pi, late matches and missing comparable results give `not_observable`. This alone leaves the verdict unchanged. A stop sets `attempt().stop` to `pack_retry_limit`.
+
 ### Task MCP
 
-Return true from `agents::Controller::task_mcp` only for an explicit request to expose the three task tools. The host freezes the project, staged files, provider and deadline. Display each approval in full. Apply the answer once and do not persist it. The worker handles protocol traffic internally. Append-only trace entries under `mcp` include private requests and results. A candidate can be confirmed only through a separate user action. A new task needs its own private connection and approval.
+Return true from `agents::Controller::task_mcp` only for an explicit request to expose [task tools](cli.md#give-an-agent-project-tools) to DSH or Codex. The host freezes the project, staged files, provider and deadline. Display each approval in full. Apply the answer once and do not persist it. A candidate submitted through `submit_evidence` needs separate user confirmation. A new task needs its own private connection and approval.
+
+When the opening prompt requests citations, the runtime adds `record_evidence` to the three standard tools. When constructing `ievolve_netproxy::model::Model::Codex` directly, include `record_evidence: false`. Set it to true only for an authorized task MCP session offering this fourth tool in `mcp__ievolve`.
+
+Pass the six [citation fields](#evidence-and-verification) as `tools/call` arguments. A `file` reference uses the worker's original staged text. With citations enabled, an eligible `request_approval` release includes a `reference` string containing its JSON-RPC request ID. Copy it into a `tool` citation with a fresh request ID.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"record_evidence","arguments":{"pack":"external-message-compat","key":"supported_versions","source":"tool","reference":"3","quote":"Support reader v1","reason":""}}}
+```
+
+Hooks can withhold a citation before it is recorded. A `recorded` result of true can also mean the worker explained why evidence was unavailable.
+
+Without task MCP, the worker puts `record_evidence`, a space and the arguments object on [one line of its final reply](cli.md#evidence-requests). Only successful DSH or Pi `read` and Codex `read_original` results qualify as tool sources on this path. Trace entries under `mcp` omit citation arguments and, when citations are enabled, released file text. Keep the full trace private because other messages can contain that content.

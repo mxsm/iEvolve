@@ -154,6 +154,7 @@ impl CloudAccess {
                 ievolve_supervisor::verdict(checks.required, changed) == Verdict::Passed
             });
         Ok(Proposal {
+            pack_events: vec![],
             id: String::new(),
             project: project.into(),
             original,
@@ -195,7 +196,7 @@ impl CloudAccess {
         usage: &Usage,
         verdict: Verdict,
     ) -> io::Result<String> {
-        self.receipt_for("dsh", project, usage, verdict)
+        self.receipt_for("dsh", project, usage, verdict, &[])
     }
     fn receipt_for(
         &self,
@@ -203,6 +204,7 @@ impl CloudAccess {
         project: &Path,
         usage: &Usage,
         verdict: Verdict,
+        events: &[ievolve_core::PackEvent],
     ) -> io::Result<String> {
         let root = self
             .consent
@@ -212,7 +214,10 @@ impl CloudAccess {
         getrandom::fill(&mut bytes).map_err(io::Error::other)?;
         let id = hex::encode(bytes);
         let mut file = fs::File::create_new(root.join(format!("agent-{id}.json")))?;
-        let data = serde_json::json!({"agent":agent,"requests":usage.requests,"tokens":usage.total_tokens,"verdict":verdict});
+        let mut data = serde_json::json!({"agent":agent,"requests":usage.requests,"tokens":usage.total_tokens,"verdict":verdict});
+        if !events.is_empty() {
+            data["pack_events"] = serde_json::to_value(events)?;
+        }
         file.write_all(&serde_json::to_vec(&data)?)?;
         file.sync_all()?;
         Ok(id)
@@ -243,11 +248,21 @@ impl CloudAccess {
 
 impl Proposal {
     pub(super) fn receipt(mut self, access: &CloudAccess, agent: &str) -> io::Result<Self> {
-        self.id = access.receipt_for(agent, &self.project, &self.usage, self.verdict)?;
+        self.id = access.receipt_for(
+            agent,
+            &self.project,
+            &self.usage,
+            self.verdict,
+            &self.pack_events,
+        )?;
         Ok(self)
     }
     pub fn verdict(&self) -> Verdict {
         self.verdict
+    }
+    /// Host decisions only. The agent's transcript cannot create these entries.
+    pub fn pack_events(&self) -> &[ievolve_core::PackEvent] {
+        &self.pack_events
     }
     pub fn attempt(&self) -> &Attempt {
         &self.attempt
