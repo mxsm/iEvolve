@@ -538,11 +538,16 @@ impl App {
                     reply,
                     preview,
                     details,
+                    command,
                 }) => {
                     if !worker.reviewing() && !worker.control.cancelled() {
                         self.focus = None;
                         self.prompt = Some(Prompt {
-                            decision: approval.then(|| decision::Decision::new(preview, details)),
+                            decision: approval.then(|| {
+                                let mut decision = decision::Decision::new(preview, details);
+                                decision.command = command;
+                                decision
+                            }),
                             approval,
                             reply,
                             saved: std::mem::take(&mut self.input),

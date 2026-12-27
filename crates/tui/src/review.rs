@@ -203,7 +203,7 @@ pub(crate) fn review(
 }
 
 // Escapes must be distinguishable from their literal spellings in the proposed file.
-fn escaped(raw: &str) -> String {
+pub(crate) fn escaped(raw: &str) -> String {
     let body = raw.trim_end_matches(' ');
     let mut text = String::with_capacity(raw.len());
     for c in body.chars() {

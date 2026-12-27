@@ -865,6 +865,7 @@ fn approval(
     }
     let wide = w >= 70 && area.height >= 18;
     let file = decision.file.as_ref();
+    let command = decision.command.as_ref().filter(|_| file.is_none());
     let mut cache = decision.cache.borrow_mut();
     if let Some(file) = file
         && cache.as_ref().is_none_or(|(width, _)| *width != w)
@@ -899,6 +900,20 @@ fn approval(
         };
         hints.push_span(hint.fg(AQUA));
     }
+    if command.is_some() {
+        let toggle = if decision.full {
+            l.text("F2 Command", "F2 命令")
+        } else {
+            l.text("F2 Raw", "F2 原文")
+        };
+        if !wide {
+            hints = Line::from(
+                l.text("Enter  PgUp/Dn  Esc", "Enter  PgUp/Dn  Esc")
+                    .fg(MUTED),
+            );
+        }
+        hints.push_span(format!("  {toggle}").fg(AQUA));
+    }
     frame.render_widget(hints, row(bottom - 1, 1));
     frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
     let cursor = editor(frame, view, row(bottom - 3, 1), AMBER);
@@ -911,11 +926,26 @@ fn approval(
         } else {
             format!("Allow write to {path}?")
         }
+    } else if let Some(cmd) = command {
+        match (cmd.check, cmd.background, wide) {
+            (true, _, true) => l.text(
+                "Allow this check in the sandbox?",
+                "允许在沙箱中运行这条检查吗？",
+            ),
+            (true, _, false) => l.text("Run check?", "运行检查吗？"),
+            (_, true, _) => l.text("Run in background?", "允许后台运行吗？"),
+            _ => l.text("Run this command?", "允许运行这条命令吗？"),
+        }
+        .to_owned()
     } else {
         l.text("Allow this action?", "允许此操作吗？").to_owned()
     };
     let mut ask = Line::from(vec!["?  ".fg(AMBER).bold(), question.bold()]);
-    let waiting = l.text("Awaiting approval", "等待确认");
+    let waiting = if command.is_some() {
+        l.text("Unknown impact", "影响未知")
+    } else {
+        l.text("Awaiting approval", "等待确认")
+    };
     if ask.width() + waiting.width() + 1 < w {
         ask.push_span(" ".repeat(w - ask.width() - waiting.width()));
         ask.push_span(waiting.fg(AMBER));
@@ -937,6 +967,16 @@ fn approval(
         ]),
         row(split + 2, 1),
     );
+    if wide && command.is_some() {
+        frame.render_widget(
+            Line::from(l.text(
+                "Declining blocks further commands in this session.",
+                "拒绝后，本会话将不再执行命令。",
+            ))
+            .fg(MUTED),
+            row(split + 3, 1),
+        );
+    }
     if wide && file.is_some() {
         frame.render_widget(
             Line::from(l.text(
@@ -956,9 +996,20 @@ fn approval(
         frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(top, 1));
         top += 1;
     }
+    let summary = command.filter(|_| !decision.full).map(|cmd| {
+        format!(
+            "{}\n{}",
+            l.text(
+                "Unknown impact · Review the full command",
+                "影响未知 · 请核对完整命令"
+            ),
+            cmd.text
+        )
+    });
     let fallback = if review.is_none() {
-        decision
-            .details
+        summary
+            .as_ref()
+            .unwrap_or(&decision.details)
             .split('\n')
             .flat_map(|line| wrap(line, w))
             .collect::<Vec<_>>()
@@ -966,7 +1017,7 @@ fn approval(
         vec![]
     };
     let total = review.map_or(fallback.len(), |r| r.len());
-    let reserved = if wide { 4 } else { 0 };
+    let reserved = if wide && command.is_none() { 4 } else { 0 };
     let context = (split - top)
         .saturating_sub(u16::try_from(total).unwrap_or(u16::MAX))
         .min(reserved);
@@ -986,6 +1037,10 @@ fn approval(
         rows.reverse();
         frame.render_widget(Paragraph::new(rows), row(top, context));
         top += context;
+    }
+    if command.is_some() && wide {
+        top = top
+            .max(split.saturating_sub(u16::try_from(total).unwrap_or(u16::MAX).saturating_add(1)));
     }
     let height = usize::from(split - top);
     let start = decision.position.get().min(total.saturating_sub(height));
@@ -1202,6 +1257,51 @@ mod tests {
         )
         .map_err(io::Error::other)?;
         assert!(!term.backend().cursor_visible());
+        Ok(())
+    }
+
+    #[test]
+    fn command_approval_keeps_scope_and_raw_details() -> io::Result<()> {
+        use crate::decision::{Command, Decision};
+        let parse = |s: &str| {
+            Command::parse(&ievolve_core::AgentEvent::ApprovalRequested {
+                request: s.into(),
+                effects: vec![ievolve_core::Effect::Unknown],
+            })
+        };
+        let mut d = Decision::new(None, "raw request".into());
+        d.command = parse(
+            "run_check {\"command\":\"grep cart.js\"}\nAllow the download proxy for this command? example.org",
+        );
+        let show = |d: &Decision| {
+            screen(
+                96,
+                26,
+                View {
+                    status: Status::Approval,
+                    decision: Some(d),
+                    ..sample()
+                },
+            )
+            .map(|x| x.0)
+        };
+        let text = show(&d)?;
+        for part in [
+            "grep cart.js",
+            "Unknown impact",
+            "example.org",
+            "F2 Raw",
+            "check in the sandbox",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        d.toggle();
+        assert!(show(&d)?.contains("raw request"));
+        assert!(parse(r#"run_check {"command":"a","extra":true}"#).is_none());
+        assert!(parse(r#"shell {"command":"a"}"#).is_none());
+        let cmd = parse(r#"shell {"command":"a\nb","background":true}"#)
+            .ok_or_else(|| io::Error::other("command"))?;
+        assert!(cmd.background && cmd.text == r"a\nb");
         Ok(())
     }
 

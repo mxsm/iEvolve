@@ -13,6 +13,8 @@ crossterm.workspace = true
 ievolve-core.workspace = true
 ievolve-runtime.workspace = true
 ratatui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 unicode-width.workspace = true
 

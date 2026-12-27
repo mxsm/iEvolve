@@ -17,6 +17,7 @@ pub enum Notice {
         approval: bool,
         preview: Option<ievolve_runtime::ReplacementPreview>,
         details: String,
+        command: Option<crate::decision::Command>,
         reply: Sender<String>,
     },
     End(Result<(), String>),
@@ -107,6 +108,7 @@ impl Dialog {
         self.tx
             .send(Notice::Prompt {
                 details,
+                command: crate::decision::Command::parse(event),
                 approval,
                 reply,
                 preview: preview.filter(|_| approval),

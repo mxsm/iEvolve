@@ -2396,6 +2396,8 @@ dependencies = [
  "ievolve-core",
  "ievolve-runtime",
  "ratatui",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "unicode-width",
