@@ -856,11 +856,20 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
     let count = format!("{} {}", menu.names.len(), l.text("commands", "个命令"));
     let keys = if width >= 58 {
         l.text(
-            "↑↓ Select   Enter Fill   Esc Close",
-            "↑↓ 选择   Enter 填入   Esc 关闭",
+            "↑↓ Select   Tab / Enter Fill   Esc Close",
+            "↑↓ 选择   Tab / Enter 填入   Esc 关闭",
         )
+    } else if width >= 30 {
+        "↑↓  Tab/Enter  Esc"
+    } else if width >= 13 {
+        "Tab/Enter Esc"
     } else {
-        "↑↓  Enter  Esc"
+        "Tab"
+    };
+    let count = if width > keys.width() + count.width() {
+        count
+    } else {
+        String::new()
     };
     let gap = width.saturating_sub(keys.width() + count.width());
     lines.push(Line::from(vec![
@@ -1686,6 +1695,40 @@ mod tests {
                     )?;
                     assert!(!observer.cursor_visible());
                 }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn menu_advertises_tab_completion_in_both_languages() -> io::Result<()> {
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            for w in [24, 40, 60, 96] {
+                let (text, _) = screen(
+                    w,
+                    16,
+                    View {
+                        session: None,
+                        status: Status::Editing,
+                        input: "/m",
+                        cursor: 2,
+                        display: DisplayOptions {
+                            language,
+                            ..Default::default()
+                        },
+                        menu: Some(crate::input::Menu {
+                            names: vec!["model", "memory"],
+                            selected: 1,
+                        }),
+                        ..sample()
+                    },
+                )?;
+                assert!(
+                    text.lines().any(|line| line.contains("Tab")
+                        && line.contains("Enter")
+                        && line.contains("Esc")),
+                    "{text}"
+                );
             }
         }
         Ok(())
