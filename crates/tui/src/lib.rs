@@ -511,6 +511,11 @@ impl App {
                         session: self.options.id.as_deref(),
                         mode,
                         status: self.status(),
+                        menu: if matches!(self.status(), Status::Editing) {
+                            self.input.menu()
+                        } else {
+                            None
+                        },
                         lines: &self.chat.lines,
                         input: &self.input.text,
                         cursor: self.input.cursor,
@@ -537,6 +542,7 @@ impl App {
                         self.worker.is_some(),
                         self.prompt.is_some(),
                         self.watch,
+                        self.picture.is_some(),
                         |name| self.client.is_skill(&self.options.project, name),
                     );
                     if intent == Intent::Quit {

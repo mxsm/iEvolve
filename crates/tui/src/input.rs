@@ -1,4 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ievolve_runtime::BUILTIN_COMMANDS;
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -6,6 +7,13 @@ pub struct Editor {
     pub pasted: bool,
     pub text: String,
     pub cursor: usize,
+    selection: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Menu {
+    pub names: Vec<&'static str>,
+    pub selected: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -32,9 +40,65 @@ pub enum Intent {
 }
 
 impl Editor {
+    pub fn menu(&self) -> Option<Menu> {
+        let selected = self.selection?;
+        let prefix = self.text.strip_prefix('/')?;
+        if self.pasted || prefix.contains(char::is_whitespace) {
+            return None;
+        }
+        // Command names come from the runtime. Only their order is local.
+        const ORDER: [&str; 7] = [
+            "model", "memory", "remember", "skills", "compact", "undo", "fork",
+        ];
+        let mut names: Vec<_> = BUILTIN_COMMANDS
+            .iter()
+            .copied()
+            .filter(|name| name.starts_with(prefix))
+            .collect();
+        names.sort_by_key(|name| ORDER.iter().position(|n| n == name).unwrap_or(ORDER.len()));
+        Some(crate::input::Menu {
+            selected: selected.min(names.len().saturating_sub(1)),
+            names,
+        })
+    }
+
+    // Return false for complete hand-typed commands and unknown names so
+    // Enter can submit them through the normal command and skill resolver.
+    fn menu_key(&mut self, key: KeyEvent) -> bool {
+        use KeyCode::*;
+        if !matches!(key.code, Up | Down | Enter | Tab | Esc) {
+            return false;
+        }
+        let Some(menu) = self.menu() else {
+            return false;
+        };
+        let count = menu.names.len();
+        match key.code {
+            Up if count > 0 => self.selection = Some((menu.selected + count - 1) % count),
+            Down if count > 0 => self.selection = Some((menu.selected + 1) % count),
+            Esc => self.selection = None,
+            Enter | Tab if key.kind == KeyEventKind::Press => {
+                let Some(&name) = menu.names.get(menu.selected) else {
+                    return key.code == Tab;
+                };
+                if key.code == Enter && self.text.strip_prefix('/') == Some(name) {
+                    return false;
+                }
+                self.text = format!("/{name}");
+                if matches!(name, "remember" | "undo" | "fork") {
+                    self.text.push(' ');
+                }
+                self.cursor = self.text.len();
+                self.selection = None;
+            }
+            _ => {}
+        }
+        true
+    }
+
     #[cfg(test)]
     fn key(&mut self, key: KeyEvent, running: bool, prompt: bool, watch: bool) -> Intent {
-        self.key_with_skills(key, running, prompt, watch, |_| false)
+        self.key_with_skills(key, running, prompt, watch, false, |_| false)
     }
 
     pub fn key_with_skills(
@@ -43,11 +107,16 @@ impl Editor {
         running: bool,
         prompt: bool,
         watch: bool,
+        attached: bool,
         known: impl FnOnce(&str) -> bool,
     ) -> Intent {
         use KeyCode::*;
         if key.kind == KeyEventKind::Release {
             return Intent::None;
+        }
+        let eligible = !watch && !running && !prompt && !attached && !self.pasted;
+        if !eligible {
+            self.selection = None;
         }
         match key.code {
             Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => return Intent::Quit,
@@ -55,6 +124,7 @@ impl Editor {
             PageDown => return Intent::Scroll(-5),
             _ if watch => return Intent::None,
             Esc if running => return Intent::Stop,
+            _ if eligible && self.menu_key(key) => return Intent::None,
             Char('v')
                 if key.modifiers.contains(KeyModifiers::CONTROL)
                     && !running
@@ -75,34 +145,33 @@ impl Editor {
                 if key.kind != KeyEventKind::Press {
                     return Intent::None;
                 }
-                let Editor { text, pasted, .. } = std::mem::take(self);
                 if prompt {
-                    return Intent::Answer(text);
+                    return Intent::Answer(std::mem::take(self).text);
                 }
-                let trimmed = text.trim();
-                if trimmed.is_empty() {
-                    return Intent::None;
-                }
+                let trimmed = self.text.trim();
                 if trimmed.starts_with('/') {
-                    if pasted {
+                    if !eligible || key.code == Tab {
                         return Intent::Invalid;
                     }
-                    return if running || key.code == Tab {
-                        Intent::Invalid
-                    } else {
-                        let intent = command(trimmed);
-                        if intent == Intent::Invalid
-                            && trimmed
-                                .split_whitespace()
-                                .next()
-                                .and_then(|s| s.strip_prefix('/'))
-                                .is_some_and(known)
-                        {
-                            Intent::Send(trimmed.into())
-                        } else {
-                            intent
-                        }
-                    };
+                    let mut intent = command(trimmed);
+                    if intent == Intent::Invalid
+                        && let Some(name) = trimmed
+                            .split_whitespace()
+                            .next()
+                            .and_then(|s| s.strip_prefix('/'))
+                        && !BUILTIN_COMMANDS.contains(&name)
+                        && known(name)
+                    {
+                        intent = Intent::Send(trimmed.into());
+                    }
+                    if intent != Intent::Invalid {
+                        *self = Self::default();
+                    }
+                    return intent;
+                }
+                let Editor { text, pasted, .. } = std::mem::take(self);
+                if text.trim().is_empty() {
+                    return Intent::None;
                 }
                 let intent = if !running {
                     Intent::Send(text)
@@ -123,6 +192,9 @@ impl Editor {
                         .modifiers
                         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
+                if eligible && c == '/' && self.cursor == 0 {
+                    self.selection = Some(0);
+                }
                 self.text.insert(self.cursor, c);
                 self.cursor += c.len_utf8();
             }
@@ -142,6 +214,9 @@ impl Editor {
             Home => self.cursor = 0,
             End => self.cursor = self.text.len(),
             _ => {}
+        }
+        if self.selection.is_some() && matches!(key.code, Char(_) | Backspace | Delete) {
+            self.selection = self.text.starts_with('/').then_some(0);
         }
         Intent::None
     }
@@ -222,6 +297,121 @@ mod tests {
         input.key(KeyEvent::from(key), running, prompt, watch)
     }
 
+    fn idle(editor: &mut Editor, key: KeyCode) -> Intent {
+        editor.key_with_skills(key.into(), false, false, false, false, |_| {
+            panic!("menu operations must not inspect the skill catalog")
+        })
+    }
+
+    #[test]
+    fn slash_filters_builtins_and_fills_the_draft_without_submitting() {
+        let mut input = Editor::default();
+        assert_eq!(idle(&mut input, Char('/')), Intent::None);
+        assert_eq!(
+            input.menu(),
+            Some(crate::input::Menu {
+                names: vec![
+                    "model", "memory", "remember", "skills", "compact", "undo", "fork"
+                ],
+                selected: 0,
+            })
+        );
+        idle(&mut input, Up);
+        assert_eq!(input.menu().map(|m| m.selected), Some(6));
+        idle(&mut input, Char('m'));
+        idle(&mut input, Down);
+        assert_eq!(
+            input.menu(),
+            Some(crate::input::Menu {
+                names: vec!["model", "memory"],
+                selected: 1,
+            })
+        );
+        assert_eq!(idle(&mut input, Enter), Intent::None);
+        assert_eq!(input.text, "/memory");
+        assert_eq!(input.cursor, input.text.len());
+        assert!(input.menu().is_none());
+        assert_eq!(idle(&mut input, Enter), Intent::Memory("/memory".into()));
+        for key in [Char('/'), Char('u'), Tab] {
+            assert_eq!(idle(&mut input, key), Intent::None);
+        }
+        assert_eq!(input.text, "/undo ");
+        assert!(input.menu().is_none());
+        idle(&mut input, Char('4'));
+        assert_eq!(idle(&mut input, Enter), Intent::Undo(4));
+    }
+
+    #[test]
+    fn escape_dismisses_before_clearing_and_retains_the_bare_slash_alias() {
+        let mut input = Editor::default();
+        idle(&mut input, Char('/'));
+        assert_eq!(idle(&mut input, Esc), Intent::None);
+        assert!(input.menu().is_none());
+        assert_eq!((&*input.text, input.cursor), ("/", 1));
+        assert_eq!(idle(&mut input, Enter), Intent::Skills);
+        idle(&mut input, Char('/'));
+        idle(&mut input, Esc);
+        assert_eq!(idle(&mut input, Esc), Intent::ClearDraft);
+        assert!(input.text.is_empty());
+        assert_eq!(press("/skills", Enter, false, false, false), Intent::Skills);
+    }
+
+    #[test]
+    fn no_matches_keep_the_draft_and_allow_explicit_skill_submission() {
+        let mut input = Editor::default();
+        for key in "/demo".chars().map(Char).chain([Up, Down, Tab]) {
+            assert_eq!(idle(&mut input, key), Intent::None);
+        }
+        assert_eq!(
+            input.menu(),
+            Some(crate::input::Menu {
+                names: vec![],
+                selected: 0
+            })
+        );
+        assert_eq!(
+            input.key(Enter.into(), false, false, false),
+            Intent::Invalid
+        );
+        assert_eq!(input.text, "/demo");
+        assert_eq!(
+            input.key_with_skills(Enter.into(), false, false, false, false, |name| name
+                == "demo"),
+            Intent::Send("/demo".into())
+        );
+        for c in "/undo".chars() {
+            idle(&mut input, Char(c));
+        }
+        assert_eq!(idle(&mut input, Enter), Intent::Invalid);
+    }
+
+    #[test]
+    fn only_a_typed_idle_controller_can_use_completions() {
+        for (running, prompt, watch, attached, expected) in [
+            (true, false, false, false, Intent::Invalid),
+            (true, true, false, false, Intent::Answer("/m".into())),
+            (false, false, true, false, Intent::None),
+            (false, false, false, true, Intent::Invalid),
+        ] {
+            let mut input = Editor::default();
+            for key in [Char('/'), Char('m')] {
+                input.key_with_skills(key.into(), running, prompt, watch, attached, |_| false);
+                assert!(input.menu().is_none());
+            }
+            assert_eq!(
+                input.key_with_skills(Enter.into(), running, prompt, watch, attached, |_| true),
+                expected
+            );
+        }
+        let mut input = Editor::default();
+        idle(&mut input, Char('/'));
+        input.pasted = true;
+        input.text.push_str("model");
+        input.cursor = input.text.len();
+        assert!(input.menu().is_none());
+        assert_eq!(idle(&mut input, Enter), Intent::Invalid);
+    }
+
     #[test]
     fn memory_commands_are_idle_controller_actions_only() {
         for line in [
@@ -240,6 +430,7 @@ mod tests {
                 pasted: true,
                 text: line.into(),
                 cursor: line.len(),
+                ..Default::default()
             };
             assert_eq!(
                 editor.key(KeyEvent::from(Enter), false, false, false),
@@ -374,9 +565,10 @@ fn skill_invocation_is_an_idle_typed_request_only() {
             text: "/demo cart".into(),
             pasted,
             cursor: 10,
+            ..Default::default()
         };
         assert_eq!(
-            editor.key_with_skills(key, running, false, false, |s| s == "demo"),
+            editor.key_with_skills(key, running, false, false, false, |s| s == "demo"),
             expected
         );
     }

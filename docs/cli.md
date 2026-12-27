@@ -184,6 +184,8 @@ A fresh session shows the project, selected model, effort, provider and permissi
 
 After granting access, run `ievolve` to start in read-only mode. Use `ievolve tui --mode ask --max-usd 0.25` for interactive changes. The optional `--mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
 
+Type `/` in an idle draft to see seven built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
+
 | Input | Result |
 | --- | --- |
 | Enter | Send a message. During a run the agent receives it after the current batch of tool calls. |

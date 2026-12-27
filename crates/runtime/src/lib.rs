@@ -39,3 +39,4 @@ pub use ievolve_sandbox::self_check;
 pub use interaction::User;
 pub use interface::{Action, Follow, Refusal, Update};
 pub use question::{DEFAULT_LIMITS, Limits, SessionOptions};
+pub use skills::BUILTIN_COMMANDS;

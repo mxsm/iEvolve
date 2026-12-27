@@ -1,5 +1,6 @@
 use crate::CloudAccess;
 use ievolve_core::{ModelRequest, RunError, Tool};
+pub use ievolve_skills::COMMANDS as BUILTIN_COMMANDS;
 use ievolve_skills::{Catalog, Header, Origin, Skill};
 use ievolve_tools::SkillFile;
 use std::{path::Path, sync::Arc};

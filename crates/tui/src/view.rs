@@ -21,6 +21,7 @@ pub(crate) struct View<'a> {
     pub mode: &'a str,
     pub status: Status,
     pub images: bool,
+    pub menu: Option<crate::input::Menu>,
     pub lines: &'a [String],
     pub input: &'a str,
     pub cursor: usize,
@@ -400,6 +401,64 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
     }
 }
 
+fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, display: DisplayOptions) {
+    let l = display.language;
+    let width = usize::from(area.width);
+    let rows = usize::from(area.height.saturating_sub(2));
+    let first = (menu.selected + 1).saturating_sub(rows);
+    let mut lines = Vec::new();
+    for (i, &name) in menu.names.iter().enumerate().skip(first).take(rows) {
+        let description = match name {
+            "model" => l.text("Switch model and reasoning effort", "切换模型与推理强度"),
+            "memory" => l.text("View project memory", "查看项目记忆"),
+            "remember" => l.text("Remember a project requirement", "记住一条项目要求"),
+            "skills" => l.text("Browse available skills", "浏览可用技能"),
+            "compact" => l.text("Compact this session", "压缩当前会话"),
+            "undo" => l.text("Restore the state before a message", "回到指定消息之前"),
+            "fork" => l.text("Branch from a message", "从指定消息创建分支"),
+            _ => "",
+        };
+        let on = i == menu.selected;
+        let marker = if on { "❯ " } else { "  " };
+        let gap = if width >= 70 { 18 } else { 11 };
+        let mut line = Line::from(vec![
+            format!("{marker}/{name:<gap$}").bold(),
+            description.fg(if on { AMBER } else { MUTED }),
+        ]);
+        if on {
+            line = line.fg(AMBER);
+            if display.theme == Theme::Dark {
+                line = line.bg(Color::Rgb(58, 44, 34));
+            } else {
+                line = line.reversed();
+            }
+        }
+        lines.push(line);
+    }
+    if menu.names.is_empty() && rows > 0 {
+        lines.push(Line::from(l.text("No matching commands", "无匹配命令")).fg(MUTED));
+    }
+    if area.height > 1 {
+        lines.push(Line::from("─".repeat(width)).fg(RULE));
+    }
+    let count = format!("{} {}", menu.names.len(), l.text("commands", "个命令"));
+    let keys = if width >= 58 {
+        l.text(
+            "↑↓ Select   Enter Fill   Esc Close",
+            "↑↓ 选择   Enter 填入   Esc 关闭",
+        )
+    } else {
+        "↑↓  Enter  Esc"
+    };
+    let gap = width.saturating_sub(keys.width() + count.width());
+    lines.push(Line::from(vec![
+        keys.into(),
+        " ".repeat(gap).into(),
+        count.fg(MUTED),
+    ]));
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
 fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let lang = view.display.language;
     let mut area = frame.area();
@@ -419,10 +478,16 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let split = |y, h| Rect::new(area.x, y, area.width, h);
     let rule = || Line::from("─".repeat(width)).fg(RULE);
     let mut bottom = area.bottom();
-    let keys = hints(&view, width);
-    let footer = (keys.len() as u16).min(area.height / 5);
-    bottom -= footer;
-    frame.render_widget(Paragraph::new(keys), split(bottom, footer));
+    if let Some(menu) = &view.menu {
+        let height = (menu.names.len().max(1) as u16 + 2).min(area.height.saturating_sub(4));
+        bottom -= height;
+        commands(frame, split(bottom, height), menu, view.display);
+    } else {
+        let keys = hints(&view, width);
+        let footer = (keys.len() as u16).min(area.height / 5);
+        bottom -= footer;
+        frame.render_widget(Paragraph::new(keys), split(bottom, footer));
+    }
     if view.status != Status::Watch {
         if bottom > area.y + 3 {
             bottom -= 1;
@@ -519,6 +584,7 @@ mod tests {
             jobs: &[],
             queued: 0,
             images: true,
+            menu: None,
             display: Default::default(),
             scroll: 0,
         }
@@ -550,6 +616,34 @@ mod tests {
         Ok((rows.join("\n"), backend.clone()))
     }
 
+    #[test]
+    fn picker_reserves_the_input_and_tracks_the_visible_choice() -> io::Result<()> {
+        for (w, h) in [(96, 24), (40, 12), (1, 1)] {
+            let (text, b) = screen(
+                w,
+                h,
+                View {
+                    session: None,
+                    status: Status::Editing,
+                    input: "/m",
+                    cursor: 2,
+                    menu: Some(crate::input::Menu {
+                        names: vec!["model", "memory"],
+                        selected: 1,
+                    }),
+                    ..sample()
+                },
+            )?;
+            assert!(b.cursor_visible() && b.cursor_position().x < w && b.cursor_position().y < h);
+            if w >= 40 {
+                assert!(
+                    text.contains("❯ /memory") && text.contains("2 commands"),
+                    "{text}"
+                );
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn fresh_header_fits_terminal_cells_and_hides_unsupported_paste() -> io::Result<()> {
         for (w, h) in [(96, 24), (120, 32), (80, 24), (40, 12)] {
