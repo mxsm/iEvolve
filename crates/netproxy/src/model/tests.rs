@@ -88,3 +88,45 @@ async fn only_the_host_can_sign_and_redirects_are_never_followed()
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn dsh_account_signs_only_fixed_requests_and_bounds_inference()
+-> Result<(), Box<dyn std::error::Error>> {
+    let token = SecretString::from("test-only");
+    let route = Model::DshAccount { token: &token };
+    assert!(route.body(CHAT).is_none());
+    let mut chat: Value = serde_json::from_slice(CHAT)?;
+    chat["model"] = "deepseek-flash".into();
+    chat["max_completion_tokens"] = 100000.into();
+    let bytes = route
+        .body(&serde_json::to_vec(&chat)?)
+        .ok_or("valid chat")?;
+    let fixed: Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(fixed["max_tokens"], 2048);
+    assert_eq!(fixed["thinking"]["type"], "disabled");
+    assert!(fixed.get("max_completion_tokens").is_none());
+    chat["tools"] = serde_json::json!([{"type":"web_search"}]);
+    assert!(route.body(&serde_json::to_vec(&chat)?).is_none());
+    for status in ["200 OK", "302 Found"] {
+        let (client, mut server) = tokio::io::duplex(4096);
+        let validate = async {
+            let mut buf = vec![0; 4096];
+            let n = server.read(&mut buf).await?;
+            let msg = std::str::from_utf8(&buf[..n])?;
+            assert!(msg.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
+            assert!(msg.contains("x-dsh-auth-token: test-only\r\n"));
+            assert!(msg.contains("host: api.deepseek.com\r\n"));
+            assert!(!msg.contains("authorization:"));
+            server
+                .write_all(
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 9\r\n\r\ntest-only").as_bytes(),
+                )
+                .await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (result, reply) = tokio::join!(validate, route.post(client, bytes.clone()));
+        result?;
+        assert_eq!(reply, FAILED);
+    }
+    Ok(())
+}

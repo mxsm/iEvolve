@@ -4,6 +4,9 @@ use secrecy::{ExposeSecret, SecretString};
 
 pub enum Model<'a> {
     Ollama,
+    DshAccount {
+        token: &'a SecretString,
+    },
     DeepSeek {
         model: &'a str,
         key: &'a SecretString,
@@ -43,9 +46,10 @@ impl Model<'_> {
         if raw.len() > LIMIT {
             return None;
         }
-        let json: Value = serde_json::from_slice(raw).ok()?;
+        let mut json: Value = serde_json::from_slice(raw).ok()?;
         let expected = match self {
             Self::Ollama => "qwen3:1.7b",
+            Self::DshAccount { token } if !token.expose_secret().is_empty() => "deepseek-flash",
             Self::DeepSeek { model, key }
                 if !key.expose_secret().is_empty() && !model.is_empty() =>
             {
@@ -80,6 +84,21 @@ impl Model<'_> {
         {
             return None;
         }
+        if matches!(self, Self::DshAccount { .. }) {
+            if raw.len() > 65536
+                || json.get("tools").is_some_and(|tools| {
+                    !tools
+                        .as_array()
+                        .is_some_and(|a| a.iter().all(|tool| tool["type"] == "function"))
+                })
+            {
+                return None;
+            }
+            json.as_object_mut()?.remove("max_completion_tokens");
+            json["max_tokens"] = 2048.into();
+            json["thinking"] = serde_json::json!({"type":"disabled"});
+            json["stream_options"] = serde_json::json!({"include_usage":true});
+        }
         serde_json::to_vec(&json).ok()
     }
 
@@ -98,7 +117,7 @@ impl Model<'_> {
         };
         let host = match self {
             Self::Ollama => "127.0.0.1",
-            Self::DeepSeek { .. } => "api.deepseek.com",
+            Self::DeepSeek { .. } | Self::DshAccount { .. } => "api.deepseek.com",
         };
         if !authorize(host) || limit.is_zero() || cancelled() {
             return DENIED;
@@ -113,7 +132,7 @@ impl Model<'_> {
                                 .ok()?;
                             Some(self.post(stream, body).await)
                         }
-                        Self::DeepSeek { .. } => {
+                        Self::DeepSeek { .. } | Self::DshAccount { .. } => {
                             let target =
                                 Uri::from_static("https://api.deepseek.com/v1/chat/completions");
                             Some(self.post(verified_stream(&target).await?, body).await)
@@ -141,6 +160,12 @@ impl Model<'_> {
             .header(header::CONNECTION, "close");
         let builder = match self {
             Self::Ollama => builder.header(header::HOST, "127.0.0.1:11434"),
+            Self::DshAccount { token } => {
+                let Some(signed) = dsh_headers(builder, token) else {
+                    return DENIED;
+                };
+                signed
+            }
             Self::DeepSeek { key, .. } => {
                 let Ok(mut auth) =
                     header::HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))
@@ -171,7 +196,7 @@ impl Model<'_> {
             return FAILED;
         };
         let bytes = body.to_bytes();
-        if let Self::DeepSeek { key, .. } = self
+        if let Self::DeepSeek { key, .. } | Self::DshAccount { token: key } = self
             && bytes
                 .windows(key.expose_secret().len())
                 .any(|part| part == key.expose_secret().as_bytes())
@@ -210,4 +235,60 @@ pub fn local_ready(authorize: impl FnOnce(&str) -> bool) -> bool {
         Duration::from_secs(3),
     );
     status == 200 && installed(&body)
+}
+
+fn dsh_headers(
+    builder: hyper::http::request::Builder,
+    token: &SecretString,
+) -> Option<hyper::http::request::Builder> {
+    if token.expose_secret().is_empty() {
+        return None;
+    }
+    let mut value = header::HeaderValue::from_str(token.expose_secret()).ok()?;
+    value.set_sensitive(true);
+    Some(
+        builder
+            .header(header::HOST, "api.deepseek.com")
+            .header("x-client-platform", "web")
+            .header("x-client-version", "0.3.0-rc.4")
+            .header("x-dsh-auth-token", value),
+    )
+}
+
+/// Probe only the pinned listing with no project payload. A valid profile on
+/// disk alone does not demonstrate that the provider still accepts the grant.
+pub fn dsh_ready(token: &SecretString, authorize: impl FnOnce(&str) -> bool) -> bool {
+    if !authorize("api.deepseek.com") {
+        return false;
+    }
+    let (status, body) = bounded(
+        async {
+            let target = Uri::from_static("https://api.deepseek.com/models");
+            let stream = verified_stream(&target).await?;
+            let req = dsh_headers(
+                Request::get("/models").header(header::CONNECTION, "close"),
+                token,
+            )?
+            .body(Empty::<Bytes>::new())
+            .ok()?;
+            let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await.ok()?;
+            tokio::spawn(connection);
+            let response = sender.send_request(req).await.ok()?;
+            if response.status() != StatusCode::OK {
+                return None;
+            }
+            let body = Limited::new(response.into_body(), LIMIT)
+                .collect()
+                .await
+                .ok()?;
+            Some((200, body.to_bytes().to_vec()))
+        },
+        Duration::from_secs(12),
+    );
+    status == 200
+        && serde_json::from_slice::<Value>(&body).is_ok_and(|v| {
+            v["data"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|x| x["id"] == "deepseek-flash"))
+        })
 }

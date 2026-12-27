@@ -457,7 +457,12 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
     }));
     let limit = Duration::from_secs(180);
     let deadline = Instant::now() + limit;
-    let mut agent = launch(vec![("client.ini".into(), before.into())], &folder, limit)?;
+    let mut agent = launch(
+        vec![("client.ini".into(), before.into())],
+        &folder,
+        limit,
+        false,
+    )?;
     let (mut client, init) = ievolve_executors::Client::start(goal)?;
     agent.send(&serde_json::to_vec(&init)?)?;
     let mut edit = None;
@@ -507,5 +512,72 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
         )]
     );
     assert_eq!(fs::read_to_string(project.join("client.ini"))?, before);
+    Ok(())
+}
+#[test]
+#[ignore = "replays signed DSH with the independent check in the sandbox"]
+fn signed_example_is_replayable_without_an_account() -> Test {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-account.json"
+    ))?;
+    let log = fixture["connections"].as_array().ok_or("no log")?;
+    assert_eq!(
+        log.len() as u64,
+        1 + fixture["requests"].as_u64().ok_or("missing requests")?
+    );
+    assert!(
+        log.iter()
+            .all(|e| e["domain"] == "api.deepseek.com" && e["outcome"] == "attempt")
+    );
+    replay(fixture)
+}
+
+#[test]
+fn exceeding_the_cloud_request_bound_is_logged_but_never_sent() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("project");
+    fs::create_dir(&project)?;
+    let access = isolated(tmp.path())?;
+    access.consent.configure(
+        &project,
+        &ievolve_store::consent::Settings {
+            level: ievolve_store::consent::Level::Selected,
+            domains: ["api.deepseek.com".into()].into(),
+            ..Default::default()
+        },
+    )?;
+    let home = tmp.path().join("profile");
+    fs::create_dir(&home)?;
+    let path = home.join(".credentials.yaml");
+    fs::write(&path, account::tests::SAMPLE)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    }
+    let account = account::Account::open(&project, &home)?;
+    let brief = Brief::prepare(&access, &project, "goal", &[], Audience::Cloud)?;
+    let mut user = super::super::tests::Observer::default();
+    let mut worker = Worker {
+        access: &access,
+        project: &project,
+        account: Some(account),
+        max_requests: 1,
+        deadline: Instant::now() + Duration::from_secs(2),
+        brief: &brief,
+        user: &mut user,
+        usage: Usage {
+            requests: 1,
+            total_tokens: Some(10),
+        },
+        failed: false,
+    };
+    let result=worker.model(br#"{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"example"}]}"#);
+    assert_eq!(result.0, 403);
+    assert!(worker.cancelled());
+    let log = access.connections(&project)?;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].domain, "api.deepseek.com");
+    assert_eq!(log[0].outcome, "blocked");
     Ok(())
 }

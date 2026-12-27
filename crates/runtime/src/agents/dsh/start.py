@@ -23,14 +23,20 @@ try:
         sys.exit(78)
     if capture([node, '--version']).decode().strip() != node_version:
         sys.exit(78)
+    if (pathlib.Path(program) / '.credentials.yaml').exists():
+        sys.exit(78)
+    cloud = os.environ.get('IEVOLVE_DSH_ROUTE') == 'account'
+    expected = ('44e4017c8d227a9ed0495bef20ef9b0ee296cdd04fc737d361b1c9c3c85f1b30'
+                if cloud else '6ae5f074d628b612519b47f8a45f013714ab03fed9aff07fdb7e13ef441e3840')
+    if cloud:
+        overlay = overlay.replace('qwen3:1.7b', 'deepseek-flash')
     patch.write_text(overlay)
     dump = capture(args + ['--dump-config'])
     # Pin the whole composed ACP profile, including every upload setting.
     # Changes to nested or duplicate rows must also fail closed.
     if (os.environ.get('DSH_TELEMETRY_DISABLED') != '1'
             or os.environ.get('DSH_HOME') != '/home/user/dsh'
-            or hashlib.sha256(dump).hexdigest() !=
-            '6ae5f074d628b612519b47f8a45f013714ab03fed9aff07fdb7e13ef441e3840'):
+            or hashlib.sha256(dump).hexdigest() != expected):
         sys.exit(79)
     os.execv(node, args)
 except (OSError, ValueError, KeyError, subprocess.SubprocessError):

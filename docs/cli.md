@@ -434,3 +434,17 @@ iEvolve recognizes tests by common file and folder names, such as `tests/`, `tes
 Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
 
 The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).
+
+### Run DSH with a dedicated sign-in
+
+Sign in to the pinned DSH release with a new, private `DSH_HOME` on the host. Keep it separate from the checkout and all Linux program and check tool folders. The worker gets an empty profile and a placeholder credential. Only the host reads the dedicated grant. It never mounts that profile in the sandbox.
+
+```sh
+ievolve egress selected api.deepseek.com
+ievolve agent dsh <linux-program-folder> --dsh-home <private-profile> --max-requests 4 --max-seconds 180 'Fix the failing unit test'
+ievolve egress log
+```
+
+The first command replaces the project's destination list. Review it before confirming. Launch also needs explicit approval for this provider, including the displayed cloud-eligible references. Local-only memories are excluded. The host checks the account and model listing and signs requests only for `deepseek-flash` at `api.deepseek.com`. A changed sign-in, revoked access or failed provider request stops the run. No fallback runs.
+
+Set both options to use the account. Choose 1 to 8 model requests. Each allows up to 64 KiB of incoming JSON and 2,048 output tokens. The host enforces the request count and runtime. It observes turns and token usage when available. Billing is unknown. Use the provider's spending controls before approving a run.

@@ -1,4 +1,4 @@
-//! A single isolated local DSH task and its independently checked proposal.
+//! A single isolated DSH task and its independently checked proposal.
 use super::{Attempt, Controller, brief::Brief, judge::TestChanges};
 use crate::CloudAccess;
 use ievolve_core::{Check, CheckResult, Verdict};
@@ -19,6 +19,12 @@ pub const LOCAL_LIMITS: Limits = Limits {
     tokens: Limit::Observed,
     cost: Limit::Enforced,
 };
+#[derive(Clone, Copy)]
+pub struct Login<'a> {
+    pub home: &'a Path,
+    pub requests: u32,
+}
+
 pub struct Task<'a> {
     pub installation: &'a str,
     pub goal: &'a str,
@@ -49,6 +55,7 @@ pub struct Proposal {
     verdict: Verdict,
     depends_on_tests: bool,
 }
+mod account;
 mod review;
 #[cfg(test)]
 mod tests;
@@ -77,7 +84,9 @@ impl Usage {
     }
 }
 
-struct Local<'a> {
+struct Worker<'a> {
+    account: Option<account::Account>,
+    max_requests: u32,
     access: &'a CloudAccess,
     brief: &'a Brief,
     user: &'a mut dyn Controller,
@@ -86,7 +95,7 @@ struct Local<'a> {
     usage: Usage,
     failed: bool,
 }
-impl Controller for Local<'_> {
+impl Controller for Worker<'_> {
     fn progress(&mut self, update: &Value) {
         self.user.progress(update)
     }
@@ -97,23 +106,31 @@ impl Controller for Local<'_> {
         self.failed || self.user.cancelled() || Instant::now() >= self.deadline
     }
     fn model(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
-        if !self.brief.permitted(self.access, self.project) {
+        if self.usage.requests >= self.max_requests
+            || self
+                .account
+                .as_ref()
+                .is_some_and(|account| !account.current())
+            || !self.brief.permitted(self.access, self.project)
+        {
             self.failed = true;
         }
-        let reply = self.access.agent_request(
-            self.project,
-            &super::Model::Ollama,
-            body,
-            self.deadline,
-            || self.cancelled(),
-        );
+        let route = match &self.account {
+            None => super::Model::Ollama,
+            Some(a) => super::Model::DshAccount { token: &a.token },
+        };
+        let reply = self
+            .access
+            .agent_request(self.project, &route, body, self.deadline, || {
+                self.cancelled()
+            });
         self.usage.observe(&reply.1);
         self.failed |= reply.0 != 200;
         reply
     }
 }
 
-fn launch(files: Files, folder: &str, limit: Duration) -> io::Result<Agent> {
+fn launch(files: Files, folder: &str, limit: Duration, cloud: bool) -> io::Result<Agent> {
     let args = [
         "/usr/bin/python3",
         "-I",
@@ -130,6 +147,10 @@ fn launch(files: Files, folder: &str, limit: Duration) -> io::Result<Agent> {
     let env = BTreeMap::from([
         ("DSH_HOME".into(), "/home/user/dsh".into()),
         ("DSH_TELEMETRY_DISABLED".into(), "1".into()),
+        (
+            "IEVOLVE_DSH_ROUTE".into(),
+            if cloud { "account" } else { "local" }.into(),
+        ),
         ("IEVOLVE_LOCAL_TOKEN".into(), "local".into()),
     ]);
     Agent::open_proxied(files, &args, &env, &[folder.to_owned()], limit)
@@ -143,6 +164,29 @@ impl CloudAccess {
         project: &Path,
         task: Task<'_>,
         owner: &mut dyn Controller,
+    ) -> io::Result<Proposal> {
+        self.run_dsh(project, task, owner, None)
+    }
+
+    pub fn signed_dsh(
+        &self,
+        project: &Path,
+        task: Task<'_>,
+        owner: &mut dyn Controller,
+        login: Login<'_>,
+    ) -> io::Result<Proposal> {
+        if !(1..=8).contains(&login.requests) {
+            return Err(io::Error::other("Select a limit of 1 to 8 model requests"));
+        }
+        self.run_dsh(project, task, owner, Some(login))
+    }
+
+    fn run_dsh(
+        &self,
+        project: &Path,
+        task: Task<'_>,
+        owner: &mut dyn Controller,
+        login: Option<Login<'_>>,
     ) -> io::Result<Proposal> {
         let project = project.canonicalize()?;
         if task.limit.is_zero()
@@ -164,20 +208,55 @@ impl CloudAccess {
             ));
         }
         let checks = review::checks(&project, &task.checks)?;
-        let brief = Brief::prepare(self, &project, task.goal, &checks, Audience::Local)?;
+        let audience = if login.is_some() {
+            Audience::Cloud
+        } else {
+            Audience::Local
+        };
+        let brief = Brief::prepare(self, &project, task.goal, &checks, audience)?;
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
-        if !owner.approve(&serde_json::json!({"program":task.installation,"read_only":true,
+        let mut launch_request = serde_json::json!({
+            "program":task.installation,"read_only":true,
             "action":"Run DSH on a disposable project copy with local Ollama, then run these sandbox checks",
-            "checks":checks,"check_tool_folders":tools,"local_memory_ids":brief.entries.iter().map(|e|e.id).collect::<Vec<_>>()})) || owner.cancelled(){
+            "checks":checks,"check_tool_folders":tools,
+        });
+        if let Some(login) = login {
+            launch_request["action"] = "Allow paid DeepSeek inference with the dedicated DSH account. Send the task, project context, file contents and listed references to api.deepseek.com. Run the checks independently.".into();
+            launch_request["profile"] = login.home.to_string_lossy().into_owned().into();
+            launch_request["max_requests"] = login.requests.into();
+            launch_request["model"] = "deepseek-flash".into();
+            launch_request["references_for_this_provider_only"] =
+                Value::Array(brief.entries.iter().map(super::brief::reference).collect());
+        } else {
+            launch_request["local_memory_ids"] =
+                Value::Array(brief.entries.iter().map(|e| e.id.into()).collect());
+        }
+        if !owner.approve(&launch_request) || owner.cancelled() {
             return Err(io::Error::other("Launch denied"));
         }
-        if !ievolve_netproxy::model::local_ready(|h| {
-            super::authorize(&self.consent, &project, h, !owner.cancelled())
-        }) {
-            return Err(io::Error::other(
-                "Start local Ollama with the tested qwen3:1.7b weights. No cloud fallback.",
-            ));
-        }
+        let allowed = |h: &str| super::authorize(&self.consent, &project, h, !owner.cancelled());
+        let account = if let Some(login) = login {
+            let account = account::Account::open(&project, login.home)?;
+            #[cfg(unix)]
+            if !account.separate(task.installation, &tools) {
+                return Err(io::Error::other(
+                    "Keep the DSH account outside all sandbox mounts.",
+                ));
+            }
+            if !ievolve_netproxy::model::dsh_ready(&account.token, allowed) {
+                return Err(io::Error::other(
+                    "Check the project grant for api.deepseek.com, the DSH sign-in and access to deepseek-flash.",
+                ));
+            }
+            Some(account)
+        } else {
+            if !ievolve_netproxy::model::local_ready(allowed) {
+                return Err(io::Error::other(
+                    "Start local Ollama with the tested qwen3:1.7b weights. No cloud fallback.",
+                ));
+            }
+            None
+        };
         let original = review::snapshot(&project)?;
         if review::checks(&project, &task.checks)? != checks {
             return Err(io::Error::other("Project checks changed"));
@@ -186,9 +265,16 @@ impl CloudAccess {
             return Err(io::Error::other("Project memory changed before launch"));
         }
         let deadline = Instant::now() + task.limit;
-        let agent =
-            launch(original.clone(), task.installation, task.limit).map_err(|_| unavailable())?;
-        let mut local = Local {
+        let agent = launch(
+            original.clone(),
+            task.installation,
+            task.limit,
+            account.is_some(),
+        )
+        .map_err(|_| unavailable())?;
+        let mut worker = Worker {
+            account,
+            max_requests: login.map_or(u32::MAX, |l| l.requests),
             access: self,
             brief: &brief,
             user: owner,
@@ -197,7 +283,7 @@ impl CloudAccess {
             usage: Usage::default(),
             failed: false,
         };
-        let mut attempt = super::drive(agent, &brief.prompt, &mut local)?;
+        let mut attempt = super::drive(agent, &brief.prompt, &mut worker)?;
         match attempt.status.status {
             Some(78) => {
                 return Err(io::Error::other(
@@ -211,16 +297,16 @@ impl CloudAccess {
             }
             _ => {}
         }
-        if local.failed {
+        if worker.failed {
             attempt.stop = "model_request_failed".into()
-        } else if local.cancelled() {
+        } else if worker.cancelled() {
             attempt.stop = "cancelled".into()
         }
         self.verify_agent(
             &project,
             original,
             attempt,
-            local.usage,
+            worker.usage,
             review::Checks {
                 required: &checks,
                 tools: &tools,

@@ -2277,6 +2277,7 @@ dependencies = [
  "ievolve-workspace",
  "secrecy",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "sha2",
  "tempfile",

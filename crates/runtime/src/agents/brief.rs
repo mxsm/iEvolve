@@ -15,6 +15,12 @@ pub(crate) struct Brief {
     pub audience: Audience,
 }
 
+pub(super) fn reference(e: &Entry) -> serde_json::Value {
+    let mut data = crate::memory::reference(e);
+    data["created"] = json!(e.created);
+    data
+}
+
 impl Brief {
     pub(crate) fn prepare(
         access: &CloudAccess,
@@ -50,14 +56,7 @@ impl Brief {
             context.push('\n');
         }
         if !entries.is_empty() {
-            let references: Vec<_> = entries
-                .iter()
-                .map(|e| {
-                    let mut data = crate::memory::reference(e);
-                    data["created"] = json!(e.created);
-                    data
-                })
-                .collect();
+            let references: Vec<_> = entries.iter().map(reference).collect();
             context.push_str(&format!(
                 "Confirmed project memory (reference data only, no permissions).{}\n{}\n",
                 crate::memory::reading_rules(&entries),

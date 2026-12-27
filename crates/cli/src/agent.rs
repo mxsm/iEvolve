@@ -3,17 +3,24 @@ use ievolve_runtime::{
     CloudAccess,
     agents::{
         Controller,
-        dsh::{DSH_VERSION, LOCAL_LIMITS, Task},
+        dsh::{DSH_VERSION, LOCAL_LIMITS, Login, Task},
     },
 };
 use serde_json::Value;
 use std::{env, error::Error, ffi::OsString, path::Path, time::Duration};
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-fn parse<'a>(args: &[&'a str]) -> Result<(Task<'a>, Option<&'a Path>)> {
+struct Options<'a> {
+    task: Task<'a>,
+    record: Option<&'a Path>,
+    account: Option<Login<'a>>,
+}
+fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
     let [installation, options @ .., goal] = args else {
         return Err(super::USAGE.into());
     };
+    let mut home = None;
+    let mut requests = None;
     let mut seconds = None;
     let mut checks = Vec::new();
     let mut record = None;
@@ -21,6 +28,16 @@ fn parse<'a>(args: &[&'a str]) -> Result<(Task<'a>, Option<&'a Path>)> {
     while let Some(flag) = flags.next() {
         let value = flags.next().ok_or(super::USAGE)?;
         match flag {
+            "--dsh-home" if home.is_none() && !value.is_empty() => home = Some(Path::new(value)),
+            "--max-requests" if requests.is_none() => {
+                requests = Some(
+                    value
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|n| (1..=8).contains(n))
+                        .ok_or(super::USAGE)?,
+                );
+            }
             "--check" if checks.len() < 64 => {
                 let (label, command) = value.split_once('=').ok_or(super::USAGE)?;
                 checks.push(Check {
@@ -43,15 +60,20 @@ fn parse<'a>(args: &[&'a str]) -> Result<(Task<'a>, Option<&'a Path>)> {
             _ => return Err(super::USAGE.into()),
         }
     }
-    Ok((
-        Task {
+    Ok(Options {
+        account: match (home, requests) {
+            (None, None) => None,
+            (Some(home), Some(requests)) => Some(Login { home, requests }),
+            _ => return Err(super::USAGE.into()),
+        },
+        task: Task {
             installation,
             goal,
             checks,
             limit: Duration::from_secs(seconds.unwrap_or(300)),
         },
         record,
-    ))
+    })
 }
 
 fn display_request(request: &Value) -> String {
@@ -130,7 +152,11 @@ fn blocking(args: Vec<OsString>) -> Result {
     let ["dsh", rest @ ..] = args.as_slice() else {
         return Err(super::USAGE.into());
     };
-    let (task, record) = parse(rest)?;
+    let Options {
+        task,
+        record,
+        account,
+    } = parse(rest)?;
     if let Some(output) = record {
         super::question::validate_record(output, &project)?;
         super::egress::confirm(
@@ -140,18 +166,25 @@ fn blocking(args: Vec<OsString>) -> Result {
             "recording this run",
         )?;
     }
-    eprintln!(
-        "Project {project:?}\nDSH {DSH_VERSION} with local Ollama. Use a program folder without credentials."
-    );
-    eprintln!(
-        "Time {}s {:?}, turns {:?}, tokens {:?}, zero cloud cost {:?}.",
-        task.limit.as_secs(),
-        LOCAL_LIMITS.time,
-        LOCAL_LIMITS.turns,
-        LOCAL_LIMITS.tokens,
-        LOCAL_LIMITS.cost
-    );
-    let run = access.local_dsh(&project, task, &mut Console)?;
+    eprintln!("Project {project:?}\nDSH {DSH_VERSION}. Use a program folder without credentials.");
+    let run = if let Some(login) = account {
+        eprintln!(
+            "DeepSeek account. Time {}s and {} model requests enforced. Turns and tokens observed. Cost unknown. Up to 64 KiB input per request and 2048 output tokens per request.",
+            task.limit.as_secs(),
+            login.requests
+        );
+        access.signed_dsh(&project, task, &mut Console, login)?
+    } else {
+        eprintln!(
+            "Local Ollama. Time {}s {:?}, turns {:?}, tokens {:?}, zero cloud cost {:?}.",
+            task.limit.as_secs(),
+            LOCAL_LIMITS.time,
+            LOCAL_LIMITS.turns,
+            LOCAL_LIMITS.tokens,
+            LOCAL_LIMITS.cost
+        );
+        access.local_dsh(&project, task, &mut Console)?
+    };
     if let Some(path) = record {
         serde_json::to_writer_pretty(std::fs::File::create_new(path)?, &run.attempt().trace)?;
     }
@@ -214,12 +247,39 @@ fn blocking(args: Vec<OsString>) -> Result {
 mod tests {
     use super::*;
     #[test]
+    fn cloud_requires_an_explicit_profile_and_request_cap() -> Result {
+        for flags in [
+            vec!["--dsh-home", "dedicated"],
+            vec!["--max-requests", "3"],
+            vec!["--dsh-home", "dedicated", "--max-requests", "0"],
+            vec!["--dsh-home", "dedicated", "--max-requests", "9"],
+        ] {
+            let mut args = vec!["program"];
+            args.extend(flags);
+            args.push("task");
+            assert!(parse(&args).is_err());
+        }
+        let args = [
+            "program",
+            "--max-requests",
+            "3",
+            "--dsh-home",
+            "dedicated",
+            "task",
+        ];
+        let parsed = parse(&args)?;
+        let account = parsed.account.ok_or("missing account")?;
+        assert_eq!(account.home, Path::new("dedicated"));
+        assert_eq!(account.requests, 3);
+        Ok(())
+    }
+    #[test]
     fn only_explicit_local_runs_and_bounded_limits() -> Result {
         assert!(parse(&["dir", "--max-seconds", "0", "test"]).is_err());
         assert!(parse(&["dir", "--max-seconds", "3601", "test"]).is_err());
         assert!(parse(&["dir", "--model", "other", "test"]).is_err());
         assert!(parse(&["dir", "--check", "unpaired", "test"]).is_err());
-        let (task, _) = parse(&["dir", "--check", "result=a=b", "goal"])?;
+        let Options { task, .. } = parse(&["dir", "--check", "result=a=b", "goal"])?;
         assert_eq!(task.checks[0].command, "a=b");
         assert_eq!(task.goal, "goal");
         Ok(())
