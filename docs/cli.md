@@ -338,6 +338,8 @@ Read `practice` in `ievolve queue history`. A null value means there is no recor
 
 Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 
+The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) shows a missed regression, the proposed evidence request and a failed practice attempt. Both the failure and its effect on the proposal list can be replayed offline.
+
 ### Organize evidence into memory proposals
 
 Enable both evidence collection and background work to use this feature. While the interactive terminal is idle it checks for new evidence every 30 seconds. A round starts after five sessions have contributed new evidence or the oldest waiting excerpt has waited a day. A viewer never runs the worker. With no new evidence, the worker skips even the local model probe.

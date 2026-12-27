@@ -1,0 +1,52 @@
+[
+  {
+    "commit": "86f54df1ed3da183438879848fd06ee0525ec584",
+    "blob": "7a85935e37ffa5fd1f7bd14c8f53d25c736770e5",
+    "edits": [
+      [941,3,["        assert!((normalized_damerau_levenshtein(\"levenshtein\", \"löwenbräu\") - 0.27272).abs() < 0.00001);"]],
+      [698,5,["        assert!((1.0 - jaro_winkler(\"thequickbrownfoxjumpedoverx\",","                                    \"thequickbrownfoxjumpedovery\")).abs() <","            0.001);"]],
+      [683,1,["        assert!((0.911 - jaro_winkler(\"cheeseburger\", \"cheese fries\")).abs() <","            0.001);"]],
+      [678,1,["        assert!((0.562 - jaro_winkler(\"Friedrich Nietzsche\",","                                      \"Fran-Paul Sartre\")).abs() < 0.001);"]],
+      [646,2,["        assert!((0.89 - jaro_winkler(\"testabctest\", \"testöঙ香test\")).abs() <","            0.001);","        assert!((0.89 - jaro_winkler(\"testöঙ香test\", \"testabctest\")).abs() <","            0.001);"]],
+      [621,1,["        assert!((0.392 - jaro(\"Friedrich Nietzsche\",","                              \"Jean-Paul Sartre\")).abs() < 0.001);"]],
+      [496,0,[""]],
+      [449,0,[""]],
+      [445,1,["fn bigrams(s: &str) -> impl Iterator<Item=(char, char)> + '_ {"]],
+      [400,4,["            distances[flat_index(i + 1, j + 1, width)] = min(substitution_cost,","                min(insertion_cost, min(deletion_cost, transposition_cost)));"]],
+      [391,2,["            let transposition_cost = distances[flat_index(k, db, width)] +","                (i - k - 1) + 1 + (j - db - 1);"]],
+      [386,1,["                None => 0"]],
+      [356,6,["    if a_len == 0 { return b_len; }","    if b_len == 0 { return a_len; }"]],
+      [350,3,["    where Elem: Eq + Hash + Clone {"]],
+      [336,1,["   2d grid */"]],
+      [333,0,[""]],
+      [315,7,["            curr_distances[j + 1] = min(curr_distances[j] + 1,","                                        min(prev_distances[j + 1] + 1,","                                            prev_distances[j] + cost));","            if i > 0 && j > 0 && a_char != b_char &&","                a_char == prev_b_char && b_char == prev_a_char {","                curr_distances[j + 1] = min(curr_distances[j + 1],","                                            prev_two_distances[j - 1] + 1);"]],
+      [289,7,["    if a == b { return 0; }","    else if a_len == 0 { return b_len; }","    else if b_len == 0 { return a_len; }"]],
+      [227,1,["    let mut cache: Vec<usize> = (1..b_len+1).collect();"]],
+      [223,3,["    if a.into_iter().next().is_none() { return b_len; }"]],
+      [216,5,["    where &'a Iter1: IntoIterator<Item=Elem1>,","          &'b Iter2: IntoIterator<Item=Elem2>,","          Elem1: PartialEq<Elem2> {"]],
+      [179,2,["    let prefix_length = a.into_iter()"]],
+      [171,5,["    where &'a Iter1: IntoIterator<Item=Elem1>,","          &'b Iter2: IntoIterator<Item=Elem2>,","          Elem1: PartialEq<Elem2> {"]],
+      [138,4,["        (1.0 / 3.0) * ((matches / a_len as f64) +","            (matches / b_len as f64) +","            ((matches - transpositions) / matches))"]],
+      [121,1,["            if min_bound <= j && j <= max_bound && a_elem == b_elem &&","                !b_consumed[j] {"]],
+      [87,5,["        return if a.into_iter().eq(b.into_iter()) { 1.0} else { 0.0 };"]],
+      [72,5,["    where &'a Iter1: IntoIterator<Item=Elem1>,","          &'b Iter2: IntoIterator<Item=Elem2>,","          Elem1: PartialEq<Elem2> {"]],
+      [43,6,["        match (ita.next(), itb.next()){","            (Some(x), Some(y)) => if x != y { count += 1 },"]],
+      [35,5,["    where Iter1: IntoIterator<Item=Elem1>,","          Iter2: IntoIterator<Item=Elem2>,","          Elem1: PartialEq<Elem2> {"]]
+    ]
+  },
+  {
+    "commit": "d2c2f78306316658d0ecab1a6fa8769eb5913f57",
+    "blob": "768c39eafdda83b81dc842379d363a604274bf57",
+    "edits": [
+      [443,0,["    if a.len() == 1 && b.len() == 1 {","        return 0.0;","    }",""]],
+      [439,0,["    if a.len() == 0 && b.len() == 0 {","        return 1.0;","    }","","    if a.len() == 0 || b.len() == 0 {","        return 0.0;","    }",""]]
+    ]
+  },
+  {
+    "commit": "7dfbb30aaad94b8372aa9bafb10dc7307e286729",
+    "blob": "480a64243ba58ab5b0d34a61909283f88196ec7b",
+    "edits": [
+      [430,0,["/// assert_eq!(1.0, sorensen_dice(\"ferris\", \"ferris\"));"]]
+    ]
+  }
+]

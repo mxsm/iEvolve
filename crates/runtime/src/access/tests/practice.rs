@@ -6,7 +6,7 @@ use ievolve_store::practice::Verdict;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn snapshot(root: &Path) -> Result<BTreeMap<PathBuf, Vec<u8>>> {
+pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<PathBuf, Vec<u8>>> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(root)? {
         let path = entry?.path();

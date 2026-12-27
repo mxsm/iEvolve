@@ -1,0 +1,9 @@
+{
+  "skill": "---\nname: regression-df16217de0c1282a20e7afa93730610a\ndescription: Request evidence for a missed regression.\n---\nIdentify the missing case and cite the regression test.\n",
+  "policy": "schema = 1\nid = \"regression-df16217de0c1282a20e7afa93730610a\"\nversion = 1\ntitle = \"Require regression test evidence\"\n\n[match]\npaths = [\"src/lib.rs\"]\n\n[[action]]\nat = \"before_finish\"\ndo = \"require_evidence\"\nkey = \"regression_test\"\nprompt = \"For src/lib.rs, cite the regression test covering the behavior missed in review #1. Name the test and show its failure before the fix and its passing result afterward.\"\n",
+  "checks": "[checks]\n",
+  "cases": [
+    "paths = [\"src/lib.rs\"]\napplies = true\n",
+    "paths = [\"other/src/lib.rs\"]\napplies = false\n"
+  ]
+}

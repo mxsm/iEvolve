@@ -3,6 +3,9 @@ use super::*;
 use crate::{Action, ReviewTarget};
 use std::path::PathBuf;
 
+#[cfg(feature = "learning")]
+mod learning;
+
 const SWAPS: &str = "tests/swaps.rs";
 const TESTS: &str = "RUST_TEST_THREADS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 timeout 120 cargo test --offline --no-fail-fast -q 2>&1";
 const FORMATTED: &str = r#"extern crate strsim;
@@ -57,18 +60,24 @@ async fn replay_investigation_format_and_review() -> Result {
 // intentionally absent from this revision.
 const UPSTREAM: [&str; 4] = ["Cargo.toml", "LICENSE", SOURCE, "tests/lib.rs"];
 
-fn snapshot(repo: &git2::Repository, root: &Path, include_swap: bool) -> Result<git2::Oid> {
+fn snapshot(
+    repo: &git2::Repository,
+    root: &Path,
+    source: &[u8],
+    include_swap: bool,
+) -> Result<git2::Oid> {
     let mut tree = repo.treebuilder(None)?;
     for name in ["Cargo.toml", "LICENSE"] {
         tree.insert(name, repo.blob(&fs::read(root.join(name))?)?, 0o100644)?;
     }
     for folder in ["src", "tests"] {
         let mut sub = repo.treebuilder(None)?;
-        sub.insert(
-            "lib.rs",
-            repo.blob(&fs::read(root.join(folder).join("lib.rs"))?)?,
-            0o100644,
-        )?;
+        let blob = if folder == "src" {
+            repo.blob(source)?
+        } else {
+            repo.blob(&fs::read(root.join("tests/lib.rs"))?)?
+        };
+        sub.insert("lib.rs", blob, 0o100644)?;
         if include_swap && folder == "tests" {
             sub.insert(
                 "swaps.rs",
@@ -148,7 +157,11 @@ impl Task {
                 .external_template(false)
                 .initial_head("main")?,
         )?;
-        snapshot(&repo, &project, false)?;
+        #[cfg(feature = "learning")]
+        for old in learning::history()?.iter().rev() {
+            snapshot(&repo, &project, old.as_bytes(), false)?;
+        }
+        snapshot(&repo, &project, &fs::read(project.join(SOURCE))?, false)?;
         let server = MockServer::start().await;
         let vault = Arc::new(FakeStore::default());
         vault.save(NAME, &FAKE.into())?;
