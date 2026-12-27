@@ -186,7 +186,7 @@ A fresh session shows the project, selected model, effort, provider and permissi
 
 After granting access, run `ievolve` to start in read-only mode. Use `ievolve tui --mode ask --max-usd 0.25` for interactive changes. The optional `--mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
 
-Type `/` in an idle draft to see seven built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
+Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
 
 | Input | Result |
 | --- | --- |
@@ -196,6 +196,7 @@ Type `/` in an idle draft to see seven built-in commands. Type a prefix to filte
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
 | `/remember TEXT` | Confirm a project requirement. |
 | `/skills` | Show commands, skills and which definition wins a name conflict. |
+| `/review` | While idle, start a [read-only review](#review-git-changes) in a separate session. |
 | `/memory` | List project entries, their sources, status, sharing and history. |
 | `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
@@ -271,7 +272,7 @@ The model gets a directory of names and purposes. A single `mcp_call` tool takes
 
 Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.
 
-Use the [Agent Skills format](https://agentskills.io/specification). Each folder contains a `SKILL.md` with a YAML header. The name must match the folder. Name and description are required. Put personal skills in `~/.ievolve/skills/` and project skills in `.agents/skills/`. Only an absent project skills directory enables the `.claude/skills/` fallback. Built-in commands and reserved names win, then bundled skills, personal skills and project skills. `/review` is reserved.
+Use the [Agent Skills format](https://agentskills.io/specification). Each folder contains a `SKILL.md` with a YAML header. The name must match the folder. Name and description are required. Put personal skills in `~/.ievolve/skills/` and project skills in `.agents/skills/`. Only an absent project skills directory enables the `.claude/skills/` fallback. Built-in commands and reserved names win, then bundled skills, personal skills and project skills. A skill cannot replace the built-in `/review` command.
 
 The first request lists names and descriptions. The model can request a body with `load_skill`. A typed invocation includes the body with that turn. These are untrusted references. Header fields such as `allowed-tools` have no authority. Loading a skill never executes code. Run a project script using its project-relative path through the sandboxed shell. For personal skills, `load_skill` can return a text script as `name/scripts/file` for use with a sandboxed interpreter. The personal directory stays outside the sandbox. Normal command approvals, network and file restrictions apply. Skill text can be sent to the chosen model.
 
@@ -335,6 +336,32 @@ Ask the parent to delegate a question to `cart`. The filename supplies the name.
 List only `read`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
 
 Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the recorded tool schemas and checks named agents against the current definitions.
+
+## Review Git changes
+
+Type a command in the idle terminal and press Enter. Clear any attached image first. Pasting the command or pressing Tab cannot start a review. While the reviewer runs, use PgUp and PgDn to scroll or Esc to cancel. The terminal keeps your original conversation selected.
+
+| Command | Changes reviewed |
+| --- | --- |
+| `/review` | Current files against `HEAD`, including untracked files and deletions. A staged change followed by another edit appears in its final working form. |
+| `/review branch fix/cart main` | Changes on the local branch `fix/cart` since its common ancestor with `main`. |
+| `/review commit HEAD` | A commit against its first parent, or the empty tree for a root commit. You can also use a unique hexadecimal commit ID of 7 to 40 characters. |
+
+From a shell, quote the entire command as one argument. Model and limit options apply. Use `run` in read-only mode. Reviews reject `resume`, plan options, write permissions and changes to acceptance checks.
+
+```sh
+ievolve run --json "/review"
+ievolve run --json "/review branch fix/cart main"
+ievolve run --json "/review commit HEAD"
+```
+
+Use a project with a local `.git` directory and its own objects. Linked worktrees and alternate object stores are unsupported. iEvolve reads raw files and Git objects on the host. It leaves the working tree, index and history untouched and runs no repository hooks or filters. Ignore rules from the working tree, the compared revisions and `.git/info/exclude` apply even to tracked files. Recognized credentials and protected files are excluded. Check for sensitive project text before allowing cloud access, especially in deleted lines and untracked files.
+
+The reviewer receives eligible changes, current project instructions and relevant confirmed memories allowed for the selected model. It has no tools and receives none of the conversation that produced the changes. A notice gives the separate encrypted session ID for `ievolve watch --json <session-id>`.
+
+Review covers UTF-8 text files up to 1 MiB each. It skips nested repositories, submodules and file mode changes. Patches and paths share a 96 KiB limit. The encoded request must also fit the model's context, so smaller models may see fewer files or matching memories. Local notices list whole files omitted because of format or size. This list can include unchanged binary or oversized assets in a working tree.
+
+Findings appear in descending severity with a relative path and line number. Deletions use the old file's numbering. An invalid reply or a citation outside the supplied hunks fails the review. Even an empty list of findings leaves acceptance checks unchanged.
 
 ## Inspect and resume a session
 

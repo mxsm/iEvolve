@@ -439,21 +439,44 @@ pub(super) fn validate_record(output: &Path, project: &Path) -> Result<(), Box<d
     Ok(())
 }
 
+fn action<'a>(goal: &'a str, options: SessionOptions<'a>) -> Result<Action<'a>, Box<dyn Error>> {
+    if goal.split_whitespace().next() != Some("/review") {
+        return Ok(Action::Run { goal, options });
+    }
+    if options.id.is_some()
+        || options.mode != PermissionMode::ReadOnly
+        || options.plan
+        || options.approve_plan
+        || !options.checks.is_empty()
+        || !options.remove_checks.is_empty()
+    {
+        return Err(super::USAGE.into());
+    }
+    Ok(Action::Review {
+        target: ievolve_runtime::ReviewTarget::parse(goal).map_err(|_| super::USAGE)?,
+        limits: options.limits,
+        record: options.record,
+    })
+}
+
 pub(super) async fn run(
     root: Option<&Path>,
     id: Option<SessionId<'_>>,
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
-    let (goal, options, model) = parse(id.map(|id| id.0), args)?;
+    let id = id.map(|id| id.0);
+    let (goal, options, model) = parse(id, args)?;
+    let record = options.record;
+    let request = action(goal, options)?;
     let (project, mut client) = project_client(root)?;
-    if let Some(selection) = model.selection(&client, &project, options.id)? {
+    if let Some(selection) = model.selection(&client, &project, id)? {
         client = client.with_model(selection);
     }
-    if let Some(output) = options.record {
+    if let Some(output) = record {
         validate_record(output, &project)?;
     }
     let result = client
-        .act(&project, Action::Run { goal, options }, |update| {
+        .act(&project, request, |update| {
             write_update(io::stdout().lock(), &update, Output::Event)
         })
         .await;
@@ -491,6 +514,67 @@ mod tests {
         Ok(())
     }
     use super::*;
+
+    #[test]
+    fn only_explicit_review_commands_start_an_isolated_review() -> Result<(), Box<dyn Error>> {
+        for command in [
+            "/review",
+            "/review branch topic main",
+            "/review commit 1a2b3c4",
+        ] {
+            let args = ["--mode", "read-only", "--max-usd", "0.12", command].map(OsString::from);
+            let (goal, options, _) = parse(None, &args)?;
+            let Action::Review {
+                target,
+                limits,
+                record,
+            } = action(goal, options)?
+            else {
+                return Err("expected a review".into());
+            };
+            assert_eq!(target, ievolve_runtime::ReviewTarget::parse(command)?);
+            assert_eq!(limits.usd_micros, 120_000);
+            assert!(record.is_none());
+        }
+        for text in ["/reviewer", "Explain /review", "/review.md"] {
+            let args = [OsString::from(text)];
+            let (goal, options, _) = parse(None, &args)?;
+            assert!(matches!(action(goal, options)?, Action::Run { goal, .. } if goal == text));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_reviews_never_fall_back_to_an_agent_run() -> Result<(), Box<dyn Error>> {
+        for (id, flags) in [
+            (Some("session"), &["/review"][..]),
+            (None, &["/review branch topic"]),
+            (None, &["/review\ncommit HEAD"]),
+            (None, &["--mode", "auto", "/review"]),
+            (None, &["--mode", "ask", "/review"]),
+            (None, &["--sandbox", "/review"]),
+            (None, &["--plan", "--mode", "read-only", "/review"]),
+            (None, &["--check", "Tests=true", "/review"]),
+            (None, &["--remove-check", "Tests", "/review"]),
+        ] {
+            let args = flags.iter().map(OsString::from).collect::<Vec<_>>();
+            let (goal, options, _) = parse(id, &args)?;
+            assert!(action(goal, options).is_err(), "{flags:?}");
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "live")]
+    #[test]
+    fn review_forwards_the_recording_path() -> Result<(), Box<dyn Error>> {
+        let args = ["--record", "review.json", "/review"].map(OsString::from);
+        let (goal, options, _) = parse(None, &args)?;
+        assert!(matches!(
+            action(goal, options)?,
+            Action::Review {record: Some(path), ..} if path == Path::new("review.json")
+        ));
+        Ok(())
+    }
 
     #[test]
     fn model_options_apply_equally_to_new_resumed_and_interactive_runs()

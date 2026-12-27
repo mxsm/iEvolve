@@ -39,6 +39,48 @@ fn error(code: &str) -> RunError {
 }
 
 impl CloudAccess {
+    /// Every attempt, including a retry, checks scope and reserves its own budget.
+    pub(crate) fn metered_provider(
+        &self,
+        project: &Path,
+        local_key: Option<secrecy::SecretString>,
+        meter: Arc<Mutex<Meter>>,
+        requests: RunLog,
+        validate: impl Fn() -> Result<(), ModelError> + Send + Sync + 'static,
+    ) -> Result<OpenAi, RunError> {
+        let prices = PriceTable::default();
+        let rates = prices.clone();
+        let reserve = meter.clone();
+        let before = move |req: &ModelRequest| {
+            validate()?;
+            reserve
+                .lock()
+                .map_err(|_| ModelError::InvalidItem)?
+                .reserve(&rates, req)?;
+            requests.sent(req)
+        };
+        let report = move |notice| {
+            if let Ok(mut m) = meter.lock() {
+                m.report(notice);
+            }
+        };
+        if let Some(mask) = local_key {
+            Ok(OpenAi::ollama(
+                move |req| {
+                    let safe = ievolve_store::redact::sanitize_request(req, &mask)?;
+                    before(&safe)?;
+                    Ok(safe)
+                },
+                report,
+            )
+            .map_err(|_| error("ollama_unavailable"))?
+            .with_audit(self.model_audit(project.to_owned(), true)))
+        } else {
+            self.checked_provider(project.to_owned(), prices, before, report)
+                .map_err(|_| error("provider_unavailable"))
+        }
+    }
+
     /// Read an authenticated snapshot without taking ownership or contacting the provider.
     pub fn watch(&self, project: &Path, id: &str) -> Result<Vec<Vec<u8>>, RunError> {
         let root = self
@@ -259,9 +301,6 @@ impl CloudAccess {
             vec![]
         };
         let meter = Arc::new(Mutex::new(initial));
-        let reserve = Arc::clone(&meter);
-        let settle = Arc::clone(&meter);
-        let prices = PriceTable::default();
         let memory =
             crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)?;
         memory.remind(|event| early(&mut session, event))?;
@@ -276,39 +315,17 @@ impl CloudAccess {
             vault: redaction,
             example: capture.clone(),
         };
-        let requests = log.clone();
-        let rates = prices.clone();
-        let before = move |req: &ModelRequest| {
-            validate
-                .check()
-                .map_err(|e| ModelError::NeedsUser { code: e.code })?;
-            reserve
-                .lock()
-                .map_err(|_| ModelError::InvalidItem)?
-                .reserve(&rates, req)?;
-            requests.sent(req)
-        };
-        let report = move |notice| {
-            if let Ok(mut m) = settle.lock() {
-                m.report(notice);
-            }
-        };
-        let provider = if selection.local() {
-            let mask = key.clone();
-            OpenAi::ollama(
-                move |req| {
-                    let safe = ievolve_store::redact::sanitize_request(req, &mask)?;
-                    before(&safe)?;
-                    Ok(safe)
-                },
-                report,
-            )
-            .map_err(|_| error("ollama_unavailable"))?
-            .with_audit(self.model_audit(project.clone(), true))
-        } else {
-            self.checked_provider(project.clone(), prices, before, report)
-                .map_err(|_| error("provider_unavailable"))?
-        };
+        let provider = self.metered_provider(
+            &project,
+            selection.local().then(|| key.clone()),
+            meter.clone(),
+            log.clone(),
+            move || {
+                validate
+                    .check()
+                    .map_err(|e| ModelError::NeedsUser { code: e.code })
+            },
+        )?;
         let (channel, mut inbox) = crate::interaction::Channel::new();
         let commands = Arc::new(crate::terminal::Commands::controlled(
             &project,

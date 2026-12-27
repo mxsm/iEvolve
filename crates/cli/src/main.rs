@@ -34,6 +34,7 @@ const USAGE: &str = "Usage: ievolve
        ievolve sandbox tools status|clear
        ievolve sandbox tools set <linux-folder> ...
        ievolve run --json [options] [--plan] <goal>
+       ievolve run --json [model and limit options] \"/review [branch <name> <base> | commit <id>]\"
        ievolve resume --json <session-id> [options] [--plan | --approve-plan] <follow-up>
        ievolve watch --json <session-id>
        ievolve events --json <session-id> --after <sequence>

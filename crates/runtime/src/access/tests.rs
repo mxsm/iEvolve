@@ -5,6 +5,7 @@ mod evidence;
 mod mcp;
 mod memory;
 mod pictures;
+mod review;
 mod skills;
 mod web;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};

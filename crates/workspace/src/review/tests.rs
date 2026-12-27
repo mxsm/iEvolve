@@ -197,3 +197,159 @@ fn packed_refs_and_short_ids_work_without_loading_repository_settings() -> crate
     assert_eq!(before, snapshot(root)?);
     Ok(())
 }
+
+#[test]
+fn review_context_respects_all_ignore_sources_and_content_permissions() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let base = commit(&repo, &[], &[(".gitignore", "/old/\n")])?;
+    let tip = commit(&repo, &[base], &[(".gitignore", "/new/\n")])?;
+    fs::write(root.join(".gitignore"), "/working/\n")?;
+    fs::create_dir_all(repo.path().join("info"))?;
+    fs::write(repo.path().join("info/exclude"), "/local/\n")?;
+    let before = snapshot(root)?;
+    let notes = [
+        ("old/AGENTS.md", "base"),
+        ("new/AGENTS.md", "tip"),
+        ("working/AGENTS.md", "current"),
+        ("local/AGENTS.md", "local"),
+        ("../AGENTS.md", "escape"),
+        (".git/AGENTS.md", "metadata"),
+        ("denied/AGENTS.md", "denied"),
+        ("AGENTS.md", "secret"),
+        ("src/AGENTS.md", "approved"),
+    ]
+    .map(|(name, text)| (name.to_owned(), text.to_owned()));
+    let diff = read_with_context(
+        root,
+        Target::Commit(&tip.to_string()),
+        |path, bytes| !path.starts_with("denied") && bytes != b"secret",
+        notes.to_vec(),
+    )?;
+    assert_eq!(diff.context, [("src/AGENTS.md".into(), "approved".into())]);
+    assert_eq!(before, snapshot(root)?);
+    Ok(())
+}
+
+#[test]
+fn review_targets_are_literal_branch_names_or_commit_ids() -> crate::Result<()> {
+    for name in ["HEAD", "main", "feat/read-v1"] {
+        assert!(valid_branch(name), "{name}");
+    }
+    for name in [
+        "", "-p", "topic~1", "x..y", "../base", "a//b", "a\0b", "a.lock", "a@{1}",
+    ] {
+        assert!(!valid_branch(name), "{name}");
+    }
+    for id in ["HEAD", "abC0123", &"a".repeat(40)] {
+        assert!(valid_commit(id), "{id}");
+    }
+    for id in ["123456", "abcdefg", "HEAD~1", &"a".repeat(41)] {
+        assert!(!valid_commit(id), "{id}");
+    }
+    let (dir, repo) = fixture()?;
+    let tip = commit(&repo, &[], &[("code", "test")])?;
+    repo.reference("refs/heads/-p", tip, false, "trap")?;
+    let target = Target::Branch {
+        branch: "-p",
+        base: "-p",
+    };
+    assert!(read(dir.path(), target, |_, _| true).is_err());
+    Ok(())
+}
+
+#[test]
+fn embedded_repositories_never_supply_changes_or_instructions() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let nested = root.join("vendor/lib");
+    fs::create_dir_all(nested.join(".git/info"))?;
+    fs::write(nested.join(".git/info/exclude"), "local.txt\n")?;
+    fs::write(nested.join("local.txt"), "private to the nested repo")?;
+    fs::create_dir(root.join("checkout"))?;
+    fs::write(root.join("checkout/.git"), "gitdir: ../unrelated")?;
+    fs::write(root.join("checkout/ignored"), "private checkout")?;
+    fs::create_dir(root.join("linked"))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("missing", root.join("linked/.git"))?;
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file("missing", root.join("linked/.git"))?;
+    fs::write(root.join("linked/ignored"), "private linked")?;
+    fs::write(root.join("public"), "new")?;
+
+    let mut lib = repo.treebuilder(None)?;
+    lib.insert("deleted", repo.blob(b"private deletion")?, 0o100644)?;
+    let mut vendor = repo.treebuilder(None)?;
+    vendor.insert("lib", lib.write()?, 0o040000)?;
+    let mut tree = repo.treebuilder(None)?;
+    tree.insert("vendor", vendor.write()?, 0o040000)?;
+    tree.insert("public", repo.blob(b"old")?, 0o100644)?;
+    let author = Signature::now("Fixture", "fixture@example.invalid")?;
+    repo.commit(
+        Some("HEAD"),
+        &author,
+        &author,
+        "initial",
+        &repo.find_tree(tree.write()?)?,
+        &[],
+    )?;
+    for target in [Target::Working, Target::Commit("HEAD")] {
+        let notes = ["vendor/lib", "checkout", "linked"]
+            .map(|dir| (format!("{dir}/AGENTS.md"), "private".to_owned()));
+        let diff = read_with_context(root, target, |_, _| true, notes.to_vec())?;
+        assert_eq!(diff.patches.len(), 1);
+        assert_eq!(diff.patches[0].path, "public");
+        assert!(diff.context.is_empty() && diff.omitted.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn gitlink_in_either_revision_protects_even_a_checkout_without_metadata() -> crate::Result<()> {
+    let (dir, repo) = fixture()?;
+    let root = dir.path();
+    let author = Signature::now("Fixture", "fixture@example.invalid")?;
+    let mut sub = repo.treebuilder(None)?;
+    sub.insert("private", repo.blob(b"private")?, 0o100644)?;
+    let mut tree = repo.treebuilder(None)?;
+    tree.insert("dep", sub.write()?, 0o040000)?;
+    let base = repo.commit(
+        None,
+        &author,
+        &author,
+        "base",
+        &repo.find_tree(tree.write()?)?,
+        &[],
+    )?;
+    tree.insert("dep", base, 0o160000)?;
+    let current = repo.commit(
+        Some("HEAD"),
+        &author,
+        &author,
+        "vendored",
+        &repo.find_tree(tree.write()?)?,
+        &[&repo.find_commit(base)?],
+    )?;
+    tree.insert("dep", sub.write()?, 0o040000)?;
+    let restored = repo.commit(
+        None,
+        &author,
+        &author,
+        "restored",
+        &repo.find_tree(tree.write()?)?,
+        &[&repo.find_commit(current)?],
+    )?;
+    fs::create_dir(root.join("dep"))?;
+    fs::write(root.join("dep/local.txt"), "untracked private")?;
+    let restored = restored.to_string();
+    for target in [
+        Target::Working,
+        Target::Commit("HEAD"),
+        Target::Commit(&restored),
+    ] {
+        let notes = vec![("dep/AGENTS.md".to_owned(), "private".to_owned())];
+        let diff = read_with_context(root, target, |_, _| true, notes)?;
+        assert!(diff.patches.is_empty() && diff.context.is_empty() && diff.omitted.is_empty());
+    }
+    Ok(())
+}

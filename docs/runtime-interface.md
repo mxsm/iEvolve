@@ -32,6 +32,14 @@ The active controller can return true from `User::wants_line_stats` to receive `
 
 The runtime compares the message's private checkpoint with the owned snapshot observed throughout independent verification. A repair that replaces the same line twice counts once. A file restored to its original bytes can have zero changes. A missing count means the client should show just the path. Counts are unavailable on replay, on divergence, for unresolved changes from an earlier run, or for a batch over 64 paths. Each file version must be UTF-8 text without NUL bytes, at most 256 KiB and 4,096 lines. The comparison reports only counts and paths and never adds fields to stored events.
 
+## Read-only code review
+
+For an explicit [review command](cli.md#review-git-changes), call `ReviewTarget::parse(line)` and dispatch `Action::Review { target, limits, record }` through `act` or `act_controlled`. Targets are `Working`, `Branch { branch, base }` and `Commit(id)`. Keep invalid commands out of the ordinary task loop. Use a fresh `Control` for cancellation. The terminal starts a separate worker and disables steering and queuing during review. Leave `record` as `None` unless capturing an example in a new file outside the project.
+
+Each review has a fresh encrypted session. Its ID arrives in a `Notice` so the client can inspect requests with `watch`. Keep the active conversation and its event cursor unchanged. The runtime reads Git data on the host, applies the project's access rules and supplies current instructions, matching confirmed memory and permitted patches. The reviewer has no tools or previous conversation.
+
+Display notices about omitted files alongside the `Text` result. Files over 1 MiB and patches beyond the 96 KiB total or the encoded request limit can leave gaps. The runtime validates each finding's severity, relative path and hunk line before displaying the report. Render it as untrusted text. Surface a malformed reply as a failure. Review findings cannot grant permission, change acceptance criteria or establish a verification verdict.
+
 ## Session evidence
 
 Use `collecting(project)` and `set_collection(project, enabled)` for the project setting. Show `EVIDENCE_NOTICE` and require an explicit opt-in before enabling it. The runtime asks projects with an earlier permission once about later edits. A trusted interactive controller implements `User::interactive` to request these one-time prompts and `User::pasted` to identify pasted goals. Pass the original answer, including a reason after `no`, to the runtime. Only an exact `yes` grants approval. Call `record_steering` before delivering a steering message.

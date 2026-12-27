@@ -31,7 +31,7 @@ fn mentions(text: &str, name: &str) -> bool {
 }
 
 /// Whether the file or symbol exists. A question or command has no answer here.
-fn present(project: &Project, proof: &Proof) -> Option<bool> {
+pub(crate) fn present(project: &Project, proof: &Proof) -> Option<bool> {
     let read = |path: &str| project.current(path).ok().flatten();
     match proof {
         Proof::File(path) => Some(read(path).is_some()),

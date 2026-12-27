@@ -41,18 +41,26 @@ pub(crate) enum Status {
     Editing,
     Attached,
     Running,
+    Reviewing,
+    StoppingReview,
     Stopping,
     Question,
     Approval,
     Watch,
 }
 impl Status {
+    pub fn reviewing(self) -> bool {
+        matches!(self, Self::Reviewing | Self::StoppingReview)
+    }
+
     pub fn label(self, lang: Language) -> &'static str {
         match self {
             Self::Ready => lang.text("ready", "就绪"),
             Self::Editing => lang.text("editing", "编辑中"),
             Self::Attached => lang.text("image attached", "已附图片"),
             Self::Running => lang.text("running", "执行中"),
+            Self::Reviewing => lang.text("reviewing", "审查中"),
+            Self::StoppingReview => lang.text("stopping review", "正在停止审查"),
             Self::Stopping => lang.text("stopping", "正在停止"),
             Self::Question => lang.text("question", "提问"),
             Self::Approval => lang.text("approval", "等待授权"),

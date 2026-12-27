@@ -199,7 +199,11 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     } else {
         l.text("controller", "控制端")
     };
-    let mode = if watch { "read-only" } else { view.mode };
+    let mode = if watch || view.status.reviewing() {
+        "read-only"
+    } else {
+        view.mode
+    };
     let state = if watch {
         String::new()
     } else {
@@ -602,7 +606,8 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         ])];
     }
     let mut keys = match view.status {
-        Status::Watch => vec![],
+        Status::Watch | Status::StoppingReview => vec![],
+        Status::Reviewing => vec![("Esc", l.text("stop review", "停止审查"))],
         Status::Question | Status::Approval => vec![
             ("Enter", l.text("answer", "回复")),
             ("Esc", l.text("stop", "停止")),
@@ -616,6 +621,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
                 ("Enter", l.text("send", "发送")),
                 ("/", l.text("commands", "命令")),
                 ("/model", ""),
+                ("/review", ""),
             ];
             if view.images {
                 keys.push(("F6", l.text("paste image", "粘贴图片")));
@@ -729,6 +735,7 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
             "model" => l.text("Switch model and reasoning effort", "切换模型与推理强度"),
             "memory" => l.text("View project memory", "查看项目记忆"),
             "remember" => l.text("Remember a project requirement", "记住一条项目要求"),
+            "review" => l.text("Review Git changes read-only", "只读审查 Git 变更"),
             "skills" => l.text("Browse available skills", "浏览可用技能"),
             "compact" => l.text("Compact this session", "压缩当前会话"),
             "undo" => l.text("Restore the state before a message", "回到指定消息之前"),
@@ -1022,7 +1029,17 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
         bottom -= footer;
         frame.render_widget(Paragraph::new(keys), split(bottom, footer));
     }
-    if view.status != Status::Watch {
+    if view.status.reviewing() && bottom > area.y {
+        bottom -= 1;
+        let label = match view.status {
+            Status::StoppingReview => lang.text("Stopping review", "正在停止审查"),
+            _ => lang.text("Reviewing Git changes", "正在审查 Git 变更"),
+        };
+        frame.render_widget(
+            Line::from(vec!["● ".fg(AMBER), label.bold()]),
+            split(bottom, 1),
+        );
+    } else if view.status != Status::Watch && !view.status.reviewing() {
         if bottom > area.y + 3 {
             bottom -= 1;
             frame.render_widget(rule(), split(bottom, 1));
@@ -1243,7 +1260,9 @@ mod tests {
                     );
                     if w >= 40 {
                         assert!(
-                            commands.contains("❯ /memory") && commands.contains("7 "),
+                            commands.contains("❯ /memory")
+                                && commands.contains("/review")
+                                && commands.contains("8 "),
                             "{commands}"
                         );
                     }
@@ -1365,6 +1384,8 @@ mod tests {
         for status in [
             Status::Ready,
             Status::Running,
+            Status::Reviewing,
+            Status::StoppingReview,
             Status::Stopping,
             Status::Question,
             Status::Approval,
@@ -1397,6 +1418,35 @@ mod tests {
                     .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn review_has_cancel_and_scroll_without_conversation_controls() -> io::Result<()> {
+        let (ready, _) = screen(
+            80,
+            20,
+            View {
+                status: Status::Ready,
+                ..sample()
+            },
+        )?;
+        assert!(ready.contains("/review"));
+        let (text, backend) = screen(
+            80,
+            20,
+            View {
+                status: Status::Reviewing,
+                ..sample()
+            },
+        )?;
+        assert!(
+            text.contains("reviewing · read-only")
+                && text.contains("Esc")
+                && text.contains("scroll")
+        );
+        assert!(!backend.cursor_visible());
+        assert!(!text.contains("steer") && !text.contains("send") && !text.contains("queue"));
         Ok(())
     }
 

@@ -37,6 +37,7 @@ time.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+git2.workspace = true
 wiremock.workspace = true
 
 [lints]

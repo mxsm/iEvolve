@@ -3,7 +3,7 @@ use crate::{Error, Result, scan};
 use git2::{Repository, Tree};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -15,6 +15,7 @@ pub(super) struct Exclusions<'repo> {
     trees: Vec<Tree<'repo>>,
     exclude: Option<Gitignore>,
     rules: BTreeMap<PathBuf, Vec<Option<Gitignore>>>,
+    repositories: BTreeSet<String>,
     bytes: usize,
 }
 
@@ -46,6 +47,7 @@ impl<'repo> Exclusions<'repo> {
                 .collect::<std::result::Result<_, _>>()?,
             exclude,
             rules: BTreeMap::new(),
+            repositories: BTreeSet::new(),
             bytes,
         })
     }
@@ -88,6 +90,10 @@ impl<'repo> Exclusions<'repo> {
         self.excluded(path, false)
     }
 
+    pub(super) fn exclude_repo(&mut self, path: &Path) {
+        self.repositories.insert(repo_key(path));
+    }
+
     fn excluded(&mut self, path: &Path, is_dir: bool) -> Result<bool> {
         if path.as_os_str().len() > 1024 || !scan::valid_path(path) || path.iter().count() > 32 {
             return Err(Error::Invalid);
@@ -98,6 +104,21 @@ impl<'repo> Exclusions<'repo> {
             self.load(&current)?;
             current.push(name);
             let directory = is_dir || parts.peek().is_some();
+            // Never consult a nested checkout's ignore rules or reveal its
+            // contents, even as deletions, old blobs or project instructions.
+            if self.repositories.contains(&repo_key(&current)) {
+                return Ok(true);
+            }
+            if directory && !self.rules.contains_key(&current) {
+                match marker(&self.project, &current) {
+                    Ok(()) => {
+                        self.exclude_repo(&current);
+                        return Ok(true);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
             if self
                 .exclude
                 .as_ref()
@@ -120,6 +141,15 @@ impl<'repo> Exclusions<'repo> {
             }
         }
         Ok(false)
+    }
+}
+
+fn repo_key(path: &Path) -> String {
+    let key = path.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
     }
 }
 
@@ -154,12 +184,11 @@ fn local(root: &Path, path: &Path, dir: &Path, bytes: &mut usize) -> Result<Opti
 }
 
 #[cfg(windows)]
-pub(super) fn open(root: &Path, path: &Path) -> io::Result<File> {
+fn pin(root: &Path, parent: &Path) -> io::Result<Vec<File>> {
     use std::os::windows::fs::OpenOptionsExt;
     // Withhold delete and write sharing on every ancestor until the final open.
     let mut current = root.to_owned();
     let mut parents = Vec::new();
-    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let mut parts = parent.iter();
     loop {
         const BACKUP_SEMANTICS: u32 = 0x0200_0000;
@@ -177,28 +206,47 @@ pub(super) fn open(root: &Path, path: &Path) -> io::Result<File> {
         let Some(name) = parts.next() else { break };
         current.push(name);
     }
+    Ok(parents)
+}
+
+#[cfg(windows)]
+fn marker(root: &Path, dir: &Path) -> io::Result<()> {
+    let _parents = pin(root, dir)?;
+    root.join(dir).join(".git").symlink_metadata().map(|_| ())
+}
+
+#[cfg(windows)]
+pub(super) fn open(root: &Path, path: &Path) -> io::Result<File> {
+    let _parents = pin(root, path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     crate::open_file(&root.join(path))
+}
+
+#[cfg(unix)]
+fn pin(root: &Path, parent: &Path) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let flags = OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY;
+    let mut file = File::from(rustix::fs::open(root, flags, Mode::empty())?);
+    for name in parent {
+        file = File::from(openat(&file, name, flags, Mode::empty())?);
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn marker(root: &Path, dir: &Path) -> io::Result<()> {
+    use rustix::fs::{AtFlags, statat};
+    statat(pin(root, dir)?, ".git", AtFlags::SYMLINK_NOFOLLOW)?;
+    Ok(())
 }
 
 #[cfg(unix)]
 pub(super) fn open(root: &Path, path: &Path) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags, openat};
     use std::os::unix::fs::MetadataExt;
+    let parent = pin(root, path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let flags = OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    let mut file = File::from(rustix::fs::open(
-        root,
-        flags | OFlags::DIRECTORY,
-        Mode::empty(),
-    )?);
-    let mut parts = path.iter().peekable();
-    while let Some(name) = parts.next() {
-        let mode = if parts.peek().is_some() {
-            flags | OFlags::DIRECTORY
-        } else {
-            flags
-        };
-        file = File::from(openat(&file, name, mode, Mode::empty())?);
-    }
+    let file = File::from(openat(parent, name, flags, Mode::empty())?);
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
         return Err(io::ErrorKind::InvalidInput.into());

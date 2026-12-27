@@ -2261,6 +2261,7 @@ name = "ievolve-runtime"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
+ "git2",
  "hex",
  "ievolve-authz",
  "ievolve-core",

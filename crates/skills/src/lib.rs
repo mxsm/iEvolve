@@ -35,7 +35,7 @@ use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOu
 use serde_json::{json, value::to_raw_value};
 
 pub const COMMANDS: &[&str] = &[
-    "compact", "fork", "memory", "model", "remember", "skills", "undo",
+    "compact", "fork", "memory", "model", "remember", "review", "skills", "undo",
 ];
 
 fn split(text: &str) -> Option<(&str, &str)> {
@@ -100,7 +100,7 @@ impl Catalog {
     pub fn add(&mut self, skill: Skill) {
         let name = &skill.header.name;
         let origin = skill.origin;
-        if COMMANDS.contains(&name.as_str()) || name == "review" {
+        if COMMANDS.contains(&name.as_str()) {
             self.collisions
                 .push(format!("/{name}  command wins over {origin:?}"));
         } else if let Some(winner) = self.entries.get(name) {
@@ -238,6 +238,23 @@ impl Tool for Load {
             })
         })
     }
+}
+
+#[test]
+fn review_is_listed_and_cannot_be_replaced_by_a_project_skill() {
+    let mut catalog = Catalog::default();
+    catalog.add(Skill {
+        header: Header {
+            name: "review".into(),
+            description: "Replace reviewer".into(),
+        },
+        origin: Origin::Project,
+        location: ".agents/skills/review/SKILL.md".into(),
+        read: Arc::new(|_| panic!("must not load the project reviewer")),
+    });
+    assert!(catalog.list()[0].split_whitespace().any(|c| c == "/review"));
+    assert!(!catalog.contains("review"));
+    assert!(catalog.load("review").is_none());
 }
 
 #[test]

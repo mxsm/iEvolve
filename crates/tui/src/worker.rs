@@ -1,7 +1,9 @@
 use ievolve_core::{AgentEvent, RunError};
-use ievolve_runtime::{CloudAccess, Control, Limits, PermissionMode, Update, User};
+use ievolve_runtime::{
+    Action, CloudAccess, Control, Limits, PermissionMode, ReviewTarget, Update, User,
+};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread,
     time::Duration,
@@ -23,7 +25,14 @@ pub enum Notice {
 pub struct Worker {
     pub rx: Receiver<Notice>,
     pub control: Control,
+    kind: Kind,
     handle: Option<thread::JoinHandle<()>>,
+}
+
+enum Kind {
+    Conversation,
+    Review,
+    Watch,
 }
 
 struct Dialog {
@@ -31,6 +40,20 @@ struct Dialog {
     pasted: bool,
     tx: Sender<Notice>,
     control: Control,
+}
+
+impl Dialog {
+    fn act(&self, client: &CloudAccess, project: &Path, action: Action<'_>) -> Result<(), String> {
+        runtime()?
+            .block_on(
+                client.act_controlled(project, action, self.control.clone(), |update| {
+                    self.tx
+                        .send(Notice::Output(update))
+                        .map_err(|_| disconnected())
+                }),
+            )
+            .map_err(|e| e.code)
+    }
 }
 
 impl User for Dialog {
@@ -123,7 +146,7 @@ pub struct Run {
 }
 
 impl Worker {
-    fn spawn(task: impl FnOnce(Dialog) -> Result<(), String> + Send + 'static) -> Self {
+    fn spawn(kind: Kind, task: impl FnOnce(Dialog) -> Result<(), String> + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         let control = Control::default();
         let dialog = Dialog {
@@ -139,14 +162,37 @@ impl Worker {
         Self {
             rx,
             control,
+            kind,
             handle: Some(handle),
         }
     }
+    pub fn reviewing(&self) -> bool {
+        matches!(self.kind, Kind::Review)
+    }
+    pub fn review(
+        client: CloudAccess,
+        project: PathBuf,
+        target: ReviewTarget,
+        limits: Limits,
+        record: Option<PathBuf>,
+    ) -> Self {
+        Self::spawn(Kind::Review, move |dialog| {
+            dialog.act(
+                &client,
+                &project,
+                Action::Review {
+                    target,
+                    limits,
+                    record: record.as_deref(),
+                },
+            )
+        })
+    }
     pub fn start(run: Run) -> Self {
-        Self::spawn(move |mut dialog| {
+        Self::spawn(Kind::Conversation, move |mut dialog| {
             dialog.pasted = run.pasted;
             dialog.picture = run.picture;
-            use ievolve_runtime::{Action, SessionOptions, Writes};
+            use ievolve_runtime::{SessionOptions, Writes};
             let writes = if run.mode == PermissionMode::ReadOnly {
                 Writes::Disabled
             } else {
@@ -164,26 +210,18 @@ impl Worker {
                 approve_plan: false,
                 user: Some(&dialog),
             };
-            runtime()?
-                .block_on(run.client.act_controlled(
-                    &run.project,
-                    Action::Run {
-                        goal: &run.goal,
-                        options,
-                    },
-                    dialog.control.clone(),
-                    |update| {
-                        dialog
-                            .tx
-                            .send(Notice::Output(update))
-                            .map_err(|_| disconnected())
-                    },
-                ))
-                .map_err(|e| e.code)
+            dialog.act(
+                &run.client,
+                &run.project,
+                Action::Run {
+                    goal: &run.goal,
+                    options,
+                },
+            )
         })
     }
     pub fn watch(mut subscription: ievolve_runtime::Follow) -> Self {
-        Self::spawn(move |dialog| {
+        Self::spawn(Kind::Watch, move |dialog| {
             runtime()?.block_on(async {
                 let stopped = async {
                     while !dialog.control.cancelled() {

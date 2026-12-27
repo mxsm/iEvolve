@@ -30,6 +30,21 @@ pub struct Patch {
 pub struct ReviewDiff {
     pub patches: Vec<Patch>,
     pub omitted: Vec<String>,
+    pub context: Vec<(String, String)>,
+}
+
+/// Accept local branch names, including a literal HEAD, without revision syntax.
+pub fn valid_branch(name: &str) -> bool {
+    name == "HEAD"
+        || (name.len() <= 1024 - "refs/heads/".len()
+            && !name.starts_with('-')
+            && scan::valid_path(Path::new(name))
+            && git2::Reference::is_valid_name(&format!("refs/heads/{name}")))
+}
+
+/// Check the spelling only. Object lookup still checks the type and uniqueness.
+pub fn valid_commit(id: &str) -> bool {
+    id == "HEAD" || ((7..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,7 +57,11 @@ enum Source {
 
 type Files = BTreeMap<PathBuf, Source>;
 
-fn tracked(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<Files> {
+fn tracked(
+    repo: &Repository,
+    tree: Option<&Tree<'_>>,
+    rules: &mut ignore::Exclusions<'_>,
+) -> Result<Files> {
     let mut files = Files::new();
     let Some(root) = tree else { return Ok(files) };
     let mut stack = vec![(PathBuf::new(), root.id())];
@@ -55,6 +74,10 @@ fn tracked(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<Files> {
                 return Err(Error::Invalid);
             }
             let name = entry.name()?;
+            if !dir.as_os_str().is_empty() && name.eq_ignore_ascii_case(".git") {
+                rules.exclude_repo(&dir);
+                break;
+            }
             if name.contains(['/', '\\']) || !scan::valid_path(Path::new(name)) {
                 continue;
             }
@@ -65,6 +88,10 @@ fn tracked(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<Files> {
             let file = match entry.filemode_raw() {
                 0o040000 => {
                     stack.push((path, entry.id()));
+                    continue;
+                }
+                0o160000 => {
+                    rules.exclude_repo(&path);
                     continue;
                 }
                 0o100644 | 0o100755 => Source::Blob(entry.id()),
@@ -152,16 +179,26 @@ pub fn read(
     target: Target<'_>,
     permitted: impl Fn(&Path, &[u8]) -> bool,
 ) -> Result<ReviewDiff> {
+    read_with_context(project, target, permitted, vec![])
+}
+
+/// Apply the same revision and worktree exclusions to project instructions.
+pub fn read_with_context(
+    project: &Path,
+    target: Target<'_>,
+    permitted: impl Fn(&Path, &[u8]) -> bool,
+    notes: Vec<(String, String)>,
+) -> Result<ReviewDiff> {
     let project = directory(project)?;
     let repo = history::objects(&project)?;
     let (base, tip) = history::trees(&project, &repo, target)?;
     let trees = base.iter().chain(&tip).collect::<Vec<_>>();
     let mut exclusions = ignore::Exclusions::new(&project, &repo, &trees)?;
-    let before = tracked(&repo, base.as_ref())?;
+    let before = tracked(&repo, base.as_ref(), &mut exclusions)?;
     let mut after = if matches!(target, Target::Working) {
         working(&project, &mut exclusions, &permitted)?
     } else {
-        tracked(&repo, tip.as_ref())?
+        tracked(&repo, tip.as_ref(), &mut exclusions)?
     };
     for path in before.keys() {
         after.entry(path.clone()).or_insert(Source::Missing);
@@ -170,6 +207,16 @@ pub fn read(
         return Err(Error::Invalid);
     }
     let mut result = ReviewDiff::default();
+    for (name, text) in notes {
+        let path = Path::new(&name);
+        if scan::valid_path(path)
+            && permitted(path, &[])
+            && !exclusions.ignored(path)?
+            && permitted(path, text.as_bytes())
+        {
+            result.context.push((name, text));
+        }
+    }
     let mut remaining = MAX_PATCHES;
     for (path, new) in after {
         let old = before.get(&path).copied().unwrap_or(Source::Missing);

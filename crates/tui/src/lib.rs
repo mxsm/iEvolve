@@ -261,6 +261,10 @@ impl App {
         Ok(())
     }
 
+    fn reviewing(&self) -> bool {
+        self.worker.as_ref().is_some_and(Worker::reviewing)
+    }
+
     fn handle(&mut self, intent: Intent) -> Result<(), String> {
         if !matches!(intent, Intent::Memory(_) | Intent::None | Intent::Scroll(_)) {
             self.deletion = None;
@@ -269,6 +273,14 @@ impl App {
             Intent::Outside(inner) => (*inner, true),
             other => (other, false),
         };
+        if self.reviewing()
+            && !matches!(
+                intent,
+                Intent::None | Intent::Scroll(_) | Intent::Quit | Intent::Stop
+            )
+        {
+            return Err("review_in_progress".into());
+        }
         if self.picture.is_some()
             && !matches!(
                 intent,
@@ -294,6 +306,20 @@ impl App {
                 }
             },
             Intent::Memory(command)=>self.memory(&command)?,
+            Intent::Review(target) => {
+                if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
+                    return Err("invalid_submission".into());
+                }
+                self.streaming = false;
+                self.phase = ievolve_runtime::Phase::Working;
+                self.worker = Some(Worker::review(
+                    self.client.clone(),
+                    self.options.project.clone(),
+                    target,
+                    self.options.limits,
+                    self.options.record.take(),
+                ));
+            }
             Intent::Outside(_) => return Err("invalid_submission".into()),
             Intent::Models => {
                 self.chat
@@ -398,7 +424,7 @@ impl App {
             }
             Intent::Invalid => self
                 .chat
-                .push("Use /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.".into()),
+                .push("Use /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory] when idle.\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into()),
         }
         self.scroll = 0;
         Ok(())
@@ -408,12 +434,18 @@ impl App {
         let Some(worker) = self.worker.take() else {
             return;
         };
-        if let Some(prompt) = self.prompt.take() {
-            self.input = prompt.saved;
-        }
         self.clock.stop();
         self.focus = None;
         self.chat.finish();
+        if worker.reviewing() {
+            if let Err(code) = result {
+                self.show_error(&code);
+            }
+            return;
+        }
+        if let Some(prompt) = self.prompt.take() {
+            self.input = prompt.saved;
+        }
         self.chat.pending_goal = None;
         let next = self.next_goal(&worker.control, result);
         drop(worker);
@@ -507,7 +539,7 @@ impl App {
                     preview,
                     details,
                 }) => {
-                    if !worker.control.cancelled() {
+                    if !worker.reviewing() && !worker.control.cancelled() {
                         self.focus = None;
                         self.prompt = Some(Prompt {
                             decision: approval.then(|| decision::Decision::new(preview, details)),
@@ -546,10 +578,11 @@ impl App {
                 Status::Question
             }
         } else if let Some(w) = &self.worker {
-            if w.control.cancelled() {
-                Status::Stopping
-            } else {
-                Status::Running
+            match (w.reviewing(), w.control.cancelled()) {
+                (true, false) => Status::Reviewing,
+                (true, true) => Status::StoppingReview,
+                (false, true) => Status::Stopping,
+                (false, false) => Status::Running,
             }
         } else if self.picture.is_some() {
             Status::Attached
@@ -685,11 +718,14 @@ impl App {
                     size.height = h;
                 }
                 Event::Key(key) if self.accepts_key(key) => {
+                    // A review accepts only scrolling, quit and cancellation.
+                    let read_only =
+                        self.watch || (self.reviewing() && key.code != event::KeyCode::Esc);
                     let intent = self.input.key_with_skills(
                         key,
                         self.worker.is_some(),
                         self.prompt.is_some(),
-                        self.watch,
+                        read_only,
                         self.picture.is_some(),
                         |name| self.client.is_skill(&self.options.project, name),
                     );
@@ -707,7 +743,7 @@ impl App {
                     }
                 }
                 // Pasted text can never submit, approve or dismiss a prompt.
-                Event::Paste(s) if self.prompt.is_none() && !self.watch => {
+                Event::Paste(s) if self.prompt.is_none() && !self.watch && !self.reviewing() => {
                     let text = s
                         .replace(['\n', '\r', '\t'], " ")
                         .replace(char::is_control, "");
@@ -753,6 +789,36 @@ mod tests {
                 record: None,
             },
         )?)
+    }
+
+    #[test]
+    fn review_never_takes_over_the_conversation_or_queues_another_request()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ievolve_runtime::ReviewTarget;
+        let temp = tempfile::tempdir()?;
+        for id in [None, Some("current".to_owned())] {
+            let mut app = app()?;
+            app.options.project = temp.path().join("missing");
+            app.options.id = id.clone();
+            app.options.record = Some(temp.path().join("review.json"));
+            app.options.mode = PermissionMode::Auto;
+            app.handle(Intent::Review(ReviewTarget::Working))?;
+            assert_eq!(app.status(), Status::Reviewing);
+            assert!(app.options.record.is_none());
+            assert!(app.chat.pending_goal.is_none());
+            assert_eq!(app.options.id, id);
+            assert!(app.handle(Intent::Steer("next".into())).is_err());
+            assert!(app.handle(Intent::Queue("next".into())).is_err());
+            assert!(app.queue.is_empty());
+            app.handle(Intent::Stop)?;
+            assert_eq!(app.status(), Status::StoppingReview);
+            assert!(app.worker.as_ref().is_some_and(|w| w.control.cancelled()));
+            app.finish(Err("interrupted".into()));
+            assert_eq!(app.status(), Status::Ready);
+            assert_eq!(app.options.id, id);
+            assert_eq!(app.options.mode, PermissionMode::Auto);
+        }
+        Ok(())
     }
 
     #[test]

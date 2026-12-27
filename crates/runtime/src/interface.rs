@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
 pub enum Action<'a> {
+    Review {
+        target: crate::ReviewTarget,
+        limits: crate::Limits,
+        record: Option<&'a Path>,
+    },
     Run {
         goal: &'a str,
         options: SessionOptions<'a>,
@@ -116,6 +121,14 @@ impl CloudAccess {
         emit: impl FnMut(Update) -> Result<(), RunError> + Send,
     ) -> Result<(), Refusal> {
         match action {
+            Action::Review {
+                target,
+                limits,
+                record,
+            } => self
+                .review(project, target, limits, record, control, emit)
+                .await
+                .map_err(|e| Refusal::new(e, "review")),
             Action::Run { goal, options } => {
                 let kind = if options.id.is_some() {
                     "resume"

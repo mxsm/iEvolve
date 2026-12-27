@@ -1,5 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ievolve_runtime::BUILTIN_COMMANDS;
+use ievolve_runtime::{BUILTIN_COMMANDS, ReviewTarget};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -23,6 +23,7 @@ pub enum Intent {
     ClearDraft,
     Skills,
     Memory(String),
+    Review(ReviewTarget),
     Outside(Box<Intent>),
     None,
     Quit,
@@ -48,8 +49,8 @@ impl Editor {
             return None;
         }
         // Command names come from the runtime. Only their order is local.
-        const ORDER: [&str; 7] = [
-            "model", "memory", "remember", "skills", "compact", "undo", "fork",
+        const ORDER: [&str; 8] = [
+            "model", "memory", "remember", "review", "skills", "compact", "undo", "fork",
         ];
         let mut names: Vec<_> = BUILTIN_COMMANDS
             .iter()
@@ -225,6 +226,9 @@ impl Editor {
 }
 
 fn command(text: &str) -> Intent {
+    if text.split_whitespace().next() == Some("/review") {
+        return ReviewTarget::parse(text).map_or(Intent::Invalid, Intent::Review);
+    }
     if matches!(
         text.split_whitespace().next(),
         Some("/remember" | "/memory")
@@ -313,13 +317,13 @@ mod tests {
             input.menu(),
             Some(crate::input::Menu {
                 names: vec![
-                    "model", "memory", "remember", "skills", "compact", "undo", "fork"
+                    "model", "memory", "remember", "review", "skills", "compact", "undo", "fork"
                 ],
                 selected: 0,
             })
         );
         idle(&mut input, Up);
-        assert_eq!(input.menu().map(|m| m.selected), Some(6));
+        assert_eq!(input.menu().map(|m| m.selected), Some(7));
         idle(&mut input, Char('m'));
         idle(&mut input, Down);
         assert_eq!(
@@ -412,6 +416,68 @@ mod tests {
         input.cursor = input.text.len();
         assert!(input.menu().is_none());
         assert_eq!(idle(&mut input, Enter), Intent::Invalid);
+    }
+
+    #[test]
+    fn review_requires_a_typed_command_by_the_idle_controller() {
+        let mut draft = Editor::default();
+        for key in "/rev".chars().map(Char).chain([Tab]) {
+            assert_eq!(idle(&mut draft, key), Intent::None);
+        }
+        assert_eq!(draft.text, "/review");
+        assert_eq!(
+            idle(&mut draft, Enter),
+            Intent::Review(ReviewTarget::Working)
+        );
+        for (line, target) in [
+            ("/review", ReviewTarget::Working),
+            (
+                "/review branch fix/cart main",
+                ReviewTarget::Branch {
+                    branch: "fix/cart".into(),
+                    base: "main".into(),
+                },
+            ),
+            (
+                "/review commit 0123456789abcdef0123456789abcdef01234567",
+                ReviewTarget::Commit("0123456789abcdef0123456789abcdef01234567".into()),
+            ),
+        ] {
+            assert_eq!(
+                press(line, Enter, false, false, false),
+                Intent::Review(target)
+            );
+            assert_eq!(press(line, Enter, true, false, false), Intent::Invalid);
+            let tab = if line == "/review" {
+                Intent::None
+            } else {
+                Intent::Invalid
+            };
+            assert_eq!(press(line, Tab, false, false, false), tab);
+            assert_eq!(press(line, Enter, true, false, true), Intent::None);
+            assert_eq!(
+                press(line, Enter, true, true, false),
+                Intent::Answer(line.into())
+            );
+            let mut paste = Editor {
+                text: line.to_owned(),
+                pasted: true,
+                cursor: line.len(),
+                ..Default::default()
+            };
+            assert_eq!(
+                paste.key(KeyEvent::from(Enter), false, false, false),
+                Intent::Invalid
+            );
+        }
+        for bad in [
+            "/reviews",
+            "/review branch topic",
+            "/review commit",
+            "/review run",
+        ] {
+            assert_eq!(press(bad, Enter, false, false, false), Intent::Invalid);
+        }
     }
 
     #[test]
