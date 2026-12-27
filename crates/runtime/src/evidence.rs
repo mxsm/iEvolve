@@ -1,5 +1,5 @@
 use crate::{CloudAccess, User, changes::Files};
-use ievolve_core::{AgentEvent, CheckResult, RunError, Verdict};
+use ievolve_core::{AgentEvent, Check, CheckResult, RunError, Verdict};
 pub use ievolve_store::evidence::{Evidence, Kind};
 use ievolve_store::{Store, redact::redact};
 use ievolve_workspace::{Snapshot, Workspace};
@@ -284,6 +284,7 @@ impl Collector<'_> {
     pub fn check(
         &self,
         check: &CheckResult,
+        explicit: &[Check],
         failed: &mut Vec<CheckResult>,
     ) -> Result<(), RunError> {
         let previous = failed.iter().position(|r| r.check == check.check);
@@ -294,8 +295,18 @@ impl Collector<'_> {
             let both = serde_json::to_string(&[&original, check]).map_err(|_| unavailable())?;
             self.save(Kind::Repair, &both)?;
         } else {
-            let body = serde_json::to_string(check).map_err(|_| unavailable())?;
-            if self.save(Kind::Check, &body)?.is_some() && check.verdict == Verdict::Failed {
+            let saved = self
+                .access
+                .project_store(self.project)?
+                .collect_check(
+                    &self.session,
+                    self.sequence.load(Ordering::Relaxed),
+                    check,
+                    explicit,
+                    &self.key,
+                )
+                .map_err(|_| unavailable())?;
+            if saved.is_some() && check.verdict == Verdict::Failed {
                 if let Some(i) = previous {
                     failed.remove(i);
                 }

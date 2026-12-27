@@ -1,8 +1,11 @@
 //! Opt-in, project-local evidence. Never derive a user's words from a model response.
 use crate::{Store, StoreError};
+use ievolve_core::{Check, CheckResult, Verdict};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "learning")]
+mod checks;
 #[cfg(test)]
 mod tests;
 
@@ -83,6 +86,21 @@ impl Store {
             .exists([])?)
     }
 
+    /// Record the native verifier's receipt. Supply only checks explicitly
+    /// requested by the user for this invocation, before merging project checks.
+    pub fn collect_check(
+        &self,
+        session: &str,
+        sequence: u64,
+        result: &CheckResult,
+        explicit: &[Check],
+        key: &SecretString,
+    ) -> Result<Option<i64>, StoreError> {
+        let body = serde_json::to_string(result).map_err(|_| StoreError::Corrupt)?;
+        let requested = result.verdict == Verdict::Failed && explicit.contains(&result.check);
+        self.collect_entry(session, sequence, Kind::Check, &body, key, requested)
+    }
+
     pub fn collect(
         &self,
         session: &str,
@@ -90,6 +108,18 @@ impl Store {
         kind: Kind,
         text: &str,
         key: &SecretString,
+    ) -> Result<Option<i64>, StoreError> {
+        self.collect_entry(session, sequence, kind, text, key, false)
+    }
+
+    fn collect_entry(
+        &self,
+        session: &str,
+        sequence: u64,
+        kind: Kind,
+        text: &str,
+        key: &SecretString,
+        _explicit_failure: bool,
     ) -> Result<Option<i64>, StoreError> {
         let allowed = match kind {
             Kind::Edit => self.watching_edits()? && !self.is_holdout_session(session)?,
@@ -120,6 +150,10 @@ impl Store {
             params![session, sequence, name.as_str(), kind.source(), body, file],
         )?;
         let id = tx.last_insert_rowid();
+        #[cfg(feature = "learning")]
+        if _explicit_failure && safe == text && !self.is_holdout_session(session)? {
+            self.mark_explicit_failure(id)?;
+        }
         tx.execute(
             "INSERT INTO evidence_search(rowid,terms) VALUES(?1,?2)",
             params![id, search::terms(&safe).join(" ")],

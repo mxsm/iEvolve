@@ -115,6 +115,10 @@ Use only `evaluation_revision_hint(project, pack)` for candidate revision. This 
 
 ## Capability pack inspection
 
+Pass only checks explicitly requested by the user in `SessionOptions::checks`. The native verifier records the provenance of an exact failed check during opt-in evidence collection. A check from project configuration alone cannot supply a command for a draft. Older receipts without provenance cannot supply one either.
+
+Use `CloudAccess::pack_history(project)` to inspect [proposal eligibility](cli.md#inspect-a-proposed-regression-check). A verified review can support a nonrecursive sibling pattern and a single previously run check. Both generated examples include a plain-text `reason`. An excessive match rate yields `too_many_matches`. History exposes no sibling names or patches and cannot run the proposed command. Related drafts stay outside the single-file practice exercise.
+
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.
 
 Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Successful history replay saves an immutable draft and retains the evidence assigned to its source review. Each read of the saved bundle authenticates the content and verifies its hash. A practice pass marks that version practiced. Display the `effect_claim` in both proposal and history responses. Practice cannot establish benefit or enable a pack. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval operation is exposed.

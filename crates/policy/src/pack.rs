@@ -145,6 +145,7 @@ struct Checks {
 pub struct Case {
     pub paths: Vec<String>,
     pub applies: bool,
+    pub reason: Option<String>,
 }
 
 fn invalid_policy(error: toml::de::Error) -> String {
@@ -244,6 +245,13 @@ fn examples(inputs: &[String]) -> Result<Vec<Case>, String> {
         let mut case: Case = toml::from_str(source).map_err(|_| "invalid case file")?;
         if !(1..=64).contains(&case.paths.len()) {
             return Err("provide one to 64 paths per case".into());
+        }
+        if case
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.len() > 512 || !text(reason))
+        {
+            return Err("invalid case reason".into());
         }
         case.paths.sort();
         case.paths.dedup();

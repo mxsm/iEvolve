@@ -26,6 +26,22 @@ pub struct History {
 
 use super::offers::{self, Offer};
 use ievolve_policy::pack::{Budget, trigger::*};
+use ievolve_workspace::review::{past_filtered, past_related_filtered};
+
+fn stop_reason(changes: &[Hit], related: bool) -> Option<&'static str> {
+    let hits = changes.iter().filter(|c| c.applies).count();
+    if changes.is_empty() {
+        Some("no_comparable_history")
+    } else if hits == 0 {
+        Some("no_matching_changes")
+    } else if changes.iter().all(|c| !c.applies || c.suspicious) {
+        Some("only_cosmetic_matches")
+    } else if related && (hits > 8 || (changes.len() >= 4 && hits * 2 > changes.len())) {
+        Some("too_many_matches")
+    } else {
+        None
+    }
+}
 
 pub(crate) fn replay(store: &Store, project: &Path, offer: &Offer) -> Result<History, StoreError> {
     replay_cached(store, project, offer, &mut BTreeMap::new())
@@ -53,7 +69,7 @@ fn replay_cached(
         return Ok(report);
     }
     let mut failure = None;
-    let changes = ievolve_workspace::review::past_filtered(project, &proposal.path, |id| {
+    let permitted = |id: &str| {
         if let Some(&cached) = allowed.get(id) {
             return Ok(cached);
         }
@@ -63,7 +79,15 @@ fn replay_cached(
         })?;
         allowed.insert(id.into(), permitted);
         Ok(permitted)
-    });
+    };
+    let pattern = proposal.related_pattern();
+    let changes = if let Some(pattern) = pattern {
+        past_related_filtered(project, pattern, permitted, |path| {
+            super::exercise::permitted(path) && super::inputs::allowed(path)
+        })
+    } else {
+        past_filtered(project, &proposal.path, permitted)
+    };
     if let Some(error) = failure {
         return Err(error);
     }
@@ -73,8 +97,8 @@ fn replay_cached(
     let pack = proposal.validate().map_err(|_| StoreError::Corrupt)?;
     let mut trials = Trials::default();
     for change in changes {
-        // The fixed trigger has a single literal path. Other names and all
-        // blob contents can stay in the workspace reader.
+        // Every hit satisfies the same fixed path rule as the cited file.
+        // Use that representative to keep sibling names and text out of trials.
         let files = if change.touched {
             vec![FileDiff {
                 path: &proposal.path,
@@ -98,15 +122,7 @@ fn replay_cached(
             suspicious: applies && change.cosmetic,
         });
     }
-    report.reason = if report.changes.is_empty() {
-        Some("no_comparable_history")
-    } else if !report.changes.iter().any(|c| c.applies) {
-        Some("no_matching_changes")
-    } else if report.changes.iter().all(|c| !c.applies || c.suspicious) {
-        Some("only_cosmetic_matches")
-    } else {
-        None
-    };
+    report.reason = stop_reason(&report.changes, pattern.is_some());
     if report.reason.is_none() && !offer.saved && offers::enabled(store)? {
         let bytes = serde_json::to_vec(&proposal.source).map_err(|_| StoreError::Corrupt)?;
         store.save_pack(Draft {
@@ -151,5 +167,40 @@ impl CloudAccess {
                 Ok(report)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod related_tests {
+    use super::*;
+
+    #[test]
+    fn excessive_matches_block_only_related_proposals() {
+        let rows = |total, hits, cosmetic| {
+            (0..total)
+                .map(|i| Hit {
+                    commit: i.to_string(),
+                    applies: i < hits,
+                    suspicious: i < cosmetic,
+                })
+                .collect::<Vec<_>>()
+        };
+        for (total, hits) in [(3, 3), (4, 2), (16, 8), (20, 8)] {
+            assert_eq!(stop_reason(&rows(total, hits, 0), true), None);
+        }
+        for (total, hits) in [(4, 3), (5, 3), (20, 9)] {
+            let changes = rows(total, hits, 1);
+            assert_eq!(stop_reason(&changes, true), Some("too_many_matches"));
+            assert_eq!(stop_reason(&changes, false), None);
+        }
+        assert_eq!(stop_reason(&[], true), Some("no_comparable_history"));
+        assert_eq!(
+            stop_reason(&rows(2, 0, 0), true),
+            Some("no_matching_changes")
+        );
+        assert_eq!(
+            stop_reason(&rows(4, 2, 2), true),
+            Some("only_cosmetic_matches")
+        );
     }
 }

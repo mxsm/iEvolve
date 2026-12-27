@@ -35,6 +35,32 @@ fn check_sample_without_approving_its_command() -> Result<(), String> {
 }
 
 #[test]
+fn case_reasons_are_optional_and_preserve_text_up_to_512_bytes() -> Result<(), String> {
+    let mut inputs = cases();
+    let reason = "é".repeat(256);
+    inputs[1].push_str(&format!("\nreason = '{reason}'"));
+    let pack = parse(SKILL, POLICY, CHECKS, &inputs)?;
+    assert_eq!(pack.cases()[0].reason, None);
+    assert_eq!(pack.cases()[1].reason.as_deref(), Some(reason.as_str()));
+    Ok(())
+}
+
+#[test]
+fn case_reasons_reject_invalid_text_and_unknown_fields() {
+    for field in [
+        "reason = '   '".to_owned(),
+        r#"reason = "first\nsecond""#.to_owned(),
+        format!("reason = '{}x'", "é".repeat(256)),
+        "reason = true".to_owned(),
+        "reason = 'valid'\nunknown = 'untrusted-value'".to_owned(),
+    ] {
+        let mut inputs = cases();
+        inputs[0].push_str(&format!("\n{field}"));
+        assert!(parse(SKILL, POLICY, CHECKS, &inputs).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn refuse_authority_changes_inline_commands_and_unknown_keys() {
     for (key, reason) in [
         ("permissions", "permissions"),

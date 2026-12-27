@@ -304,8 +304,8 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | `ievolve queue consolidate` | Run one round now, even with fewer than five new sessions. It can take several requests. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
-| `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. |
-| `ievolve queue practice` | Try one eligible proposal on disposable copies. The queue and evidence collection must be on. |
+| `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. Save eligible drafts when retention is enabled. |
+| `ievolve queue practice` | Try one eligible single-file proposal on disposable copies. The queue and evidence collection must be on. |
 | `ievolve queue proposals` | List proposals that passed the static check, history replay and practice, with review IDs and both examples. |
 | `ievolve queue reject ID "reason"` | Reject a proposal in this project. Give one nonempty line of at most 500 characters. |
 | `ievolve queue rejections` | Show the stable change identifiers and reasons saved for this project. |
@@ -340,17 +340,38 @@ The model receives up to six bounded excerpts from project evidence. An excerpt 
 
 ### Inspect a proposed regression check
 
-When a verified quote identifies a single supported source path, iEvolve can propose one requirement. Before finishing a change to that exact file, cite the regression test for the missed case and its results before and after the fix. The path must be unambiguous and project relative. Guesses cannot produce proposals. The program constructs the pack from a fixed template, runs the static checker and checks a matching and a nonmatching example. No command, permission, approval or active skill is added.
+Run `ievolve queue history` to see how often a proposed rule would have applied. Only verified reviews can produce a draft. iEvolve builds each pack from a fixed template, checks its format and tries one matching example and one counterexample.
 
-History replay reads up to 20 commits from HEAD along the first parent, newest first. It compares the target file with its previous version and omits comparisons it cannot safely inspect. The report gives the commit ID, `applies` and `suspicious` for each comparison. A hit that appears to change only whitespace or whole-line comments is suspicious. This heuristic can miss cosmetic edits or flag meaningful changes.
+**Files in the same directory.** Suppose a verified quote names `messages/order.py`. iEvolve can propose `messages/*.py`, which also covers `messages/cancel.py` and skips `messages/internal/trace.py`. The quotes must name one or more supported source files by their literal project-relative paths. All must share an extension and a directory below the project root. Both generated examples include a fixed `reason` explaining the expected match or skip.
 
-The `reason` field explains why a proposal stopped. It needs at least one match that looks substantive. Missing history, reserved paths, no matches and exclusively suspicious matches all stop here. Results are recomputed locally, so they can change as the branch moves. This runs no hooks and sends no commits or code to a model.
+The native verifier must have recorded exactly one distinct failed check that you supplied with [`--check`](#verify-a-change) in that session. iEvolve copies the exact command it ran. Review text and model suggestions cannot supply a command. Only simple, portable arguments qualify. For example, `python3 -m unittest tests.test_compatibility` qualifies, while absolute paths, parent directory references and shell operators are excluded.
+
+The proposed rule asks the agent to cite an existing input or regression example before its first write and explain which behavior must stay compatible. It calls for the same check to run offline before the agent finishes.
+
+**Single file.** If iEvolve cannot build a directory rule, one unambiguous source path can still support a proposal for that exact file. Before finishing, the agent must cite the regression test for the missed case and its results before and after the fix. This rule adds no command.
+
+**History replay.** iEvolve follows the first parent from HEAD for up to 20 commits, newest first. It skips a comparison if either commit is [reserved for evaluation](#add-an-evaluation-task) or the change cannot be inspected safely. Skipped comparisons still count toward the 20-commit limit. Replay runs locally, executes no checks or hooks and sends no code to a model. Its results can change as the branch moves.
+
+The report gives the commit ID, `applies` and `suspicious` for each comparison. A match that appears to change only whitespace or whole-line comments is suspicious. This heuristic can miss cosmetic edits or flag meaningful changes. The report's `reason` field explains why a proposal stopped.
+
+| `reason` | Why replay stopped |
+| --- | --- |
+| `history_unavailable` | Replay could not complete. This includes a comparison with more than 32 changed paths matching a directory rule. |
+| `reserved_path` | The source path is reserved. |
+| `no_comparable_history` | No commits could be compared. |
+| `no_matching_changes` | The rule matched no changes. |
+| `only_cosmetic_matches` | Every match looked suspicious. |
+| `too_many_matches` | A directory rule matched more than eight commits, or more than half of the comparable commits when there were at least four. |
 
 If you enabled the queue before it covered pack retention, `ievolve queue status` shows `settings.pack_retention` as false. Your existing proposals stay readable. Run `ievolve queue on` again to consent to saving drafts and continuing practice. Resuming a paused queue alone cannot grant this permission.
 
 When evidence collection is on and the queue is running with retention enabled, successful history replay saves the skill, policy, named checks and examples together as an encrypted draft in this project. Each version has a content hash, its source review and a link to the previous version when one exists. Reading the bundle verifies the hash. Missing or damaged content blocks practice. The evidence assigned to the review stays available beyond 30 days, including when you reopen the project with learning disabled. Explicit deletion withdraws the affected review and proposal.
 
-The idle worker can try one proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
+Use `ievolve pack list` and `ievolve pack show <id>` to [inspect saved drafts](#check-a-capability-pack). Directory rules currently stop at validation and draft storage. They cannot enter practice or appear in `ievolve queue proposals`. Saving a draft grants no permissions or approval, leaves the pack inactive and keeps its benefit `unproven`.
+
+### Practice a single-file proposal
+
+The idle worker can try one single-file proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
 
 Practice asks a model to follow the requirement in the pack for two recorded runs. One run has a result that meets it. The other has none, and the right answer is to cite nothing. Only the pack says which result counts, so an unclear requirement fails. The model needs both answers right.
 
@@ -528,7 +549,7 @@ Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 | `SKILL.md` | A YAML header with just `name` (matching the policy ID) and `description`, followed by instructions. |
 | `policy.toml` | Schema 1, an ID, a positive integer version, a title, optional numeric priority, path rules and one to 32 actions. |
 | `checks.toml` | A `[checks]` table mapping names to single-line commands. Execution requires permission under the task's existing policy. |
-| `cases/*.toml` | Up to 32 examples with distinct sets of project-relative `paths` and an `applies` boolean. Include a positive example and a counterexample. |
+| `cases/*.toml` | Up to 32 examples with distinct sets of project-relative `paths` and an `applies` boolean. Include a positive example and a counterexample. Each may include a `reason` explaining the expected result. Use nonblank plain text of at most 512 UTF-8 bytes with no control characters. |
 
 `[match]` lists path globs, an optional question and an optional `on_uncertain` response (`ask` by default, `apply` or `skip`). Use forward slashes and `**` for recursive matches. Put exclusions in `[none_of].paths`. Each `[[action]]` specifies [what to do and when](#what-a-matching-pack-can-do). The checker validates the format without deciding whether the examples match.
 

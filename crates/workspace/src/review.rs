@@ -10,7 +10,7 @@ use crate::{Error, Result, directory, is_link, scan};
 pub use evaluation::{CommitFiles, evaluation_commit};
 use git2::{Oid, Repository, Tree};
 #[cfg(feature = "learning")]
-pub use past::{PastChange, past, past_filtered};
+pub use past::{PastChange, past, past_filtered, past_related_filtered};
 use std::{
     collections::BTreeMap,
     io::Read,

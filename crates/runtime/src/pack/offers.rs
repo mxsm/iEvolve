@@ -1,7 +1,9 @@
-use super::proposal::{Proposal, REVISIONS, build, for_version, pack_id};
+use super::proposal::{Proposal, REVISIONS, build, for_check, for_version, pack_id};
 use crate::CloudAccess;
 use ievolve_store::{Store, StoreError, practice::Verdict, proposals::Rejection};
 use std::path::Path;
+#[cfg(test)]
+mod tests;
 #[derive(serde::Serialize)]
 pub struct Offer {
     pub id: i64,
@@ -22,7 +24,10 @@ pub(crate) fn prepare(store: &Store) -> Result<(), StoreError> {
         return Ok(());
     }
     for review in store.reviews()? {
-        if let Ok(plan) = build(&review) {
+        let related = store
+            .review_check(&review)?
+            .and_then(|check| for_check(&review, &check, 1, 1, None).ok());
+        if let Some(plan) = related.or_else(|| build(&review).ok()) {
             store.offer_pack(plan.review, &plan.key)?;
         }
     }
@@ -39,6 +44,20 @@ pub(crate) fn checked(store: &Store) -> Result<Vec<Offer>, StoreError> {
     let versions = store.pack_versions()?;
     for offer in store.pack_proposals()? {
         let report = reviews.get(&offer.review).ok_or(StoreError::Corrupt)?;
+        // Never widen an existing literal offer when new history arrives.
+        let literal = build(report).is_ok_and(|draft| draft.key == offer.key);
+        let check = if literal {
+            None
+        } else if let Some(check) = store.review_check(report)? {
+            Some(check)
+        } else {
+            // A withdrawn receipt cannot authorize another practice attempt.
+            continue;
+        };
+        let reconstruct = |revision, version, saved| match &check {
+            Some(check) => for_check(report, check, revision, version, saved),
+            None => for_version(report, revision, version, saved),
+        };
         let attempts = store.practice_attempts(offer.id)?;
         let wrong = attempts
             .iter()
@@ -68,7 +87,7 @@ pub(crate) fn checked(store: &Store) -> Result<Vec<Offer>, StoreError> {
                 && attempts.last() == Some(&Verdict::EvidenceMismatch)
             {
                 // Validate the previous draft before proposing a new wording.
-                for_version(report, revision - 1, v.version, Some(source))
+                reconstruct(revision - 1, v.version, Some(source))
                     .map_err(|_| StoreError::Corrupt)?;
                 None
             } else {
@@ -79,8 +98,7 @@ pub(crate) fn checked(store: &Store) -> Result<Vec<Offer>, StoreError> {
             None
         };
         let persisted = saved.is_some();
-        let proposal =
-            for_version(report, revision, version, saved).map_err(|_| StoreError::Corrupt)?;
+        let proposal = reconstruct(revision, version, saved).map_err(|_| StoreError::Corrupt)?;
         if offer.key != proposal.key {
             return Err(StoreError::Corrupt);
         }

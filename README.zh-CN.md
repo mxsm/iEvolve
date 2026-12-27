@@ -14,7 +14,9 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 
 **今天你提醒过它的事，明天它能主动做好吗？**
 
-> **项目阶段** · 执行内核和终端客户端已可从源码构建。编译时加入可选的学习功能后，可以[导入和查看能力包草稿](./docs/cli.md#check-a-capability-pack)。来自复盘的草稿会保留来源证据。导入或练习通过后，能力包仍未启用，收益也未证实。目前还不能通过命令行批准能力包。原生任务中断后会[沿用任务开始时固定的已批准版本](./docs/cli.md#which-versions-a-native-task-uses)，也可以用 [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) 只在本次任务中跳过能力包。对于交给 [DSH、Codex 或 Pi](./docs/cli.md#how-packs-apply-to-external-agents) 的任务，iEvolve 收集改动后会核对引用的证据，并离线运行已授权的能力包检查。终端会显示[能力包的匹配情况和执行结果](./docs/cli.md#read-pack-events)。桌面应用使用示例数据。下文介绍的是整体设计目标和预期使用场景。
+> **项目阶段** · 执行内核和终端客户端已可从源码构建。编译时加入可选的学习功能后，可以[导入和查看能力包草稿](./docs/cli.md#check-a-capability-pack)。原生任务中断后会[沿用任务开始时固定的已批准版本](./docs/cli.md#which-versions-a-native-task-uses)，也可以用 [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) 只在本次任务中跳过能力包。对于交给 [DSH、Codex 或 Pi](./docs/cli.md#how-packs-apply-to-external-agents) 的任务，iEvolve 收集改动后会核对引用的证据，并离线运行已授权的能力包检查。终端会显示[能力包的匹配情况和执行结果](./docs/cli.md#read-pack-events)。桌面应用使用示例数据。下文介绍的是整体设计目标和预期使用场景。
+>
+> **复盘生成的草稿** · 复盘引用的证据经核实后，iEvolve 可以为[同一目录下扩展名相同的文件提出回归检查建议](./docs/cli.md#inspect-a-proposed-regression-check)，例如 `messages/*.py`。草稿会沿用你通过 `--check` 指定且运行失败的检查，并保留来源证据。保存前，iEvolve 会用最近的提交检验这条规则。目前只有针对单个文件的提案可以[练习](./docs/cli.md#practice-a-single-file-proposal)。导入、保存或练习后，能力包仍未启用，收益也未证实。命令行暂不支持批准能力包。
 >
 > **能力包评测** · [留作评测的题目](./docs/cli.md#add-an-evaluation-task)通过沙箱验证后才能入库，查看时只显示概要，不显示答案。启用学习功能后，可用 [`ievolve eval run`](./docs/cli.md#compare-a-pack-on-holdout-tasks) 启动或继续评测，在独立会话中[对比两种或四种配置](./docs/cli.md#what-each-comparison-runs)。运行前请核对预算并输入 `yes`。同一能力包 ID 的所有版本合计最多可使用同一道题三次。用 [`ievolve eval report`](./docs/cli.md#read-a-comparison-report) 离线查看原生任务的评测报告。报告分别说明能力包的行为是否符合预期、任务结果是否改善。该命令不会批准或启用能力包。
 

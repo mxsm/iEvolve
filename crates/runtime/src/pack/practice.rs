@@ -24,6 +24,8 @@ pub(crate) fn schedule(store: &Store, project: &Path) -> Result<Option<Job>, Sto
     for offer in offers::checked(store)? {
         if (offer.saved && store.practice_verdict(offer.id)? == Some(Verdict::Passed))
             || history::replay(store, project, &offer)?.reason.is_some()
+            // The literal exercise cannot validate a pre-write gate or execute checks.
+            || offer.proposal.related_pattern().is_some()
         {
             continue;
         }
@@ -43,7 +45,9 @@ impl Trial {
             .into_iter()
             .find(|o| o.id == ticket.offer())
             .ok_or(StoreError::InvalidQueue)?;
-        let exercise = if history::replay(store, project, &offer)?.reason.is_none() {
+        let exercise = if offer.proposal.related_pattern().is_none()
+            && history::replay(store, project, &offer)?.reason.is_none()
+        {
             Exercise::new(project, &offer.proposal).ok()
         } else {
             None

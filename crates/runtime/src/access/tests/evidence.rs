@@ -60,10 +60,37 @@ async fn collect_only_human_words_and_trusted_results_with_provenance() -> Resul
         output: "wrong sum".into(),
     };
     let mut failed = vec![];
-    c.check(&check, &mut failed)?;
+    let explicit = std::slice::from_ref(&check.check);
+    c.check(&check, explicit, &mut failed)?;
     check.verdict = Verdict::Passed;
     check.output = "4 passed".into();
-    c.check(&check, &mut failed)?;
+    c.check(&check, explicit, &mut failed)?;
+    #[cfg(feature = "learning")]
+    {
+        use ievolve_store::{consolidation::Quote, queue::Control, retrospective::Finding};
+
+        let store = access.project_store(&root)?;
+        let failure = store
+            .evidence(None)?
+            .into_iter()
+            .find(|e| e.kind == Kind::Check)
+            .ok_or("missing failure")?;
+        store.queue_control(Control::Enable)?;
+        let job = store.schedule_review()?.ok_or("missing review")?;
+        let page = store.review_page(&job, false)?;
+        assert!(store.save_review(
+            page,
+            Some(Finding {
+                cause: "Incorrect total.".into(),
+                quotes: vec![Quote {
+                    id: failure.id,
+                    quote: "wrong sum".into()
+                }],
+            })
+        )?);
+        let review = store.reviews()?.pop().ok_or("missing saved review")?;
+        assert_eq!(store.review_check(&review)?.as_ref(), Some(&check.check));
+    }
     access.set_collection(&root, false)?;
     c.input("after", Kind::Goal)?;
     let all = access.evidence(&root, None)?;

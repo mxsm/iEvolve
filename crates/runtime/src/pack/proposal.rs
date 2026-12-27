@@ -1,10 +1,12 @@
-//! Build one offline regression evidence request from a stored, verified review.
+//! Derive bounded regression requirements from a verified review.
 use ievolve_policy::pack::Pack;
 use ievolve_store::retrospective::Review;
 use ievolve_tools::pack::Source;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
+mod related;
+pub(crate) use related::for_check;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub(crate) struct Proposal {
@@ -12,6 +14,8 @@ pub(crate) struct Proposal {
     pub key: String,
     pub path: String,
     pub source: Source,
+    #[serde(skip)]
+    related: Option<related::Scope>,
     #[serde(skip)]
     revision: u32,
     #[serde(skip)]
@@ -177,6 +181,26 @@ pub(crate) fn for_version(
     version: u32,
     saved: Option<Source>,
 ) -> Result<Proposal, String> {
+    let mut paths = verified_paths(review)?;
+    let path = paths.pop_first().ok_or(INVALID)?;
+    if !paths.is_empty() || !literal(path) {
+        return Err(INVALID.into());
+    }
+    let key = key(path);
+    let proposal = Proposal {
+        related: None,
+        review: review.id,
+        path: path.into(),
+        source: saved.unwrap_or_else(|| source(review.id, path, &key, revision, version)),
+        key,
+        revision,
+        version,
+    };
+    proposal.validate()?;
+    Ok(proposal)
+}
+
+fn verified_paths(review: &Review) -> Result<BTreeSet<&str>, String> {
     if review.id <= 0
         || review.guess
         || !safe(&review.cause)
@@ -191,38 +215,38 @@ pub(crate) fn for_version(
         }
         collect(&quote.quote, &mut paths)?;
     }
-    let path = paths.pop_first().ok_or(INVALID)?;
-    if !paths.is_empty() || !literal(path) {
-        return Err(INVALID.into());
-    }
-    let key = key(path);
-    let proposal = Proposal {
-        review: review.id,
-        path: path.into(),
-        source: saved.unwrap_or_else(|| source(review.id, path, &key, revision, version)),
-        key,
-        revision,
-        version,
-    };
-    proposal.validate()?;
-    Ok(proposal)
+    Ok(paths)
 }
 
 impl Proposal {
+    pub(crate) fn related_pattern(&self) -> Option<&str> {
+        self.related.as_ref().map(|scope| scope.pattern.as_str())
+    }
+
     pub(crate) fn validate(&self) -> Result<Pack, String> {
         use ievolve_policy::pack::{Budget, trigger::*};
-        if self.review <= 0
-            || !literal(&self.path)
-            || key(&self.path) != self.key
-            || !(1..=REVISIONS).contains(&self.revision)
-            || self.source
-                != source(
+        let (digest, expected) = if let Some(scope) = &self.related {
+            (
+                scope.key(),
+                scope.source(self.review, &self.path, self.revision, self.version)?,
+            )
+        } else {
+            (
+                key(&self.path),
+                source(
                     self.review,
                     &self.path,
                     &self.key,
                     self.revision,
                     self.version,
-                )
+                ),
+            )
+        };
+        if self.review <= 0
+            || !literal(&self.path)
+            || !(1..=REVISIONS).contains(&self.revision)
+            || digest != self.key
+            || self.source != expected
         {
             return Err("Proposal differs from its fixed template".into());
         }
@@ -241,7 +265,9 @@ impl Proposal {
                 Budget::default(),
                 |_, _, _| Answer::Uncertain,
             )?;
-            if plan.actions.len() != usize::from(case.applies) {
+            if plan.actions.len() != usize::from(case.applies) * pack.actions().len()
+                || (self.related.is_some() && case.reason.is_none())
+            {
                 return Err("Proposal failed a trigger example".into());
             }
         }

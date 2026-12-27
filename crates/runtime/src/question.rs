@@ -27,6 +27,8 @@ pub struct SessionOptions<'a> {
     pub record: Option<&'a Path>,
     pub mode: crate::PermissionMode,
     pub writes: crate::Writes,
+    /// Checks requested directly by the user for this invocation. The runtime
+    /// loads project checks separately to preserve their source.
     pub checks: Vec<ievolve_core::Check>,
     pub remove_checks: Vec<String>,
     pub plan: bool,
@@ -492,7 +494,7 @@ impl CloudAccess {
                 collector
                     .sequence
                     .store(update.sequence, std::sync::atomic::Ordering::Relaxed);
-                collector.check(result, &mut failed_checks)?;
+                collector.check(result, &options.checks, &mut failed_checks)?;
             }
             send(update)
         };
