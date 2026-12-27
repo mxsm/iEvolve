@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve tui --lang zh-CN --theme dark --mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
+
 Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Display options apply to this terminal only. Paths, replies, model output and the literal approval word `yes` keep their original spelling. Each option accepts one value and can appear once.
 
 A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. Watchers have no input cursor.
@@ -199,14 +201,14 @@ Type `/` in an idle draft to see seven built-in commands. Type a prefix to filte
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
-| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. A second paste replaces it. Esc clears the draft and image. |
+| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
 The atom brightens once in four 80 ms steps. Typing or resizing ends that introduction immediately. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. Streaming replies, prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. An idle terminal schedules no animation redraws.
 
 Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
 
-While a task runs, the controller shows model waits, tool activity, streaming replies, repairs and independent checks. A planned check alone does not start the verification indicator. Enter steers the active task and Tab adds a separate task to the queue. If the last response races a steering message, that message runs before the queue. Esc clears queued work. A model error leaves pending messages unsent.
+While a task runs, the controller shows model waits, tool activity, streaming replies, repairs and independent checks. A planned check alone does not start the verification indicator. Enter steers the active task and Tab adds a separate task to the queue. If the last response races a steering message, that message runs before the queue. Esc clears queued work. Until the worker stops, Enter and Tab leave the new draft in place. A model error leaves pending messages unsent.
 
 Live reports can show net added and removed lines next to a changed path. The runtime compares the owned start and end snapshots for this message. Multiple attempts count once. Replays, stale snapshots, unsupported files and oversized comparisons show paths alone. A missing count does not mean zero.
 
@@ -216,7 +218,7 @@ The timeline pairs each tool with its result by run and call ID. A filled dot ma
 
 Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.
 
-Read the numbered change before approving. A minus marks a removal and a plus marks an addition. F2 switches between the diff and both complete versions. Large comparisons fall back to full text. PgUp and PgDn scroll the review independently of the fixed answer field. Commands and unsupported previews show the escaped request and effects. A very small window must be enlarged before granting permission. Enter submits a fresh, typed answer. Paste and Tab cannot approve. Esc stops the run and restores the previous draft. A later verification command receives its own decision when permission is required.
+Read the numbered change before approving. A minus marks a removal and a plus marks an addition. F2 switches between the diff and both complete versions. Large comparisons fall back to full text. PgUp and PgDn scroll the review independently of the fixed answer field. Commands and unsupported previews show the escaped request and effects. A very small window must be enlarged before typing any part of the answer. Esc and Ctrl+C remain available. Enter submits a fresh, typed answer. Paste and Tab cannot approve. Esc stops the run and restores the previous draft. A later verification command receives its own decision when permission is required.
 
 A file approval can include the pending replacement path and a private preview from the controller. This data belongs to the current decision only. Observers and replay receive the ordinary event stream.
 

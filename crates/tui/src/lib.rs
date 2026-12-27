@@ -316,11 +316,16 @@ impl App {
                 self.change_model(selection)?;
             }
             Intent::Quit | Intent::None => return Ok(()),
-            Intent::ToggleReview=>{
-                if let Some(d)=self.prompt.as_mut().and_then(|p|p.decision.as_mut()){d.toggle();}
+            Intent::ToggleReview => {
+                if let Some(decision) = self.prompt.as_mut().and_then(|p| p.decision.as_mut()) {
+                    decision.toggle();
+                }
             }
             Intent::Scroll(n) => {
-                if let Some(d)=self.prompt.as_ref().and_then(|p|p.decision.as_ref()){d.scroll(n);return Ok(());}
+                if let Some(decision) = self.prompt.as_ref().and_then(|p| p.decision.as_ref()) {
+                    decision.scroll(n);
+                    return Ok(());
+                }
                 self.scroll = self.scroll.saturating_add_signed(n);
                 return Ok(());
             }
@@ -346,7 +351,9 @@ impl App {
                 self.queue.clear();
             }
             Intent::Answer(text) => {
-                if text=="yes" && self.prompt.as_ref().is_some_and(|p|p.approval && p.decision.as_ref().is_none_or(|d|!d.readable.get())){
+                if text == "yes" && self.prompt.as_ref().is_some_and(|prompt| {
+                    prompt.approval && prompt.decision.as_ref().is_none_or(|d| !d.readable.get())
+                }) {
                     return Ok(());
                 }
                 if let Some(prompt) = self.prompt.take() {
@@ -436,6 +443,7 @@ impl App {
             }
         }
         if self.watch || control.cancelled() {
+            self.queue.clear();
             return None;
         }
         // Enter may race the final provider reply. Preserve that message
@@ -552,13 +560,28 @@ impl App {
         }
     }
 
+    fn accepts_key(&self, key: crossterm::event::KeyEvent) -> bool {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        if self.status() == Status::Stopping && matches!(key.code, KeyCode::Enter | KeyCode::Tab) {
+            return false;
+        }
+        if let Some(d) = self.prompt.as_ref().and_then(|p| p.decision.as_ref())
+            && !d.readable.get()
+        {
+            return key.code == KeyCode::Esc
+                || (key.code == KeyCode::Char('c')
+                    && key.modifiers.contains(KeyModifiers::CONTROL));
+        }
+        true
+    }
+
     fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
         let mut dirty = true;
         let mut prior = None;
         let mut last_jobs = Vec::new();
-        let mut width = terminal.size()?.width;
+        let mut size = terminal.size()?;
         loop {
-            dirty |= self.drain(width);
+            dirty |= self.drain(size.width);
             let now = Instant::now();
             let status = self.status();
             let running = status == Status::Running && self.scroll == 0;
@@ -657,8 +680,11 @@ impl App {
                 dirty = true;
             }
             match event {
-                Event::Resize(w, _) => width = w,
-                Event::Key(key) => {
+                Event::Resize(w, h) => {
+                    size.width = w;
+                    size.height = h;
+                }
+                Event::Key(key) if self.accepts_key(key) => {
                     let intent = self.input.key_with_skills(
                         key,
                         self.worker.is_some(),
@@ -670,6 +696,12 @@ impl App {
                     if intent == Intent::Quit {
                         return Ok(());
                     }
+                    let intent = match intent {
+                        Intent::Scroll(delta) if size.height < 18 && self.prompt.is_none() => {
+                            Intent::Scroll(delta.signum())
+                        }
+                        other => other,
+                    };
                     if let Err(code) = self.handle(intent) {
                         self.show_error(&code);
                     }
@@ -782,12 +814,32 @@ mod tests {
             reply,
             saved: Editor::default(),
         });
+        for ch in "yes".chars() {
+            assert!(!app.accepts_key(crossterm::event::KeyCode::Char(ch).into()));
+        }
+        assert!(!app.accepts_key(crossterm::event::KeyCode::Enter.into()));
+        assert!(app.accepts_key(crossterm::event::KeyCode::Esc.into()));
         app.handle(Intent::Answer("yes".into()))?;
         assert!(rx.try_recv().is_err() && app.prompt.is_some());
         app.handle(Intent::Answer("no".into()))?;
         assert_eq!(rx.recv()?, "no");
         Ok(())
     }
+    #[test]
+    fn cancellation_never_leaks_a_late_submission_into_the_next_run()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        let control = ievolve_runtime::Control::default();
+        control.cancel();
+        app.queue.push_back("late".into());
+        assert!(app.next_goal(&control, Ok(())).is_none());
+        assert!(
+            app.next_goal(&ievolve_runtime::Control::default(), Ok(()))
+                .is_none()
+        );
+        Ok(())
+    }
+
     #[test]
     fn an_unavailable_model_stops_queued_and_in_flight_messages()
     -> Result<(), Box<dyn std::error::Error>> {

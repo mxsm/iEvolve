@@ -3,6 +3,21 @@ use crate::Phase;
 use ievolve_core::{Check, Verdict};
 use std::time::SystemTime;
 
+mod direct;
+
+const CART_COMMAND: &str =
+    "grep -Fq 'totalCents(cart = [])' cart.js || { echo missing_empty_array; exit 7; }";
+
+fn copy_cart(root: &Path) -> Result {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/js-cart");
+    fs::create_dir(root)?;
+    for file in ["cart.js", "cart.test.js", "package.json"] {
+        let text = fs::read_to_string(fixture.join(file))?;
+        fs::write(root.join(file), text.replace("\r\n", "\n"))?;
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct Progress {
     phases: Mutex<Vec<Phase>>,
@@ -43,11 +58,7 @@ async fn replay_verification_and_repair() -> Result {
     let recording = Recording::load(&base.join("replays/verification.json"))?;
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("cart");
-    fs::create_dir(&root)?;
-    for file in ["cart.js", "cart.test.js", "package.json"] {
-        let text = fs::read_to_string(base.join("fixtures/js-cart").join(file))?;
-        fs::write(root.join(file), text.replace("\r\n", "\n"))?;
-    }
+    copy_cart(&root)?;
     let server = MockServer::start().await;
     for turn in &recording.turns {
         let items = turn
@@ -79,15 +90,13 @@ async fn replay_verification_and_repair() -> Result {
     access.set_collection(&root, true)?;
     let mut events = vec![];
     let goal = "Read cart.js. Change the totalCents function parameter to accept an omitted cart. For the first attempt, use edit to replace totalCents(cart) with totalCents(cart = null), then stop so the harness can verify the signature. If the independent acceptance check fails, correct the default to an empty array using read and edit, then stop again. Do not run commands. Reply with just the signature on each attempt.";
-    let command =
-        "grep -Fq 'totalCents(cart = [])' cart.js || { echo missing_empty_array; exit 7; }";
     let progress = Progress::default();
     access
         .run(
             &root,
             goal,
             SessionOptions {
-                checks: vec![check("Empty cart default", command)],
+                checks: vec![check("Empty cart default", CART_COMMAND)],
                 user: Some(&progress),
                 ..options()
             },
@@ -155,8 +164,9 @@ async fn replay_verification_and_repair() -> Result {
         events.last(),
         Some(AgentEvent::Summary {
             verdict: Verdict::Passed,
-            ..
-        })
+            changed,
+            checks,
+        }) if changed == &["cart.js"] && checks.as_slice() == &pair[1..]
     ));
     let requests = server.received_requests().await.ok_or("missing log")?;
     assert_eq!(requests.len(), recording.turns.len());

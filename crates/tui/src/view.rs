@@ -217,14 +217,22 @@ fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         "✳ iEvolve"
     };
     let mut first = Line::from(brand.fg(AQUA).bold());
-    let name = project_name(view.project);
+    let full_path = safe(view.project);
+    let name = if full_path.width() + safe(view.model).width() + first.width() + right.width() + 10
+        <= width
+    {
+        full_path.into_owned()
+    } else {
+        project_name(view.project)
+    };
     if first.width() + right.width() + name.width() + 5 <= width {
-        first.push_span(format!("  {name}"));
+        first.push_span(format!("  {name}").fg(MUTED));
     }
     let model = safe(view.model);
     let inline = first.width() + right.width() + model.width() + 5 <= width;
     if inline {
-        first.push_span(format!("  {model}").fg(MUTED));
+        let gap = width.saturating_sub(first.width() + right.width() + model.width() + 3);
+        first.push_span(format!("{}{model}", " ".repeat(gap)).fg(MUTED));
     }
     first.push_span(" ".repeat(width.saturating_sub(first.width() + right.width()).max(1)));
     first.push_span(right.fg(if watch || view.status.prompt(l).is_some() {
@@ -533,6 +541,18 @@ fn entry_rows(entry: &Entry, width: usize, display: DisplayOptions) -> Vec<Line<
 fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
     let height = usize::from(area.height);
     let width = usize::from(area.width);
+    // On short screens keep the independent verdict visible above the last
+    // lines. Scrolling one row up restores the ordinary transcript order.
+    if view.scroll == 0
+        && height > 0
+        && let Some(Entry::Summary(report)) = view.lines.last()
+    {
+        let mut lines = report_lines(report, width, view.display.language);
+        if lines.len() > height {
+            lines.drain(1..=lines.len() - height);
+            return lines;
+        }
+    }
     let needed = height.saturating_add(view.scroll);
     let mut rows = vec![];
     for entry in view.lines.iter().rev() {
@@ -570,6 +590,17 @@ fn margin(width: u16) -> u16 {
 
 fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let l = view.display.language;
+    if width < 56
+        && let Some(message) = view.undo
+        && matches!(view.status, Status::Ready | Status::Editing)
+    {
+        return vec![Line::from(vec![
+            "Enter ".fg(AQUA),
+            l.text("send", "发送").fg(MUTED),
+            "   PgUp   ".fg(MUTED),
+            format!("/undo {message}").bold(),
+        ])];
+    }
     let mut keys = match view.status {
         Status::Watch => vec![],
         Status::Question | Status::Approval => vec![
@@ -963,6 +994,9 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     let lang = view.display.language;
     let mut area = frame.area();
     if area.is_empty() {
+        if let Some(d) = view.decision {
+            d.readable.set(false);
+        }
         return;
     }
     let margin = margin(area.width);
@@ -998,6 +1032,15 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
         if bottom > area.y {
             bottom -= 1;
             frame.render_widget(rule(), split(bottom, 1));
+        }
+        if view.status == Status::Attached && bottom > area.y {
+            bottom -= 1;
+            frame.render_widget(
+                Line::from(lang.text("▣ 1 image attached", "▣ 已附 1 张图片"))
+                    .fg(AMBER)
+                    .bold(),
+                split(bottom, 1),
+            );
         }
         if let Some(label) = view.status.prompt(lang) {
             for text in wrap(label, width).into_iter().rev() {
@@ -1036,7 +1079,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
         return;
     }
     for title in header(&view, width) {
-        if top >= bottom.saturating_sub(1) {
+        if top >= bottom || (top > area.y && top >= bottom.saturating_sub(1)) {
             break;
         }
         frame.render_widget(title, split(top, 1));
@@ -1151,6 +1194,100 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
+        use crate::decision::Decision;
+        use crate::input::{Editor, Intent};
+        use crossterm::event::KeyCode;
+        let mut input = Editor::default();
+        for key in [KeyCode::Char('/'), KeyCode::Down] {
+            assert_eq!(
+                input.key_with_skills(key.into(), false, false, false, false, |_| false),
+                Intent::None
+            );
+        }
+        let cart = include_str!("../../../tests/fixtures/js-cart/cart.js");
+        let decision = Decision::new(
+            Some(ievolve_runtime::ReplacementPreview {
+                path: "cart.js".into(),
+                before: Some(cart.into()),
+                after: cart.replace("totalCents(cart)", "totalCents(cart = [])"),
+            }),
+            String::new(),
+        );
+        for (w, h) in [(1, 1), (8, 3), (40, 12), (80, 24), (96, 24), (120, 32)] {
+            for language in [crate::Language::Chinese, crate::Language::English] {
+                for theme in [Theme::Terminal, Theme::Dark, Theme::Mono] {
+                    let display = DisplayOptions {
+                        language,
+                        theme,
+                        ..Default::default()
+                    };
+                    let (commands, backend) = screen(
+                        w,
+                        h,
+                        View {
+                            display,
+                            project: "~/code/js-cart",
+                            session: None,
+                            status: Status::Editing,
+                            input: &input.text,
+                            cursor: input.cursor,
+                            menu: input.menu(),
+                            ..sample()
+                        },
+                    )?;
+                    assert!(
+                        backend.cursor_visible()
+                            && backend.cursor_position().x < w
+                            && backend.cursor_position().y < h
+                    );
+                    if w >= 40 {
+                        assert!(
+                            commands.contains("❯ /memory") && commands.contains("7 "),
+                            "{commands}"
+                        );
+                    }
+                    let (text, b) = screen(
+                        w,
+                        h,
+                        View {
+                            status: Status::Approval,
+                            decision: Some(&decision),
+                            display,
+                            ..sample()
+                        },
+                    )?;
+                    assert_eq!(decision.readable.get(), w >= 40);
+                    if w >= 40 {
+                        assert!(
+                            text.contains("cart.js")
+                                && text.contains("+1 -1")
+                                && text.contains("yes"),
+                            "{text}"
+                        );
+                        assert!(
+                            b.cursor_visible()
+                                && b.cursor_position().x < w
+                                && b.cursor_position().y < h
+                        );
+                    }
+                    let (_, observer) = screen(
+                        w,
+                        h,
+                        View {
+                            status: Status::Watch,
+                            display,
+                            ..sample()
+                        },
+                    )?;
+                    assert!(!observer.cursor_visible());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn picker_reserves_the_input_and_tracks_the_visible_choice() -> io::Result<()> {
         for (w, h) in [(96, 24), (40, 12), (1, 1)] {
             let (text, b) = screen(
@@ -1175,6 +1312,25 @@ mod tests {
                     "{text}"
                 );
             }
+        }
+        Ok(())
+    }
+    #[test]
+    fn attachment_is_visible_before_the_first_message() -> io::Result<()> {
+        for w in [40, 96] {
+            let (text, _) = screen(
+                w,
+                24,
+                View {
+                    session: None,
+                    status: Status::Attached,
+                    ..sample()
+                },
+            )?;
+            assert!(
+                text.contains("1 image attached") && text.contains("Esc"),
+                "{text}"
+            );
         }
         Ok(())
     }
@@ -1449,6 +1605,20 @@ mod tests {
             },
         )?;
         assert!(live.contains("+1  -1"), "{live}");
+        let (small, _) = screen(
+            40,
+            12,
+            View {
+                status: Status::Ready,
+                lines: &chat.lines,
+                undo: chat.undo_message(),
+                ..sample()
+            },
+        )?;
+        assert!(
+            small.contains("1/1") && small.contains("/undo 1"),
+            "{small}"
+        );
         for value in [
             "missing_empty_array",
             "93 ms",
