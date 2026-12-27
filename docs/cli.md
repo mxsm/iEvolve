@@ -291,6 +291,12 @@ Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 
 At `run_start` a rule can supply guidance or the skill. It can request evidence at `before_first_write`, `before_tool` or `before_finish`, name a check at `after_tool` or `before_finish`, or limit retries at `on_failure`. A missing result stays unknown. A rule cannot grant access, change acceptance criteria, embed a command or declare success.
 
+### How a pack would match
+
+The offline evaluator skips disabled or unapproved packs. It removes excluded paths, then applies the rule if any remaining path matches. Globs ignore case on Windows. Empty and fully excluded changes do not match. For an undecided change, it can ask the optional yes-or-no question once, using only the remaining files' diffs. An uncertain answer uses `on_uncertain`. If no model is available, a question stays unresolved. A policy without a question needs a path match.
+
+A trial records the pack ID, version, diff hash, reason, result and cache use. The same question, diff and model reuse the answer within a project's trial log. Each project needs its own log. The evaluator retains every evidence request and named check, takes the lowest retry limit and caps the combined token and time requests. Lower priority numbers come first at each moment, with ties sorted by pack ID. These are proposed actions only. Neither a trial nor `pack check` changes the permissions, budget or checks of a real task.
+
 ## Use a skill
 
 Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.

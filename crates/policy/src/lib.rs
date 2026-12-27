@@ -5,7 +5,7 @@ pub mod pack;
 use ievolve_core::Effect;
 use std::{collections::BTreeSet, str::FromStr};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(
     feature = "learning",
     derive(serde::Deserialize),

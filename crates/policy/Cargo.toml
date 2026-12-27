@@ -8,15 +8,20 @@ repository.workspace = true
 publish = false
 
 [features]
-learning = ["dep:globset", "dep:ievolve-skills", "dep:serde", "dep:serde-saphyr", "dep:toml"]
+learning = ["dep:globset", "dep:hex", "dep:ievolve-skills", "dep:serde", "dep:serde-saphyr", "dep:sha2", "dep:toml"]
 
 [dependencies]
 globset = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
 ievolve-core.workspace = true
 ievolve-skills = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde-saphyr = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

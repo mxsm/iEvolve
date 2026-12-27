@@ -3,9 +3,12 @@
 use super::Moment;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+pub mod trigger;
 
 pub struct Pack {
     policy: Policy,
+    matches: Vec<globset::GlobMatcher>,
+    excluded: Vec<globset::GlobMatcher>,
     cases: Vec<Case>,
     commands: BTreeMap<String, String>,
     skill: String,
@@ -186,6 +189,7 @@ fn pattern(value: &str) -> Result<globset::GlobMatcher, String> {
     }
     globset::GlobBuilder::new(value)
         .literal_separator(true)
+        .case_insensitive(cfg!(windows))
         .build()
         .map(|glob| glob.compile_matcher())
         .map_err(|_| "invalid pack path pattern".into())
@@ -268,9 +272,14 @@ pub fn parse(skill: &str, policy: &str, checks: &str, cases: &[String]) -> Resul
     {
         return Err("invalid match paths or question".into());
     }
-    for path in trigger.paths.iter().chain(&policy.none_of.paths) {
-        pattern(path)?;
-    }
+    let compile = |paths: &[String]| {
+        paths
+            .iter()
+            .map(|path| pattern(path))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let matches = compile(&trigger.paths)?;
+    let excluded = compile(&policy.none_of.paths)?;
     let Checks { checks: commands } = toml::from_str(checks).map_err(|_| "invalid checks.toml")?;
     if commands.len() > 32
         || commands
@@ -287,6 +296,8 @@ pub fn parse(skill: &str, policy: &str, checks: &str, cases: &[String]) -> Resul
     }
     Ok(Pack {
         policy,
+        matches,
+        excluded,
         cases: examples(cases)?,
         commands,
         skill: skill.into(),

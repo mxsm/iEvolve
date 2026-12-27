@@ -2251,10 +2251,13 @@ name = "ievolve-policy"
 version = "0.1.0"
 dependencies = [
  "globset",
+ "hex",
  "ievolve-core",
  "ievolve-skills",
  "serde",
  "serde-saphyr",
+ "serde_json",
+ "sha2",
  "toml",
 ]
 

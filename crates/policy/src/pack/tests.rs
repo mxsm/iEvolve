@@ -1,4 +1,5 @@
 use super::*;
+mod scenarios;
 
 macro_rules! example {
     ($file:literal) => {
