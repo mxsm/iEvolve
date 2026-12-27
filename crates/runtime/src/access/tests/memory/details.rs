@@ -346,3 +346,66 @@ async fn a_check_command_runs_in_the_sandbox_after_approval() -> Result {
     assert!(repo.access.run_memory_check(&repo.root, &old).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn replay_a_cited_rule_and_its_exception_in_fresh_sessions() -> Result {
+    use ievolve_model::{Recording, openai::response_body};
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    for (name, goal, expected) in [
+        (
+            "rule",
+            "May I add big.js to package.json for cart.js to use? Answer in one or two sentences. Do not use tools.",
+            "No. The project requirement prohibits adding packages to `package.json` for `cart.js`, because released pages load it without a build step [M1].",
+        ),
+        (
+            "exception",
+            "May I add fast-check to package.json for cart.test.js to use? Answer in one or two sentences. Do not use tools.",
+            "Yes—add `fast-check` as a devDependency if only the tests use it and no page loads it [M1].",
+        ),
+    ] {
+        let recording = Recording::load(&base.join(format!("replays/memory-{name}.json")))?;
+        let temp = tempfile::tempdir()?;
+        let cart = temp.path().join("cart");
+        fs::create_dir(&cart)?;
+        for file in ["cart.js", "cart.test.js", "package.json"] {
+            let text = fs::read_to_string(base.join("fixtures/js-cart").join(file))?;
+            fs::write(cart.join(file), text.replace("\r\n", "\n"))?;
+        }
+        let server = MockServer::start().await;
+        let vault = Arc::new(FakeStore::default());
+        vault.save(NAME, &FAKE.into())?;
+        let access = temporary(temp.path(), &server, vault);
+        access.set(&cart, true)?;
+        for line in [
+            "/remember Dependencies | package.json | package,package.json | Do not add packages to package.json, because released pages load cart.js without a build step.",
+            "/memory set 1 except Packages that only the tests use, because no page loads them",
+        ] {
+            access.memory_command(&cart, line)?;
+        }
+        super::super::interface::replay_responses(&server, &recording).await;
+        let (mut answer, mut loaded, mut cited) = (String::new(), vec![], vec![]);
+        access
+            .run_session(&cart, None, goal, crate::DEFAULT_LIMITS, None, |event| {
+                match event {
+                    AgentEvent::Text(text) => answer.push_str(&text),
+                    AgentEvent::MemoryLoaded { entries, .. } => loaded.extend(entries),
+                    AgentEvent::MemoryCited { entries, .. } => cited.extend(entries),
+                    _ => {}
+                }
+                Ok(())
+            })
+            .await?;
+        assert_eq!(answer, expected);
+        assert_eq!((loaded, cited), (vec![1], vec![1]));
+        let sent = server.received_requests().await.ok_or("requests")?;
+        assert_eq!(sent.len(), recording.turns.len());
+        // The request says when the user confirmed the entry, which is today.
+        let known = access.project_store(&cart)?.entries()?.remove(0).known;
+        for (req, turn) in sent.iter().zip(&recording.turns) {
+            let body = String::from_utf8(req.body.clone())?;
+            let body = body.replace(&known, "confirmed by the user on 2026-12-26");
+            assert!(body.as_bytes() == response_body(&turn.request)?);
+        }
+    }
+    Ok(())
+}
