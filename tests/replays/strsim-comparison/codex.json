@@ -1,0 +1,88 @@
+{
+  "agent": "codex",
+  "version": "0.137.0",
+  "model": "gpt-5.4-mini",
+  "task_sha256": "fa93e6b1ef25299f4b86b516b7011d862298b557dac0b0236e2d3bb784f1dd48",
+  "elapsed_ms": 57982,
+  "usage": {
+    "requests": 4,
+    "total_tokens": 25262
+  },
+  "stop": "end_turn",
+  "changes": [
+    {
+      "path": "src/lib.rs",
+      "first_line": 100,
+      "remove": 38,
+      "insert": [
+        "    let mut a_matches = Vec::with_capacity(min(a_len, b_len));",
+        "    let mut b_matches = Vec::with_capacity(min(a_len, b_len));",
+        "",
+        "    for (i, a_elem) in a.into_iter().enumerate() {",
+        "        let min_bound =",
+        "            // prevent integer wrapping",
+        "            if i > search_range {",
+        "                max(0, i - search_range)",
+        "            } else {",
+        "                0",
+        "            };",
+        "",
+        "        let max_bound = min(b_len - 1, i + search_range);",
+        "",
+        "        if min_bound > max_bound {",
+        "            continue;",
+        "        }",
+        "",
+        "        for (j, b_elem) in b.into_iter().enumerate() {",
+        "            if min_bound <= j && j <= max_bound && a_elem == b_elem && !b_consumed[j] {",
+        "                b_consumed[j] = true;",
+        "                a_matches.push(i);",
+        "                b_matches.push(j);",
+        "                break;",
+        "            }",
+        "        }",
+        "    }",
+        "",
+        "    let matches = a_matches.len() as f64;",
+        "    if matches == 0.0 {",
+        "        0.0",
+        "    } else {",
+        "        let transpositions = a_matches",
+        "            .iter()",
+        "            .zip(b_matches.iter())",
+        "            .filter(|(a_idx, b_idx)| a_idx != b_idx)",
+        "            .count() as f64",
+        "            / 2.0;"
+      ],
+      "sha256": "70c3c5cd07c9eae5bae382f8b8ead3692548d41c3a5983025bf0a5f3a738e31e"
+    },
+    {
+      "path": "src/lib.rs",
+      "first_line": 135,
+      "remove": 1,
+      "insert": [
+        "            .filter(|(a_elem, b_elem)| *a_elem != *b_elem)"
+      ],
+      "sha256": "7f72a7943086b002d5d0a56d18d5e5b828a6343455a34ca2cfad6e5e4284943c"
+    }
+  ],
+  "checks": [
+    {
+      "requirement": "Keep the manifest, license and tests intact and change the implementation",
+      "duration_ms": 170,
+      "verdict": "passed"
+    },
+    {
+      "requirement": "Pass all 109 tests offline",
+      "duration_ms": 1543,
+      "verdict": "failed"
+    }
+  ],
+  "memory_applied": false,
+  "verdict": "failed",
+  "replay": {
+    "integrity": "passed",
+    "tests_passed": 100,
+    "tests_failed": 9
+  }
+}

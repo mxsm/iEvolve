@@ -408,6 +408,8 @@ The runtime can exchange a single ACP turn with an isolated worker. Each worker 
 
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.
 
+See the [three-agent comparison](experiments/stage-comparison.md) to replay the same checks on a successful change, an interrupted run and a rejected patch.
+
 ### Run DSH with local Ollama
 
 Use a dedicated Linux program directory containing the Node 24.24.0 executable as `node` and `@deepseek-ai/dsh@0.3.0-rc.4` with its dependencies under `node_modules`. Keep profiles, credentials and unrelated files out of this directory. The agent can read the whole directory. Start Ollama on loopback with cloud access disabled and the local `qwen3:1.7b` model. No sign-in is needed.

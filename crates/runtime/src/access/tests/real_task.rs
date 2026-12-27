@@ -1,3 +1,5 @@
+mod comparison;
+
 use super::*;
 use crate::{DEFAULT_LIMITS, PermissionMode, SessionOptions, User, Writes};
 use ievolve_core::{AgentEvent, Check, ItemKind, ModelEvent, RunError, Stop, Verdict};

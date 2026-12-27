@@ -1,0 +1,32 @@
+{
+  "agent": "dsh",
+  "version": "0.3.0-rc.4",
+  "model": "deepseek-flash",
+  "task_sha256": "fa93e6b1ef25299f4b86b516b7011d862298b557dac0b0236e2d3bb784f1dd48",
+  "elapsed_ms": 34551,
+  "usage": {
+    "requests": 1,
+    "total_tokens": "unknown"
+  },
+  "stop": "model_request_failed",
+  "changes": [],
+  "checks": [
+    {
+      "requirement": "Keep the manifest, license and tests intact and change the implementation",
+      "duration_ms": "unknown",
+      "verdict": "not_verified"
+    },
+    {
+      "requirement": "Pass all 109 tests offline",
+      "duration_ms": "unknown",
+      "verdict": "not_verified"
+    }
+  ],
+  "memory_applied": false,
+  "verdict": "failed",
+  "replay": {
+    "integrity": "failed",
+    "tests_passed": 107,
+    "tests_failed": 2
+  }
+}

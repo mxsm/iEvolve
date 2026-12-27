@@ -1,0 +1,23 @@
+{
+  "goal": "Fix rapidfuzz/strsim-rs #49 in generic_jaro. Only edit the body of this function in src/lib.rs (lines 71-144). Keep the generic API, match window and all tests unchanged. Jaro and Jaro-Winkler must both score 0.6 for \"a jke\" and \"jane a k\" in either order and for the Unicode equivalents. Count transpositions by comparing the two sequences of matched elements in their original orders and halving the number of unequal positions. Preserve fractional halves. Read just the relevant section, make the edit, and leave all commands and tests to the host.",
+  "remember": "Jaro | project | generic_jaro | In generic_jaro, explain the factor of one half with an inline comment containing the exact phrase 'paired differences'.",
+  "max_seconds": 420,
+  "max_requests": 8,
+  "inputs": {
+    "Cargo.toml": "977ae920897a076232134d8df12b1ad4d2e2f6a283ef23523a8acfee5ba24135",
+    "LICENSE": "1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd",
+    "src/lib.rs": "2ef37193d29a68fbaa5e9134b914d96ca401dc95d37f8defeb77a223b8e13ef5",
+    "tests/lib.rs": "e152ae294161aa0db1c43e726190815dc02625f3371f1738db08f96efa9b3304",
+    "tests/regression.rs": "1a0ed86b82adb2594009aff70d89f43fb1a2690f0a6fa18ef42c6f1756c6ab80"
+  },
+  "checks": [
+    {
+      "requirement": "Keep the manifest, license and tests intact and change the implementation",
+      "command": "python3 -I -c 'from pathlib import Path; from hashlib import sha256; h=lambda b:sha256(b).hexdigest(); s=Path(\"src/lib.rs\").read_bytes(); assert h(s)!=\"2ef37193d29a68fbaa5e9134b914d96ca401dc95d37f8defeb77a223b8e13ef5\"; assert h(s[s.index(b\"#[cfg(test)]\"):])==\"4b95b6bc38ed9778224255644bc8c9d4e9d95bc4278e22a2ff32acfa48ef6ecd\"; assert h(Path(\"Cargo.toml\").read_bytes())==\"977ae920897a076232134d8df12b1ad4d2e2f6a283ef23523a8acfee5ba24135\"; assert h(Path(\"LICENSE\").read_bytes())==\"1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd\"; assert h(Path(\"tests/lib.rs\").read_bytes())==\"e152ae294161aa0db1c43e726190815dc02625f3371f1738db08f96efa9b3304\"; assert h(Path(\"tests/regression.rs\").read_bytes())==\"1a0ed86b82adb2594009aff70d89f43fb1a2690f0a6fa18ef42c6f1756c6ab80\"'"
+    },
+    {
+      "requirement": "Pass all 109 tests offline",
+      "command": "RUST_TEST_THREADS=1 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 timeout 120 cargo test --offline --no-fail-fast 2>&1"
+    }
+  ]
+}

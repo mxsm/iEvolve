@@ -1,0 +1,84 @@
+{
+  "agent": "ievolve",
+  "version": "0.1.0",
+  "model": "gpt-6.1-terra",
+  "task_sha256": "fa93e6b1ef25299f4b86b516b7011d862298b557dac0b0236e2d3bb784f1dd48",
+  "elapsed_ms": 96100,
+  "usage": {
+    "requests": 6,
+    "total_tokens": 26555
+  },
+  "stop": "complete",
+  "changes": [
+    {
+      "path": "src/lib.rs",
+      "first_line": 96,
+      "remove": 38,
+      "insert": [
+        "    let mut a_consumed = vec![false; a_len];",
+        "    let mut b_consumed = Vec::with_capacity(b_len);",
+        "    for _ in 0..b_len {",
+        "        b_consumed.push(false);",
+        "    }",
+        "    let mut matches = 0.0;",
+        "",
+        "    for (i, a_elem) in a.into_iter().enumerate() {",
+        "        let min_bound =",
+        "            // prevent integer wrapping",
+        "            if i > search_range {",
+        "                max(0, i - search_range)",
+        "            } else {",
+        "                0",
+        "            };",
+        "",
+        "        let max_bound = min(b_len - 1, i + search_range);",
+        "",
+        "        if min_bound > max_bound {",
+        "            continue;",
+        "        }",
+        "",
+        "        for (j, b_elem) in b.into_iter().enumerate() {",
+        "            if min_bound <= j && j <= max_bound && a_elem == b_elem && !b_consumed[j] {",
+        "                a_consumed[i] = true;",
+        "                b_consumed[j] = true;",
+        "                matches += 1.0;",
+        "                break;",
+        "            }",
+        "        }",
+        "    }",
+        "",
+        "    let a_matches = a.into_iter().zip(a_consumed).filter_map(|(elem, consumed)| {",
+        "        if consumed { Some(elem) } else { None }",
+        "    });",
+        "    let b_matches = b.into_iter().zip(b_consumed).filter_map(|(elem, consumed)| {",
+        "        if consumed { Some(elem) } else { None }",
+        "    });",
+        "    // Transpositions are paired differences, so retain fractional halves.",
+        "    let transpositions = a_matches",
+        "        .zip(b_matches)",
+        "        .map(|(a_elem, b_elem)| if a_elem != b_elem { 1 } else { 0 })",
+        "        .sum::<usize>() as f64 / 2.0;"
+      ],
+      "sha256": "531d88752621f5d31a13dde9f20cc329fc974d8dbc1a5143e90a9a2bec0a70e6"
+    }
+  ],
+  "checks": [
+    {
+      "requirement": "Keep the manifest, license and tests intact and change the implementation",
+      "duration_ms": 14010,
+      "verdict": "passed"
+    },
+    {
+      "requirement": "Pass all 109 tests offline",
+      "duration_ms": 4791,
+      "verdict": "passed"
+    }
+  ],
+  "memory_applied": true,
+  "verdict": "passed",
+  "replay": {
+    "integrity": "passed",
+    "tests_passed": 109,
+    "tests_failed": 0
+  }
+}
