@@ -130,3 +130,54 @@ async fn dsh_account_signs_only_fixed_requests_and_bounds_inference()
     }
     Ok(())
 }
+
+#[test]
+fn codex_rejects_hosted_tools_and_state_and_caps_the_output()
+-> Result<(), Box<dyn std::error::Error>> {
+    let key = SecretString::from("test-only");
+    let model = Model::Codex { key: &key };
+    let valid = serde_json::json!({"stream":true,"model":"gpt-5.4-mini","input":[{"role":"user","type":"message","content":[{"type":"input_text","text":"test"}]}],"store":false,"tools":[{"type":"custom","name":"apply_patch"}]});
+    let raw = serde_json::to_vec(&valid)?;
+    let mut allowed = None;
+    assert_eq!(
+        model.send(
+            &raw,
+            Duration::ZERO,
+            |h| {
+                allowed = Some(h);
+                false
+            },
+            || false
+        ),
+        DENIED
+    );
+    assert_eq!(allowed, Some("api.openai.com"));
+    let body: Value = serde_json::from_slice(&model.body(&raw).ok_or("expected valid request")?)?;
+    assert_eq!(body["max_output_tokens"], 2048);
+    assert_eq!(body["store"], false);
+    for (field, item) in [
+        ("model", serde_json::json!("other")),
+        ("store", true.into()),
+        ("tools", serde_json::json!([{"type":"web_search"}])),
+        ("tools", serde_json::json!([{"type":"mcp"}])),
+        ("previous_response_id", "resp_fake".into()),
+        (
+            "input",
+            serde_json::json!([{"type":"message","role":"user","content":[{"type":"input_file","file_id":"file_example"}]}]),
+        ),
+        (
+            "input",
+            serde_json::json!([{"type":"item_reference","id":"item_fake"}]),
+        ),
+        ("stream", false.into()),
+        ("service_tier", "priority".into()),
+    ] {
+        let mut changed = valid.clone();
+        changed[field] = item;
+        assert!(
+            model.body(&serde_json::to_vec(&changed)?).is_none(),
+            "{field}"
+        );
+    }
+    Ok(())
+}

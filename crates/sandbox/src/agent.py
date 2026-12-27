@@ -103,7 +103,8 @@ def agent(argv, handles, command, files, limit):
         try:
             bootstrap.close()
             channel.settimeout(8)
-            count = 2 if json.loads(command)[2] else 1
+            route = json.loads(command)[2]
+            count = 2 if route else 1
             tag, fds, flags, _ = socket.recv_fds(channel, 1, count)
             for fd in fds:
                 stack.callback(os.close, fd)
@@ -112,7 +113,7 @@ def agent(argv, handles, command, files, limit):
             proxy = None
             if count == 2:
                 listener = stack.enter_context(socket.socket(fileno=os.dup(fds[1])))
-                proxy = AgentProxy(listener)
+                proxy = AgentProxy(listener, route)
                 stack.callback(proxy.close)
             code = relay(child, channel, limit, proxy)
         finally:

@@ -34,6 +34,12 @@ const CODE: &str = concat!(
 const LIMIT: usize = 16 * 1024 * 1024;
 type Files = Vec<(String, String)>;
 
+enum Endpoint {
+    Off,
+    Chat,
+    Responses,
+}
+
 impl Agent {
     pub fn open(
         files: Files,
@@ -42,7 +48,7 @@ impl Agent {
         tools: &[String],
         limit: Duration,
     ) -> io::Result<Self> {
-        Self::launch(files, args, env, tools, limit, false)
+        Self::launch(files, args, env, tools, limit, Endpoint::Off)
     }
 
     pub fn open_proxied(
@@ -52,7 +58,17 @@ impl Agent {
         tools: &[String],
         limit: Duration,
     ) -> io::Result<Self> {
-        Self::launch(files, args, env, tools, limit, true)
+        Self::launch(files, args, env, tools, limit, Endpoint::Chat)
+    }
+
+    pub fn open_responses(
+        files: Files,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        tools: &[String],
+        limit: Duration,
+    ) -> io::Result<Self> {
+        Self::launch(files, args, env, tools, limit, Endpoint::Responses)
     }
 
     fn launch(
@@ -61,7 +77,7 @@ impl Agent {
         env: &BTreeMap<String, String>,
         tools: &[String],
         limit: Duration,
-        proxy: bool,
+        endpoint: Endpoint,
     ) -> io::Result<Self> {
         if limit.is_zero()
             || limit > Duration::from_secs(3600)
@@ -74,6 +90,11 @@ impl Agent {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         super::writable::validate(&files)?;
+        let proxy = match endpoint {
+            Endpoint::Off => "",
+            Endpoint::Chat => "chat/completions",
+            Endpoint::Responses => "responses",
+        };
         let setup = serde_json::to_string(&(args, env, proxy))?;
         if setup.len() > 32768 {
             return Err(io::ErrorKind::InvalidInput.into());

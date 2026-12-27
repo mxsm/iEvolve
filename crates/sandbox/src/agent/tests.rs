@@ -123,3 +123,40 @@ for req in [b'CONNECT example.com:443 HTTP/1.1\r\n\r\n', path+b'Host: example.co
     assert_eq!(agent.finish(false)?.0.status, Some(0));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a private network namespace"]
+fn responses_endpoint_rejects_chat_and_kills_the_idle_worker() -> io::Result<()> {
+    let script = r#"import socket
+for route in ('chat/completions', 'responses?x', 'responses'):
+    with socket.create_connection(('127.0.0.1',8080),5) as sock:
+        sock.sendall(('POST /v1/'+route+' HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}').encode())
+        sock.makefile('rb').read()
+"#;
+    let mut agent = Agent::open_responses(
+        vec![],
+        &["python3".into(), "-I".into(), "-c".into(), script.into()],
+        &BTreeMap::new(),
+        &[],
+        Duration::from_secs(15),
+    )?;
+    for expected in [b"".as_slice(), b"", b"{}"] {
+        loop {
+            match agent.poll()? {
+                None => thread::sleep(Duration::from_millis(10)),
+                Some(Frame::Model(body)) => {
+                    assert_eq!(body, expected);
+                    break;
+                }
+                _ => return Err(io::Error::other("missing request")),
+            }
+        }
+        if expected.is_empty() {
+            agent.respond(403, b"")?;
+        }
+    }
+    let (status, changes) = agent.finish(true)?;
+    assert_eq!(status.status, Some(137));
+    assert!(changes.is_empty());
+    Ok(())
+}

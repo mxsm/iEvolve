@@ -2,11 +2,11 @@
 import base64
 
 
-def chat_length(head):
+def model_length(head, route):
     if len(head) > 16384:
         return None
     line, *headers = head.split(b"\r\n")
-    if line != b"POST /v1/chat/completions HTTP/1.1":
+    if line != b"POST /v1/" + route + b" HTTP/1.1":
         return None
     fields = {}
     for raw in headers:
@@ -28,7 +28,8 @@ def chat_length(head):
 class AgentProxy(Proxy):
     # Single outstanding request. Drop every original header including auth.
     # Bound the cumulative wire alongside the independent ACP output bound.
-    def __init__(self, listener):
+    def __init__(self, listener, route):
+        self.route = route.encode("ascii")
         super().__init__(listener)
         self.budget = 8 * 1024 * 1024
         self.expected = None
@@ -47,7 +48,7 @@ class AgentProxy(Proxy):
                     return self.submit(b"")
                 self.data = head
                 return
-            self.expected = chat_length(bytes(head))
+            self.expected = model_length(bytes(head), self.route)
         if self.expected is None or len(self.data) > self.expected:
             return self.submit(b"")
         if len(self.data) == self.expected:

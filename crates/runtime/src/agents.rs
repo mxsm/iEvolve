@@ -27,6 +27,8 @@ pub struct Attempt {
     pub changes: Vec<(String, String)>,
 }
 #[cfg(test)]
+mod codex_trial;
+#[cfg(test)]
 mod tests;
 
 /// Preserve the exchange and recover edits even on an interrupted or invalid turn.
@@ -102,7 +104,10 @@ fn authorize(store: &ConsentStore, project: &Path, target: &str, live: bool) -> 
     let allow = live
         && !target.is_empty()
         && store.settings(project).is_ok_and(|scope| {
-            target == "127.0.0.1" || scope.level != Level::Local && scope.domains.contains(target)
+            target == "127.0.0.1"
+                || scope.level != Level::Local
+                    && scope.domains.contains(target)
+                    && (target != "api.openai.com" || scope.openai)
         });
     let domain = if target.is_empty() { "invalid" } else { target };
     let result = if allow { "attempt" } else { "blocked" };

@@ -49,3 +49,18 @@ The [runtime recording](../../tests/fixtures/acp/dsh-local.json) captures one ne
 DSH read the file and edited the retry count. A separate sandbox compared all bytes with the expected configuration in 173 ms. The project still had the original bytes while the acceptance prompt was visible. It matched the verified proposal after acceptance. The CLI then deleted that run's receipt. A separate live test forcibly stopped DSH immediately after its completed edit event, collected the same change from the private copy and left the original intact.
 
 The offline replay feeds the recorded ACP exchange through the worker bridge, performs the recorded edit in a copy and runs the same check again. This verifies the controller and the acceptance check without a model. Production domains and account behavior remain unverified.
+
+## Signed follow-up for #40
+
+The follow-up used the same four-line example and the existing outer sandbox. Both workers edited the copy and stopped on cancellation. The host supplies authentication after checking the project grant for each request. The private listener drops incoming headers, rejects alternative paths and never accepts a tunnel. These are the observed domains for the two tested modes.
+
+| Mode | Exact host | Successful requests |
+| --- | --- | --- |
+| [DSH dedicated account](../../tests/fixtures/acp/dsh-account.json) | `api.deepseek.com` | One model listing and three chat completions. DSH read the file, edited it and passed the independent check. |
+| [Codex API key](../../tests/fixtures/acp/codex-app-server.json) | `api.openai.com` | Two Responses requests. The host observed 3,986 input and 93 output tokens. |
+
+The [ACP adapter's mode selector](https://github.com/zed-industries/codex-acp/blob/v0.16.0/src/thread.rs#L129-L136) offers no external sandbox preset. We retained its failed capture and tested the [app-server protocol](https://developers.openai.com/codex/app-server/) over stdio instead. The controller pinned the Linux x86-64 program from `@openai/codex@0.137.0-linux-x64`, created a disposable profile, disabled shell tools, apps, web search, feedback, analytics and subagents, and started an ephemeral thread. The turn used `externalSandbox` with `networkAccess` set to `restricted`. The outer sandbox still denies nested namespaces and exposes only private loopback. The API key stayed on the host.
+
+Codex received the original text, requested approval for one patch and performed the edit itself. The controller checked the full resulting file and the absence of any other changes. The original stayed unchanged. In a fresh namespace, the controller held the second turn's request at the private listener, sent `turn/interrupt` and stopped the whole namespace. It collected no changes and got status 137 after about 12 ms. A repeat held the connection for four seconds before cancellation. The worker PID and its network namespace had no remaining processes on inspection. No second upstream request was needed for cancellation.
+
+The recording replaces IDs, timestamps and the private profile location. The replay uses the captured patch as a tool call and checks the real program's approval request, edit and cancellation without a key. The domain results cover these exact providers. ChatGPT sign-in, other adapters and upgrades remain unverified.

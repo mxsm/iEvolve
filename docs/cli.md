@@ -462,3 +462,11 @@ ievolve agent delete <run-id>
 Continue reserves the remaining time and model calls once. It checks saved edits first. If they pass, review them immediately without another model request. Restart begins with the unchanged project and a fresh local budget using the original time limit. Both require explicit approval for the built-in agent to edit a disposable copy and run offline sandbox commands. They use only the pinned local Ollama model. When continuing a paid run, no provider grant is inherited. A changed checkout stops recovery.
 
 Before starting a continuation, iEvolve reserves its remaining allowance so another controller cannot spend it again. If the controller itself exits unexpectedly after reservation, the saved edits stay encrypted and restart remains available. A failed follow-up gets a new run ID. Independent checks use the original tests, and publication still requires acceptance. Delete removes the selected receipt and any encrypted handoff. It leaves the project and connection log alone.
+
+### Reproduce the Codex sandbox experiment
+
+The [signed trial](experiments/agents.md#signed-follow-up-for-40) used a private app-server profile and a separate Responses endpoint. To repeat the edit and cancellation offline, set `IEVOLVE_TEST_CODEX` to a dedicated Linux directory containing only the tested `codex` binary and run the following command. The test uses the recorded tool call without a key.
+
+```sh
+cargo test -p ievolve-runtime --features live --lib codex_trial:: -- --include-ignored
+```

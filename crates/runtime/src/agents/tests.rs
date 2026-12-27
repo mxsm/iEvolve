@@ -100,3 +100,26 @@ fn every_model_attempt_rechecks_scope_and_logs_before_sending()
     assert!(log.iter().all(|e| e.kind == "agent" && e.address.is_none()));
     Ok(())
 }
+#[test]
+fn codex_requires_both_domain_and_provider() -> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_store::consent::Settings;
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    std::fs::create_dir(&project)?;
+    let store = ConsentStore::new(temp.path().join("config"));
+    let host = "api.openai.com";
+    let mut scope = Settings {
+        level: Level::Selected,
+        domains: [host.to_owned()].into(),
+        ..Default::default()
+    };
+    store.configure(&project, &scope)?;
+    assert!(!authorize(&store, &project, host, true));
+    scope.openai = true;
+    store.configure(&project, &scope)?;
+    assert!(authorize(&store, &project, host, true));
+    scope.domains.clear();
+    store.configure(&project, &scope)?;
+    assert!(!authorize(&store, &project, host, true));
+    Ok(())
+}

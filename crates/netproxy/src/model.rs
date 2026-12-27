@@ -4,6 +4,9 @@ use secrecy::{ExposeSecret, SecretString};
 
 pub enum Model<'a> {
     Ollama,
+    Codex {
+        key: &'a SecretString,
+    },
     DshAccount {
         token: &'a SecretString,
     },
@@ -41,12 +44,80 @@ fn safe(value: &Value) -> bool {
     }
 }
 
+// Stateless text and local tool calls only. Reconstruct the request so
+// metadata, routing hints and per-session cache identifiers stay local.
+fn responses(mut json: Value) -> Option<Vec<u8>> {
+    if json["model"] != "gpt-5.4-mini"
+        || json["stream"] != true
+        || json["store"] != false
+        || !json.as_object()?.keys().all(|k| {
+            matches!(
+                k.as_str(),
+                "model"
+                    | "stream"
+                    | "store"
+                    | "instructions"
+                    | "input"
+                    | "tools"
+                    | "tool_choice"
+                    | "parallel_tool_calls"
+                    | "reasoning"
+                    | "include"
+                    | "prompt_cache_key"
+                    | "text"
+                    | "client_metadata"
+            )
+        })
+        || !safe(&json)
+        || !json.get("tools").is_none_or(|tools| {
+            tools.as_array().is_some_and(|a| {
+                a.iter()
+                    .all(|tool| matches!(tool["type"].as_str(), Some("function" | "custom")))
+            })
+        })
+    {
+        return None;
+    }
+    let items = json["input"].as_array()?;
+    if items.is_empty()
+        || !items.iter().all(|i| match i["type"].as_str() {
+            Some("message") => i["content"].as_array().is_some_and(|parts| {
+                parts.iter().all(|p| {
+                    matches!(p["type"].as_str(), Some("input_text" | "output_text"))
+                        && p["text"].is_string()
+                })
+            }),
+            Some(
+                "function_call"
+                | "function_call_output"
+                | "custom_tool_call"
+                | "custom_tool_call_output"
+                | "reasoning",
+            ) => i.get("output").is_none_or(Value::is_string),
+            _ => false,
+        })
+    {
+        return None;
+    }
+    for field in ["prompt_cache_key", "client_metadata"] {
+        json.as_object_mut()?.remove(field);
+    }
+    json["max_output_tokens"] = 2048.into();
+    serde_json::to_vec(&json).ok()
+}
+
 impl Model<'_> {
     fn body(&self, raw: &[u8]) -> Option<Vec<u8>> {
         if raw.len() > LIMIT {
             return None;
         }
         let mut json: Value = serde_json::from_slice(raw).ok()?;
+        if let Self::Codex { key } = self {
+            if key.expose_secret().is_empty() || raw.len() > 98304 {
+                return None;
+            }
+            return responses(json);
+        }
         let expected = match self {
             Self::Ollama => "qwen3:1.7b",
             Self::DshAccount { token } if !token.expose_secret().is_empty() => "deepseek-flash",
@@ -117,6 +188,7 @@ impl Model<'_> {
         };
         let host = match self {
             Self::Ollama => "127.0.0.1",
+            Self::Codex { .. } => "api.openai.com",
             Self::DeepSeek { .. } | Self::DshAccount { .. } => "api.deepseek.com",
         };
         if !authorize(host) || limit.is_zero() || cancelled() {
@@ -131,6 +203,10 @@ impl Model<'_> {
                                 .await
                                 .ok()?;
                             Some(self.post(stream, body).await)
+                        }
+                        Self::Codex { .. } => {
+                            let target = Uri::from_static("https://api.openai.com/v1/responses");
+                            Some(self.post(verified_stream(&target).await?, body).await)
                         }
                         Self::DeepSeek { .. } | Self::DshAccount { .. } => {
                             let target =
@@ -154,10 +230,14 @@ impl Model<'_> {
         stream: T,
         body: Vec<u8>,
     ) -> Reply {
-        let builder = Request::post("/v1/chat/completions")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCEPT, "text/event-stream")
-            .header(header::CONNECTION, "close");
+        let builder = Request::post(if matches!(self, Self::Codex { .. }) {
+            "/v1/responses"
+        } else {
+            "/v1/chat/completions"
+        })
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "text/event-stream")
+        .header(header::CONNECTION, "close");
         let builder = match self {
             Self::Ollama => builder.header(header::HOST, "127.0.0.1:11434"),
             Self::DshAccount { token } => {
@@ -166,7 +246,7 @@ impl Model<'_> {
                 };
                 signed
             }
-            Self::DeepSeek { key, .. } => {
+            Self::DeepSeek { key, .. } | Self::Codex { key } => {
                 let Ok(mut auth) =
                     header::HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))
                 else {
@@ -174,7 +254,14 @@ impl Model<'_> {
                 };
                 auth.set_sensitive(true);
                 builder
-                    .header(header::HOST, "api.deepseek.com")
+                    .header(
+                        header::HOST,
+                        if matches!(self, Self::Codex { .. }) {
+                            "api.openai.com"
+                        } else {
+                            "api.deepseek.com"
+                        },
+                    )
                     .header(header::AUTHORIZATION, auth)
             }
         };
@@ -196,7 +283,8 @@ impl Model<'_> {
             return FAILED;
         };
         let bytes = body.to_bytes();
-        if let Self::DeepSeek { key, .. } | Self::DshAccount { token: key } = self
+        if let Self::Codex { key } | Self::DeepSeek { key, .. } | Self::DshAccount { token: key } =
+            self
             && bytes
                 .windows(key.expose_secret().len())
                 .any(|part| part == key.expose_secret().as_bytes())
