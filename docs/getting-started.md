@@ -83,6 +83,15 @@ ievolve run --json --model qwen3:1.7b "What function is exported in cart.js? Che
 
 Each output line is a JSON event. Keep the `id` from the first `Session` event. Look for a `read` tool call and an answer naming `totalCents` in the `Text` events. Check the source if the model guesses or skips the read.
 
+This illustrative JSON Lines excerpt omits other events. The `Text` value can contain multiple lines, shown here with `\n`:
+
+```json
+{"Session":{"id":"0123456789abcdef0123456789abcdef"}}
+{"Text":"The cart total comes from totalCents.\nThe answer continues on another line."}
+```
+
+Copy `id` from the `Session` event in your own output. IDs in tool-call events identify individual calls, not the session.
+
 To continue in the terminal interface, replace `SESSION_ID` with that ID.
 
 ```sh
