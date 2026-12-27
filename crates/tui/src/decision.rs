@@ -26,6 +26,47 @@ impl Details {
             self.effects
         )
     }
+
+    /// Only summarize unambiguous literal substitutions from the public audit
+    /// event. Never retain or reconstruct the controller's private preview.
+    pub fn literal_edit(&self, path: &str) -> Option<String> {
+        let request = serde_json::from_str::<String>(&self.request).ok()?;
+        let (before, after) = request
+            .strip_prefix(&format!("Replace {path:?}\nBefore Some("))?
+            .split_once(")\nAfter ")?;
+        let old = serde_json::from_str::<String>(before).ok()?;
+        let new = serde_json::from_str::<String>(after).ok()?;
+        const VALUES: [&str; 9] = [
+            "null",
+            "[]",
+            "{}",
+            "true",
+            "false",
+            "None",
+            "undefined",
+            "0",
+            "\"\"",
+        ];
+        if old == new {
+            return None;
+        }
+        let start = old
+            .char_indices()
+            .zip(new.chars())
+            .find(|((_, a), b)| a != b)?
+            .0
+            .0;
+        let (a, b) = (&old[start..], &new[start..]);
+        for from in VALUES {
+            if let Some(tail) = a.strip_prefix(from)
+                && let Some(to) = b.strip_suffix(tail)
+                && VALUES.contains(&to)
+            {
+                return Some(format!("{from} → {to}"));
+            }
+        }
+        None
+    }
 }
 
 pub(crate) struct Decision {

@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+A successful retry can show the failed count, an intervening successful file edit and the passing count together, even on short screens. A literal change is shown only when supported by the public approval event. The Node test count and the final project check count are separate. Scroll up or use F3 for the transcript.
+
 When space permits, a repair approval shows the last failed check in this turn. A repeated check identifies the retry and previous error for the same command. Each action still requires its own approval.
 
 A failed check shows a short, escaped error excerpt. Recognized Node test summaries can add a passed/total count. F3 retains the original command and output. The runner's exit status and the independent verdict remain authoritative.

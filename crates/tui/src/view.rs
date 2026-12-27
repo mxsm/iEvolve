@@ -391,8 +391,33 @@ fn report_lines(
     } else {
         rows.push(title);
     }
+    if report.display_verdict() == ievolve_core::Verdict::Passed
+        && let Some(repair) = &report.repair
+    {
+        let count = |counts: Option<(u32, u32)>| {
+            counts.map_or_else(String::new, |(p, t)| format!("{p}/{t} "))
+        };
+        let edit = repair.edit.as_deref().unwrap_or(l.text("Edited", "已修改"));
+        let trail = format!(
+            "{}{} → {edit} → {}{}",
+            count(repair.failed),
+            l.text("Failed", "失败"),
+            count(repair.passed),
+            l.text("Passed", "通过")
+        );
+        labeled(&mut rows, width, "", &trail, AQUA);
+    }
     rows.extend(paths);
     for receipt in &report.checks {
+        if let Some((p, n)) = crate::checks::evidence(receipt).counts {
+            rows.push(
+                Line::from(format!(
+                    "  Node · {p}/{n} {}",
+                    l.text("tests passed", "用例通过")
+                ))
+                .fg(MUTED),
+            );
+        }
         let (mark, tint) = match receipt.verdict {
             ievolve_core::Verdict::Passed => ("✓", AQUA),
             ievolve_core::Verdict::Failed => ("×", FAILURE),
@@ -626,7 +651,12 @@ fn transcript(view: &View<'_>, area: Rect) -> Vec<Line<'static>> {
     {
         let mut lines = report_lines(report, width, view.display.language);
         if lines.len() > height {
-            lines.drain(1..=lines.len() - height);
+            if report.repair.is_some() && report.display_verdict() == ievolve_core::Verdict::Passed
+            {
+                lines.truncate(height);
+            } else {
+                lines.drain(1..=lines.len() - height);
+            }
             return lines;
         }
     }
@@ -1264,7 +1294,9 @@ fn approval(
         && let Some(context) = retry_context(view.lines, decision, l)
     {
         frame.render_widget(
-            Line::from(clipped(&context, w)).fg(AMBER).bold(),
+            Line::from(wrap(&context, w).into_iter().next().unwrap_or_default())
+                .fg(AMBER)
+                .bold(),
             row(top, 1),
         );
         top += 1;
@@ -2316,6 +2348,75 @@ mod tests {
                 assert!(render(&d)?.contains("begin"));
                 d.toggle();
                 assert_eq!(first, render(&d)?);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn short_report_keeps_repair_evidence_and_project_count() -> io::Result<()> {
+        use ievolve_core::{AgentEvent::*, Check, CheckResult, Effect, Verdict};
+        let mut chat = crate::transcript::Transcript::default();
+        let check = Check {
+            requirement: "cart".into(),
+            command: "node --test --test-reporter=./brief.mjs cart.test.js".into(),
+        };
+        let pass = CheckResult {
+            check: check.clone(),
+            verdict: Verdict::Passed,
+            output: serde_json::json!({"exit":0,"output":"3/3 passed\n"}).to_string(),
+            duration_ms: 1,
+            started_ms: 0,
+        };
+        chat.apply(Checkpoint { message: 1 });
+        chat.apply(Acceptance(vec![check]));
+        chat.apply(Checked(CheckResult {
+            verdict: Verdict::Failed,
+            output: serde_json::json!({"exit":1,"output":"FAIL omitted\n2/3 passed\n"}).to_string(),
+            ..pass.clone()
+        }));
+        let effects = vec![Effect::Write("cart.js".into())];
+        chat.apply(ToolStarted {
+            id: "write".into(),
+            name: "edit".into(),
+            effects: effects.clone(),
+        });
+        chat.apply(ApprovalRequested {
+            request: "Replace \"cart.js\"\nBefore Some(\"cart = null\")\nAfter \"cart = []\""
+                .into(),
+            effects,
+        });
+        chat.apply(ToolFinished {
+            id: "write".into(),
+            ok: true,
+        });
+        chat.apply(Checked(pass.clone()));
+        chat.apply(Summary {
+            changed: vec!["cart.js".into()],
+            checks: vec![pass],
+            verdict: Verdict::Passed,
+        });
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            for (w, h) in [(40, 12), (96, 24)] {
+                let (text, _) = screen(
+                    w,
+                    h,
+                    View {
+                        lines: &chat.lines,
+                        status: Status::Ready,
+                        display: DisplayOptions {
+                            language,
+                            ..Default::default()
+                        },
+                        ..sample()
+                    },
+                )?;
+                for token in ["1/1", "2/3", "null → []", "3/3"] {
+                    assert!(text.contains(token), "{text}");
+                }
+                if w >= 96 {
+                    assert!(text.contains("Node · 3/3"));
+                }
             }
         }
         Ok(())

@@ -25,11 +25,69 @@ impl Tool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
+    pub repair: Option<Repair>,
     pub stats: Vec<ievolve_runtime::LineStats>,
     pub changed: Vec<String>,
     pub required: Vec<Check>,
     pub checks: Vec<CheckResult>,
     pub verdict: Verdict,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Repair {
+    pub failed: Option<(u32, u32)>,
+    pub edit: Option<String>,
+    pub passed: Option<(u32, u32)>,
+}
+
+impl Repair {
+    fn from_turn(lines: &[Entry], changed: &[String], checks: &[CheckResult]) -> Option<Self> {
+        let start = lines
+            .iter()
+            .rposition(|row| matches!(row, Entry::User { .. } | Entry::Summary(_)))
+            .map_or(0, |i| i + 1);
+        let turn = &lines[start..];
+        let (index, failed, passed) = turn.iter().enumerate().find_map(|(i, entry)| {
+            let Entry::Checked(r, _) = entry else {
+                return None;
+            };
+            let pass = checks
+                .iter()
+                .find(|c| c.check == r.check && c.verdict == Verdict::Passed)?;
+            (r.verdict == Verdict::Failed).then_some((i, r, pass))
+        })?;
+        let actions = &turn[index + 1..];
+        let (write, path) = actions.iter().enumerate().rev().find_map(|(i, entry)| {
+            let Entry::Tool(tool) = entry else {
+                return None;
+            };
+            if tool.ok != Some(true) {
+                return None;
+            }
+            tool.effects.iter().find_map(|e| match e {
+                Effect::Write(path) => changed
+                    .iter()
+                    .find(|s| std::path::Path::new(s) == path)
+                    .map(|s| (i, s)),
+                _ => None,
+            })
+        })?;
+        let edit = actions[write + 1..]
+            .iter()
+            .take_while(|e| !matches!(e, Entry::Tool(_) | Entry::Checked(_, _)))
+            .find_map(|e| match e {
+                Entry::Label {
+                    text: Message::Approval(details),
+                    ..
+                } => details.literal_edit(path),
+                _ => None,
+            });
+        Some(Self {
+            failed: crate::checks::evidence(failed).counts,
+            edit,
+            passed: crate::checks::evidence(passed).counts,
+        })
+    }
 }
 
 impl Report {
@@ -382,6 +440,7 @@ impl Transcript {
                     .take()
                     .unwrap_or_else(|| checks.iter().map(|r| r.check.clone()).collect());
                 self.lines.push(Entry::Summary(Report {
+                    repair: Repair::from_turn(&self.lines, &changed, &checks),
                     stats: vec![],
                     changed,
                     required,
@@ -607,6 +666,7 @@ mod tests {
     fn a_missing_or_incomplete_check_cannot_promote_a_verdict() {
         let pass = receipt(Verdict::Passed, "");
         let mut report = Report {
+            repair: None,
             stats: vec![],
             changed: vec!["cart.js".into()],
             required: vec![pass.check.clone()],
