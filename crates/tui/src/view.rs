@@ -2,7 +2,7 @@ use crate::transcript::Entry;
 use crate::{DisplayOptions, Status, Theme};
 use ratatui::{
     Frame,
-    layout::Rect,
+    layout::{Position, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::Paragraph,
@@ -669,7 +669,7 @@ fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
-fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) {
+fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) -> Position {
     let width = usize::from(row.width);
     let margin = if width > 3 { 2 } else { 0 };
     let (left, right) = view.input.split_at(view.cursor);
@@ -701,10 +701,26 @@ fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) {
         ]),
         row,
     );
-    frame.set_cursor_position((row.x + (margin + cells) as u16, row.y));
+    Position::new(row.x + (margin + cells) as u16, row.y)
 }
 
-pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
+// Ratatui shows the cursor before moving it. Keep it hidden across the
+// buffer diff, then restore it at the editor, never at the last changed cell.
+pub(crate) fn present<B: ratatui::backend::Backend>(
+    term: &mut ratatui::Terminal<B>,
+    view: View<'_>,
+) -> Result<(), B::Error> {
+    term.hide_cursor()?;
+    let mut cursor = None;
+    term.draw(|frame| cursor = draw(frame, view))?;
+    if let Some(position) = cursor {
+        term.set_cursor_position(position)?;
+        term.show_cursor()?;
+    }
+    Ok(())
+}
+
+fn draw(frame: &mut Frame<'_>, view: View<'_>) -> Option<Position> {
     let theme = view.display.theme;
     if theme == Theme::Dark {
         let area = frame.area();
@@ -715,13 +731,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, view: View<'_>) {
                 .fg(Color::Rgb(243, 243, 245)),
         );
     }
-    render(frame, view);
+    let cursor = render(frame, view);
     if theme == Theme::Mono {
         let area = frame.area();
         frame
             .buffer_mut()
             .set_style(area, Style::new().fg(Color::Reset).bg(Color::Reset));
     }
+    cursor
 }
 
 fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, display: DisplayOptions) {
@@ -823,7 +840,7 @@ fn approval(
     view: &View<'_>,
     area: Rect,
     decision: &crate::decision::Decision,
-) {
+) -> Option<Position> {
     let l = view.display.language;
     let w = usize::from(area.width);
     let row = |y, h| Rect::new(area.x, y, area.width, h);
@@ -844,7 +861,7 @@ fn approval(
             ),
             area,
         );
-        return;
+        return None;
     }
     let wide = w >= 70 && area.height >= 18;
     let file = decision.file.as_ref();
@@ -884,7 +901,7 @@ fn approval(
     }
     frame.render_widget(hints, row(bottom - 1, 1));
     frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
-    editor(frame, view, row(bottom - 3, 1), AMBER);
+    let cursor = editor(frame, view, row(bottom - 3, 1), AMBER);
     let split = bottom - if wide { 8 } else { 6 };
     frame.render_widget(Line::from("─".repeat(w)).fg(AMBER), row(split, 1));
     let question = if let Some(file) = file {
@@ -995,16 +1012,18 @@ fn approval(
         }
     }
     frame.render_widget(Paragraph::new(rows), row(top, split - top));
+    Some(cursor)
 }
 
-fn render(frame: &mut Frame<'_>, view: View<'_>) {
+fn render(frame: &mut Frame<'_>, view: View<'_>) -> Option<Position> {
+    let mut cursor = None;
     let lang = view.display.language;
     let mut area = frame.area();
     if area.is_empty() {
         if let Some(d) = view.decision {
             d.readable.set(false);
         }
-        return;
+        return None;
     }
     let margin = margin(area.width);
     area.x += margin;
@@ -1012,8 +1031,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     if view.status == Status::Approval
         && let Some(d) = view.decision
     {
-        approval(frame, &view, area, d);
-        return;
+        return approval(frame, &view, area, d);
     }
     let width = usize::from(area.width);
     let split = |y, h| Rect::new(area.x, y, area.width, h);
@@ -1045,7 +1063,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
             frame.render_widget(rule(), split(bottom, 1));
         }
         bottom -= 1;
-        editor(frame, &view, split(bottom, 1), AMBER);
+        cursor = Some(editor(frame, &view, split(bottom, 1), AMBER));
         if bottom > area.y {
             bottom -= 1;
             frame.render_widget(rule(), split(bottom, 1));
@@ -1093,7 +1111,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
             Paragraph::new(welcome(&view, width)),
             split(top + offset, 10),
         );
-        return;
+        return cursor;
     }
     for title in header(&view, width) {
         if top >= bottom || (top > area.y && top >= bottom.saturating_sub(1)) {
@@ -1126,6 +1144,7 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) {
     } else {
         frame.render_widget(Paragraph::new(transcript(&view, body)), body);
     }
+    cursor
 }
 
 #[cfg(test)]
@@ -1158,9 +1177,37 @@ mod tests {
             scroll: 0,
         }
     }
+    #[test]
+    fn animated_repaints_restore_the_editor_and_watch_hides_it() -> io::Result<()> {
+        let mut term = Terminal::new(TestBackend::new(96, 26)).map_err(io::Error::other)?;
+        let mut position = None;
+        for glyph in ["⠋", "⠙", "⠹"] {
+            let mut view = sample();
+            view.motion.spinner = Some(glyph);
+            view.input = "中文";
+            view.cursor = view.input.len();
+            present(&mut term, view).map_err(io::Error::other)?;
+            let backend = term.backend();
+            assert!(backend.cursor_visible());
+            let p = backend.cursor_position();
+            assert_eq!(*position.get_or_insert(p), p);
+            assert_eq!(backend.buffer()[(p.x - 2, p.y)].symbol(), "文");
+        }
+        present(
+            &mut term,
+            View {
+                status: Status::Watch,
+                ..sample()
+            },
+        )
+        .map_err(io::Error::other)?;
+        assert!(!term.backend().cursor_visible());
+        Ok(())
+    }
+
     fn screen(w: u16, h: u16, view: View<'_>) -> io::Result<(String, TestBackend)> {
         let mut term = Terminal::new(TestBackend::new(w, h)).map_err(io::Error::other)?;
-        term.draw(|f| draw(f, view)).map_err(io::Error::other)?;
+        present(&mut term, view).map_err(io::Error::other)?;
         let backend = term.backend();
         let rows = backend
             .buffer()

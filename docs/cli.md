@@ -205,7 +205,7 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A second paste replaces it. Esc clears the draft and image. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
-The atom brightens once in four 80 ms steps. Typing or resizing ends that introduction immediately. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. Streaming replies, prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. An idle terminal schedules no animation redraws.
+The atom brightens once in four 80 ms steps. Typing or resizing ends that introduction immediately. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. Streaming replies, prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws.
 
 Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
 

@@ -660,41 +660,39 @@ impl App {
                         format!("{} · {} · {target}", s.model, s.effort)
                     })
                     .unwrap_or_default();
-                terminal.draw(|frame| {
-                    view::draw(
-                        frame,
-                        view::View {
-                            project,
-                            model: &model,
-                            session: self.options.id.as_deref(),
-                            mode,
-                            status: self.status(),
-                            undo: self.chat.undo_message(),
-                            decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
-                            phase: self.phase,
-                            streaming: self.streaming,
-                            menu: if matches!(self.status(), Status::Editing) {
-                                self.input.menu()
-                            } else {
-                                None
-                            },
-                            lines: &self.chat.lines,
-                            input: &self.input.text,
-                            cursor: self.input.cursor,
-                            jobs: &last_jobs,
-                            motion,
-                            queued: self.queue.len(),
-                            display: self.options.display,
-                            images: self
-                                .options
-                                .selection
-                                .as_ref()
-                                .and_then(|s| ievolve_runtime::profile(&s.model).ok())
-                                .is_some_and(|p| p.images),
-                            scroll: self.scroll,
+                view::present(
+                    terminal,
+                    view::View {
+                        project,
+                        model: &model,
+                        session: self.options.id.as_deref(),
+                        mode,
+                        status: self.status(),
+                        undo: self.chat.undo_message(),
+                        decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
+                        phase: self.phase,
+                        streaming: self.streaming,
+                        menu: if matches!(self.status(), Status::Editing) {
+                            self.input.menu()
+                        } else {
+                            None
                         },
-                    );
-                })?;
+                        lines: &self.chat.lines,
+                        input: &self.input.text,
+                        cursor: self.input.cursor,
+                        jobs: &last_jobs,
+                        motion,
+                        queued: self.queue.len(),
+                        display: self.options.display,
+                        images: self
+                            .options
+                            .selection
+                            .as_ref()
+                            .and_then(|s| ievolve_runtime::profile(&s.model).ok())
+                            .is_some_and(|p| p.images),
+                        scroll: self.scroll,
+                    },
+                )?;
             }
             let delay = if self.worker.is_some() {
                 Duration::from_millis(25)
