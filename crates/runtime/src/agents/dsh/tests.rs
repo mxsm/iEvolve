@@ -249,6 +249,39 @@ fn replay_local_dsh_and_independently_check_the_edit() -> Test {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/dsh-local.json"
     ))?;
+    replay(fixture)
+}
+
+#[test]
+#[ignore = "replays the recorded project brief and edit in a real sandbox"]
+fn replay_dsh_with_project_instructions_and_frozen_checks() -> Test {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-brief.json"
+    ))?;
+    let goal: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/fixtures/acp/dsh-local.json"
+    ))?;
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    fs::write(project.join("AGENTS.md"), "Keep all spacing in client.ini.")?;
+    let brief = Brief::prepare(
+        &isolated(temp.path())?,
+        &project,
+        goal["messages"][4]["message"]["params"]["prompt"][0]["text"]
+            .as_str()
+            .ok_or("no goal")?,
+        &[serde_json::from_value(fixture["check"].clone())?],
+        Audience::Local,
+    )?;
+    assert_eq!(
+        fixture["messages"][4]["message"]["params"]["prompt"][0]["text"],
+        brief.prompt
+    );
+    replay(fixture)
+}
+
+fn replay(fixture: Value) -> Test {
     let examples: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/model-tasks/tasks.json"
     ))?;
@@ -275,8 +308,11 @@ for frame in json.loads(sys.argv[1]):
     if u.get('status')=='completed' and u['toolCallId'] in pending:
         edit=pending.pop(u['toolCallId'])
         file=pathlib.Path(edit['file_path'])
-        assert str(file)=='/workspace/client.ini' and edit['replace_all']
-        file.write_text(file.read_text().replace(edit['old_string'],edit['new_string']))
+        assert str(file)=='/workspace/client.ini'
+        text=file.read_text()
+        count=text.count(edit['old_string'])
+        assert count and (count == 1 or edit.get('replace_all') is True)
+        file.write_text(text.replace(edit['old_string'],edit['new_string']))
     print(json.dumps(msg),flush=True)
 assert not pending
 "#;

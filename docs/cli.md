@@ -388,6 +388,8 @@ ievolve agent delete <run-id>
 
 The CLI requires a live terminal. Review the installation, the project's `ievolve-checks.json`, any extra `--check` commands and the check tool folders before granting this run. Each launch verifies sandbox availability, the local model digest, both program versions and the effective ACP profile. The pinned profile disables session uploads, feedback and telemetry, and offers only read and edit. A failed check at startup stops the launch.
 
+Before launch, review the IDs of confirmed project memories included in the task. The local model can receive local-only entries. The prompt includes project instructions, recalled references, the exact checks and the goal. Only the host can grant permissions. If a selected memory changes or is disabled, iEvolve stops before the next model request. A prompt over 16 KiB stops the run before dispatch. See the [recorded example](../tests/fixtures/acp/dsh-brief.json).
+
 One turn can make several model requests. The worker and verification share a time budget of 1 to 3600 seconds, with a default of 300. The host enforces time and zero cloud spend. It observes model requests and reports total tokens when all responses supply usage. Missing usage is unknown. Progress and one-time ACP permission requests appear in the terminal.
 
 Each check starts from a fresh copy with the proposed changes. Missing checks, a failed check, an interrupted worker or unsupported changes prevent acceptance.

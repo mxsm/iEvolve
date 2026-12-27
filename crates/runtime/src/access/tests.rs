@@ -1,4 +1,5 @@
 use super::*;
+mod brief;
 mod evidence;
 mod mcp;
 mod memory;

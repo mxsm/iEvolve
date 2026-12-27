@@ -1,5 +1,6 @@
 //! Controller-side ACP exchange for one already confined process.
 use ievolve_executors::Client;
+pub(crate) mod brief;
 pub mod dsh;
 pub mod judge;
 use ievolve_sandbox::{Agent, Frame, Update};

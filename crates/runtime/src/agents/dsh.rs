@@ -1,8 +1,9 @@
 //! A single isolated local DSH task and its independently checked proposal.
-use super::{Attempt, Controller, judge::TestChanges};
+use super::{Attempt, Controller, brief::Brief, judge::TestChanges};
 use crate::CloudAccess;
 use ievolve_core::{Check, CheckResult, Verdict};
 use ievolve_executors::{Limit, Limits};
+use ievolve_store::memory::Audience;
 use serde_json::Value;
 use std::{
     io,
@@ -78,6 +79,7 @@ impl Usage {
 
 struct Local<'a> {
     access: &'a CloudAccess,
+    brief: &'a Brief,
     user: &'a mut dyn Controller,
     project: &'a Path,
     deadline: Instant,
@@ -95,6 +97,9 @@ impl Controller for Local<'_> {
         self.failed || self.user.cancelled() || Instant::now() >= self.deadline
     }
     fn model(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
+        if !self.brief.permitted(self.access, self.project) {
+            self.failed = true;
+        }
         let reply = self.access.agent_request(
             self.project,
             &super::Model::Ollama,
@@ -159,10 +164,11 @@ impl CloudAccess {
             ));
         }
         let checks = review::checks(&project, &task.checks)?;
+        let brief = Brief::prepare(self, &project, task.goal, &checks, Audience::Local)?;
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
         if !owner.approve(&serde_json::json!({"program":task.installation,"read_only":true,
             "action":"Run DSH on a disposable project copy with local Ollama, then run these sandbox checks",
-            "checks":checks,"check_tool_folders":tools})) || owner.cancelled(){
+            "checks":checks,"check_tool_folders":tools,"local_memory_ids":brief.entries.iter().map(|e|e.id).collect::<Vec<_>>()})) || owner.cancelled(){
             return Err(io::Error::other("Launch denied"));
         }
         if !ievolve_netproxy::model::local_ready(|h| {
@@ -176,18 +182,22 @@ impl CloudAccess {
         if review::checks(&project, &task.checks)? != checks {
             return Err(io::Error::other("Project checks changed"));
         }
+        if !brief.permitted(self, &project) {
+            return Err(io::Error::other("Project memory changed before launch"));
+        }
         let deadline = Instant::now() + task.limit;
         let agent =
             launch(original.clone(), task.installation, task.limit).map_err(|_| unavailable())?;
         let mut local = Local {
             access: self,
+            brief: &brief,
             user: owner,
             project: &project,
             deadline,
             usage: Usage::default(),
             failed: false,
         };
-        let mut attempt = super::drive(agent, task.goal, &mut local)?;
+        let mut attempt = super::drive(agent, &brief.prompt, &mut local)?;
         match attempt.status.status {
             Some(78) => {
                 return Err(io::Error::other(
