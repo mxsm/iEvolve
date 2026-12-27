@@ -21,6 +21,8 @@ mod handoff;
 pub mod journal;
 pub mod memory;
 #[cfg(feature = "learning")]
+pub mod practice;
+#[cfg(feature = "learning")]
 pub mod proposals;
 #[cfg(feature = "learning")]
 pub mod queue;

@@ -31,8 +31,11 @@ impl CloudAccess {
             if matches!(
                 client.retrospect(&root, None).await,
                 Ok(ievolve_evolve::Progress::Empty)
+            ) && matches!(
+                client.consolidate(&root, false, None).await,
+                Ok(ievolve_evolve::Progress::Empty)
             ) {
-                let _ = client.consolidate(&root, false, None).await;
+                let _ = client.practice(&root, None).await;
             }
         })
     }

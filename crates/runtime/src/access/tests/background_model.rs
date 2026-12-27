@@ -15,7 +15,7 @@ async fn generate(
             .state_root(project, false)
             .map_err(|_| ievolve_store::StoreError::InvalidQueue)?,
         authorized: Arc::default(),
-        matches: |_, _, _, _| Ok(true),
+        matches: Box::new(|_, _, _, _| Ok(true)),
     };
     model::generate(access, project, job, provider, prompt, record, source).await
 }
@@ -353,7 +353,9 @@ async fn closing_access_to_a_prompt_source_blocks_dispatch() -> Result {
     let source = model::Guard {
         root,
         authorized: Arc::default(),
-        matches: |store, job, cloud, prompt| Ok(store.page(job, cloud)?.prompt()? == prompt),
+        matches: Box::new(|store, job, cloud, prompt| {
+            Ok(store.page(job, cloud)?.prompt()? == prompt)
+        }),
     };
     assert!(
         model::generate(&access, &project, &job, CLOUD, &prompt, None, source)

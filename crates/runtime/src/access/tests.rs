@@ -10,6 +10,8 @@ mod mcp;
 mod memory;
 mod pictures;
 #[cfg(feature = "learning")]
+mod practice;
+#[cfg(feature = "learning")]
 mod proposals;
 #[cfg(feature = "learning")]
 mod retrospective;

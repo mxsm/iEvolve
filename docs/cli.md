@@ -301,7 +301,8 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
 | `ievolve queue history` | Replay each proposed trigger on recent local commits without a model. |
-| `ievolve queue proposals` | List proposals that passed the static and history checks, their review IDs and both examples. |
+| `ievolve queue practice` | Try one eligible proposal on disposable copies. The queue and evidence collection must be on. |
+| `ievolve queue proposals` | List proposals that passed the static check, history replay and practice, with review IDs and both examples. |
 | `ievolve queue reject ID "reason"` | Reject a proposal in this project. Give one nonempty line of at most 500 characters. |
 | `ievolve queue rejections` | Show the stable change identifiers and reasons saved for this project. |
 | `ievolve queue pause` or `ievolve queue resume` | Stop after the current step or allow work to continue. |
@@ -326,6 +327,12 @@ When a verified quote identifies a single supported source path, iEvolve can pro
 History replay reads up to 20 commits from HEAD along the first parent, newest first. It compares the target file with its previous version and omits comparisons it cannot safely inspect. The report gives the commit ID, `applies` and `suspicious` for each comparison. A hit that appears to change only whitespace or whole-line comments is suspicious. This heuristic can miss cosmetic edits or flag meaningful changes.
 
 The `reason` field explains why a proposal stopped. It needs at least one match that looks substantive. Missing history, reserved paths, no matches and exclusively suspicious matches all stop here. Results are recomputed locally, so they can change as the branch moves. This runs no hooks and sends no commits or code to a model.
+
+After history replay, the idle worker can try one proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
+
+Practice tests the evidence request with two fixed tasks. It copies only the permitted target file (UTF-8, at most 64 KiB) into a fresh directory outside the project, removes its last line and restores it. The host checks byte equality and file presence before and after. A second copy under `other/` must leave the trigger silent. Project commands never run. The model has no tools or filesystem access. It receives the requirement and observed test results, including the path and review number. File contents and final evaluation examples stay out of its input.
+
+Read `practice` in `ievolve queue history`. A null value means there is no recorded result. `unavailable` means the examples could not be prepared safely, `interrupted` means a dispatched request did not return a usable response and `evidence_mismatch` means the answer failed to identify the observed failure and recovery. Failed proposals stay out of the list and are not retried. A `passed` result only shows that the example worked. It neither establishes an improvement on independent tasks nor enables the pack.
 
 Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 

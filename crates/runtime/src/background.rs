@@ -1,4 +1,7 @@
-use crate::CloudAccess;
+use crate::{
+    CloudAccess,
+    pack::practice::{self, Trial},
+};
 mod idle;
 pub use idle::IdleWorker;
 pub(crate) mod model;
@@ -30,25 +33,28 @@ use ievolve_store::{
 pub(crate) enum Round {
     Consolidate(bool),
     Retrospect,
+    Practice,
 }
 
 enum Input {
     Memory(Page),
     Review(ReviewPage),
+    Practice(Trial),
 }
 
 impl Input {
-    fn load(store: &Store, job: &Job, cloud: bool) -> Result<Self, StoreError> {
+    fn load(store: &Store, project: &Path, job: &Job, cloud: bool) -> Result<Self, StoreError> {
         match job.kind {
             Kind::Review => Ok(Self::Review(store.review_page(job)?)),
             Kind::Consolidate => Ok(Self::Memory(store.page(job, cloud)?)),
-            Kind::Practice => Err(StoreError::InvalidQueue),
+            Kind::Practice => Ok(Self::Practice(Trial::load(store, project, job)?)),
         }
     }
     fn prompt(&self) -> Result<String, StoreError> {
         match self {
             Self::Review(page) => page.prompt(),
             Self::Memory(page) => page.prompt(),
+            Self::Practice(trial) => Ok(trial.prompt().unwrap_or_default().to_owned()),
         }
     }
     fn save(self, store: &Store, answer: &str) -> Result<bool, StoreError> {
@@ -60,6 +66,7 @@ impl Input {
                 }
                 Ok(saved)
             }
+            Self::Practice(trial) => trial.save(store, json_body(answer)),
             Self::Memory(page) => store.save_page(page, suggestions(answer), &"".into()),
         }
     }
@@ -109,6 +116,19 @@ impl CloudAccess {
     ) -> Result<Progress, StoreError> {
         let audit = self.model_audit(project.to_path_buf(), true);
         self.round(project, Round::Retrospect, record, move || {
+            ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
+        })
+        .await
+    }
+
+    /// Attempt at most one practice job. Reserved examples have no input route.
+    pub async fn practice(
+        &self,
+        project: &Path,
+        record: Option<&Path>,
+    ) -> Result<Progress, StoreError> {
+        let audit = self.model_audit(project.to_path_buf(), true);
+        self.round(project, Round::Practice, record, move || {
             ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
         })
         .await
@@ -164,6 +184,17 @@ impl CloudAccess {
             let work = match round {
                 Round::Consolidate(manual) => store.schedule_consolidation(manual)?,
                 Round::Retrospect => store.schedule_review()?,
+                Round::Practice => {
+                    if store.next_job()?.is_some_and(|j| j.kind == Kind::Practice) {
+                        let worker = match self.consent.worker() {
+                            Ok(worker) => worker,
+                            Err(StoreError::Busy) => return Ok(Progress::Busy),
+                            Err(error) => return Err(error),
+                        };
+                        store.recover_practice(&worker)?;
+                    }
+                    practice::schedule(&store, &project)?
+                }
             };
             let Some(job) = work else {
                 return Ok(Progress::Empty);
@@ -188,20 +219,51 @@ impl CloudAccess {
                 async |job, provider| {
                     let cloud = provider != Provider::Local;
                     let authorized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    let input = model::Guard {
-                        root: root.clone(),
-                        authorized: authorized.clone(),
-                        matches: |store, job, cloud, prompt| {
-                            Ok(Input::load(store, job, cloud)?.prompt()? == prompt)
-                        },
-                    };
                     let attempt = async {
-                        let page =
-                            Input::load(&Store::wait_in(&root, &*self.credentials)?, &job, cloud)?;
+                        let page = Input::load(
+                            &Store::wait_in(&root, &*self.credentials)?,
+                            &project,
+                            &job,
+                            cloud,
+                        )?;
                         let prompt = page.prompt()?;
-                        let (text, used) =
+                        let binding = match &page {
+                            Input::Practice(_) if prompt.is_empty() => {
+                                return Ok(((page, String::new()), 0));
+                            }
+                            Input::Practice(trial) => Some(trial.binding()),
+                            _ => None,
+                        };
+                        let original_project = project.clone();
+                        let input = model::Guard {
+                            root: root.clone(),
+                            authorized: authorized.clone(),
+                            matches: Box::new(move |store, job, cloud, prompt| {
+                                if let Some(expected) = &binding {
+                                    return Trial::begin(store, job, expected);
+                                }
+                                Ok(Input::load(store, &original_project, job, cloud)?.prompt()?
+                                    == prompt)
+                            }),
+                        };
+                        let result =
                             model::generate(self, &project, &job, provider, &prompt, record, input)
-                                .await?;
+                                .await;
+                        let (text, used) = match result {
+                            // A failed dispatch has no trustworthy usage. Retire the
+                            // attempt and keep the full reservation instead of retrying.
+                            Err(_)
+                                if job.kind == Kind::Practice
+                                    && authorized.load(std::sync::atomic::Ordering::Acquire) =>
+                            {
+                                let charge = match provider {
+                                    Provider::Local => 0,
+                                    Provider::Cloud { max_micros, .. } => max_micros,
+                                };
+                                (String::new(), charge)
+                            }
+                            other => other?,
+                        };
                         Ok(((page, text), used))
                     }
                     .await;

@@ -34,7 +34,7 @@ fn valid_reason(reason: &str, secret: &SecretString) -> bool {
 }
 
 impl Store {
-    fn init_pack_proposals(&self) -> Result<(), StoreError> {
+    pub(crate) fn init_pack_proposals(&self) -> Result<(), StoreError> {
         self.init_reviews()?;
         // The offer keeps its review slot after rejection until the review is
         // deleted. A refusal is independent of the source's retention period.

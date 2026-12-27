@@ -118,11 +118,13 @@ pub(crate) fn output(item: &Item) -> Result<String, StoreError> {
     Ok(text)
 }
 
+type Check = dyn Fn(&Store, &Job, bool, &str) -> Result<bool, StoreError> + Send + Sync;
+
 /// Bind the caller's source data and queue to the same catalog at dispatch.
 pub(crate) struct Guard {
     pub root: std::path::PathBuf,
     pub authorized: std::sync::Arc<AtomicBool>,
-    pub matches: fn(&Store, &Job, bool, &str) -> Result<bool, StoreError>,
+    pub matches: Box<Check>,
 }
 
 pub(crate) async fn generate(

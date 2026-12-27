@@ -11,6 +11,7 @@ pub struct Hit {
 
 #[derive(serde::Serialize)]
 pub struct History {
+    pub practice: Option<ievolve_store::practice::Verdict>,
     pub id: i64,
     pub review: i64,
     pub changes: Vec<Hit>,
@@ -24,17 +25,13 @@ use ievolve_store::Store;
 pub(crate) fn replay(project: &Path, offer: &Offer) -> Result<History, StoreError> {
     let proposal = &offer.proposal;
     let mut report = History {
+        practice: None,
         id: offer.id,
         review: proposal.review,
         changes: vec![],
         reason: Some("history_unavailable"),
     };
-    if proposal.path.split('/').any(|part| {
-        matches!(
-            part.to_ascii_lowercase().as_str(),
-            "holdout" | "holdouts" | "eval" | "evaluation" | "heldout"
-        )
-    }) {
+    if !super::exercise::permitted(&proposal.path) {
         report.reason = Some("reserved_path");
         return Ok(report);
     }
@@ -84,7 +81,9 @@ pub(crate) fn replay(project: &Path, offer: &Offer) -> Result<History, StoreErro
 pub(crate) fn eligible(store: &Store, project: &Path) -> Result<Vec<Offer>, StoreError> {
     let mut passed = Vec::new();
     for offer in offers::checked(store)? {
-        if replay(project, &offer)?.reason.is_none() {
+        if store.practice_verdict(offer.id)? == Some(ievolve_store::practice::Verdict::Passed)
+            && replay(project, &offer)?.reason.is_none()
+        {
             passed.push(offer);
         }
     }
@@ -99,7 +98,11 @@ impl CloudAccess {
         offers::prepare(&store)?;
         offers::checked(&store)?
             .iter()
-            .map(|offer| replay(project, offer))
+            .map(|offer| {
+                let mut report = replay(project, offer)?;
+                report.practice = store.practice_verdict(offer.id)?;
+                Ok(report)
+            })
             .collect()
     }
 }

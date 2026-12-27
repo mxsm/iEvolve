@@ -1,7 +1,7 @@
 use super::*;
 use ievolve_store::{consolidation::Quote, evidence::Kind, queue::Control, retrospective::Finding};
 
-fn stage(access: &CloudAccess, project: &Path, text: &str, verified: bool) -> Result {
+pub(super) fn stage(access: &CloudAccess, project: &Path, text: &str, verified: bool) -> Result {
     let store = access.project_store(project)?;
     store.queue_control(Control::Enable)?;
     store.set_collection(true)?;
@@ -60,6 +60,24 @@ async fn supported_review_offers_only_one_static_pack_and_rejection_survives_res
         true,
     )?;
     commit(&project, "cart.js", "return 0;\n")?;
+    {
+        use crate::pack::practice::{self, Trial};
+        let store = access.project_store(&project)?;
+        let job = practice::schedule(&store, &project)?.ok_or("practice")?;
+        let trial = Trial::load(&store, &project, &job)?;
+        let results: Vec<serde_json::Value> = serde_json::from_str(
+            trial
+                .prompt()
+                .and_then(|s| s.lines().last())
+                .ok_or("host results")?,
+        )?;
+        let evidence = results
+            .iter()
+            .find(|e| e["before"] == "failed")
+            .ok_or("missing test")?;
+        assert!(Trial::begin(&store, &job, &trial.binding())?);
+        assert!(trial.save(&store, &evidence.to_string())?);
+    }
     let packs = access.proposals(&project)?;
     let [only] = packs.as_slice() else {
         return Err("expected one validated pack".into());
