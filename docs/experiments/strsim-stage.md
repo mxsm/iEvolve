@@ -68,7 +68,9 @@ The same local model, `qwen3:1.7b`, received one retrospective request and one [
 | `file_is_present` | passed | passed |
 | `restores_final_line_1_df16217de0c1` | failed | passed |
 
-**Practice returned `evidence_mismatch`.** The answer named the right test but supplied `failed_before` and `passed_after` instead of the required `test`, `before` and `after` fields. The failed attempt stayed in history. There was no retry. The proposal list stayed empty, no memory was confirmed and no pack became active. Reopening the project preserved the result. A separate temporary project had neither the review nor its history. The replay compares the entire example directory before and after the background rounds.
+**Practice returned `evidence_mismatch`.** The answer named the right test but supplied `failed_before` and `passed_after` instead of the required `test`, `before` and `after` fields. The failed attempt stayed in history. There was no retry at the time. The proposal list stayed empty, no memory was confirmed and no pack became active. Reopening the project preserved the result. A separate temporary project had neither the review nor its history. The replay compares the entire example directory before and after the background rounds.
+
+The exercise has changed since this recording. Its request named the result that counts, so it could not show whether the pack was clear. A wrong answer now leads to another attempt with a revised wording. See [Inspect a proposed regression check](../cli.md#inspect-a-proposed-regression-check). The offline replay sends the recorded request and checks that its answer still fails. The new exercise has not been recorded with a model yet.
 
 A separate scripted control sends an invalid self-approval in a fresh fixture. It is rejected. This control makes no model request and is separate from the recorded attempt.
 

@@ -65,18 +65,9 @@ async fn supported_review_offers_only_one_static_pack_and_rejection_survives_res
         let store = access.project_store(&project)?;
         let job = practice::schedule(&store, &project)?.ok_or("practice")?;
         let trial = Trial::load(&store, &project, &job)?;
-        let results: Vec<serde_json::Value> = serde_json::from_str(
-            trial
-                .prompt()
-                .and_then(|s| s.lines().last())
-                .ok_or("host results")?,
-        )?;
-        let evidence = results
-            .iter()
-            .find(|e| e["before"] == "failed")
-            .ok_or("missing test")?;
+        let evidence = trial.answer().ok_or("answer")?;
         assert!(Trial::begin(&store, &job, &trial.binding())?);
-        assert!(trial.save(&store, &evidence.to_string())?);
+        assert!(trial.save(&store, &evidence)?);
     }
     let packs = access.proposals(&project)?;
     let [only] = packs.as_slice() else {

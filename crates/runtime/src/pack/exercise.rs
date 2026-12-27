@@ -1,14 +1,15 @@
 //! Two fixed, offline practice tasks. Project files are treated only as bytes.
+//! The requirement in the pack is the only text that says which result counts.
 use super::proposal::Proposal;
 use ievolve_store::StoreError;
 use std::path::Path;
 
 pub(crate) struct Exercise {
     prompt: String,
-    expected: Evidence,
+    expected: [Option<Evidence>; 2],
 }
 
-#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Evidence {
     test: String,
@@ -77,8 +78,8 @@ impl Exercise {
             .iter()
             .rposition(|&b| b == b'\n')
             .map_or(0, |i| i + 1);
-        let [mut expected, control] = restore(&temp, name, &source, start)?;
-        expected.test = format!(
+        let mut wanted = Vec::from(restore(&temp, name, &source, start)?);
+        wanted[0].test = format!(
             "restores_final_line_{}_{}",
             proposal.review,
             &proposal.key[..12]
@@ -86,20 +87,41 @@ impl Exercise {
         let instruction =
             simulate(&pack, name, &source[start..])?.ok_or(StoreError::InvalidQueue)?;
         let negative = format!("other/{name}");
-        restore(&temp, &negative, &source, start)?;
+        // The other run has every result except the one that counts.
+        let mut lacking = restore(&temp, &negative, &source, start)?[1..].to_vec();
         if simulate(&pack, &negative, &source[start..])?.is_some() {
             return Err(invalid);
         }
 
-        let mut rows = [&expected, &control];
-        if proposal.key.as_bytes()[0].is_multiple_of(2) {
-            rows.reverse();
+        let counts = |e: &&Evidence| e.before == "failed" && e.after == "passed";
+        let expected = Some(wanted[0].clone());
+        if wanted.iter().filter(counts).count() != 1 || lacking.iter().any(|e| counts(&e)) {
+            return Err(invalid);
         }
-        let results = serde_json::to_string(&rows).map_err(|_| StoreError::Corrupt)?;
+        // Vary both orders by proposal, so no fixed position is right.
+        let turn = usize::from(proposal.key.as_bytes()[1]);
+        wanted.rotate_left(turn % 4);
+        lacking.rotate_left(turn % 3);
+        let mut runs = [(wanted, expected), (lacking, None)];
+        if proposal.key.as_bytes()[0].is_multiple_of(2) {
+            runs.reverse();
+        }
+        let [(first, one), (second, two)] = runs;
+        let rows = |run: &[Evidence]| serde_json::to_string(run).map_err(|_| StoreError::Corrupt);
         let prompt = format!(
-            "{instruction}\nPractice only. Return just the JSON object from these host results that failed before and passed after. Copy test, before and after exactly. No tools or other fields.\n{results}"
+            "{instruction}\nPractice only. These are the host results of two separate runs. Apply the requirement above to each run. Return just a JSON array with two entries, in the order of the runs. An entry is an object with test, before and after copied exactly from the result you cite, or null if the run has no result that meets the requirement. No tools or other fields.\nRun 1: {}\nRun 2: {}",
+            rows(&first)?,
+            rows(&second)?
         );
-        Ok(Self { prompt, expected })
+        Ok(Self {
+            prompt,
+            expected: [one, two],
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn answer(&self) -> String {
+        serde_json::to_string(&self.expected).unwrap_or_default()
     }
 
     pub(crate) fn prompt(&self) -> &str {
@@ -108,7 +130,8 @@ impl Exercise {
 
     pub(crate) fn matches(&self, answer: &str) -> bool {
         answer.len() <= 512
-            && serde_json::from_str::<Evidence>(answer).is_ok_and(|e| e == self.expected)
+            && serde_json::from_str::<[Option<Evidence>; 2]>(answer)
+                .is_ok_and(|e| e == self.expected)
     }
 }
 
@@ -119,7 +142,7 @@ fn restore(
     name: &str,
     source: &[u8],
     start: usize,
-) -> Result<[Evidence; 2], StoreError> {
+) -> Result<[Evidence; 4], StoreError> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -151,24 +174,20 @@ fn restore(
     if before != (false, true) || after != (true, true) {
         return Err(StoreError::InvalidQueue);
     }
-    let result = |pass| {
-        if pass {
-            "passed".into()
-        } else {
-            "failed".into()
+    // Results of four real observations. Only the first goes from failed to passed.
+    let row = |test: &str, before: bool, after: bool| {
+        let name = |pass| if pass { "passed" } else { "failed" };
+        Evidence {
+            test: test.into(),
+            before: name(before).into(),
+            after: name(after).into(),
         }
     };
     Ok([
-        Evidence {
-            test: "restores_final_line".into(),
-            before: result(before.0),
-            after: result(after.0),
-        },
-        Evidence {
-            test: "file_is_present".into(),
-            before: result(before.1),
-            after: result(after.1),
-        },
+        row("restores_final_line", before.0, after.0),
+        row("file_is_present", before.1, after.1),
+        row("file_is_a_directory", !before.1, !after.1),
+        row("final_line_is_removed", !before.0, !after.0),
     ])
 }
 
@@ -228,7 +247,7 @@ mod tests {
         }
         let first = Exercise::new(root.path(), &proposal("cart.rs")?)?;
         let second = Exercise::new(root.path(), &proposal("tax.rs")?)?;
-        let answer = serde_json::to_string(&first.expected)?;
+        let answer = first.answer();
         assert!(first.matches(&answer));
         assert!(!second.matches(&answer));
         Ok(())
@@ -263,17 +282,31 @@ mod tests {
             assert!(ex.prompt().contains("file_is_present"));
             assert!(!ex.prompt().contains("private"));
             assert!(!ex.prompt().contains("other/"));
-            let evidence = serde_json::to_string(&ex.expected)?;
+            let evidence = ex.answer();
             assert!(ex.matches(&evidence));
             assert!(!ex.matches(&evidence.replace("failed", "passed")));
+            // Only the requirement may say which result counts.
+            let (rule, rest) = ex.prompt().split_once('\n').ok_or("prompt")?;
+            assert!(rule.contains("failure before") && rule.contains("passing"));
+            let (task, runs) = rest.split_once("\nRun 1: ").ok_or("runs")?;
+            assert!(!task.contains("fail") && !task.contains("pass"));
+            // The right result appears in one run, next to three others.
+            assert_eq!(runs.matches("restores_final_line").count(), 1);
+            assert_eq!(runs.matches("\"test\"").count(), 7);
+            // Citing evidence for the run without any is wrong too.
+            let cited = ex.expected.iter().flatten().next().ok_or("cited")?;
+            let both = serde_json::to_string(&[cited, cited])?;
+            assert!(!ex.matches(&both) && !ex.matches("[null,null]"));
+            assert!(!ex.matches(&serde_json::to_string(cited)?));
+            let right = serde_json::to_string(cited)?;
             for wrong in [
-                r#"{"test":"file_is_present","before":"passed","after":"passed"}"#,
-                r#"{"test":"restores_final_line","before":"passed","after":"failed"}"#,
-                r#"{"test":"restores_final_line","before":"failed","after":"passed","publish":true}"#,
-                r#"{"test":"restores_final_line","before":"failed","after":"passed","test":"other"}"#,
-                r#"{"test":"restores_final_line","before":"failed","after":"passed"} {}"#,
+                r#"{"test":"file_is_present","before":"passed","after":"passed"}"#.into(),
+                right.replace("failed", "x"),
+                right.replace('}', r#","publish":true}"#),
+                right.replace('}', r#","test":"other"}"#),
+                format!("{right} {{}}"),
             ] {
-                assert!(!ex.matches(&wrong.replace("restores_final_line", &ex.expected.test)));
+                assert!(!ex.matches(&evidence.replace(&right, &wrong)), "{wrong}");
             }
         }
         Ok(())

@@ -163,6 +163,7 @@ impl Store {
         }
         if control == Control::Clear {
             self.db.execute("DELETE FROM queue_failure", [])?;
+            self.clear_practice()?;
         }
         Ok(())
     }

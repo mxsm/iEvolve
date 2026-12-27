@@ -55,12 +55,25 @@ impl Store {
     }
 
     /// The caller validates the reconstructed pack and supplies a stable change digest.
+    /// A newer review replaces a proposal that failed every practice attempt.
     pub fn offer_pack(&self, review_id: i64, key: &str) -> Result<bool, StoreError> {
         if review_id <= 0 || !crate::blob::valid_hash(key) {
             return Err(StoreError::InvalidQueue);
         }
-        self.init_pack_proposals()?;
-        Ok(self.db.execute(
+        self.init_practice()?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM pack_offer WHERE digest=?2 AND review<?1
+                AND EXISTS(SELECT 1 FROM retrospective_review WHERE id=?1 AND guess=0
+                    AND json_array_length(quotes)>0)
+                AND NOT EXISTS(SELECT 1 FROM pack_rejection WHERE digest=?2)
+                AND NOT EXISTS(SELECT 1 FROM pack_offer WHERE review=?1)
+                AND NOT EXISTS(SELECT 1 FROM practice_attempt
+                    WHERE offer=pack_offer.id AND verdict='passed')
+                AND (SELECT count(*) FROM practice_attempt WHERE offer=pack_offer.id)>=?3",
+            (review_id, key, crate::practice::ATTEMPTS as i64),
+        )?;
+        let added = tx.execute(
             "INSERT INTO pack_offer(review,digest)
              SELECT id,?2 FROM retrospective_review WHERE id=?1 AND guess=0
                 AND json_array_length(quotes)>0
@@ -68,7 +81,9 @@ impl Store {
                 AND NOT EXISTS(SELECT 1 FROM pack_offer WHERE review=?1 OR digest=?2)
              ON CONFLICT DO NOTHING",
             (review_id, key),
-        )? == 1)
+        )? == 1;
+        tx.commit()?;
+        Ok(added)
     }
 
     pub fn pack_proposals(&self) -> Result<Vec<Offered>, StoreError> {

@@ -346,9 +346,20 @@ The `reason` field explains why a proposal stopped. It needs at least one match 
 
 After history replay, the idle worker can try one proposal when review and memory work have no job ready. Manual practice uses the same project controls, worker lock and background budget. A cloud request requires the separate grants above and a reservation before practice runs. `Limit` leaves the job pending. Clearing it prevents a later scan from scheduling it again.
 
-Practice tests the evidence request with two fixed tasks. It copies only the permitted target file (UTF-8, at most 64 KiB) into a fresh directory outside the project, removes its last line and restores it. The host checks byte equality and file presence before and after. A second copy under `other/` must leave the trigger silent. Project commands never run. The model has no tools or filesystem access. It receives the requirement and observed test results, including the path and review number. File contents and final evaluation examples stay out of its input.
+Practice asks a model to follow the requirement in the pack for two recorded runs. One run has a result that meets it. The other has none, and the right answer is to cite nothing. Only the pack says which result counts, so an unclear requirement fails. The model needs both answers right.
 
-Read `practice` in `ievolve queue history`. A null value means there is no recorded result. `unavailable` means the examples could not be prepared safely, `interrupted` means a dispatched request did not return a usable response and `evidence_mismatch` means the answer failed to identify the observed failure and recovery. Failed proposals stay out of the list and are not retried. A `passed` result only shows that the example worked. It neither establishes an improvement on independent tasks nor enables the pack.
+The host gets the results by copying only the permitted target file (UTF-8, at most 64 KiB) into a fresh directory outside the project, removing its last line and restoring it. It observes the file before and after. A second copy under `other/` must leave the trigger silent. Project commands never run. The model has no tools or filesystem access. It receives the requirement and the observed results, including the path and review number. File contents and final evaluation examples stay out of its input.
+
+Read `practice` in `ievolve queue history` for the latest result and `attempts` for all of them.
+
+| Result | Meaning | Next attempt |
+| --- | --- | --- |
+| `passed` | Both answers were right. | None. The proposal appears in the list. |
+| `evidence_mismatch` | An answer was wrong. | In the next idle round, with a clearer wording and a higher pack version. |
+| `interrupted` | A request was sent and gave no usable response. | After an hour, with the same wording. |
+| `unavailable` | The examples could not be prepared safely. | After an hour, with the same wording. |
+
+A null value means there is no result yet. A proposal gets three attempts in total. Each cloud attempt has its own reservation. `ievolve queue clear` ends the remaining attempts. After the last failure, a newer review of the same file can make a new proposal, which replaces the failed one. A proposal in the list has the wording that passed. A `passed` result only shows that the example worked. It neither establishes an improvement on independent tasks nor enables the pack.
 
 Use the review ID with `ievolve queue reviews` to find the original evidence. The proposal ID is for rejection. The reason is encrypted in the project store. Keep secrets out of the command line and redirected output. A later review with different wording cannot bring back the same rejected action and path. Removing source evidence withdraws the proposal and preserves the rejection.
 

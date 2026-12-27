@@ -21,7 +21,7 @@ pub(crate) struct Proposal {
     pub path: String,
     pub source: Source,
     #[serde(skip)]
-    _verified: (),
+    revision: usize,
 }
 
 const INVALID: &str = "A proposal needs one unambiguous source path in verified evidence";
@@ -117,8 +117,27 @@ fn key(path: &str) -> String {
     hex::encode(hash.finalize())
 }
 
-fn source(review: i64, path: &str, key: &str) -> Source {
+/// Each wording is clearer than the one before. Practice moves to the next
+/// one after a wrong answer.
+pub(crate) const REVISIONS: usize = 3;
+
+fn wording(review: i64, path: &str, revision: usize) -> String {
+    match revision {
+        1 => format!(
+            "For {path}, cite the regression test covering the behavior missed in review #{review}. Name the test and show its failure before the fix and its passing result afterward."
+        ),
+        2 => format!(
+            "Before finishing a change to {path}, name one test for the behavior missed in review #{review}. It must have failed before the change and passed after it. State both results. If no such test ran, say that it is missing."
+        ),
+        _ => format!(
+            "A change to {path} needs one test that shows the behavior missed in review #{review}. Look for a test whose result went from failed to passed. Give its name and both results. A test that passed both times, failed both times or went from passed to failed does not count. If there is none, report it as missing."
+        ),
+    }
+}
+
+fn source(review: i64, path: &str, key: &str, revision: usize) -> Source {
     let id = format!("regression-{}", &key[..32]);
+    let prompt = wording(review, path, revision);
     Source {
         skill: format!(
             "---\nname: {id}\ndescription: Request evidence for a missed regression.\n---\nIdentify the missing case and cite the regression test.\n"
@@ -126,7 +145,7 @@ fn source(review: i64, path: &str, key: &str) -> Source {
         policy: format!(
             r#"schema = 1
 id = "{id}"
-version = 1
+version = {revision}
 title = "Require regression test evidence"
 
 [match]
@@ -136,7 +155,7 @@ paths = ["{path}"]
 at = "before_finish"
 do = "require_evidence"
 key = "regression_test"
-prompt = "For {path}, cite the regression test covering the behavior missed in review #{review}. Name the test and show its failure before the fix and its passing result afterward."
+prompt = "{prompt}"
 "#
         ),
         checks: "[checks]\n".into(),
@@ -172,21 +191,30 @@ pub(crate) fn build(review: &Review) -> Result<Proposal, String> {
     let proposal = Proposal {
         review: review.id,
         path: path.into(),
-        source: source(review.id, path, &key),
+        source: source(review.id, path, &key, 1),
         key,
-        _verified: (),
+        revision: 1,
     };
     proposal.validate()?;
     Ok(proposal)
 }
 
 impl Proposal {
+    /// Replace only the wording of the requirement.
+    pub(crate) fn revise(mut self, revision: usize) -> Result<Self, String> {
+        self.revision = revision;
+        self.source = source(self.review, &self.path, &self.key, revision);
+        self.validate()?;
+        Ok(self)
+    }
+
     pub(crate) fn validate(&self) -> Result<Pack, String> {
         use ievolve_policy::pack::{Budget, trigger::*};
         if self.review <= 0
             || !literal(&self.path)
             || key(&self.path) != self.key
-            || self.source != source(self.review, &self.path, &self.key)
+            || !(1..=REVISIONS).contains(&self.revision)
+            || self.source != source(self.review, &self.path, &self.key, self.revision)
         {
             return Err("Proposal differs from its fixed template".into());
         }
@@ -312,6 +340,29 @@ mod tests {
             next.source
         );
         assert_eq!(build(&r)?, next);
+        Ok(())
+    }
+
+    #[test]
+    fn revisions_change_only_the_version_and_the_wording() -> Result<(), String> {
+        let first = build(&review("src/main.rs"))?;
+        let mut seen = std::collections::BTreeSet::new();
+        for number in 1..=REVISIONS {
+            let next = first.clone().revise(number)?;
+            next.validate()?;
+            assert_eq!((next.key.as_str(), next.review), (first.key.as_str(), 7));
+            assert_eq!(next.source.cases, first.source.cases);
+            assert!(
+                next.source
+                    .policy
+                    .contains(&format!("version = {number}\n"))
+            );
+            assert!(next.source.policy.contains("src/main.rs"));
+            seen.insert(next.source.policy);
+        }
+        assert_eq!(seen.len(), REVISIONS);
+        assert!(first.clone().revise(0).is_err());
+        assert!(first.revise(REVISIONS + 1).is_err());
         Ok(())
     }
 

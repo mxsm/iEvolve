@@ -1,5 +1,5 @@
 //! Reproduce the uncovered regression, then replay one local review and one practice attempt.
-use super::super::super::practice::snapshot as contents;
+use super::super::super::practice::{recorded, snapshot as contents};
 use super::*;
 use crate::pack::{
     offers,
@@ -200,7 +200,14 @@ fn outcome(task: &Task) -> Result<Practice> {
         usize::from(verdict == Practice::Passed)
     );
     let store = access.project_store(project)?;
-    assert!(practice::schedule(&store, project)?.is_none());
+    // Only a wrong answer gets another attempt, with a revised wording.
+    let next = practice::schedule(&store, project)?;
+    assert_eq!(next.is_some(), verdict == Practice::EvidenceMismatch);
+    if let Some(job) = next {
+        let trial = Trial::load(&store, project, &job)?;
+        let prompt = trial.prompt().ok_or("no practice prompt")?;
+        assert!(prompt.starts_with("Before finishing a change to src/lib.rs, name one test"));
+    }
     assert!(store.entries()?.is_empty());
     drop(store);
     assert_eq!(access.background(project)?.status()?.spent_micros, 0);
@@ -270,9 +277,20 @@ async fn scripted_control_isolated_from_the_recordings() -> Result {
     Ok(())
 }
 
-async fn replay_reply(name: &str, prompt: String) -> Result<String> {
+async fn send(run: &ievolve_model::Recording) -> Result<String> {
+    replay(run, &recorded(run)?).await
+}
+
+async fn replay(run: &ievolve_model::Recording, request: &ModelRequest) -> Result<String> {
     use crate::background::model;
-    let replay = ievolve_model::Replay::new(trace(name)?)?;
+    let replay = ievolve_model::Replay::new(run.clone())?;
+    let (message, usage) = model::complete(&replay, request).await?;
+    assert!(usage.input > 0 && usage.output > 0);
+    assert_eq!(replay.remaining()?, 0);
+    Ok(model::output(&message)?)
+}
+
+async fn replay_reply(name: &str, prompt: String) -> Result<String> {
     let request = ModelRequest {
         model: crate::LOCAL_MODEL.into(),
         effort: "none".into(),
@@ -280,10 +298,7 @@ async fn replay_reply(name: &str, prompt: String) -> Result<String> {
         items: vec![ievolve_model::encode(NewInput::User(prompt))?],
         max_output_tokens: 1024,
     };
-    let (message, usage) = model::complete(&replay, &request).await?;
-    assert!(usage.input > 0 && usage.output > 0);
-    assert_eq!(replay.remaining()?, 0);
-    Ok(model::output(&message)?)
+    replay(&trace(name)?, &request).await
 }
 
 #[tokio::test]
@@ -304,9 +319,9 @@ async fn replay_missed_block_swap() -> Result {
     let store = task.access.project_store(project)?;
     let job = practice::schedule(&store, project)?.ok_or("practice")?;
     let trial = Trial::load(&store, project, &job)?;
-    let prompt = trial.prompt().ok_or("no practice prompt")?.to_owned();
+    assert!(trial.prompt().is_some());
     assert!(Trial::begin(&store, &job, &trial.binding())?);
-    let answer = replay_reply("practice", prompt).await?;
+    let answer = send(&trace("practice")?).await?;
     // The real answer chose the right example but changed the required fields.
     let fields: serde_json::Value = serde_json::from_str(&answer)?;
     assert_eq!(

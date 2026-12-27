@@ -1,4 +1,5 @@
 //! A practice job records only its verdict. The proposal remains inactive.
+//! A failed proposal gets a new job, up to `ATTEMPTS` in total.
 use crate::{
     Store, StoreError,
     queue::{Job, Kind},
@@ -15,6 +16,17 @@ pub enum Verdict {
     Interrupted,
 }
 
+pub const ATTEMPTS: usize = 3;
+
+// Keep the first name as it was, so jobs of older versions stay valid.
+fn run_name(offer: i64, number: usize) -> String {
+    if number == 1 {
+        format!("practice-{offer}")
+    } else {
+        format!("practice-{offer}-{number}")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ticket {
     root: std::path::PathBuf,
@@ -29,7 +41,7 @@ impl Ticket {
 }
 
 impl Store {
-    fn init_practice(&self) -> Result<(), StoreError> {
+    pub(crate) fn init_practice(&self) -> Result<(), StoreError> {
         self.init_pack_proposals()?;
         // Source deletion cascades through the offer. Rejection keeps the
         // offer's review slot, so withdraw its practice row explicitly.
@@ -45,7 +57,25 @@ impl Store {
              END;
              CREATE TRIGGER IF NOT EXISTS retire_practice AFTER DELETE ON practice_run BEGIN
                 UPDATE queue_job SET retired=1 WHERE id=OLD.job AND kind='practice';
-             END;",
+             END;
+             CREATE TABLE IF NOT EXISTS practice_attempt(
+                offer INTEGER NOT NULL REFERENCES pack_offer(id) ON DELETE CASCADE,
+                number INTEGER NOT NULL,
+                verdict TEXT NOT NULL,
+                at INTEGER NOT NULL DEFAULT(unixepoch()),
+                PRIMARY KEY(offer,number)
+             ) STRICT;
+             CREATE TRIGGER IF NOT EXISTS keep_attempt AFTER UPDATE OF verdict ON practice_run
+                WHEN NEW.verdict IS NOT NULL BEGIN
+                INSERT INTO practice_attempt(offer,number,verdict)
+                SELECT NEW.offer,count(*)+1,NEW.verdict FROM practice_attempt WHERE offer=NEW.offer;
+             END;
+             CREATE TRIGGER IF NOT EXISTS forget_attempts AFTER DELETE ON practice_run BEGIN
+                DELETE FROM practice_attempt WHERE offer=OLD.offer;
+             END;
+             INSERT INTO practice_attempt(offer,number,verdict,at)
+                SELECT offer,1,verdict,0 FROM practice_run r WHERE verdict IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM practice_attempt WHERE offer=r.offer);",
         )?;
         Ok(())
     }
@@ -63,23 +93,37 @@ impl Store {
                 .exists([id])?)
     }
 
+    /// The latest result.
     pub fn practice_verdict(&self, id: i64) -> Result<Option<Verdict>, StoreError> {
+        Ok(self.practice_attempts(id)?.pop())
+    }
+
+    /// Every result of this proposal, oldest first.
+    pub fn practice_attempts(&self, id: i64) -> Result<Vec<Verdict>, StoreError> {
         if id <= 0 {
             return Err(StoreError::InvalidQueue);
         }
         self.init_practice()?;
-        let verdict: Option<String> = self
-            .db
-            .query_row(
-                "SELECT verdict FROM practice_run WHERE offer=?1 AND verdict IS NOT NULL",
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        verdict
-            .map(|name| serde_json::from_value(name.into()))
-            .transpose()
-            .map_err(|_| StoreError::Corrupt)
+        self.db
+            .prepare("SELECT verdict FROM practice_attempt WHERE offer=?1 ORDER BY number")?
+            .query_map([id], |row| row.get::<_, String>(0))?
+            .map(|name| serde_json::from_value(name?.into()).map_err(|_| StoreError::Corrupt))
+            .collect()
+    }
+
+    /// Clearing the queue also gives up on proposals that wait for another
+    /// attempt. Taking the name of the next job keeps it from being created.
+    pub(crate) fn clear_practice(&self) -> Result<(), StoreError> {
+        self.init_practice()?;
+        self.db.execute(
+            "INSERT INTO queue_job(run,kind,priority,retired)
+             SELECT 'practice-'||offer||'-'||(1+(SELECT count(*) FROM practice_attempt a
+                WHERE a.offer=r.offer)),'practice',-1,1
+             FROM practice_run r WHERE verdict IS NOT NULL AND verdict<>'passed'
+             ON CONFLICT DO NOTHING",
+            [],
+        )?;
+        Ok(())
     }
 
     pub fn schedule_practice(&self, id: i64) -> Result<Option<Job>, StoreError> {
@@ -91,10 +135,23 @@ impl Store {
         if !self.practice_ready(id)? {
             return Ok(None);
         }
-        let run = format!("practice-{id}");
-        if self.enqueue(&run, Kind::Practice, -1)? {
+        let number = self.practice_attempts(id)?.len() + 1;
+        let run = run_name(id, number);
+        // A wrong answer can be tried again at once with a revised wording.
+        // Other failures wait, since the same request would fail again.
+        let ready: bool = tx.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM practice_run WHERE offer=?1)
+                OR EXISTS(SELECT 1 FROM practice_run r JOIN practice_attempt a
+                    ON a.offer=r.offer AND a.number=?2-1
+                    WHERE r.offer=?1 AND r.verdict IS NOT NULL AND r.verdict<>'passed'
+                    AND (r.verdict='evidence_mismatch' OR a.at<=unixepoch()-3600))",
+            (id, number as i64),
+            |row| row.get(0),
+        )?;
+        if ready && number <= ATTEMPTS && self.enqueue(&run, Kind::Practice, -1)? {
             tx.execute(
-                "INSERT INTO practice_run(offer,job) VALUES(?1,?2)",
+                "INSERT INTO practice_run(offer,job) VALUES(?1,?2)
+                 ON CONFLICT(offer) DO UPDATE SET job=excluded.job,attempted=0,verdict=NULL",
                 [id, tx.last_insert_rowid()],
             )?;
         }
@@ -138,7 +195,9 @@ impl Store {
             )
             .optional()?;
         let Some(id) = offer else { return Ok(None) };
-        if job.run != format!("practice-{id}") || !self.practice_ready(id)? {
+        if job.run != run_name(id, self.practice_attempts(id)?.len() + 1)
+            || !self.practice_ready(id)?
+        {
             return Ok(None);
         }
         Ok(Some(Ticket {
@@ -185,11 +244,10 @@ impl Store {
         if id <= 0
             || job.kind != Kind::Practice
             || job.priority != -1
-            || job.run != format!("practice-{id}")
+            || job.run != run_name(id, self.practice_attempts(id)?.len() + 1)
         {
             return Ok(false);
         }
-        self.init_practice()?;
         let tx = self.db.unchecked_transaction()?;
         if !self.collecting()? || !self.advance_job(job, true)? {
             return Ok(false);
@@ -345,7 +403,10 @@ mod tests {
         let store = Store::open_in(root.path(), &vault)?;
         assert_eq!(store.practice_verdict(id)?, Some(Verdict::EvidenceMismatch));
         assert!(!store.save_practice(&job, id, Verdict::Passed)?);
-        assert!(store.schedule_practice(id)?.is_none());
+        assert_eq!(
+            store.schedule_practice(id)?.ok_or("next attempt")?.run,
+            format!("practice-{id}-2")
+        );
         assert_eq!(store.pack_proposals()?.len(), 1);
         let second = Store::open_in(other.path(), &vault)?;
         let (same_id, _) = offer(&second)?;
@@ -357,6 +418,92 @@ mod tests {
         assert!(second.save_practice(&next, id, Verdict::Unavailable)?);
         assert_eq!(second.practice_verdict(id)?, Some(Verdict::Unavailable));
         assert_eq!(store.practice_verdict(id)?, Some(Verdict::EvidenceMismatch));
+        Ok(())
+    }
+
+    #[test]
+    fn failures_get_a_limited_number_of_new_attempts_and_then_a_newer_review_may_propose() -> Test {
+        let root = tempdir()?;
+        let vault = Vault::default();
+        let store = Store::open_in(root.path(), &vault)?;
+        let key = digest(b"check/code.rs");
+        let (id, _) = offer(&store)?;
+        let first = store.pack_proposals()?[0].review;
+        let attempt = |verdict| -> Test<String> {
+            let job = store.schedule_practice(id)?.ok_or("practice")?;
+            let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
+            assert!(store.begin_practice(&ticket)?);
+            assert!(store.finish_practice(&ticket, verdict)?);
+            // An old ticket cannot decide a later attempt.
+            store.schedule_practice(id)?;
+            assert!(!store.finish_practice(&ticket, Verdict::Passed)?);
+            Ok(job.run)
+        };
+        assert_eq!(
+            attempt(Verdict::EvidenceMismatch)?,
+            format!("practice-{id}")
+        );
+        assert_eq!(attempt(Verdict::Interrupted)?, format!("practice-{id}-2"));
+        // An interrupted request waits before it is sent again.
+        assert!(store.schedule_practice(id)?.is_none());
+        assert_eq!(
+            store.practice_attempts(id)?,
+            [Verdict::EvidenceMismatch, Verdict::Interrupted]
+        );
+        // The next review cannot replace a proposal that still has an attempt.
+        {
+            let text = "Fix code.rs again.";
+            let source = store
+                .collect(
+                    &store.create_session()?,
+                    1,
+                    Kind::Correction,
+                    text,
+                    &"".into(),
+                )?
+                .ok_or("evidence")?;
+            let job = store.schedule_review()?.ok_or("review")?;
+            let quotes = vec![Quote {
+                id: source,
+                quote: text.into(),
+            }];
+            let finding = Finding {
+                cause: "Missed again.".into(),
+                quotes,
+            };
+            assert!(store.save_review(store.review_page(&job, false)?, Some(finding))?);
+            assert!(!store.offer_pack(job.id, &key)?);
+        }
+        store.db.execute("UPDATE practice_attempt SET at=0", [])?;
+        assert_eq!(
+            attempt(Verdict::EvidenceMismatch)?,
+            format!("practice-{id}-3")
+        );
+        assert_eq!(store.practice_attempts(id)?.len(), ATTEMPTS);
+        assert!(store.schedule_practice(id)?.is_none());
+        assert!(!store.offer_pack(first, &key)?);
+        let newer = store
+            .reviews()?
+            .iter()
+            .map(|r| r.id)
+            .max()
+            .ok_or("review")?;
+        assert!(newer > first && store.offer_pack(newer, &key)?);
+        assert!(!store.offer_pack(first, &key)?);
+        let [now] = store
+            .pack_proposals()?
+            .try_into()
+            .map_err(|_| "one offer")?;
+        assert!(now.id > id && now.review == newer);
+        assert!(store.practice_attempts(now.id)?.is_empty());
+
+        // Clearing the queue ends a proposal that waits for its next attempt.
+        let job = store.schedule_practice(now.id)?.ok_or("practice")?;
+        let ticket = store.practice_ticket(&job)?.ok_or("ticket")?;
+        assert!(store.begin_practice(&ticket)?);
+        assert!(store.finish_practice(&ticket, Verdict::EvidenceMismatch)?);
+        store.queue_control(Control::Clear)?;
+        assert!(store.schedule_practice(now.id)?.is_none());
         Ok(())
     }
 }

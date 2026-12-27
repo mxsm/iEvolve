@@ -11,7 +11,9 @@ pub struct Hit {
 
 #[derive(serde::Serialize)]
 pub struct History {
+    /// The latest result, then all of them, oldest first.
     pub practice: Option<ievolve_store::practice::Verdict>,
+    pub attempts: Vec<ievolve_store::practice::Verdict>,
     pub id: i64,
     pub review: i64,
     pub changes: Vec<Hit>,
@@ -26,6 +28,7 @@ pub(crate) fn replay(project: &Path, offer: &Offer) -> Result<History, StoreErro
     let proposal = &offer.proposal;
     let mut report = History {
         practice: None,
+        attempts: vec![],
         id: offer.id,
         review: proposal.review,
         changes: vec![],
@@ -100,7 +103,8 @@ impl CloudAccess {
             .iter()
             .map(|offer| {
                 let mut report = replay(project, offer)?;
-                report.practice = store.practice_verdict(offer.id)?;
+                report.attempts = store.practice_attempts(offer.id)?;
+                report.practice = report.attempts.last().copied();
                 Ok(report)
             })
             .collect()

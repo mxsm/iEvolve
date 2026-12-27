@@ -1,6 +1,6 @@
-use super::proposal::{Proposal, build};
+use super::proposal::{Proposal, REVISIONS, build};
 use crate::CloudAccess;
-use ievolve_store::{Store, StoreError, proposals::Rejection};
+use ievolve_store::{Store, StoreError, practice::Verdict, proposals::Rejection};
 use std::path::Path;
 #[derive(serde::Serialize)]
 pub struct Offer {
@@ -31,7 +31,14 @@ pub(crate) fn checked(store: &Store) -> Result<Vec<Offer>, StoreError> {
     let mut offers = Vec::new();
     for saved in store.pack_proposals()? {
         let report = reviews.get(&saved.review).ok_or(StoreError::Corrupt)?;
-        let proposal = build(report).map_err(|_| StoreError::Corrupt)?;
+        let wrong = store
+            .practice_attempts(saved.id)?
+            .into_iter()
+            .filter(|v| *v == Verdict::EvidenceMismatch)
+            .count();
+        let proposal = build(report)
+            .and_then(|p| p.revise((wrong + 1).min(REVISIONS)))
+            .map_err(|_| StoreError::Corrupt)?;
         if saved.key != proposal.key {
             return Err(StoreError::Corrupt);
         }

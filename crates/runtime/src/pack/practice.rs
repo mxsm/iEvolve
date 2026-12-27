@@ -22,7 +22,7 @@ pub(crate) fn schedule(store: &Store, project: &Path) -> Result<Option<Job>, Sto
     }
     offers::prepare(store)?;
     for offer in offers::checked(store)? {
-        if store.practice_verdict(offer.id)?.is_some()
+        if store.practice_verdict(offer.id)? == Some(Verdict::Passed)
             || history::replay(project, &offer)?.reason.is_some()
         {
             continue;
@@ -57,6 +57,11 @@ impl Trial {
 
     pub(crate) fn prompt(&self) -> Option<&str> {
         self.exercise.as_ref().map(Exercise::prompt)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn answer(&self) -> Option<String> {
+        self.exercise.as_ref().map(Exercise::answer)
     }
 
     pub(crate) fn binding(&self) -> (Ticket, String) {

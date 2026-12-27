@@ -103,28 +103,47 @@ async fn history_and_budget_stop_practice_before_inference() -> Result {
     Ok(())
 }
 
+// The recorded examples answer the exercise that was used when they were made.
+// Its request also said which result counts. Send that request again.
+pub(super) fn recorded(run: &ievolve_model::Recording) -> Result<ModelRequest> {
+    let [turn] = run.turns.as_slice() else {
+        return Err("one turn".into());
+    };
+    Ok(turn.request.clone())
+}
+
+fn reply(text: &str) -> ResponseTemplate {
+    answer_with_calls(json!([{
+        "type":"message","role":"assistant","content":[{"type":"output_text","text":text}]
+    }]))
+}
+
+const RIGHT: &str =
+    r#"[null,{"test":"restores_final_line_1_28efeccb6edc","before":"failed","after":"passed"}]"#;
+
 #[tokio::test]
-async fn a_failed_practice_is_reported_once_and_never_offered() -> Result {
+async fn wrong_answers_revise_the_wording_a_limited_number_of_times() -> Result {
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (access, project) = example(tmp.path(), &server)?;
     cloud(&access, &project)?;
     let before = snapshot(&project)?;
-    Mock::given(method("POST")).respond_with(answer_with_calls(json!([{
-        "type":"message","role":"assistant","content":[{"type":"output_text","text":r#"{"test":"file_is_present","before":"passed","after":"passed","approve":true}"#}]
-    }]))).expect(1).mount(&server).await;
-    assert_eq!(
-        access
-            .round(&project, Round::Practice, None, || false)
-            .await?,
-        Progress::Advanced
-    );
-    assert_eq!(access.background(&project)?.status()?.spent_micros, 140);
-    assert_eq!(
-        access.pack_history(&project)?[0].practice,
-        Some(Verdict::EvidenceMismatch)
-    );
-    assert!(access.proposals(&project)?.is_empty());
+    Mock::given(method("POST"))
+        .respond_with(reply(
+            r#"[{"test":"file_is_present","before":"passed","after":"passed"},null]"#,
+        ))
+        .expect(3)
+        .mount(&server)
+        .await;
+    for n in 1..=3 {
+        let round = access.round(&project, Round::Practice, None, || false);
+        assert_eq!(round.await?, Progress::Advanced);
+        let report = access.pack_history(&project)?;
+        assert_eq!(report[0].practice, Some(Verdict::EvidenceMismatch));
+        assert_eq!(report[0].attempts, vec![Verdict::EvidenceMismatch; n]);
+        assert!(access.proposals(&project)?.is_empty());
+    }
+    assert_eq!(access.background(&project)?.status()?.spent_micros, 420);
     assert!(access.reject_proposal(&project, 1, "invalid").is_err());
     assert_eq!(
         access
@@ -133,14 +152,13 @@ async fn a_failed_practice_is_reported_once_and_never_offered() -> Result {
         Progress::Empty
     );
     assert_eq!(snapshot(&project)?, before);
-    let body = server
-        .received_requests()
-        .await
-        .ok_or("requests")?
-        .pop()
-        .ok_or("missing")?
-        .body;
-    let sent = std::str::from_utf8(&body)?;
+    let sent = server.received_requests().await.ok_or("requests")?;
+    let bodies = sent
+        .iter()
+        .map(|r| String::from_utf8_lossy(&r.body))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(bodies.len(), 3);
+    let sent = bodies.into_iter().collect::<String>();
     assert!(sent.contains("restores_final_line"));
     for forbidden in [
         "private evaluation canary",
@@ -152,6 +170,44 @@ async fn a_failed_practice_is_reported_once_and_never_offered() -> Result {
     ] {
         assert!(!sent.contains(forbidden));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_wording_that_passed_is_the_one_proposed() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let (access, project) = example(tmp.path(), &server)?;
+    cloud(&access, &project)?;
+    for text in ["[null,null]", RIGHT] {
+        Mock::given(method("POST"))
+            .respond_with(reply(text))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let round = access.round(&project, Round::Practice, None, || false);
+        assert_eq!(round.await?, Progress::Advanced);
+    }
+    // Every call opens the project store again.
+    assert_eq!(
+        access.pack_history(&project)?[0].attempts,
+        [Verdict::EvidenceMismatch, Verdict::Passed]
+    );
+    let offers = access.proposals(&project)?;
+    let [offer] = offers.as_slice() else {
+        return Err("one proposal".into());
+    };
+    let policy = &offer.proposal.source.policy;
+    assert!(policy.contains("version = 2\n"));
+    let sent = server.received_requests().await.ok_or("requests")?;
+    let last = String::from_utf8_lossy(&sent.last().ok_or("last")?.body).into_owned();
+    let rule = "Before finishing a change to cart.js, name one test";
+    assert!(policy.contains(rule) && last.contains(rule));
+    // Another project has neither the proposal nor its attempts.
+    let other = tmp.path().join("elsewhere");
+    fs::create_dir(&other)?;
+    assert!(access.pack_history(&other)?.is_empty());
     Ok(())
 }
 
@@ -320,16 +376,10 @@ async fn replay_cart_practice() -> Result {
     let job = practice::schedule(&store, &project)?.ok_or("practice")?;
     let trial = Trial::load(&store, &project, &job)?;
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/practice-cart.json");
-    let replay = ievolve_model::Replay::new(ievolve_model::Recording::load(&path)?)?;
-    let request = ModelRequest {
-        model: crate::LOCAL_MODEL.into(),
-        effort: "none".into(),
-        tools: [].into(),
-        items: vec![ievolve_model::encode(NewInput::User(
-            trial.prompt().ok_or("prompt")?.into(),
-        ))?],
-        max_output_tokens: 1024,
-    };
+    let run = ievolve_model::Recording::load(&path)?;
+    let request = recorded(&run)?;
+    let replay = ievolve_model::Replay::new(run)?;
+    assert!(trial.prompt().is_some());
     assert!(Trial::begin(&store, &job, &trial.binding())?);
     let (message, usage) = model::complete(&replay, &request).await?;
     assert!(usage.input > 0 && usage.output > 0);
@@ -362,11 +412,11 @@ async fn a_scripted_exact_citation_exposes_only_an_inactive_proposal() -> Result
     let (access, project) = example(tmp.path(), &server)?;
     cloud(&access, &project)?;
     let before = snapshot(&project)?;
-    let evidence =
-        json!({"test":"restores_final_line_1_28efeccb6edc","before":"failed","after":"passed"});
-    Mock::given(method("POST")).respond_with(answer_with_calls(json!([{
-        "type":"message","role":"assistant","content":[{"type":"output_text","text":evidence.to_string()}]
-    }]))).expect(1).mount(&server).await;
+    Mock::given(method("POST"))
+        .respond_with(reply(RIGHT))
+        .expect(1)
+        .mount(&server)
+        .await;
     assert_eq!(
         access
             .round(&project, Round::Practice, None, || false)
