@@ -11,6 +11,7 @@ pub struct Tool {
     pub name: String,
     pub effects: Vec<Effect>,
     pub ok: Option<bool>,
+    pub pending_check: bool,
     pub elapsed: Option<Duration>,
     pub wait: Duration,
     started: Option<Instant>,
@@ -160,6 +161,7 @@ pub struct Transcript {
     run: Run,
     checkpoints: Vec<(usize, usize)>,
     active: HashMap<String, usize>,
+    pending_writes: Vec<usize>,
     check_wait: Option<Duration>,
     partial: Option<usize>,
     pub pending_goal: Option<String>,
@@ -226,9 +228,18 @@ impl Transcript {
         }
     }
 
+    fn clear_pending_writes(&mut self) {
+        for index in self.pending_writes.drain(..) {
+            if let Some(Entry::Tool(tool)) = self.lines.get_mut(index) {
+                tool.pending_check = false;
+            }
+        }
+    }
+
     // An interrupted call has no result. Retain its row but stop timing it
     // and never match its ID with a later run.
     pub fn finish(&mut self) {
+        self.clear_pending_writes();
         self.check_wait = None;
         self.partial = None;
         for (_, index) in self.active.drain() {
@@ -324,6 +335,7 @@ impl Transcript {
                     effects,
                     started: now,
                     ok: None,
+                    pending_check: false,
                     elapsed: None,
                     wait: Duration::ZERO,
                 }));
@@ -333,6 +345,10 @@ impl Transcript {
                     && let Entry::Tool(tool) = &mut self.lines[index]
                 {
                     tool.ok = Some(ok);
+                    if ok && tool.effects.iter().any(|e| matches!(e, Effect::Write(_))) {
+                        tool.pending_check = true;
+                        self.pending_writes.push(index);
+                    }
                     tool.elapsed = tool
                         .started
                         .take()
@@ -344,10 +360,13 @@ impl Transcript {
                 self.run.required = Some(checks.clone());
                 self.lines.push(Entry::Acceptance(checks));
             }
-            Checked(receipt) => self.lines.push(Entry::Checked(
-                receipt,
-                self.check_wait.take().unwrap_or_default(),
-            )),
+            Checked(receipt) => {
+                self.clear_pending_writes();
+                self.lines.push(Entry::Checked(
+                    receipt,
+                    self.check_wait.take().unwrap_or_default(),
+                ));
+            }
             Summary {
                 changed,
                 checks,

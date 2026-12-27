@@ -500,7 +500,13 @@ fn entry_rows(
                 }
             }
         }
-        Entry::Text(text) => labeled(&mut rows, width, "●", text, AQUA),
+        Entry::Text(text) => labeled(
+            &mut rows,
+            width,
+            l.text("● Model note", "● 模型说明"),
+            text,
+            MUTED,
+        ),
         Entry::Thinking(text) => labeled(&mut rows, width, l.text("Thinking", "思考"), text, MUTED),
         Entry::Acceptance(checks) => {
             for check in checks {
@@ -575,6 +581,11 @@ fn entry_rows(
                 } else {
                     effects
                 }
+            };
+            let text = if tool.pending_check {
+                format!("{text} · {}", l.text("pending verification", "待验证"))
+            } else {
+                text
             };
             labeled(&mut rows, width, &format!("├─ {mark}"), &text, color);
             if let Some(duration) = tool.elapsed {
@@ -2174,6 +2185,67 @@ mod tests {
             !text.contains("type yes") && !text.contains("controller") && !text.contains("Enter")
         );
         assert!(!backend.cursor_visible());
+        Ok(())
+    }
+
+    #[test]
+    fn early_claim_cannot_verify_a_write() -> io::Result<()> {
+        use ievolve_core::{AgentEvent::*, Check, CheckResult, Effect, Verdict};
+        let mut chat = crate::transcript::Transcript::default();
+        chat.apply(Checkpoint { message: 1 });
+        chat.apply(Text("Already fixed".into()));
+        chat.apply(ToolStarted {
+            id: "a".into(),
+            name: "edit".into(),
+            effects: vec![Effect::Write("cart.js".into())],
+        });
+        for stage in 0..3 {
+            if stage == 1 {
+                chat.apply(ToolFinished {
+                    id: "a".into(),
+                    ok: true,
+                });
+            }
+            if stage == 2 {
+                chat.apply(Checked(CheckResult {
+                    check: Check {
+                        command: "node --test".into(),
+                        requirement: "cart".into(),
+                    },
+                    started_ms: 0,
+                    duration_ms: 7,
+                    verdict: Verdict::Failed,
+                    output: "failure".into(),
+                }));
+            }
+            for l in [crate::Language::English, crate::Language::Chinese] {
+                let (text, _) = screen(
+                    96,
+                    24,
+                    View {
+                        lines: &chat.lines,
+                        display: DisplayOptions {
+                            language: l,
+                            ..Default::default()
+                        },
+                        ..sample()
+                    },
+                )?;
+                assert!(
+                    text.contains(l.text("Model note", "模型说明"))
+                        && text.contains("Already fixed")
+                );
+                assert_eq!(
+                    text.contains(l.text("pending verification", "待验证")),
+                    stage == 1
+                );
+                assert_eq!(
+                    text.contains(l.text("Check failed", "检查失败")),
+                    stage == 2
+                );
+                assert!(!text.contains(l.text("Check passed", "检查通过")));
+            }
+        }
         Ok(())
     }
 

@@ -178,6 +178,8 @@ Changing the model or effort starts a fresh segment with a local summary. The ne
 
 ## Interactive terminal
 
+Model notes identify assistant replies. A completed file write shows `pending verification` until a check result arrives or the run ends. Only independent checks determine the project verdict.
+
 For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve tui --lang zh-CN --theme dark --mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
 
 Use `ievolve tui --lang en` for English or `ievolve tui --lang zh-CN` for Simplified Chinese. The shorter `zh` also selects Simplified Chinese. Language tags are case-insensitive. Press F4 to switch languages without leaving the session, even during a run or approval. The draft, cursor, pending decision and original request stay intact. The switch only affects this terminal. Restarting without a language flag returns to English.
