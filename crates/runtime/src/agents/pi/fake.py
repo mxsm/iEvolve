@@ -1,10 +1,12 @@
 """A deterministic Pi RPC peer. Run only in the proxied agent sandbox."""
 import http.client
 import json
+import os
 import sys
 
 mode = sys.argv[1]
 path = "test_code.py" if mode == "testonly" else "code"
+assert not os.path.exists("/workspace/.agents")
 
 
 def emit(kind, **fields):

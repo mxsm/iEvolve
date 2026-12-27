@@ -3,25 +3,27 @@ use super::Agent;
 use std::{collections::BTreeMap, io, time::Duration};
 
 pub const VERSION: &str = "1.12.0";
-pub(super) fn suitable(files: &[(String, String)]) -> bool {
-    files.iter().all(|(path, _)| {
-        !path.split(['/', '\\']).any(|part| {
-            matches!(
-                part.to_ascii_lowercase().as_str(),
-                ".pi" | ".agents" | ".env" | ".ievolve" | ".git"
-            )
-        })
+fn private(path: &str) -> bool {
+    path.split(['/', '\\']).any(|part| {
+        matches!(
+            part.to_ascii_lowercase().as_str(),
+            ".pi" | ".agents" | ".env" | ".ievolve" | ".git"
+        )
     })
+}
+/// Leave out profiles and settings that Pi must not load. The host keeps them
+/// in its own snapshot, so a proposal never removes them.
+pub(super) fn visible(files: &[(String, String)]) -> Vec<(String, String)> {
+    let shown = files.iter().filter(|(path, _)| !private(path));
+    shown.cloned().collect()
 }
 pub(super) fn launch(
     files: Vec<(String, String)>,
     folder: &str,
     limit: Duration,
 ) -> io::Result<Agent> {
-    if !suitable(&files) {
-        return Err(io::Error::other(
-            "Remove project profiles from the staged files before launching Pi.",
-        ));
+    if files.iter().any(|(path, _)| private(path)) {
+        return Err(io::Error::other("Pi must not receive project profiles."));
     }
     let args = [
         "/usr/bin/python3",

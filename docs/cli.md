@@ -755,7 +755,7 @@ ievolve agent pi <linux-program-folder> --max-seconds 300 --check 'unit=python3 
 ievolve egress log
 ```
 
-Pi runs only in the system sandbox. It has a fresh profile, a separate working directory and a private loopback bridge to the local model. A missing sandbox, an unexpected installation or a failed extension handshake prevents the task from starting. The runtime refuses staged Pi and agent profiles. It never loads project extensions or personal Pi sessions. There is no cloud fallback or task MCP support.
+Pi runs only in the system sandbox. It has a fresh profile, a separate working directory and a private loopback bridge to the local model. A missing sandbox, an unexpected installation or a failed extension handshake prevents the task from starting. Files in `.pi`, `.agents`, `.ievolve` and `.git` folders and `.env` files stay out of its copy, and a proposal never changes them. Verification uses the complete project copy. It never loads project extensions or personal Pi sessions. There is no cloud fallback or task MCP support.
 
 Review the checks and memory references in the launch request. Pi can request a read or a single exact replacement in a previously read file. Both require a separate confirmation with the exact arguments. Declining ends the attempt. Hidden paths, new files, shell commands and edits to `ievolve-checks.json` are unavailable. The host checks returned bytes against approved replacements and runs the frozen checks independently, including the original tests if Pi changed them. Review the proposal before accepting it.
 

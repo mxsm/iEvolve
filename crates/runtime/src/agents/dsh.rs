@@ -540,8 +540,13 @@ impl CloudAccess {
         } else {
             None
         };
+        let shown = if pi {
+            super::pi::visible(&original)
+        } else {
+            original.clone()
+        };
         let agent = if pi {
-            super::pi::launch(original.clone(), task.installation, task.limit)?
+            super::pi::launch(shown.clone(), task.installation, task.limit)?
         } else if codex {
             super::codex::launch(original.clone(), task.installation, task.limit, mcp)?
         } else {
@@ -572,7 +577,7 @@ impl CloudAccess {
             halted: None,
         };
         let mut attempt = if pi {
-            super::pi::drive(agent, &brief.prompt, &original, &mut worker)?
+            super::pi::drive(agent, &brief.prompt, &shown, &mut worker)?
         } else if codex {
             super::codex::drive(agent, &brief.prompt, &original, &mut worker)?
         } else {

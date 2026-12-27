@@ -6,7 +6,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn pi_never_imports_a_repository_profile() {
-    assert!(suitable(&[("src/model.rs".into(), String::new())]));
+    let source = ("src/model.rs".to_owned(), String::new());
     for path in [
         ".pi/settings.json",
         "sub/.PI/extensions/sample.js",
@@ -16,7 +16,9 @@ fn pi_never_imports_a_repository_profile() {
         ".ievolve/hooks.json",
         ".git/config",
     ] {
-        assert!(!suitable(&[(path.into(), String::new())]), "{path}");
+        let files = [(path.to_owned(), "private".to_owned()), source.clone()];
+        assert_eq!(visible(&files), std::slice::from_ref(&source), "{path}");
+        assert!(launch(files.into(), "/tmp", Duration::from_secs(1)).is_err());
     }
 }
 

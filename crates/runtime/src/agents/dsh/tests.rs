@@ -5,21 +5,28 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 #[test]
 #[ignore = "exercises Pi RPC and the shared verifier in the real sandbox"]
 fn pi_proposals_use_frozen_checks_and_explicit_publication() -> Test {
-    use super::super::pi::tests::{Owner, simulate};
+    use super::super::pi::{
+        tests::{Owner, simulate},
+        visible,
+    };
+    let skill = ".agents/skills/example/SKILL.md";
     for mode in ["accept", "testonly", "crash", "cancel"] {
         let temp = tempfile::tempdir()?;
         let root = temp.path().join("project");
         fs::create_dir(&root)?;
         let original = vec![
+            (skill.to_owned(), "keep\n".to_owned()),
             ("code".to_owned(), "one\n".to_owned()),
             ("test_code.py".to_owned(), "one\n".to_owned()),
         ];
+        fs::create_dir_all(root.join(".agents/skills/example"))?;
         for (path, text) in &original {
             fs::write(root.join(path), text)?;
         }
         let mut owner = Owner::default();
         owner.cancel = mode == "cancel";
-        let attempt = simulate(mode, &original, &mut owner)?;
+        // The peer stops if it finds the skill in its copy.
+        let attempt = simulate(mode, &visible(&original), &mut owner)?;
         let access = isolated(temp.path())?;
         let command = if mode == "testonly" {
             "grep -qx two test_code.py"
@@ -50,6 +57,7 @@ fn pi_proposals_use_frozen_checks_and_explicit_publication() -> Test {
                 assert_eq!(proposal.verdict(), Verdict::Passed);
                 proposal.accept(&access)?;
                 assert_eq!(fs::read_to_string(root.join("code"))?, "two\n");
+                assert_eq!(fs::read_to_string(root.join(skill))?, "keep\n");
             }
             "testonly" => {
                 assert_eq!(proposal.verdict(), Verdict::Failed);
