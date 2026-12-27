@@ -1,6 +1,8 @@
 //! Validate and save project packs without granting authority.
 use ievolve_policy::pack::Pack;
 mod catalog;
+pub(crate) mod evidence;
+pub(crate) mod limits;
 pub use catalog::{SavedPack, Source, Version};
 use std::path::Path;
 pub(crate) mod exercise;

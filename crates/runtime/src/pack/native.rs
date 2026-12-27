@@ -1,9 +1,12 @@
 //! Task-local approval snapshot and trigger decisions.
 use super::{
     catalog,
+    evidence::Evidence,
     inputs::{self, Inputs},
     judge,
+    limits::Limits,
 };
+mod actions;
 use crate::{CloudAccess, Selection, capture::Capture, changes::Changes, meter::Meter};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall};
 use ievolve_policy::pack::trigger::State as Approval;
@@ -13,9 +16,10 @@ use ievolve_policy::{
 };
 use ievolve_supervisor::{PackPin, Session};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 type Result<T> = std::result::Result<T, RunError>;
@@ -85,6 +89,11 @@ pub(crate) fn pin(
 struct State {
     started: BTreeSet<String>,
     written: BTreeSet<String>,
+    limits: Limits,
+    advice: Vec<String>,
+    pending: Vec<String>,
+    checks: BTreeMap<(String, String), ievolve_core::CheckResult>,
+    incomplete: bool,
 }
 
 pub(crate) struct Native {
@@ -95,6 +104,7 @@ pub(crate) struct Native {
     selection: Selection,
     meter: Arc<Mutex<Meter>>,
     state: Mutex<State>,
+    evidence: Arc<Evidence>,
 }
 
 impl Native {
@@ -115,6 +125,7 @@ impl Native {
                 selection: selection.clone(),
                 meter,
                 state: Mutex::default(),
+                evidence: Evidence::new(project),
             })
         })
     }
@@ -132,6 +143,8 @@ impl Native {
 
     fn answer(
         &self,
+        state: &mut State,
+        pack: &Pack,
         question: &str,
         files: &[FileDiff<'_>],
         model: &str,
@@ -153,6 +166,24 @@ impl Native {
             return Ok((answer, true));
         }
         let request = judge::request(&self.selection, question, files).map_err(invalid)?;
+        let started = Instant::now();
+        let Some(deadline) =
+            state
+                .limits
+                .deadline(pack.id(), pack.budget(), started, self.changes.deadline)
+        else {
+            state.incomplete = true;
+            return Ok((Answer::Uncertain, false));
+        };
+        let ceiling = crate::switching::wire_body(&request)
+            .map_err(invalid)?
+            .len() as u64
+            + 1024
+            + u64::from(request.max_output_tokens);
+        if !state.limits.reserve(pack.id(), pack.budget(), ceiling) {
+            state.incomplete = true;
+            return Ok((Answer::Uncertain, false));
+        }
         let log = &self.changes.gate.commands.log;
         let example = log.example.clone();
         let local = self
@@ -161,6 +192,7 @@ impl Native {
             .then(|| log.vault.get(crate::access::NAME))
             .transpose()
             .map_err(invalid)?;
+        let once = std::sync::OnceLock::new();
         let provider = self.access.metered_transport(
             &self.project,
             local,
@@ -170,9 +202,11 @@ impl Native {
                     .as_ref()
                     .map_or(Ok(()), |capture: &Capture| capture.sent(safe))
             },
-            || Ok(()),
+            move || {
+                once.set(())
+                    .map_err(|_| ievolve_core::ModelError::InvalidItem)
+            },
         )?;
-        let deadline = self.changes.deadline;
         let result = tokio::runtime::Handle::current().block_on(async {
             tokio::time::timeout_at(
                 deadline.into(),
@@ -180,8 +214,10 @@ impl Native {
             )
             .await
         });
+        state.limits.elapsed(pack.id(), started.elapsed());
         let Ok(Ok(answer)) = result else {
             // No reply is not a reusable classification.
+            state.incomplete = true;
             return Ok((Answer::Uncertain, false));
         };
         let value = match answer {
@@ -198,8 +234,17 @@ impl Native {
 
     // Always called on a blocking worker. The controller can service a prompt
     // without holding the project store, session or task budget lock.
-    fn evaluate(&self, at: Moment, inputs: Inputs, failure: Option<&str>) -> Result<()> {
+    fn evaluate(
+        &self,
+        at: Moment,
+        inputs: Inputs,
+        failure: Option<&str>,
+    ) -> Result<actions::Outcome> {
         let mut state = self.state.lock().map_err(invalid)?;
+        let mut outcome = actions::Outcome::default();
+        if at == Moment::BeforeFinish {
+            state.pending.clear();
+        }
         for entry in &self.pins {
             let pack = &entry.pack;
             if at == Moment::BeforeFirstWrite && state.written.contains(pack.id()) {
@@ -221,7 +266,7 @@ impl Native {
                     Budget::default(),
                     failure,
                     |question, files, model| {
-                        let result = self.answer(question, files, model);
+                        let result = self.answer(&mut state, pack, question, files, model);
                         let value = result
                             .as_ref()
                             .map(|(a, _)| *a)
@@ -256,43 +301,73 @@ impl Native {
                 }
             };
             let first = apply && state.started.insert(pack.id().to_owned());
-            if apply && at == Moment::BeforeFirstWrite {
-                state.written.insert(pack.id().to_owned());
-            }
             self.note(&serde_json::json!({"id":pack.id(),"version":pack.version(),"effect_claim":entry.benefit,
                 "at":at.as_str(),"reason":record.reason,"apply":apply,"first_match":first,"cached":cached,"diff_hash":record.diff_hash}).to_string())?;
+            if apply {
+                self.actions(&mut state, entry, at, first, &mut outcome)?;
+                if at == Moment::BeforeFirstWrite && outcome.block.is_empty() {
+                    state.written.insert(pack.id().to_owned());
+                }
+            }
         }
-        Ok(())
+        if at == Moment::BeforeFinish {
+            state.pending.clone_from(&outcome.block);
+        }
+        drop(state);
+        // A check can run only after a tool or before finishing. Re-evaluate
+        // failure rules outside the lock and keep the command out of questions.
+        for (name, command, diagnostic) in outcome.failed.drain(..) {
+            self.check_failure(&name, &command, &diagnostic)?;
+        }
+        Ok(outcome)
     }
 
     pub(crate) fn start(&self, goal: &str) -> Result<()> {
         self.evaluate(Moment::RunStart, inputs::start(&self.project, goal)?, None)
+            .map(drop)
     }
 
     pub(crate) fn boundary(&self, at: Moment) -> Result<()> {
         let (_, paths) = self.changes.changed()?;
         self.evaluate(at, inputs::finish(&self.project, &paths)?, None)
+            .map(drop)
     }
 
-    pub(crate) fn failed(&self, command: &str) -> Result<()> {
-        let (mut files, command) = inputs::failure(command);
+    pub(crate) fn failed(&self, command: &str, diagnostic: &str) -> Result<()> {
+        self.check_failure(command, command, diagnostic)
+    }
+
+    fn check_failure(&self, label: &str, command: &str, diagnostic: &str) -> Result<()> {
+        let (mut files, safe) = inputs::failure(label);
         let (_, paths) = self.changes.changed()?;
         files.extend(inputs::finish(&self.project, &paths)?);
-        self.evaluate(Moment::OnFailure, files, command.as_deref())
+        let outcome = self.evaluate(Moment::OnFailure, files, safe.as_deref())?;
+        if let Some(max) = outcome.retry
+            && self
+                .state
+                .lock()
+                .map_err(invalid)?
+                .limits
+                .failure(command, diagnostic, max)
+        {
+            self.changes.gate.channel.request(AgentEvent::Notice(
+                "A pack stopped another retry of the same command and error. Benefit unproven."
+                    .into(),
+            ))?;
+            return Err(RunError {
+                code: "pack_retry_limit".into(),
+            });
+        }
+        Ok(())
     }
 
-    pub(crate) fn tool(&self, at: Moment, call: &ToolCall, effects: &[Effect]) -> Result<()> {
-        let mut files = inputs::tool(call, effects);
-        if at == Moment::OnFailure {
-            if matches!(call.name.as_str(), "shell" | "run_check")
-                && let Ok(args) = serde_json::from_str::<serde_json::Value>(call.arguments.get())
-                && let Some(command) = args["command"].as_str()
-            {
-                return self.failed(command);
-            }
-            let (_, paths) = self.changes.changed()?;
-            files.extend(inputs::finish(&self.project, &paths)?);
-        }
-        self.evaluate(at, files, None)
+    pub(crate) fn tool(
+        &self,
+        at: Moment,
+        call: &ToolCall,
+        effects: &[Effect],
+    ) -> Result<Option<String>> {
+        let outcome = self.evaluate(at, inputs::tool(call, effects), None)?;
+        Ok((!outcome.block.is_empty()).then(|| outcome.block.join("\n")))
     }
 }

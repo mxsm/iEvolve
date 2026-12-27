@@ -1,6 +1,8 @@
 //! Staged command changes and direct edits share the same publication boundary.
 pub(crate) mod draft;
 mod hooks;
+#[cfg(feature = "learning")]
+mod packs;
 pub(crate) use hooks::hook_decision;
 mod proposal;
 

@@ -79,13 +79,29 @@ With `learning`, use `CloudAccess::retrospect(project, None)` to request one rev
 
 Include retention of sources for saved draft versions beyond 30 days in the interactive notice for `Control::Enable`. Earlier queue grants have `settings.pack_retention` set to false. The controller must obtain a fresh decision before enabling this. Reading existing proposals remains available.
 
-Native runs select approved versions in Rust. A controller cannot supply a version list, a match result or an approval in `SessionOptions`. A match question is a normal `AgentEvent::Question`. Only an explicit `no` skips an uncertain match when the pack asks the user. Answering it grants no permissions. The separate classification request has no tools, does not replace the conversation and reports its usage against the task balance.
-
 Call `CloudAccess::proposals(project)` only from a controller. Listing also completes interrupted static validation when collection and the queue are enabled. Successful history replay saves an immutable draft and retains the evidence assigned to its source review. Each read of the saved bundle authenticates the content and verifies its hash. A practice pass marks that version practiced. Display the `effect_claim` in both proposal and history responses. Practice cannot establish benefit or enable a pack. Pass an explicit user decision to `reject_proposal(project, id, reason)` and use `pack_rejections(project)` to read the project-local history. No approval operation is exposed.
 
 With the optional `learning` feature, `ievolve_runtime::pack::check_pack(folder)` validates one explicitly selected directory and returns a parsed pack. Treat its skill and examples as untrusted text. Inspection is offline and writes no session, project or approval state. No pack enters task execution or the skill catalog through this interface.
 
 Use `CloudAccess::add_pack(project, folder)` to import the validated bytes as an inactive user draft. `pack_versions(project)` returns the project’s saved metadata in ID order and descending version order. `show_pack(project, id, version)` accepts an optional positive version number. `None` selects the latest stored version. Both operations verify the encrypted bytes and reject a mismatch with the catalog. Serialized details have an origin in `source` and the untrusted bundle in `contents`. Show `effect_claim` alongside the version. These controller operations grant no permissions and require no model access.
+
+## Native pack actions
+
+With `learning`, the runtime selects [approved versions](cli.md#which-versions-a-native-task-uses) and runs [matching actions](cli.md#what-a-matching-pack-can-do). A controller cannot supply versions, matches or approvals in `SessionOptions`. Only an explicit `no` to an `AgentEvent::Question` skips an uncertain match when the pack asks the user. Answering grants no permissions. The separate classification request has no tools and counts against both the pack and task limits.
+
+Display pack questions and `AgentEvent::Notice` messages as untrusted text, including the benefit label. Extra check results and retry stops arrive as notices. Keep `effect_claim` separate from the task verdict. A successful check cannot prove a pack's benefit. Pack guidance and skill text enter the model request as references and cannot change the user's goal or permissions.
+
+The runtime offers `record_evidence` only if a pinned version declares `require_evidence`. On resume it can add or remove this definition while preserving the other recorded tool schemas. Calls run serially and require a pending `pack` and `key`, plus four string fields.
+
+| `source` | `reference` | `quote` | `reason` |
+| --- | --- | --- | --- |
+| `file` | Previously read project-relative path. Declares one read. | Exact text visible in the read result and still present in the file | Empty |
+| `tool` | Prior `read`, `search`, `shell`, `process` or `run_check` call ID | Exact text in the visible result | Empty |
+| `unavailable` | Empty | Empty | Explanation of the missing evidence |
+
+The runtime keeps the last 128 eligible text results from this run for citations. It excludes results over 64 KiB and those flagged as sensitive. Quotes and reasons are limited to 4,096 UTF-8 bytes. Recording `unavailable` can succeed while leaving the task unverified.
+
+Pack checks run offline only when `PermissionMode::Auto` and existing policy allow them. Keep `Acceptance`, `Checked` and `Summary.checks` reserved for the user's and project's checks. Use `Summary.verdict` for the overall result. Extra checks can cause `failed` or `not_verified` even when every acceptance check passed. Pending or unavailable evidence and exhausted pack limits can also prevent verification. A retry stop returns `pack_retry_limit`.
 
 ## Skills
 

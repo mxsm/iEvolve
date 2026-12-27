@@ -10,6 +10,9 @@ use tokio::{task::JoinSet, time::Instant};
 
 use crate::{Control, check_time, error, model_error};
 
+#[cfg(test)]
+mod tests;
+
 const MAX_PARALLEL_READS: usize = 4;
 
 /// Freeze the tools in registration order for the entire conversation.
@@ -149,6 +152,32 @@ pub(super) fn prepare(
             "memory_note" => {
                 if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {
                     return Err(error("invalid_memory_note"));
+                }
+                Dispatch::Serial
+            }
+            "record_evidence" => {
+                // Recording changes task state even when it only rechecks a file.
+                #[derive(Deserialize)]
+                struct Citation {
+                    source: String,
+                    reference: String,
+                }
+                let Citation { source, reference } =
+                    serde_json::from_str(call.arguments.get()).map_err(|_| invalid())?;
+                let valid = match (source.as_str(), effects.as_slice()) {
+                    ("file", [Effect::Read(path)]) => {
+                        path.to_str() == Some(reference.as_str())
+                            && !reference.contains(['\\', ':'])
+                            && reference
+                                .split('/')
+                                .all(|part| !matches!(part, "" | "." | ".."))
+                    }
+                    ("tool", []) => !reference.trim().is_empty(),
+                    ("unavailable", []) => reference.is_empty(),
+                    _ => false,
+                };
+                if !valid || tool.spec().retry != RetrySafety::CheckFirst {
+                    return Err(error("invalid_evidence"));
                 }
                 Dispatch::Serial
             }

@@ -13,14 +13,14 @@ const MAX_TEXT: usize = 1024 * 1024;
 const MAX_READS: usize = 64;
 const MAX_HINTS: usize = 128;
 
-fn safe(text: &str) -> bool {
+pub(super) fn safe(text: &str) -> bool {
     !text.contains('\0')
         && !text.contains("[REDACTED]")
         && !sensitive_snapshot_file(Path::new(""), text.as_bytes())
         && redact(text, &"".into()) == text
 }
 
-fn allowed(name: &str) -> bool {
+pub(super) fn allowed(name: &str) -> bool {
     // Apply the tools' portable component, credential and reserved-name rules
     // even to hints for files that do not exist yet.
     name.len() <= 1024 && Change::validate_write(name, "").is_ok() && safe(name)

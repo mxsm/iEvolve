@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(feature = "learning")]
+mod action_record;
+#[cfg(feature = "learning")]
 mod background;
 #[cfg(feature = "learning")]
 mod background_model;
@@ -10,6 +12,8 @@ mod evidence;
 mod imports;
 mod mcp;
 mod memory;
+#[cfg(feature = "learning")]
+mod pack_actions;
 mod pictures;
 #[cfg(feature = "learning")]
 mod pins;

@@ -30,6 +30,12 @@ impl Pack {
     pub fn check_count(&self) -> usize {
         self.commands.len()
     }
+    pub fn actions(&self) -> &[Action] {
+        &self.policy.action
+    }
+    pub fn command(&self, name: &str) -> Option<&str> {
+        self.commands.get(name).map(String::as_str)
+    }
     pub fn priority(&self) -> u16 {
         self.policy.priority
     }

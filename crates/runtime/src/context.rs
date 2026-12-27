@@ -89,9 +89,20 @@ pub(crate) fn automatic(
     mode: PermissionMode,
     key: SecretString,
     memory: Arc<crate::memory::recall::MemoryRun>,
+    #[cfg(feature = "learning")] packs: Option<Arc<crate::pack::native::Native>>,
 ) -> Control {
     control.kernel = control.kernel.with_boundary(move |provider, request| {
         memory.prepare(provider, request)?;
+        #[cfg(feature = "learning")]
+        if let Some(packs) = &packs {
+            for reference in packs.references()? {
+                request.items.push(
+                    provider
+                        .encode(ievolve_core::NewInput::Guidance(reference))
+                        .map_err(|_| error("invalid_context"))?,
+                );
+            }
+        }
         // Receipts include cache reads. A large new tool result can cross
         // the threshold before the next receipt, so bound unsent bytes too.
         let (size, previous) = {

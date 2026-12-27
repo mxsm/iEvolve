@@ -87,7 +87,7 @@ A new session loads up to 20 eligible entries and 60 topic names. Later, a path,
 
 The agent cites an entry by its ID, such as `[M12]`, when the entry decides part of an answer or a plan. Only a citation counts as a use and raises the entry's rank in later sessions, at most once per run. The terminal reports loaded and used entries separately.
 
-When a project has eligible memory, the model can use `memory_search` (top ten), `memory_read` (by ID) and `memory_note` (a candidate for review). To offer the tools in an empty project, run `/memory on` before starting a new session. Resuming keeps the original tool list. Turning recall off stops new loads and makes installed memory tools return empty results.
+When a project has eligible memory, the model can use `memory_search` (top ten), `memory_read` (by ID) and `memory_note` (a candidate for review). To offer the tools in an empty project, run `/memory on` before starting a new session. Resuming keeps the original memory tools. Turning recall off stops new loads and makes installed memory tools return empty results.
 
 You can correct an entry in the middle of a session. The next message tells the model which entry was replaced and what applies now. Earlier messages stay unchanged. If a summary dropped the loaded entries from the context, the current versions are loaded again.
 
@@ -404,7 +404,7 @@ Learning is off by default. To check the [sample pack](../examples/packs/externa
 cargo run -p ievolve-cli --features learning -- pack check examples/packs/external-message-compat
 ```
 
-`ievolve pack check <folder>` reads only that folder. It prints the ID, version, counts and unproven benefit on success, or gives a reason and exits with a failure status. It never installs the pack, contacts a model, asks for approval or executes a command. A valid pack has no effect on tasks. Even with learning disabled, skill discovery and loading skip folders with both `policy.toml` and `checks.toml` beside `SKILL.md`.
+`ievolve pack check <folder>` reads only that folder. It prints the ID, version, counts and `Benefit unproven.` on success, or gives a reason and exits with a failure status. It never installs the pack, contacts a model, asks for approval or executes a command. Passing this check has no effect on tasks. Even with learning disabled, skill discovery and loading skip folders with both `policy.toml` and `checks.toml` beside `SKILL.md`.
 
 Run these commands in the project that should own the draft. Each prints JSON. They work offline with the queue off and do not enable background learning.
 
@@ -414,7 +414,9 @@ Run these commands in the project that should own the draft. Each prints JSON. T
 | `ievolve pack list` | List the project's saved versions, newest first for each ID. |
 | `ievolve pack show <id> [version]` | Show the metadata and original contents of the selected version. Omit the number for the newest version. |
 
-The ID and version come from `policy.toml`. Repeating an identical import returns the saved version. For edits, increase the version number. IDs of the form `regression-` followed by 32 lowercase hexadecimal digits are reserved for proposals from reviews. Listing and showing a version verify its content hash. An import grants no permissions and approves no checks. The draft still needs evaluation and user approval. Its `effect_claim` starts as `unproven`.
+The ID and version come from `policy.toml`. Repeating an identical import returns the saved version. For edits, increase the version number. IDs of the form `regression-` followed by 32 lowercase hexadecimal digits are reserved for proposals from reviews. Listing and showing a version verify its content hash. An import grants no permissions and approves no checks. The draft still needs evaluation and user approval.
+
+Read `effect_claim` in the JSON from `pack add`, `pack list`, `pack show`, `queue proposals` and `queue history`. It starts as `unproven`. Passing practice or an extra check on one task does not establish that the pack improves results on other tasks.
 
 Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 
@@ -422,12 +424,10 @@ Use ordinary UTF-8 files up to 64 KiB each, without links or extra files.
 | --- | --- |
 | `SKILL.md` | A YAML header with just `name` (matching the policy ID) and `description`, followed by instructions. |
 | `policy.toml` | Schema 1, an ID, a positive integer version, a title, optional numeric priority, path rules and one to 32 actions. |
-| `checks.toml` | A `[checks]` table mapping names to single-line commands. Each command requires separate user approval before execution. The pack cannot supply that approval. |
+| `checks.toml` | A `[checks]` table mapping names to single-line commands. Execution requires permission under the task's existing policy. |
 | `cases/*.toml` | Up to 32 examples with distinct sets of project-relative `paths` and an `applies` boolean. Include a positive example and a counterexample. |
 
-`[match]` lists path globs, an optional question and an optional `on_uncertain` response (`ask` by default, `apply` or `skip`). Use forward slashes and `**` for recursive matches. Put exclusions in `[none_of].paths`. The optional `[budget]` requests extra tokens and seconds. The checker validates the format without deciding whether the examples match.
-
-At `run_start` a rule can supply guidance or the skill. It can request evidence at `before_first_write`, `before_tool` or `before_finish`, name a check at `after_tool` or `before_finish`, or limit retries at `on_failure`. A missing result stays unknown. A rule cannot grant access, change acceptance criteria, embed a command or declare success.
+`[match]` lists path globs, an optional question and an optional `on_uncertain` response (`ask` by default, `apply` or `skip`). Use forward slashes and `**` for recursive matches. Put exclusions in `[none_of].paths`. Each `[[action]]` specifies [what to do and when](#what-a-matching-pack-can-do). The checker validates the format without deciding whether the examples match.
 
 ### How a pack would match
 
@@ -439,11 +439,30 @@ A trial records the pack ID, version, diff hash, reason, result and cache use. T
 
 With `learning` compiled in, a native task records the ID, version and hash of each active, user-approved pack in the private session journal. Importing a draft or passing practice never puts it in this set. An interrupted task keeps its selection, including an empty one. A newer approval affects new tasks. On resume, a suspended version or a version whose approval has been withdrawn is skipped and the journal records why. A mismatched hash stops loading.
 
-At the start, matching considers paths in the goal and uncommitted changes. For tool calls it uses the affected paths, including proposed content before a first write. On failure it considers the command and current changes. Before finishing it checks the changed paths again, including edits published by shell commands. The first match can occur after the start. Each decision records its actual moment, reason, content digest and whether it used a cached answer.
+At the start, matching considers paths in the goal and uncommitted changes. For tool calls it uses the affected paths, including proposed content before a first write. On failure it considers current changes and the command or pack check name. Before finishing it checks the changed paths again, including edits published by shell commands. The first match can occur after the start. Each decision records its actual moment, reason, content digest and whether it used a cached answer.
 
 When paths alone do not decide a match and the pack has a question, the selected model can receive a separate question with bounded change excerpts. It has no tools and shares the task's time and spending limits. Only the answer is cached in this project, keyed by question, change and model. A missing reply is never cached. For `on_uncertain = "ask"`, a person can answer the question. With nobody to answer, the match applies conservatively. This decides relevance only. It cannot approve a pack, allow an operation or declare a check successful.
 
-There is no command to approve a version yet. Existing projects with only drafts or practiced versions send no matching requests.
+The CLI has no command to approve a version. Projects with only drafts or practiced versions send no matching requests and run no pack actions.
+
+### What a matching pack can do
+
+The native runtime processes matching packs in order of increasing priority number, then by ID. The session journal records the version and `effect_claim` with each match decision and action result. Questions to the user, guidance, evidence requests and notices about extra checks and retry limits also show the benefit label.
+
+| Action (`do`) | When (`at`) | Effect |
+| --- | --- | --- |
+| `inject_guidance` or `load_skill` | `run_start` | Supply the action's `text` or the pack's `SKILL.md` as untrusted reference material for the model. This happens once on the first match, even if the task has already started. |
+| `require_evidence` | `before_first_write`, `before_tool` or `before_finish` | Ask for a citation using the pack's `key` and `prompt`. A blocked call can be retried after a response. Reads, searches and checks remain available to gather evidence under the usual permissions. |
+| `run_check` | `after_tool` or `before_finish` | Run the named `check` from `checks.toml` in a disposable offline copy. All writes are discarded. Use `on_missing = "report_unknown"`. |
+| `limit_retry` | `on_failure` | Use the lowest matching `max` for the same command and error. With `max = 2`, a third identical failure stops the run with `pack_retry_limit`. |
+
+The model gets `record_evidence` only if a pinned pack declares `require_evidence`. The tool accepts an exact quote from a recent tool result in this run for a pending pack and key. A file citation also requires a prior read and the same quote in the current file. Confirming a quote cannot pass a check. If the model explains why evidence is unavailable, work can continue but the task remains unverified.
+
+For example, the [sample pack](../examples/packs/external-message-compat/policy.toml) asks for supported client versions before the first matching write. If a shell command changes a message file without naming it, iEvolve can still ask for the citation before finishing.
+
+Extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Notice` reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
+
+The optional `[budget]` sets `extra_tokens` for guidance and match questions and `extra_seconds` for match questions and checks. Omitting the table gives the pack zero of each. If the pack runs out before required work completes, the task stays unverified. The task's own limits still apply.
 
 ## Use a skill
 
@@ -484,7 +503,7 @@ The read-only loop searches for case-sensitive literal text and reads numbered l
 
 ## Delegate a question or an edit
 
-Ask the built-in agent to delegate a focused investigation, for example, “Delegate a read of cart.js and tell me which function computes the total.” New OpenAI sessions offer `delegate`. Existing sessions retain their recorded tools. Local models cannot delegate.
+Ask the built-in agent to delegate a focused investigation, for example, “Delegate a read of cart.js and tell me which function computes the total.” New OpenAI sessions offer `delegate`. Existing sessions retain their recorded delegation tools. Local models cannot delegate.
 
 Each read-only subagent gets a separate conversation with the task, project instructions and just the text readers. It cannot delegate again, run commands, send images or edit files. Its conclusion goes back to the parent. A notice gives the child session ID for `ievolve watch --json <session-id>`. When recording an example as `task.json`, each completed child writes a separate `task.child-N.json` beside it.
 
@@ -512,7 +531,7 @@ Ask the parent to delegate a question to `cart`. The filename supplies the name.
 
 List only `read`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
 
-Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the recorded tool schemas and checks named agents against the current definitions.
+Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the delegation tool schemas and checks named agents against the current definitions.
 
 ## Run personal hooks
 
@@ -724,7 +743,7 @@ Choose `--mode ask` to review commands and the complete before and after text of
 
 Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. If a command makes such a change, none of its changes are saved and the agent still receives its output and exit status. New build and cache folders such as `target`, `node_modules` and `__pycache__` are treated as scratch output and discarded. Background processes stay read-only. The writable copy and temporary directory each have a 64 MiB limit. Checks and plan-mode commands always discard their temporary writes, so each of their two directories can hold up to 1 GiB in memory. Git metadata and direct network access remain unavailable. Approved downloads use the project proxy described above.
 
-The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Older sessions keep their original tool set.
+The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Resuming preserves the original tool set except for the optional [pack evidence tool](#what-a-matching-pack-can-do).
 
 ## Verify a change
 
@@ -745,15 +764,17 @@ ievolve resume --json <session-id> --mode ask --remove-check 'Parser regression'
 
 A session keeps up to 64 checks. Give each a distinct name. Names and commands must contain nonblank text without control characters. The limits are 512 UTF-8 bytes per name and 4,096 per command. Use `--remove-check` with the exact name to remove a check from the session. Repeat the option to remove more. A project file cannot silently remove checks or reinstate a removed name. To replace a command, remove its name and add it back in the same invocation.
 
-The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification. After a change, iEvolve runs the checks independently in temporary sandbox copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
+The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification unless a pack reports a failure or incomplete work. After a change, iEvolve runs the checks independently in temporary sandbox copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
 
-Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. For a run that changed files, read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
+Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. Read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
+
+Only acceptance checks appear in `Checked` and `Summary.checks`. [Pack actions](#what-a-matching-pack-can-do) can prevent a passing verdict even if every listed check passed.
 
 | JSON verdict | Meaning |
 | --- | --- |
-| `passed` | All required checks passed. |
-| `failed` | A required check failed. Repeated failure on the same revision returns `verification_failed`. |
-| `not_verified` | Verification was incomplete or no checks were configured. A check that exits with 126 or 127 could not start a program and counts as incomplete. An empty check list returns `not_verified`. |
+| `passed` | All acceptance checks passed and the task met any additional pack requirements. |
+| `failed` | An acceptance check or an extra pack check failed. Repeated failure on the same revision returns `verification_failed`. |
+| `not_verified` | Verification was incomplete or no checks were configured. A check that exits with 126 or 127 could not start a program and counts as incomplete. A passing pack check alone cannot verify a change. |
 
 Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, the error identifies that limit. Review the saved changes before resuming.
 

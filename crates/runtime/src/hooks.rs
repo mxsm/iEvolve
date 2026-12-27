@@ -315,7 +315,7 @@ impl Hooks {
         let failures = _checks
             .iter()
             .filter(|c| c.verdict == ievolve_core::Verdict::Failed)
-            .map(|c| c.check.command.clone())
+            .map(|c| (c.check.command.clone(), c.output.clone()))
             .collect::<Vec<_>>();
         tokio::task::spawn_blocking(move || {
             if at == Moment::RunStart && this.settings.repository_hooks {
@@ -333,8 +333,8 @@ impl Hooks {
                 if failures.is_empty() {
                     packs.boundary(at)?;
                 } else {
-                    for command in failures {
-                        packs.failed(&command)?;
+                    for (command, diagnostic) in failures {
+                        packs.failed(&command, &diagnostic)?;
                     }
                 }
             }
@@ -373,33 +373,54 @@ impl Guard {
         context: Context,
         before: bool,
         _call: &ToolCall,
+        _output: Option<&ToolOutput>,
     ) -> Result<Option<String>> {
         let hooks = self.hooks.clone();
         #[cfg(feature = "learning")]
         let call = _call.clone();
+        #[cfg(feature = "learning")]
+        let diagnostic = _output.filter(|o| !o.ok).map(|o| o.output.clone());
         tokio::task::spawn_blocking(move || {
             #[cfg(feature = "learning")]
-            if let Some(packs) = &hooks.packs {
+            if let Some(packs) = &hooks.packs
+                && call.name != "record_evidence"
+            {
                 if before {
-                    packs.tool(Moment::BeforeTool, &call, &context.effects)?;
-                    if context.writes() {
-                        packs.tool(Moment::BeforeFirstWrite, &call, &context.effects)?;
+                    let missing = packs.tool(Moment::BeforeTool, &call, &context.effects)?;
+                    if (context.writes()
+                        || context
+                            .effects
+                            .iter()
+                            .any(|effect| matches!(effect, Effect::Write(_))))
+                        && let Some(reason) = packs
+                            .tool(Moment::BeforeFirstWrite, &call, &context.effects)?
+                            .or(missing.clone())
+                    {
+                        return Ok(Some(reason));
                     }
-                } else {
+                    if missing.is_some()
+                        && !matches!(call.name.as_str(), "read" | "search" | "run_check")
+                    {
+                        return Ok(missing);
+                    }
+                } else if context.child.is_none() {
                     packs.tool(Moment::AfterTool, &call, &context.effects)?;
-                    if context.ok == Some(false) {
-                        packs.tool(Moment::OnFailure, &call, &context.effects)?;
+                    match (&context.command, diagnostic) {
+                        (Some(command), Some(diagnostic)) => packs.failed(command, &diagnostic)?,
+                        (Some(command), None) if context.ok == Some(true) => {
+                            packs.succeeded(command)?
+                        }
+                        _ if context.ok == Some(false) => packs.boundary(Moment::OnFailure)?,
+                        _ => {}
                     }
                 }
             }
             if before {
-                if let Some(reason) = hooks.evaluate(Moment::BeforeTool, &context)? {
-                    return Ok(Some(reason));
+                let mut blocked = hooks.evaluate(Moment::BeforeTool, &context)?;
+                if blocked.is_none() && context.writes() {
+                    blocked = hooks.evaluate(Moment::BeforeFirstWrite, &context)?;
                 }
-                if context.writes() {
-                    return hooks.evaluate(Moment::BeforeFirstWrite, &context);
-                }
-                Ok(None)
+                Ok(blocked.map(|reason| format!("Blocked by user hook. {reason}")))
             } else {
                 let blocked = hooks.evaluate(Moment::AfterTool, &context)?;
                 if context.ok == Some(false) {
@@ -442,8 +463,8 @@ impl Tool for Guard {
             // A delegate has its own journal and may recursively enter this guard.
             let nested = matches!(call.name.as_str(), "delegate" | "delegate_edit");
             let mut permit = Some(self.hooks.dispatch.lock().await);
-            if let Some(reason) = self.run_hooks(context.clone(), true, call).await? {
-                return Ok(failure(&format!("Blocked by user hook. {reason}")));
+            if let Some(reason) = self.run_hooks(context.clone(), true, call, None).await? {
+                return Ok(failure(&reason));
             }
             if Instant::now() >= self.child.unwrap_or(self.hooks.changes.deadline) {
                 return Err(error("time_limit"));
@@ -457,12 +478,20 @@ impl Tool for Guard {
                 None => self.hooks.dispatch.lock().await,
             };
             context.ok = Some(result.as_ref().is_ok_and(|out| out.ok));
-            let blocked = self.run_hooks(context, false, call).await?;
+            let blocked = self
+                .run_hooks(context, false, call, result.as_ref().ok())
+                .await?;
             let out = result?;
             if let Some(reason) = blocked {
                 return Ok(failure(&format!(
                     "The tool already ran. A user hook blocked its result. Do not repeat it. {reason}"
                 )));
+            }
+            #[cfg(feature = "learning")]
+            if self.child.is_none()
+                && let Some(packs) = &self.hooks.packs
+            {
+                packs.observe(call, &out)?;
             }
             Ok(out)
         })
