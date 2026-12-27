@@ -961,6 +961,62 @@ fn activity(view: &View<'_>) -> Line<'static> {
     ])
 }
 
+fn retry_context(
+    lines: &[Entry],
+    decision: &crate::decision::Decision,
+    l: crate::Language,
+) -> Option<String> {
+    use ievolve_core::Verdict;
+    let check = match (&decision.file, &decision.command) {
+        (Some(_), _) => None,
+        (_, Some(cmd)) if cmd.check && !cmd.proxy => Some(cmd.text.as_str()),
+        _ => return None,
+    };
+    let mut failures = lines
+        .iter()
+        .rev()
+        .take_while(|e| !matches!(e, Entry::User { .. } | Entry::Summary(_)))
+        .filter_map(|e| match e {
+            Entry::Checked(result, _)
+                if check.is_none_or(|cmd| crate::review::escaped(&result.check.command) == cmd) =>
+            {
+                Some(result)
+            }
+            _ => None,
+        });
+    let latest = failures.next()?;
+    if latest.verdict != Verdict::Failed {
+        return None;
+    }
+    let attempt = 1 + failures
+        .filter(|r| r.check == latest.check && r.verdict == Verdict::Failed)
+        .count();
+    let info = crate::checks::evidence(latest);
+    let label = match (check, l) {
+        (Some(_), crate::Language::English) => {
+            format!("Recheck · attempt {} · previous failure", attempt + 1)
+        }
+        (Some(_), crate::Language::Chinese) => {
+            format!("重新验证 · 第 {} 次 · 上次失败", attempt + 1)
+        }
+        (None, crate::Language::English) => format!("Repair after failure {attempt}"),
+        (None, crate::Language::Chinese) => format!("修复第 {attempt} 次失败"),
+    };
+    let count = info
+        .counts
+        .map_or_else(String::new, |(p, n)| format!(" · {p}/{n}"));
+    let cause = info
+        .reason
+        .split_once(" | ")
+        .map_or(info.reason.as_str(), |(_, reason)| reason);
+    let detail = if cause.is_empty() {
+        &latest.check.requirement
+    } else {
+        cause
+    };
+    Some(format!("{label}{count} · {}", safe(detail)))
+}
+
 fn approval(
     frame: &mut Frame<'_>,
     view: &View<'_>,
@@ -1202,6 +1258,16 @@ fn approval(
                 top += 1;
             }
         }
+    }
+    // Leave the decision and its complete scrollable payload accessible on short screens.
+    if split.saturating_sub(top) >= 5
+        && let Some(context) = retry_context(view.lines, decision, l)
+    {
+        frame.render_widget(
+            Line::from(clipped(&context, w)).fg(AMBER).bold(),
+            row(top, 1),
+        );
+        top += 1;
     }
     if command.is_some() && wide {
         top = top
@@ -2253,6 +2319,57 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn retry_approval_is_bound_to_the_command_and_turn() {
+        use crate::decision::{Command, Decision};
+        use ievolve_core::{Check, CheckResult, Verdict};
+        let receipt = CheckResult {
+            check: Check {
+                requirement: "cart".into(),
+                command: "node --test".into(),
+            },
+            started_ms: 0,
+            duration_ms: 1,
+            verdict: Verdict::Failed,
+            output: "FAIL cart | TypeError".into(),
+        };
+        let mut lines = vec![Entry::Checked(receipt, Default::default())];
+        for l in [crate::Language::English, crate::Language::Chinese] {
+            let d = Decision::new(
+                Some(ievolve_runtime::ReplacementPreview {
+                    path: "cart.js".into(),
+                    before: None,
+                    after: "code".into(),
+                }),
+                Default::default(),
+            );
+            let reason = retry_context(&lines, &d, l).unwrap_or_default();
+            assert!(reason.contains("TypeError") && reason.contains(l.text("Repair", "修复")));
+            let mut d = Decision::new(None, Default::default());
+            d.command = Some(Command {
+                check: true,
+                background: false,
+                proxy: false,
+                text: "node --test".into(),
+            });
+            assert!(
+                retry_context(&lines, &d, l)
+                    .unwrap_or_default()
+                    .contains(l.text("attempt 2", "第 2 次"))
+            );
+            lines.push(Entry::User {
+                message: 2,
+                goal: None,
+            });
+            assert!(retry_context(&lines, &d, l).is_none());
+            lines.pop();
+            if let Some(cmd) = d.command.as_mut() {
+                cmd.text = "node other.js".into();
+            }
+            assert!(retry_context(&lines, &d, l).is_none());
+        }
     }
 
     #[test]
