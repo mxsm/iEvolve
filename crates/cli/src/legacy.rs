@@ -22,9 +22,11 @@ pub(super) fn rewrite(args: Vec<OsString>) -> Vec<OsString> {
     let rewritten = match command.to_str() {
         // Leave other uses of the word to the parser, which rejects them.
         Some("tui") if rest.first().is_none_or(|arg| dashed(arg)) => interface(rest),
-        Some("run") if json => review(rest).unwrap_or_else(|| words(&["exec"], guarded(rest))),
+        Some("run") if json => {
+            review(rest).unwrap_or_else(|| words(&["exec", "--no-stdin"], guarded(rest)))
+        }
         Some("run") => words(&["exec"], rest.to_vec()),
-        Some("resume") if json => words(&["exec", "resume"], guarded(rest)),
+        Some("resume") if json => words(&["exec", "resume", "--no-stdin"], guarded(rest)),
         Some("auth") => {
             let rest = match rest {
                 [provider, rest @ ..] if provider == "openai" => rest,

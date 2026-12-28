@@ -1,11 +1,13 @@
 use crate::{
     args::{Events, Model, Open, Review, SessionId, Task, TaskMode, Undo, usage},
+    input::{self, Prompt},
+    interactive,
+    output::{Printer, write_line},
     project::Project,
 };
-use ievolve_core::RunError;
 use ievolve_runtime::{
     Action, CloudAccess, Control, DEFAULT_LIMITS, PermissionMode, ReviewTarget, Selection,
-    SessionOptions, Update, desktop::UserPreferences,
+    SessionOptions, desktop::UserPreferences,
 };
 use std::{
     error::Error,
@@ -27,30 +29,23 @@ pub(super) fn watch(project: &Path, session: &SessionId) -> Result<(), Box<dyn E
     Ok(write_requests(io::stdout().lock(), &requests)?)
 }
 
-enum Output {
-    Event,
-    Numbered,
+/// The user stopped the task. Completed work stays in the session.
+#[derive(Debug)]
+pub(super) struct Interrupted;
+
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stopped. Completed work was kept.")
+    }
 }
 
-fn write_update(mut out: impl Write, update: &Update, format: Output) -> Result<(), RunError> {
-    let failed = || RunError {
-        code: "output_failed".into(),
-    };
-    match format {
-        Output::Event => serde_json::to_writer(&mut out, &update.event),
-        Output::Numbered => serde_json::to_writer(&mut out, update),
-    }
-    .map_err(|_| failed())?;
-    out.write_all(b"\n")
-        .and_then(|()| out.flush())
-        .map_err(|_| failed())
-}
+impl Error for Interrupted {}
 
 pub(super) fn events(project: &Path, events: &Events) -> Result<(), Box<dyn Error>> {
     let updates = CloudAccess::system()?.events(project, events.session.as_str(), events.after)?;
     let mut out = io::stdout().lock();
     for update in updates {
-        write_update(&mut out, &update, Output::Numbered)?;
+        write_line(&mut out, &update)?;
     }
     Ok(())
 }
@@ -194,11 +189,12 @@ fn task_options<'a>(
     id: Option<&'a str>,
     task: &'a Task,
     approve_plan: bool,
+    prompt: &Prompt,
 ) -> Result<SessionOptions<'a>, clap::Error> {
     // A review runs in isolation. Never hand the text to an agent instead.
-    if task.prompt.split_whitespace().next() == Some("/review") {
+    if prompt.text.split_whitespace().next() == Some("/review") {
         return Err(usage(
-            "exec cannot start a review. Use ievolve review --json with --branch and --base or --commit",
+            "exec cannot start a review. Use ievolve review with --branch and --base or --commit",
         ));
     }
     let plan = task.plan || task.permission_mode == Some(TaskMode::Plan);
@@ -236,7 +232,7 @@ fn task_options<'a>(
         mode,
         plan,
         approve_plan,
-        user: super::interactive::user(),
+        user: interactive::user(prompt.piped),
     })
 }
 
@@ -271,7 +267,9 @@ pub(super) async fn run(
     approve_plan: bool,
 ) -> Result<(), Box<dyn Error>> {
     let id = session.map(SessionId::as_str);
-    let mut options = task_options(id, task, approve_plan)?;
+    let prompt = input::prompt(task.prompt.as_deref(), task.no_stdin)?;
+    let mut options = task_options(id, task, approve_plan, &prompt)?;
+    let printer = Printer::new(&task.output, interactive::attended() && !prompt.piped)?;
     let client = project.client()?;
     let prefs = client.preferences()?;
     options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
@@ -280,15 +278,16 @@ pub(super) async fn run(
         control = control.without_packs();
     }
     let action = Action::Run {
-        goal: &task.prompt,
+        goal: &prompt.text,
         options,
     };
     let selection = selection(&task.model, &client, &prefs, &project.root, id)?;
-    execute(project, client, selection, action, control).await
+    execute(project, client, selection, action, control, printer).await
 }
 
 pub(super) async fn review(project: &Project, review: &Review) -> Result<(), Box<dyn Error>> {
     let target = review_target(review)?;
+    let printer = Printer::new(&review.output, interactive::attended())?;
     let client = project.client()?;
     let prefs = client.preferences()?;
     let mut limits = review.limits.resolve();
@@ -299,7 +298,15 @@ pub(super) async fn review(project: &Project, review: &Review) -> Result<(), Box
         record: review.record.path(),
     };
     let selection = selection(&review.model, &client, &prefs, &project.root, None)?;
-    execute(project, client, selection, action, Control::default()).await
+    execute(
+        project,
+        client,
+        selection,
+        action,
+        Control::default(),
+        printer,
+    )
+    .await
 }
 
 async fn execute(
@@ -308,6 +315,7 @@ async fn execute(
     selection: Option<Selection>,
     action: Action<'_>,
     control: Control,
+    mut printer: Printer,
 ) -> Result<(), Box<dyn Error>> {
     if let Some(selection) = selection {
         client = client.with_model(selection);
@@ -320,18 +328,24 @@ async fn execute(
     if let Some(output) = record {
         validate_record(output, &project.root)?;
     }
+    interactive::stop_on_interrupt(control.clone());
     let mut opened = false;
     let result = client
-        .act_controlled(&project.root, action, control, |update| {
+        .act_controlled(&project.root, action, control.clone(), |update| {
             // Only a foreground terminal request with a committed update
             // belongs in recent projects. Catalog failures cannot fail a run.
             if !opened {
                 opened = true;
                 let _ = client.remember_project(&project.root);
             }
-            write_update(io::stdout().lock(), &update, Output::Event)
+            printer.update(&update)
         })
         .await;
+    let interrupted = result.is_err() && control.cancelled();
+    printer.finish(&result, interrupted)?;
+    if interrupted {
+        return Err(Interrupted.into());
+    }
     if let Err(error) = &result {
         if error.code == "project_consent_required" {
             eprintln!("Run ievolve egress allow openai in the project first.");
@@ -346,10 +360,31 @@ async fn execute(
 mod tests {
     use super::*;
     use crate::args::{Cli, Command, Exec, parse};
+    use ievolve_core::RunError;
+    use ievolve_runtime::Update;
 
     type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
     const SESSION: &str = "0123456789abcdef0123456789abcdef";
+
+    fn write_update(
+        out: impl Write,
+        update: &Update,
+        numbered: bool,
+    ) -> std::result::Result<(), RunError> {
+        if numbered {
+            write_line(out, update)
+        } else {
+            write_line(out, &update.event)
+        }
+    }
+
+    fn typed() -> Prompt {
+        Prompt {
+            text: "goal".into(),
+            piped: false,
+        }
+    }
 
     fn cli(args: &[&str]) -> std::result::Result<Cli, clap::Error> {
         parse(args.iter().map(Into::into))
@@ -371,12 +406,12 @@ mod tests {
             return Err("expected a task".into());
         };
         Ok(match *exec {
-            Exec::New(task) => check(&task, task_options(None, &task, false)?),
+            Exec::New(task) => check(&task, task_options(None, &task, false, &typed())?),
             Exec::Resume(follow) => {
                 let id = Some(follow.session.as_str());
                 check(
                     &follow.task,
-                    task_options(id, &follow.task, follow.approve_plan)?,
+                    task_options(id, &follow.task, follow.approve_plan, &typed())?,
                 )
             }
         })
@@ -477,11 +512,15 @@ mod tests {
     fn a_review_request_never_falls_back_to_an_agent_run() -> Result {
         let accepted = |text: &str| -> Result<bool> {
             let command = cli(&["exec", "--json", "--", text])?.command;
+            let prompt = Prompt {
+                text: text.into(),
+                piped: false,
+            };
             let Some(Command::Exec(exec)) = command else {
                 return Err("expected a task".into());
             };
             match *exec {
-                Exec::New(task) => Ok(task_options(None, &task, false).is_ok()),
+                Exec::New(task) => Ok(task_options(None, &task, false, &prompt).is_ok()),
                 Exec::Resume(_) => Err("expected a new task".into()),
             }
         };
@@ -643,12 +682,12 @@ mod tests {
             sequence: 8,
             event: serde_json::from_value(event.clone())?,
         };
-        for (format, expected) in [
-            (Output::Event, event.clone()),
-            (Output::Numbered, json!({"sequence": 8, "event": event})),
+        for (numbered, expected) in [
+            (false, event.clone()),
+            (true, json!({"sequence": 8, "event": event})),
         ] {
             let mut line = Vec::new();
-            write_update(&mut line, &update, format)?;
+            write_update(&mut line, &update, numbered)?;
             assert_eq!(serde_json::from_slice::<Value>(&line)?, expected);
             assert_eq!(line.last(), Some(&b'\n'));
         }
@@ -669,12 +708,12 @@ mod tests {
             sequence: 3,
             event: serde_json::from_value(event.clone())?,
         };
-        for (format, expected) in [
-            (Output::Event, event.clone()),
-            (Output::Numbered, json!({"sequence": 3, "event": event})),
+        for (numbered, expected) in [
+            (false, event.clone()),
+            (true, json!({"sequence": 3, "event": event})),
         ] {
             let mut line = Vec::new();
-            write_update(&mut line, &update, format)?;
+            write_update(&mut line, &update, numbered)?;
             assert_eq!(serde_json::from_slice::<Value>(&line)?, expected);
             assert_eq!(line.iter().filter(|&&c| c == b'\n').count(), 1);
         }
@@ -696,8 +735,8 @@ mod tests {
                 event: AgentEvent::Discarded,
             },
         ] {
-            write_update(&mut plain, &update, Output::Event)?;
-            write_update(&mut numbered, &update, Output::Numbered)?;
+            write_update(&mut plain, &update, false)?;
+            write_update(&mut numbered, &update, true)?;
         }
         assert_eq!(plain, b"{\"Text\":\"a\\nb\"}\n\"Discarded\"\n");
         assert_eq!(numbered, b"{\"sequence\":3,\"event\":{\"Text\":\"a\\nb\"}}\n{\"sequence\":4,\"event\":\"Discarded\"}\n");
@@ -710,7 +749,7 @@ mod tests {
             let flags = ["--without-packs", "--mode", "ask"];
             requested(resume, &flags, |task, options| {
                 assert!(task.without_packs);
-                assert_eq!(task.prompt, "goal");
+                assert_eq!(task.prompt.as_deref(), Some("goal"));
                 assert_eq!(options.id, resume.then_some(SESSION));
                 assert_eq!(options.mode, PermissionMode::Ask);
             })?;
@@ -753,7 +792,7 @@ mod tests {
                 "Old lint",
             ];
             requested(resume, &flags, |task, options| {
-                assert_eq!(task.prompt, "goal");
+                assert_eq!(task.prompt.as_deref(), Some("goal"));
                 assert_eq!(options.mode, PermissionMode::Ask);
                 let limits = options.limits;
                 assert_eq!(
@@ -878,7 +917,6 @@ mod tests {
             assert!(requested(true, flags, |_, _| ()).is_err(), "{flags:?}");
         }
         assert!(requested(false, &["--approve-plan"], |_, _| ()).is_err());
-        assert!(cli(&["exec", "resume", "--json", SESSION, "--approve-plan"]).is_err());
     }
 
     #[test]

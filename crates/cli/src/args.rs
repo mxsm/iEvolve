@@ -27,6 +27,9 @@ const MAX_CHECKS: usize = 64;
 pub(super) struct Cli {
     #[command(flatten)]
     pub open: Open,
+    /// Run one task without the interface, the same as exec
+    #[arg(short, long)]
+    print: bool,
     #[command(flatten)]
     pub location: Location,
     #[command(subcommand)]
@@ -181,6 +184,40 @@ impl Record {
     }
 }
 
+/// How a task without the interface prints its result
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
+pub(super) enum Format {
+    /// Print only the final answer. Progress goes to standard error
+    Text,
+    /// Print one object when the task ends
+    Json,
+    /// Print each event on its own line
+    StreamJson,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct Output {
+    /// Choose the format of standard output [default: text]
+    #[arg(long, value_name = "FORMAT", value_enum, conflicts_with = "json")]
+    output_format: Option<Format>,
+    /// Print each event on its own line, the same as --output-format stream-json
+    #[arg(long)]
+    json: bool,
+    /// Also save the final answer to this file
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    pub file: Option<PathBuf>,
+}
+
+impl Output {
+    pub(super) fn format(&self) -> Format {
+        match self.output_format {
+            Some(format) => format,
+            None if self.json => Format::StreamJson,
+            None => Format::Text,
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 pub(super) struct Resume {
     /// The session to open
@@ -236,8 +273,12 @@ impl Args for Exec {
             .subcommand_required(false)
             .subcommand_negates_reqs(true)
             .override_usage(
-                "ievolve exec --json [OPTIONS] <PROMPT>\n       \
-                 ievolve exec resume --json [OPTIONS] <SESSION> <PROMPT>",
+                "ievolve exec [OPTIONS] [PROMPT]\n       \
+                 ievolve exec resume [OPTIONS] <SESSION> [PROMPT]",
+            )
+            .after_help(
+                "Text piped into the command follows the prompt, or becomes the prompt when none is given.\n\
+                 Exit codes: 0 done, 1 failed or not verified, 2 wrong arguments, 130 interrupted.",
             )
     }
     fn augment_args_for_update(command: clap::Command) -> clap::Command {
@@ -273,12 +314,14 @@ pub(super) struct ExecResume {
 
 #[derive(Debug, Args)]
 pub(super) struct Task {
-    /// The task for the agent. Put a prompt that starts with a dash after --
+    /// The task for the agent. Use - to read it from standard input
     #[arg(value_name = "PROMPT", value_parser = prompt)]
-    pub prompt: String,
-    /// Print one JSON event per line. Always required for now
-    #[arg(long, required = true)]
-    pub json: bool,
+    pub prompt: Option<String>,
+    #[command(flatten)]
+    pub output: Output,
+    /// Leave standard input alone, as earlier versions did
+    #[arg(long, hide = true)]
+    pub no_stdin: bool,
     #[command(flatten)]
     pub model: Model,
     /// Set what the agent may do without asking [default: read-only]
@@ -319,9 +362,8 @@ pub(super) struct Review {
     /// Review a single commit
     #[arg(long, value_name = "ID", conflicts_with = "branch")]
     pub commit: Option<String>,
-    /// Print one JSON event per line. Always required for now
-    #[arg(long, required = true)]
-    pub json: bool,
+    #[command(flatten)]
+    pub output: Output,
     #[command(flatten)]
     pub model: Model,
     #[command(flatten)]
@@ -1108,7 +1150,7 @@ pub(super) fn usage(message: impl std::fmt::Display) -> clap::Error {
 }
 
 pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, clap::Error> {
-    let args = legacy::rewrite(args.into_iter().collect());
+    let args = print(legacy::rewrite(args.into_iter().collect()));
     let first = args[legacy::globals(&args)..]
         .first()
         .and_then(|s| s.to_str())
@@ -1130,6 +1172,9 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
         })?;
     misplaced(&mut command, &matches)?;
     let cli = Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut command))?;
+    if cli.print {
+        return Err(usage("Write -p as a separate option before the prompt"));
+    }
     if cli.command.is_none()
         && !args.iter().any(|arg| arg == "--")
         && let Some(error) = cli.open.prompt.as_deref().and_then(misspelled)
@@ -1145,6 +1190,26 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
         }
     }
     Ok(cli)
+}
+
+/// `ievolve -p` takes the options of `exec`, so parse it as that command.
+fn print(mut args: Vec<OsString>) -> Vec<OsString> {
+    let start = legacy::globals(&args);
+    let end = args.iter().position(|arg| arg == "--");
+    let options = args.get(start..end.unwrap_or(args.len()));
+    let Some(at) = options
+        .unwrap_or_default()
+        .iter()
+        .position(|arg| arg == "-p" || arg == "--print")
+    else {
+        return args;
+    };
+    let command = args[start].to_str().unwrap_or_default();
+    if Cli::command().find_subcommand(command).is_none() {
+        args.remove(start + at);
+        args.insert(start, "exec".into());
+    }
+    args
 }
 
 /// Every word after the first one of an unquoted prompt looks like a command.

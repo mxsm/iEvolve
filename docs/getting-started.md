@@ -67,7 +67,7 @@ Import verifies the key with OpenAI and stores it in the system credential store
 The default model is `gpt-6.1-terra` at medium effort. This request can incur API charges. The dollar limit applies to this run and may stop it before the next request.
 
 ```sh
-ievolve exec --json --max-usd 0.25 "What function is exported in cart.js? Check the file first."
+ievolve exec --max-usd 0.25 "What function is exported in cart.js? Check the file first."
 ```
 
 ### Local Ollama
@@ -76,23 +76,24 @@ You can skip key import and project authorization. Download [Qwen3 1.7B](https:/
 
 ```sh
 ollama pull qwen3:1.7b
-ievolve exec --json --model qwen3:1.7b "What function is exported in cart.js? Check the file first."
+ievolve exec --model qwen3:1.7b "What function is exported in cart.js? Check the file first."
 ```
 
 ## 4. Check the answer and continue
 
-Each output line is a JSON event. Keep the `id` from the first `Session` event. Look for a `read` tool call and an answer naming `totalCents` in the `Text` events. Check the source if the model guesses or skips the read.
+The answer goes to standard output. The session ID, the files that the model read and any check results go to standard error. Look for `Read cart.js` and an answer naming `totalCents`. Check the source if the model guesses or skips the read.
 
-This illustrative JSON Lines excerpt omits other events. The `Text` value can contain multiple lines, shown here with `\n`:
+This illustrative excerpt shows both streams:
 
-```json
-{"Session":{"id":"0123456789abcdef0123456789abcdef"}}
-{"Text":"The cart total comes from totalCents.\nThe answer continues on another line."}
+```text
+Session 0123456789abcdef0123456789abcdef
+• Read cart.js
+The cart total comes from totalCents.
 ```
 
-Copy `id` from the `Session` event in your own output. IDs in tool-call events identify individual calls, not the session.
+Add `--json` to get one [event](cli.md#run-one-task-from-a-script) per line for a script.
 
-To continue in the terminal interface, replace `SESSION_ID` with that ID.
+To continue in the terminal interface, replace `SESSION_ID` with the ID on the first line.
 
 ```sh
 ievolve resume SESSION_ID --max-usd 0.25

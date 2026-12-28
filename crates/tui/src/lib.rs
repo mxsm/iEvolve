@@ -3,6 +3,7 @@ mod checks;
 mod decision;
 mod display;
 mod review;
+pub use checks::excerpt as check_excerpt;
 use display::Status;
 pub use display::{DisplayOptions, Language, Motion, Theme};
 mod input;

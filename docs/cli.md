@@ -20,9 +20,9 @@ Run `ievolve --help` for the list of commands and `ievolve <command> --help` for
 | `ievolve` | Open the interactive interface. |
 | `ievolve "Fix the empty cart"` | Open the interface and send the prompt. A prompt that starts with `/` runs as a [slash command](#interactive-terminal). |
 | `ievolve resume <session-id>` | Open the interface on an earlier session. |
-| `ievolve exec --json "Fix the empty cart"` | Run one task without the interface and print its events. `exec` requires `--json` for now. |
-| `ievolve exec resume --json <session-id> "Continue"` | Send a follow-up without the interface. |
-| `ievolve review --json` | [Review changes](#review-git-changes) in an isolated session. |
+| `ievolve exec "Explain the cart"` | [Run one task](#run-one-task-from-a-script) and print the answer. `ievolve -p` and `ievolve e` do the same. |
+| `ievolve exec resume <session-id> "Continue"` | Send a follow-up without the interface. |
+| `ievolve review` | [Review changes](#review-git-changes) in an isolated session. |
 
 A single word that is close to a command stops with a suggestion, because `reviw` is more likely a typo than a prompt. Put `--` before a prompt to send it as it is, for example `ievolve -- review`. A prompt that starts with a dash also needs `--`.
 
@@ -33,6 +33,29 @@ A single word that is close to a command stops with a suggestion, because `reviw
 | 0 | The command finished. |
 | 1 | The command failed, or a change was not verified. |
 | 2 | An argument is wrong. The message names it and nothing started. |
+| 130 | You stopped the task. |
+
+### Run one task from a script
+
+`ievolve exec` prints only the final answer to standard output. The session ID, actions, changed files and check results go to standard error, so a script can redirect the answer alone.
+
+```sh
+ievolve exec "What does totalCents return?"
+git diff | ievolve exec "Summarize the changes" > summary.txt
+ievolve exec -o answer.txt "List the exported functions"
+```
+
+Piped text becomes the prompt when you give none. With a prompt, it follows in a `<stdin>` block. Use `-` as the prompt to always read standard input. The input can hold up to 10 MB of UTF-8 text. Larger input is refused as a whole. Text from a pipe counts as pasted, for your prompt as well. It cannot attach project images with `@`, start a skill or become a requirement in project memory.
+
+| `--output-format` | Standard output |
+| --- | --- |
+| `text` | The final answer. This is the default. |
+| `json` | One object when the task ends, with `session`, `status`, `answer`, `changed`, `checks`, `verdict`, `usage`, `usd_micros` and `error`. |
+| `stream-json` or `--json` | One [event](#inspect-and-resume-a-session) per line while the task runs. |
+
+A new task can only read files unless you choose another `--permission-mode`. Without a terminal, an action that needs approval is refused and the task continues. Piped input also leaves nobody to ask.
+
+A change that no check could verify exits with 1 and explains why, even though the files were saved. Press Ctrl+C once to stop the task and keep completed work. Press it again to exit at once.
 
 ### Earlier forms
 
@@ -42,7 +65,7 @@ Existing scripts keep working. iEvolve rewrites these forms before it reads the 
 | --- | --- |
 | `ievolve tui [options]` | `ievolve [options]` |
 | `ievolve tui --session <session-id>` | `ievolve resume <session-id>` |
-| `ievolve run --json "goal"` | `ievolve exec --json "goal"` |
+| `ievolve run --json "goal"` | `ievolve exec --json "goal"`. The earlier form does not read standard input. |
 | `ievolve resume --json <session-id> "goal"` | `ievolve exec resume --json <session-id> "goal"` |
 | `ievolve run --json "/review"` | `ievolve review --json` |
 | `ievolve auth openai --from-file <key-file>` | `ievolve login --from-file <key-file>` |
@@ -984,12 +1007,12 @@ Type a command in the idle terminal and press Enter. Clear any attached image fi
 | `/review branch fix/cart main` | Changes on the local branch `fix/cart` since its common ancestor with `main`. |
 | `/review commit HEAD` | A commit against its first parent, or the empty tree for a root commit. You can also use a unique hexadecimal commit ID of 7 to 40 characters. |
 
-From a shell, use `ievolve review`. Model and limit options apply. A review is always read-only, so it has no permission, plan, pack or check options. `ievolve exec` refuses a prompt that starts with `/review`.
+From a shell, use `ievolve review`. Model and limit options apply. A review is always read-only, so it has no permission, plan, pack or check options. It accepts the same output options as `ievolve exec`. `ievolve exec` refuses a prompt that starts with `/review`.
 
 ```sh
-ievolve review --json
-ievolve review --json --branch fix/cart --base main
-ievolve review --json --commit HEAD
+ievolve review
+ievolve review --branch fix/cart --base main
+ievolve review --commit HEAD
 ```
 
 Use a project with a local `.git` directory and its own objects. Linked worktrees and alternate object stores are unsupported. iEvolve reads raw files and Git objects on the host. It leaves the working tree, index and history untouched and runs no repository hooks or filters. Ignore rules from the working tree, the compared revisions and `.git/info/exclude` apply even to tracked files. Recognized credentials and protected files are excluded. Check for sensitive project text before allowing cloud access, especially in deleted lines and untracked files.

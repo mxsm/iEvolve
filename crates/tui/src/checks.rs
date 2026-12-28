@@ -57,6 +57,11 @@ fn node_counts(command: &str, result: &Output, verdict: Verdict) -> Option<(u32,
     }
 }
 
+/// Return the line of a check's output that best explains its result.
+pub fn excerpt(receipt: &CheckResult) -> String {
+    evidence(receipt).reason
+}
+
 pub(crate) fn evidence(receipt: &CheckResult) -> Evidence {
     let parsed = serde_json::from_str::<Output>(&receipt.output).ok();
     let counts = parsed

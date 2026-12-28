@@ -162,12 +162,47 @@ fn earlier_command_lines_keep_their_meaning() -> Result<(), Box<dyn Error>> {
             assert!(read(&new.replace("SESSION", SESSION)).is_ok());
             continue;
         }
-        let [before, after] = [old, new].map(|line| read(&line.replace("SESSION", SESSION)));
+        // Earlier commands never read standard input, for example inside a shell loop.
+        let new = if old.contains("run --json") && !old.contains("/review") {
+            new.replacen("exec", "exec --no-stdin", 1)
+        } else if old.contains("resume --json") {
+            new.replacen("exec resume", "exec resume --no-stdin", 1)
+        } else {
+            new.into()
+        };
+        let [before, after] =
+            [old, new.as_str()].map(|line| read(&line.replace("SESSION", SESSION)));
         assert_eq!(
             format!("{:?}", before.map_err(|e| format!("{old}\n{e}"))?),
             format!("{:?}", after.map_err(|e| format!("{new}\n{e}"))?),
             "{old}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn print_is_the_same_as_exec() -> Result<(), Box<dyn Error>> {
+    for (short, long) in [
+        ("-p 'Fix it'", "exec 'Fix it'"),
+        ("--print", "exec"),
+        ("-p -", "exec -"),
+        (
+            "--model x -p 'Fix it' --json",
+            "exec --model x 'Fix it' --json",
+        ),
+        ("'Fix it' -p -o out.txt", "exec 'Fix it' -o out.txt"),
+        ("-C dir -p hi", "-C dir exec hi"),
+        ("-p review", "exec review"),
+        ("-- -p", "-- -p"),
+        ("e hi", "exec hi"),
+        (
+            "exec --output-format stream-json hi",
+            "exec hi --output-format stream-json",
+        ),
+    ] {
+        let [short, long] = [short, long].map(|line| read(line).map(|cli| format!("{cli:?}")));
+        assert_eq!(short?, long?);
     }
     Ok(())
 }
@@ -324,18 +359,18 @@ fn usage_errors_name_the_bad_argument() -> Result<(), Box<dyn Error>> {
         ("--model x exec --json hi", "--model"),
         ("'Fix it' review --json", "PROMPT"),
         ("exec --json resume SESSION hi", "--json"),
-        ("exec hi", "--json"),
-        ("exec --json", "PROMPT"),
         ("exec resume --json hi there", "Invalid session ID"),
-        ("exec resume --json SESSION", "PROMPT"),
-        ("run", "--json"),
-        ("run hi", "--json"),
-        ("run --mode ask hi", "--json"),
         ("run --json '/review branch topic' extra", "extra"),
         ("run --json --mode ask /review", "--mode"),
         ("run --json --sandbox /review", "--sandbox"),
         ("resume", "SESSION"),
         ("resume SESSION --json hi", "--json"),
+        ("exec --json --output-format text hi", "--output-format"),
+        ("exec --output-format xml hi", "stream-json"),
+        ("exec -o", "--output"),
+        ("exec ''", "PROMPT"),
+        ("-pm x hi", "-p"),
+        ("resume SESSION -p hi", "-p"),
         ("tui 'Fix it'", "Fix it"),
         ("tui undo SESSION 1", "PROMPT"),
         ("tui --lang en undo SESSION 1", "--lang"),

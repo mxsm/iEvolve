@@ -1,26 +1,82 @@
 use ievolve_core::{AgentEvent, RunError};
-use ievolve_runtime::User;
-use std::io::{self, BufRead, IsTerminal, Write};
+use ievolve_runtime::{Control, User};
+use std::{
+    io::{self, BufRead, IsTerminal, Write},
+    process,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+};
 
 struct Terminal;
 
-pub(super) fn user() -> Option<&'static dyn User> {
-    if io::stdin().is_terminal() && io::stderr().is_terminal() {
+/// A task that includes piped text. Nobody can answer, and the text was not typed.
+struct Piped;
+
+impl User for Piped {
+    fn pasted(&self) -> bool {
+        true
+    }
+    fn answer(&self, _: &AgentEvent) -> Result<Option<String>, RunError> {
+        Ok(None)
+    }
+}
+
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Stop the task on Ctrl+C and keep the work that is already done. Exit at once
+/// on a second Ctrl+C, or while a question waits for an answer.
+pub(super) fn stop_on_interrupt(control: Control) {
+    thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        runtime.block_on(async {
+            if tokio::signal::ctrl_c().await.is_err() {
+                return;
+            }
+            if ASKING.load(Ordering::Acquire) {
+                process::exit(INTERRUPTED.into());
+            }
+            control.cancel();
+            eprintln!("Stopping. Press Ctrl+C again to exit now.");
+            let _ = tokio::signal::ctrl_c().await;
+            process::exit(INTERRUPTED.into());
+        });
+    });
+}
+
+pub(super) const INTERRUPTED: u8 = 130;
+
+/// The person who can answer while a task runs.
+pub(super) fn user(piped: bool) -> Option<&'static dyn User> {
+    if piped {
+        Some(&Piped)
+    } else if attended() {
         Some(&Terminal)
     } else {
         None
     }
 }
 
+pub(super) fn attended() -> bool {
+    io::stdin().is_terminal() && io::stderr().is_terminal()
+}
+
 impl User for Terminal {
     fn interactive(&self) -> bool {
-        user().is_some()
+        attended()
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        if user().is_none() {
+        if !attended() {
             return Ok(None);
         }
-        prompt(event, io::stdin().lock(), io::stderr().lock()).map_err(|_| RunError {
+        ASKING.store(true, Ordering::Release);
+        let answer = prompt(event, io::stdin().lock(), io::stderr().lock());
+        ASKING.store(false, Ordering::Release);
+        answer.map_err(|_| RunError {
             code: "input_failed".into(),
         })
     }
@@ -125,7 +181,7 @@ mod tests {
     #[test]
     fn piped_yes_cannot_approve() -> Result<(), Box<dyn std::error::Error>> {
         if std::env::var_os("IEVOLVE_TEST_PIPE").is_some() && !io::stdin().is_terminal() {
-            assert!(user().is_none());
+            assert!(user(false).is_none());
             assert_eq!(Terminal.answer(&approval())?, None);
             let mut remaining = String::new();
             io::stdin().read_line(&mut remaining)?;

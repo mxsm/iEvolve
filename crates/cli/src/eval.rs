@@ -62,7 +62,7 @@ pub(super) async fn output(project: &Path, command: &Eval) -> Result<String, Box
         Eval::Run(run) => Some(run::request(run)?),
         _ => None,
     };
-    if request.is_some() && crate::interactive::user().is_none() {
+    if request.is_some() && crate::interactive::user(false).is_none() {
         return Err("An interactive terminal is required to start or resume an evaluation.".into());
     }
     let access = CloudAccess::system().map_err(|_| UNAVAILABLE)?;

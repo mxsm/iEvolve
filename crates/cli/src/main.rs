@@ -14,10 +14,12 @@ mod egress;
 #[cfg(feature = "learning")]
 mod eval;
 mod evidence;
+mod input;
 mod interactive;
 mod legacy;
 mod mcp;
 mod memory;
+mod output;
 #[cfg(feature = "learning")]
 mod pack;
 mod project;
@@ -86,14 +88,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
 /// Print help to stdout and usage errors to stderr. Arguments can hold control
 /// characters, so escape them before they reach the terminal.
 fn explain(error: &clap::Error) -> ExitCode {
-    let mut text = String::new();
-    for ch in error.render().to_string().chars() {
-        if ch.is_control() && ch != '\n' {
-            text.extend(ch.escape_debug());
-        } else {
-            text.push(ch);
-        }
-    }
+    let text = output::clean(&error.render().to_string());
     // The reader may have closed the pipe, for example `ievolve --help | head`.
     let _ = if error.use_stderr() {
         io::stderr().write_all(text.as_bytes())
@@ -115,7 +110,11 @@ async fn main() -> ExitCode {
             Some(error) => explain(error),
             None => {
                 eprintln!("{error}");
-                ExitCode::FAILURE
+                if error.is::<question::Interrupted>() {
+                    ExitCode::from(interactive::INTERRUPTED)
+                } else {
+                    ExitCode::FAILURE
+                }
             }
         },
     }

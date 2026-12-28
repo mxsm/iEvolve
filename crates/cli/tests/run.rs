@@ -140,7 +140,7 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
         )?;
     }
     for (args, named) in [
-        (&["resume", "--json", SESSION][..], "<PROMPT>"),
+        (&["resume", "--json", SESSION][..], "prompt is empty"),
         (&["resume", "--json", SESSION, "one", "two"], "'two'"),
         (&["watch", "--json"], "<SESSION>"),
         (&["watch", "--json", SESSION, "follow up"], "'follow up'"),
@@ -332,5 +332,76 @@ fn usage_errors_escape_control_characters() -> std::io::Result<()> {
         error.contains("[2Jextra") && !error.contains('\x1b'),
         "{error}"
     );
+    Ok(())
+}
+
+/// Run with piped input in an empty project and return the exit code, stdout and stderr.
+fn piped(args: &[&str], input: &[u8]) -> std::io::Result<(Option<i32>, String, String)> {
+    use std::{io::Write, process::Stdio};
+    let home = tempfile::tempdir()?;
+    let project = tempfile::tempdir()?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+        .current_dir(project.path())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut pipe) = child.stdin.take() {
+        // The command may stop reading before the end.
+        let _ = pipe.write_all(input);
+    }
+    let output = child.wait_with_output()?;
+    assert_eq!(project.path().read_dir()?.count(), 0);
+    let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
+    Ok((
+        output.status.code(),
+        text(&output.stdout),
+        text(&output.stderr),
+    ))
+}
+
+#[test]
+fn piped_input_can_supply_the_prompt() -> std::io::Result<()> {
+    // Reaching the consent check means that the arguments and the input were accepted.
+    for args in [
+        &["exec"][..],
+        &["exec", "-"],
+        &["-p"],
+        &["exec", "Sum it up"],
+    ] {
+        let (code, stdout, stderr) = piped(args, b"some text\n")?;
+        assert_eq!(code, Some(1), "{args:?} {stderr}");
+        assert!(stdout.is_empty() && stderr.contains("project_consent_required"));
+    }
+    for (args, input, message) in [
+        (&["exec"][..], &b""[..], "prompt is empty"),
+        (&["exec"], b"/review", "ievolve review"),
+        (&["exec", "Sum it up"], b"\xff\xfe", "UTF-8"),
+        (&["exec", "-o", "missing/out.txt", "hi"], b"", "--output"),
+    ] {
+        let (code, stdout, stderr) = piped(args, input)?;
+        assert_eq!(code, Some(2), "{args:?} {stderr}");
+        assert!(stdout.is_empty() && stderr.contains(message), "{stderr}");
+    }
+    let (code, _, stderr) = piped(&["exec", "hi"], &vec![b'a'; 10 * 1024 * 1024 + 1])?;
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("10 MB"));
+    // The earlier form leaves standard input alone.
+    let (code, _, stderr) = piped(&["run", "--json", "hi"], b"\xff")?;
+    assert_eq!(code, Some(1), "{stderr}");
+    Ok(())
+}
+
+#[test]
+fn a_result_object_reports_a_task_that_could_not_start() -> std::io::Result<()> {
+    let (code, stdout, stderr) = piped(&["-p", "hi", "--output-format", "json"], b"")?;
+    assert_eq!(code, Some(1));
+    let result: serde_json::Value = serde_json::from_str(&stdout)?;
+    assert_eq!(result["status"], "failed");
+    assert_eq!(result["error"], "project_consent_required");
+    assert!(result["answer"].is_null() && stderr.contains("egress allow openai"));
     Ok(())
 }
