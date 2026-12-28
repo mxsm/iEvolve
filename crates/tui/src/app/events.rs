@@ -8,7 +8,9 @@ use crate::{
     command::Intent,
     history,
     keymap::{self, Action},
-    motion, terminal, view,
+    motion,
+    terminal::Surface,
+    view,
 };
 use crossterm::event::{self, Event};
 use std::{
@@ -16,15 +18,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Dragging the edge of a window reports many sizes in a row.
+const SETTLE: Duration = Duration::from_millis(60);
+
 impl App {
-    pub(crate) fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
+    pub(crate) fn screen(&mut self, surface: &mut Surface) -> io::Result<()> {
         let mut dirty = true;
         let mut prior = None;
         let mut handoff = motion::Handoff::default();
         let mut last_caption = None;
         let mut displayed_language = self.options.display.language;
         let mut last_jobs = Vec::new();
-        let mut size = terminal.size()?;
+        let mut size = surface.size()?;
+        let mut resized_at: Option<Instant> = None;
         #[cfg(feature = "learning")]
         packs::notices::startup(&mut self.chat, self.watch, || {
             self.client.pack_notices(&self.options.project)
@@ -93,7 +99,10 @@ impl App {
                 .as_ref()
                 .map(|w| w.control.jobs())
                 .unwrap_or_default();
-            if dirty || prior != Some(motion) || last_jobs != jobs {
+            // Wait until a window stops changing its size. Then the pane moved once.
+            let settled = resized_at.is_none_or(|at| now.duration_since(at) >= SETTLE);
+            if settled && (dirty || prior != Some(motion) || last_jobs != jobs) {
+                resized_at = None;
                 dirty = false;
                 prior = Some(motion);
                 last_jobs = jobs;
@@ -109,8 +118,16 @@ impl App {
                         format!("{} · {} · {target}", s.model, s.effort)
                     })
                     .unwrap_or_default();
-                terminal::present_frame(
-                    terminal,
+                let inline = surface.inline();
+                let (finished, live) = if inline {
+                    let width = surface.columns()?;
+                    let display = self.options.display;
+                    let finished = self.chat.settle(width, display, self.worker.is_some());
+                    (finished, self.chat.unsettled(width, display))
+                } else {
+                    Default::default()
+                };
+                surface.draw(
                     displayed_language,
                     view::View {
                         project,
@@ -143,7 +160,10 @@ impl App {
                         attached: self.pictures.len(),
                         scroll: self.scroll,
                         audit: self.audit,
+                        inline,
                     },
+                    finished,
+                    &live,
                 )?;
                 displayed_language = self.options.display.language;
             }
@@ -155,18 +175,20 @@ impl App {
             let delay = deadline.map_or(delay, |time| {
                 delay.min(time.saturating_duration_since(Instant::now()))
             });
+            let delay = if settled { delay } else { delay.min(SETTLE) };
             if !event::poll(delay)? {
                 continue;
             }
             let event = event::read()?;
             // Windows can report buffer dimensions rather than the viewport.
             let resized = matches!(event, Event::Resize(..));
-            let actual = if resized { terminal.size()? } else { size };
+            let actual = if resized { surface.size()? } else { size };
             if interrupts_intro(&event, actual != size) {
                 self.clock.skip_intro();
                 dirty = true;
             }
             if resized {
+                resized_at = surface.inline().then(Instant::now);
                 size = actual;
                 dirty = true;
             }
@@ -189,6 +211,8 @@ impl App {
                     {
                         self.audit = !self.audit;
                         self.scroll = 0;
+                        surface.cover(self.audit)?;
+                        dirty = true;
                         continue;
                     }
                     // A review accepts only scrolling, quit and cancellation.
@@ -206,6 +230,10 @@ impl App {
                         return Ok(());
                     }
                     let intent = match intent {
+                        // The terminal scrolls its own history.
+                        Intent::Scroll(_) if surface.inline() && self.prompt.is_none() => {
+                            Intent::None
+                        }
                         Intent::Scroll(delta) if size.height < 18 && self.prompt.is_none() => {
                             Intent::Scroll(delta.signum())
                         }

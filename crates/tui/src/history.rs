@@ -217,6 +217,16 @@ impl From<&str> for Entry {
     }
 }
 
+impl Entry {
+    /// The text of a reply, which grows while the model writes it.
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) | Self::Thinking(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 impl Entry {
     pub fn as_line(&self) -> Option<String> {
@@ -251,6 +261,15 @@ pub struct Transcript {
     check_wait: Option<Duration>,
     partial: Option<usize>,
     pub pending_goal: Option<String>,
+    written: Written,
+}
+
+/// The part that is already in the history of the terminal.
+#[derive(Default)]
+struct Written {
+    entries: usize,
+    /// Bytes of the next entry, up to the end of a line.
+    bytes: usize,
 }
 
 impl Transcript {
@@ -267,6 +286,67 @@ impl Transcript {
             stats.retain(|s| report.changed.contains(&s.path));
             report.stats = stats;
         }
+    }
+
+    /// Take the rows that can no longer change. Each row is returned once.
+    pub fn settle(
+        &mut self,
+        width: usize,
+        display: crate::DisplayOptions,
+        running: bool,
+    ) -> Vec<ratatui::text::Line<'static>> {
+        let mut rows = Vec::new();
+        while let Some(entry) = self.lines.get(self.written.entries) {
+            let last = self.written.entries + 1 == self.lines.len();
+            let open = running
+                && match entry {
+                    Entry::Tool(tool) => {
+                        self.active.values().any(|i| *i == self.written.entries)
+                            || tool.command.as_ref().is_some_and(|c| c.result.is_none())
+                    }
+                    Entry::Text(_) | Entry::Thinking(_) => last && self.partial.is_some(),
+                    // The added and removed lines arrive separately.
+                    Entry::Summary(report) => {
+                        last && report.stats.is_empty() && !report.changed.is_empty()
+                    }
+                    _ => false,
+                };
+            if open {
+                if let Some(end) = entry.text().and_then(|text| text.rfind('\n'))
+                    && end > self.written.bytes
+                {
+                    rows.extend(rows::part(entry, self.written.bytes..end, width, display));
+                    self.written.bytes = end + 1;
+                }
+                break;
+            }
+            rows.extend(rows::part(
+                entry,
+                self.written.bytes..usize::MAX,
+                width,
+                display,
+            ));
+            self.written = Written {
+                entries: self.written.entries + 1,
+                bytes: 0,
+            };
+        }
+        rows
+    }
+
+    /// The rows after those that `settle` returned.
+    pub fn unsettled(
+        &self,
+        width: usize,
+        display: crate::DisplayOptions,
+    ) -> Vec<ratatui::text::Line<'static>> {
+        let mut start = self.written.bytes;
+        let mut rows = Vec::new();
+        for entry in self.lines.iter().skip(self.written.entries) {
+            rows.extend(rows::part(entry, start..usize::MAX, width, display));
+            start = 0;
+        }
+        rows
     }
 
     pub fn undo_message(&self) -> Option<usize> {
@@ -419,12 +499,26 @@ impl Transcript {
             Thinking(text) => self.append(Entry::Thinking(text)),
             Discarded => {
                 if let Some(i) = self.partial.take() {
+                    let reply = |row: &Entry| matches!(row, Entry::Text(_) | Entry::Thinking(_));
+                    let seen = self.written.entries.saturating_sub(i);
+                    let gone = self.lines[i..]
+                        .iter()
+                        .take(seen)
+                        .filter(|row| reply(row))
+                        .count();
+                    let shown = gone > 0 || self.written.bytes > 0;
+                    self.written.entries -= gone;
+                    self.written.bytes = 0;
                     // A steering message may have arrived between deltas.
-                    self.lines
-                        .extract_if(i.., |row| {
-                            matches!(row, Entry::Text(_) | Entry::Thinking(_))
-                        })
-                        .for_each(drop);
+                    self.lines.extract_if(i.., |row| reply(row)).for_each(drop);
+                    if shown {
+                        self.push_localized(
+                            "Notice",
+                            "The reply above was incomplete. The model is starting it again."
+                                .into(),
+                            "上面的答复不完整，模型正在重新回答。".into(),
+                        );
+                    }
                 }
             }
             Session { .. } => {
@@ -499,6 +593,12 @@ impl Transcript {
                     #[cfg(feature = "learning")]
                     self.pack_notices.retain(|_, i| *i < self.lines.len());
                     self.checkpoints.truncate(i);
+                    if self.written.entries >= self.lines.len() {
+                        self.written = Written {
+                            entries: self.lines.len(),
+                            bytes: 0,
+                        };
+                    }
                 }
                 self.push_localized(
                     "",
@@ -691,6 +791,91 @@ mod tests {
             assert_eq!(command.map(|c| c.text.as_str()), Some("npm test"));
             assert!(command.is_some_and(|c| c.result.as_ref().is_some_and(|r| r.hidden == 2)));
         }
+    }
+
+    fn plain(rows: Vec<ratatui::text::Line<'static>>) -> Vec<String> {
+        rows.iter()
+            .map(|row| row.to_string().trim_end().to_owned())
+            .collect()
+    }
+
+    /// Each row is final when it is returned, whatever arrives later.
+    #[test]
+    fn settled_rows_add_up_to_the_whole_conversation() {
+        let display = crate::DisplayOptions::default();
+        for width in [8, 40, 80] {
+            let mut chat = Transcript::default();
+            let mut seen = vec![];
+            let events = [
+                Checkpoint { message: 1 },
+                Text("First ".into()),
+                Text("line\nSecond 第二行".into()),
+                Text(" goes on\n\nThird".into()),
+                start("a", vec![]),
+                start("b", vec![]),
+                end("b", true),
+                Text("While a runs\nmore".into()),
+                end("a", true),
+                Thinking("hm\nhm".into()),
+                Text("Done.\n".into()),
+            ];
+            for event in events {
+                chat.apply(event);
+                seen.extend(plain(chat.settle(width, display, true)));
+                let mut now = seen.clone();
+                now.extend(plain(chat.unsettled(width, display)));
+                let mut whole: Vec<_> = chat
+                    .lines
+                    .iter()
+                    .flat_map(|e| plain(entry_rows(e, width, display, false)))
+                    .collect();
+                // A line break at the end shows no empty row while it is last.
+                if whole.last().is_some_and(String::is_empty) && now.len() < whole.len() {
+                    whole.pop();
+                }
+                assert_eq!(now, whole);
+            }
+            // The row of a waits for its result, and b keeps its place after a.
+            chat.finish();
+            seen.extend(plain(chat.settle(width, display, false)));
+            assert!(chat.unsettled(width, display).is_empty());
+            assert!(chat.settle(width, display, false).is_empty());
+            let at = |text: &str| seen.iter().position(|row| row.contains(text));
+            assert!(at("First") < at("Third") && at("Third") < at("While"));
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_reply_and_an_undo_add_an_explanation() {
+        let display = crate::DisplayOptions::default();
+        let mut chat = Transcript::default();
+        let notice = |rows: Vec<String>| rows.iter().any(|row| row.contains("incomplete"));
+        // Nothing was written yet, so there is nothing to explain.
+        chat.apply(Checkpoint { message: 1 });
+        chat.apply(Text("Half a line".into()));
+        assert_eq!(plain(chat.settle(40, display, true)).len(), 1);
+        chat.apply(Discarded);
+        assert!(!notice(plain(chat.settle(40, display, true))));
+        chat.apply(Text("A line\nand a half".into()));
+        assert_eq!(plain(chat.settle(40, display, true)).len(), 1);
+        chat.apply(Discarded);
+        assert!(notice(plain(chat.settle(40, display, true))));
+        chat.apply(Text("Again".into()));
+        chat.finish();
+        assert_eq!(
+            plain(chat.settle(40, display, false)),
+            ["● Model note  Again"]
+        );
+        chat.apply(Checkpoint { message: 2 });
+        chat.push("Notice  kept".into());
+        chat.settle(40, display, false);
+        chat.apply(Rewound { message: 2 });
+        assert_eq!(
+            plain(chat.settle(40, display, false)),
+            ["Restored before message #2"]
+        );
+        chat.push("Notice  next".into());
+        assert_eq!(plain(chat.settle(40, display, false)), ["Notice  next"]);
     }
 
     #[test]

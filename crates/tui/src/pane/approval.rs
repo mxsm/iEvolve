@@ -5,11 +5,11 @@ use crate::{
     history::{Entry, entry_rows},
     motion::AMBER,
     status::header,
-    text::{AQUA, FAILURE, MUTED, RULE, clipped, safe, wrap},
+    text::{AQUA, FAILURE, MUTED, RULE, clipped, put, safe, wrap},
     view::View,
 };
 use ratatui::{
-    Frame,
+    buffer::Buffer,
     layout::{Position, Rect},
     style::{Color, Stylize},
     text::Line,
@@ -106,7 +106,7 @@ pub(crate) fn retry_rows(context: &str, width: usize, limit: usize) -> Vec<Line<
 }
 
 pub(crate) fn approval(
-    frame: &mut Frame<'_>,
+    buf: &mut Buffer,
     view: &View<'_>,
     area: Rect,
     decision: &crate::decision::Decision,
@@ -122,7 +122,8 @@ pub(crate) fn approval(
             "Resize for approval · Esc stops",
             "放大窗口后审批 · Esc 停止",
         );
-        frame.render_widget(
+        put(
+            buf,
             Paragraph::new(
                 wrap(message, w)
                     .into_iter()
@@ -186,11 +187,11 @@ pub(crate) fn approval(
         }
         hints.push_span(format!("  {toggle}").fg(AQUA));
     }
-    frame.render_widget(hints, row(bottom - 1, 1));
-    frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
-    let cursor = editor(frame, view, row(bottom - 3, 1), AMBER);
+    put(buf, hints, row(bottom - 1, 1));
+    put(buf, Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
+    let cursor = editor(buf, view, row(bottom - 3, 1), AMBER);
     let split = bottom - if wide { 8 } else { 6 };
-    frame.render_widget(Line::from("─".repeat(w)).fg(AMBER), row(split, 1));
+    put(buf, Line::from("─".repeat(w)).fg(AMBER), row(split, 1));
     let question = if let Some(file) = file {
         let path = clipped(&safe(&file.path), w.saturating_sub(26));
         if l == crate::Language::Chinese {
@@ -222,7 +223,7 @@ pub(crate) fn approval(
         ask.push_span(" ".repeat(w - ask.width() - waiting.width()));
         ask.push_span(waiting.fg(AMBER));
     }
-    frame.render_widget(ask, row(split + 1, 1));
+    put(buf, ask, row(split + 1, 1));
     let note = if wide {
         l.text(
             " grants this request only. Anything else declines.",
@@ -231,7 +232,8 @@ pub(crate) fn approval(
     } else {
         l.text(" only to allow", " 才允许")
     };
-    frame.render_widget(
+    put(
+        buf,
         Line::from(vec![
             l.text("Type ", "手动输入 ").fg(MUTED),
             "yes".fg(AMBER).bold(),
@@ -240,7 +242,8 @@ pub(crate) fn approval(
         row(split + 2, 1),
     );
     if wide && command.is_some() {
-        frame.render_widget(
+        put(
+            buf,
             Line::from(l.text(
                 "Declining covers this command. Later commands ask one by one.",
                 "拒绝只针对这条命令，之后的命令会逐条询问。",
@@ -250,7 +253,8 @@ pub(crate) fn approval(
         );
     }
     if wide && file.is_some() {
-        frame.render_widget(
+        put(
+            buf,
             Line::from(l.text(
                 "Verification commands require a separate decision.",
                 "验证命令将单独请求批准。",
@@ -260,12 +264,12 @@ pub(crate) fn approval(
         );
     }
     let mut top = area.y;
-    if wide {
+    if wide && !view.inline {
         if let Some(first) = header(view, w).into_iter().next() {
-            frame.render_widget(first, row(top, 1));
+            put(buf, first, row(top, 1));
         }
         top += 1;
-        frame.render_widget(Line::from("─".repeat(w)).fg(RULE), row(top, 1));
+        put(buf, Line::from("─".repeat(w)).fg(RULE), row(top, 1));
         top += 1;
     }
     let summary = command.filter(|_| !decision.full).map(|cmd| {
@@ -304,6 +308,8 @@ pub(crate) fn approval(
         .rev()
         .find(|(_, e)| matches!(e, Entry::User { .. }))
         && !goal.is_empty()
+        // The history of the terminal shows the task right above a short pane.
+        && (!view.inline || area.y == 0)
         && split.saturating_sub(top) >= 4
     {
         let room = split - top;
@@ -323,7 +329,8 @@ pub(crate) fn approval(
             } else {
                 ""
             };
-            frame.render_widget(
+            put(
+                buf,
                 Line::from(vec![start.fg(AMBER).bold(), format!("{part}{more}").bold()]),
                 row(top, 1),
             );
@@ -342,7 +349,7 @@ pub(crate) fn approval(
                 .collect::<Vec<_>>();
             recent.reverse();
             for line in recent {
-                frame.render_widget(line, row(top, 1));
+                put(buf, line, row(top, 1));
                 top += 1;
             }
         }
@@ -353,7 +360,7 @@ pub(crate) fn approval(
         && let Some(context) = retry_context(view.lines, decision, l, w)
     {
         for line in retry_rows(&context, w, usize::from(context_height)) {
-            frame.render_widget(line, row(top, 1));
+            put(buf, line, row(top, 1));
             top += 1;
         }
     }
@@ -376,7 +383,8 @@ pub(crate) fn approval(
             flags.push(format!("{}–{}/{}", start + 1, start + height, total));
         }
         if !flags.is_empty() {
-            frame.render_widget(
+            put(
+                buf,
                 Line::from(flags.join(" · ")).fg(AMBER).bold(),
                 row(split, 1),
             );
@@ -410,6 +418,6 @@ pub(crate) fn approval(
             }
         }
     }
-    frame.render_widget(Paragraph::new(rows), row(top, split - top));
+    put(buf, Paragraph::new(rows), row(top, split - top));
     Some(cursor)
 }

@@ -339,6 +339,16 @@ After granting access, run `ievolve` to open the interface, or `ievolve "Where i
 
 The interface accepts the same options as `ievolve exec` for the model, permission mode, images, protected paths, checks, packs and usage limits. For example, `ievolve --permission-mode ask --check "Tests=npm test" --deny-write deploy --max-usd 0.25` applies them to each message. Checks are saved with the session after the first message that uses them.
 
+The interface normally uses the whole terminal and restores the earlier content when it closes. `ievolve --no-alt-screen` keeps the conversation in the history of the terminal instead:
+
+- Finished messages, tools and results are printed once, like the output of any command. Scroll, search and copy them with the terminal. They stay there after you quit.
+- Only the draft, the current activity and pending approvals are drawn again. The last row shows the permission mode, the state and the model.
+- F3 opens the full transcript on a separate page. Press F3 again to return.
+- Printed rows never change. F4 and `/undo` affect only what is printed afterwards. If the model restarts a reply, a notice says that the text above it was incomplete.
+- When the window becomes narrower, the terminal wraps printed rows by itself. If a long approval request no longer fits after that, its first rows can stay in the history. The [terminal trial](experiments/terminal-history.md) lists other limits.
+
+`--fullscreen` asks for the whole terminal. It is the default for now. The interface also uses it if the terminal cannot report the cursor position, sets `TERM=dumb`, or has fewer than 20 columns or 8 rows. After a conversation, both modes print the command that continues it.
+
 Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
 
 | Input | Result |
@@ -363,7 +373,7 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/undo N` | While idle, restore files and conversation to just before numbered message N. |
 | `/fork N` | While idle, switch to an independent project and session from the same point. |
 | F3 | Toggle the full transcript outside prompts and Git review. The summary hides approval payloads, usage and successful check output, retains failures and shows commands in the final report. Switching views returns to the latest row. |
-| PgUp / PgDn | Scroll through earlier output or a long approval request. |
+| PgUp / PgDn | Scroll through earlier output or a long approval request. With `--no-alt-screen`, the terminal scrolls the output. |
 | F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
 | F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |

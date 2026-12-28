@@ -3,10 +3,10 @@ mod actions;
 mod events;
 mod modes;
 use crate::{
-    Options, Status,
+    Options, Screen, Status,
     composer::Editor,
     decision, display,
-    history::Transcript,
+    history::{Entry, Transcript},
     keymap::{self, Action},
     motion, view,
     worker::{Notice, Run, Worker},
@@ -236,6 +236,30 @@ impl App {
     }
 
     /// Submit the prompt from the command line as if the user had typed it.
+    pub(crate) fn screen_choice(&self) -> Screen {
+        self.options.display.screen
+    }
+
+    /// How to return to this conversation, once it has a message.
+    pub(crate) fn farewell(&self) -> Option<String> {
+        let used = |entry: &Entry| matches!(entry, Entry::User { .. });
+        let id = self.options.id.as_deref()?;
+        if self.watch || !self.chat.lines.iter().any(used) {
+            return None;
+        }
+        let l = self.options.display.language;
+        let label = l.text("To continue:", "继续此会话：");
+        Some(format!("{label} ievolve resume {}", crate::text::safe(id)))
+    }
+
+    pub(crate) fn explain_full_screen(&mut self) {
+        self.chat.push_localized(
+            "Notice",
+            "This terminal cannot keep the conversation in its history. Using full screen.".into(),
+            "此终端无法把对话保留在滚动历史中，已改用全屏。".into(),
+        );
+    }
+
     pub(crate) fn submit_prompt(&mut self) {
         let Some(text) = self.options.prompt.take() else {
             return;

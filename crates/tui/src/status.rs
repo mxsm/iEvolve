@@ -107,6 +107,21 @@ pub(crate) fn welcome(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
+/// What a conversation starts with. It never changes, so it has no status.
+pub(crate) fn title(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
+    let version = concat!("  v", env!("CARGO_PKG_VERSION"));
+    let mut rows = vec![
+        Line::from(vec!["✣  iEvolve".fg(AQUA).bold(), version.fg(MUTED)]),
+        Line::from(clipped(&safe(view.model), width)).fg(MUTED),
+        Line::from(clipped(&safe(view.project), width)).fg(MUTED),
+    ];
+    if let Some(id) = view.session {
+        let label = view.display.language.text("session", "会话");
+        rows.push(Line::from(format!("{label}  {}", safe(id))).fg(MUTED));
+    }
+    rows
+}
+
 pub(crate) fn header(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let l = view.display.language;
     let watch = view.status == Status::Watch;
