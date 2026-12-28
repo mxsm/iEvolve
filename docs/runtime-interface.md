@@ -6,6 +6,8 @@ The terminal and other native clients use [`ievolve-runtime`](../crates/runtime/
 
 Create a `CloudAccess::system()` client and keep the canonical project path with its session ID. Front ends never open storage or start sandboxes.
 
+A saved session ID can become unavailable after [history expiry](cli.md#recovery-history). Refresh the project list when a previously listed session disappears. A read-only listing does not refresh or extend the retention window.
+
 - Await `act(project, Action::Run { goal, options }, callback)`. Supply `options.id` to resume. The callback gets each committed `Update { sequence, event }`. The session event identifies the new session. A separate `User::answer` handles questions and confirmations after display. Observing a prompt cannot grant approval.
 - Use `claim(project, id)` to keep a controller across idle periods. Pass a fresh `Control` to `act_controlled` for each run. The controller can steer, cancel and inspect the active jobs. Use `fork(project, id, message, destination)` to start a separate session at an earlier checkpoint.
 - Use `events(project, id, 0)` for a snapshot. Sequence numbers start at one and continue across resumes and undo. Keep the last sequence applied. `events(project, id, after)` returns only later updates, or `invalid_cursor` for a future sequence. Older journals have no UI events until their next run.

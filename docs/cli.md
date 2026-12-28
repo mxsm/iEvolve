@@ -98,6 +98,12 @@ Local builds without an update public key cannot check or install updates. In a 
 
 Automatic checks start off. Choose **Check now** for one check or approve **Check for desktop updates on launch** to use that project's permissions on startup. Only one project can sponsor automatic checks at a time. Uncheck the option to stop them, even after revoking network access. A check retrieves signed metadata. Installation requires a separate decision with the exact version in the prompt. Close the installed CLI before proceeding. The desktop exits after handing a verified installer to the update worker. Reopen the app manually. A failed validation leaves the current installation untouched.
 
+## Recovery history
+
+The encrypted journal and queued messages expire after 30 days without a journal or queue write. Opening the project store for normal use clears expired history, even when learning is off. A controller or writer still holding the session postpones cleanup. Listing or watching sessions alone does not run cleanup.
+
+Upgrading a project gives existing sessions at least 30 more days from the upgrade. Once cleared, a session can no longer be watched or resumed. Save any history you need before then. Memory and [collected evidence](#keep-session-evidence) have their own lifetimes.
+
 ## Keep session evidence
 
 The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.

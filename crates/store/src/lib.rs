@@ -21,6 +21,7 @@ pub mod eval;
 pub mod evidence;
 #[cfg(feature = "learning")]
 mod excerpt;
+mod expiry;
 mod handoff;
 mod holdout;
 pub mod journal;
@@ -126,6 +127,7 @@ impl Store {
         };
         store.import_pack_decisions()?;
         store.expire_evidence()?;
+        store.expire_journals()?;
         store.cleanup_erased_journals()?;
         Ok(store)
     }

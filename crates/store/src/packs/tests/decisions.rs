@@ -209,7 +209,8 @@ fn an_upgrade_snapshots_earlier_approvals_once_and_survives_source_removal() -> 
     let history = store.pack_decisions("cart")?;
     assert_eq!(history.len(), 2);
     store.db.execute_batch(
-        "DROP TRIGGER withdraw_pack_source;
+        "ALTER TABLE session DROP COLUMN journal_since;
+         DROP TRIGGER withdraw_pack_source;
          DROP TABLE pack_withdrawal;
          DROP TABLE pack_use;
          DROP TABLE pack_decision;
