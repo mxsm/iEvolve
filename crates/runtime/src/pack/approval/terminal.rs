@@ -125,7 +125,7 @@ fn component(
     Ok(())
 }
 
-fn review(out: &mut impl Write, project: &Path, preview: &Preview) -> io::Result<()> {
+pub(super) fn review(out: &mut impl Write, project: &Path, preview: &Preview) -> io::Result<()> {
     let version = &preview.pack.version;
     let source = &preview.pack.source;
     let previous = preview.previous.as_ref().map(|p| &p.source);
@@ -302,7 +302,7 @@ fn tasks(out: &mut impl Write, receipts: &[Receipt]) -> io::Result<()> {
     Ok(())
 }
 
-fn questions(
+pub(super) fn questions(
     commands: &[(String, String)],
     benefit: Benefit,
     id: &str,

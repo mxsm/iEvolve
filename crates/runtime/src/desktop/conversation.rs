@@ -30,6 +30,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
     comparisons: external::Comparisons,
+    pub(super) reviews: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(super) prompts: super::Prompts,
     pub(super) probes: super::programs::Cache,
     #[cfg(test)]
@@ -50,6 +51,10 @@ impl Tasks {
 
     pub(super) fn working_in(&self, project: &str) -> bool {
         self.comparisons.contains(project)
+            || self
+                .reviews
+                .lock()
+                .map_or(true, |active| active.contains(project))
             || self
                 .live
                 .lock()

@@ -235,6 +235,14 @@ async function checkCatalog(page, profile, locale) {
   assert.ok(await page.locator('.comparison-setup button').isDisabled());
   assert.equal(await page.locator('.comparison .candidate').count(), 0);
   console.log('Comparison requires available workers and checks and has no preloaded result');
+  await page.locator('a[href="#/manage/memory"]').click();
+  await page.locator('main.knowledge [data-memory-empty]').waitFor();
+  await page.locator('a[href="#/manage/packs"]').click();
+  await page.locator('main.knowledge [data-packs-empty]').waitFor();
+  assert.equal(await page.locator('main.knowledge .pack-entry').count(), 0);
+  assert.equal(await page.locator('a[href="#/manage/skills"]').count(), 0);
+  console.log('Management loaded an empty temporary project without example data');
+  await page.locator('a[href="#/monitor"]').click();
   await page.locator('a[href="#/monitor/delivery"]').click();
   await page.locator('main.delivery [role=status]').waitFor();
   assert.equal(await page.locator('main.delivery button').count(), 0);

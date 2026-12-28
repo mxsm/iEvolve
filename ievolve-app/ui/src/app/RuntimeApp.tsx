@@ -5,6 +5,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, CheckBars, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
+import { Knowledge } from '../pages/manage/Knowledge';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
@@ -47,7 +48,8 @@ export function RuntimeApp() {
   usePreferences();
   const requested = useRoute();
   const monitor = requested.section === 'monitor';
-  const route: Route = requested.id || monitor ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
+  const knowledge = requested.path === '/manage/memory' || requested.path === '/manage/packs';
+  const route: Route = requested.id || monitor || knowledge ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
@@ -68,7 +70,7 @@ export function RuntimeApp() {
       <TitleBar live>
         {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
         <div className="crumbs" data-tauri-drag-region>
-          <Icon name={monitor ? 'pulse' : 'folder'} size={16}/>{monitor ? route.title : project?.name ?? t('nav.projects')}
+          <Icon name={knowledge ? 'boxes' : monitor ? 'pulse' : 'folder'} size={16}/>{monitor || knowledge ? route.title : project?.name ?? t('nav.projects')}
           {session && <><span>/</span><span className="clip" aria-current="page">{session.name}</span></>}
         </div>
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
@@ -76,7 +78,8 @@ export function RuntimeApp() {
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
+      {knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
+        route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar}/> :

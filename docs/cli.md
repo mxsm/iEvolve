@@ -968,6 +968,14 @@ Counts come from the latest attempt. A final summary supersedes provisional resu
 
 In **Delivery**, choose a session to see the commands, recorded output, duration and outcome for each criterion. A missing result stays unverified. The output preview is limited to 4 KiB per check and 64 KiB per report after masking. Open the session for the full record. The report separates suggested links, your own links and changes without a criterion. Review the saved diffs there before changing links. No file is applied or removed by reading this report.
 
+### Manage project memory and packs
+
+Open **Manage → Memory** and select a recent project. The map shows the local recall order for an empty task. A real task can change the ranking and exclude local records. Use the arrow keys or the list below the map to inspect an entry, its source, cues and evidence. Pin or unpin current entries, confirm a candidate, restrict sharing or correct the text. Corrections use the [terminal memory format](#interactive-terminal) and leave the earlier version in history. Review the affected entries, evidence and sessions before confirming permanent deletion. The desktop keeps additional unconfirmed notes. Use the terminal to choose whether to remove those notes too.
+
+With `learning` compiled in, review pending suggestions individually. Save, edit eligible suggestions or discard them. Open **Manage → Capability packs** to inspect the saved versions, checks, trigger policy and evaluation. A pending draft never runs. Unknown or unproven benefit stays marked. You can reject an eligible version with a reason or disable the selected version for future tasks.
+
+**Review trial** and **Review activation** open the same review as [the terminal](#approve-and-confirm-a-pack). Inspect the complete version and evaluation, then answer each command request, the acknowledgment of unproven benefit when applicable and the final decision separately. Declining any step leaves the approval unchanged. The app checks the report again before saving. A trial requires three distinct task matches and another interactive decision to become active. Refresh the page after a change from the terminal.
+
 ### Compare desktop executors
 
 Open **Monitor → Compare results**. Select a recent project and at least two configured workers from DSH, Pi and Codex. Describe the task. Project checks in `ievolve-checks.json` are mandatory. You can also select personal checks. The comparison requires at least one check.

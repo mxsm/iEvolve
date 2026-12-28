@@ -295,6 +295,13 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::ManageKnowledge {
+                project,
+                revision,
+                change,
+            } => self
+                .manage_knowledge(&project, &revision, change)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Compare {
                 project,
                 text,

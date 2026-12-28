@@ -281,6 +281,52 @@ impl Dialog {
         getrandom::fill(&mut nonce).map_err(|_| invalid())?;
         let id = hex::encode(nonce);
         let prompt = self.describe(id.clone(), event, preview)?;
+        self.wait(id, prompt)
+    }
+
+    /// Only controller-generated reviews use this channel. Keep line breaks
+    /// from the terminal renderer and bind every line to the live answer.
+    pub(crate) fn review(&self, question: &str, details: &str) -> Result<bool, RunError> {
+        if self.control.cancelled() || details.len() > 1024 * 1024 || question.is_empty() {
+            return Err(invalid());
+        }
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|_| invalid())?;
+        let id = hex::encode(nonce);
+        let mut request = ApprovalRequest {
+            id: id.clone(),
+            digest: String::new(),
+            session: self.session.clone(),
+            who: "iEvolve".into(),
+            task: self.task.clone(),
+            live: Some(true),
+            title: String::new(),
+            short: String::new(),
+            claim: String::new(),
+            facts: vec![
+                ApprovalFact {
+                    label: "request".into(),
+                    value: question.into(),
+                    code: Some(true),
+                },
+                ApprovalFact {
+                    label: "review".into(),
+                    value: details.into(),
+                    code: Some(true),
+                },
+            ],
+        };
+        request.digest = digest(
+            &self.session,
+            &SessionItem::Approval {
+                request: request.clone(),
+            },
+        )?;
+        Ok(self.wait(id, SessionItem::Approval { request })?.as_deref() == Some("yes"))
+    }
+
+    fn wait(&self, id: String, prompt: SessionItem) -> Result<Option<String>, RunError> {
+        let approval = matches!(&prompt, SessionItem::Approval { .. });
         let (response, rx) = mpsc::channel();
         self.inbox
             .pending
@@ -292,9 +338,7 @@ impl Dialog {
                 response,
                 control: self.control.clone(),
             });
-        if matches!(event, AgentEvent::ApprovalRequested { .. })
-            && let Some(notify) = &self.inbox.notify
-        {
+        if approval && let Some(notify) = &self.inbox.notify {
             notify();
         }
         while !self.control.cancelled() {

@@ -4,6 +4,7 @@ use crate::desktop::{
 };
 use ievolve_model::{Recording, openai::response_body};
 
+mod knowledge;
 mod problems;
 mod prompts;
 mod takeover;

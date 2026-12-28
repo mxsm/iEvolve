@@ -10,6 +10,7 @@ use ievolve_store::{
     packs::{ApprovalTarget, TRIAL_USES},
 };
 use std::path::Path;
+mod desktop;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -65,62 +66,73 @@ impl CloudAccess {
         confirm: bool,
     ) -> Result<Preview, String> {
         let store = self.project_store(project).map_err(|_| CHANGED)?;
-        let version = selected(&store, id, requested, confirm)?;
-        let source = catalog::read(&store, &version)?;
-        let target = store
-            .approval_target(id, version.version)
-            .map_err(|_| NO_REPORT)?;
-        let saved = store.evaluation_run(target.run).map_err(|_| NO_REPORT)?;
-        let report = Report::from_saved(&version, &saved)?;
-        match report.decision.behavior {
-            Behavior::InsufficientEvidence => return Err(NO_REPORT.into()),
-            Behavior::Failed => {
-                return Err("This version did not pass behavior verification.".into());
-            }
-            Behavior::Verified => {}
-        }
-        if confirm {
-            if version.state != "canary"
-                || target.decision.is_none()
-                || target.active != Some(version.version)
-                || target.uses < TRIAL_USES
-            {
-                return Err(NOT_READY.into());
-            }
-        } else if target.decision.is_some()
-            || !matches!(
-                version.state.as_str(),
-                "draft" | "practiced" | "behavior_verified" | "canary" | "active"
-            )
-        {
-            return Err("This version is not eligible for a new approval.".into());
-        }
-        let pack = super::parse(&source)?;
-        let commands = pack
-            .commands()
-            .map(|(name, text)| (name.to_owned(), text.to_owned()))
-            .collect();
-        let previous = if let Some(parent) = version.parent_version {
-            let older = selected(&store, id, Some(parent), false)?;
-            Some(SavedPack {
-                source: catalog::read(&store, &older)?,
-                version: older,
-            })
-        } else {
-            None
-        };
-        Ok(Preview {
-            pack: SavedPack { version, source },
-            previous,
-            report,
-            commands,
-            uses: target.uses,
-            target,
-            confirm,
-            requested,
-        })
+        preview_in(&store, id, requested, confirm)
     }
+}
 
+fn preview_in(
+    store: &Store,
+    id: &str,
+    requested: Option<u32>,
+    confirm: bool,
+) -> Result<Preview, String> {
+    let version = selected(store, id, requested, confirm)?;
+    let source = catalog::read(store, &version)?;
+    let target = store
+        .approval_target(id, version.version)
+        .map_err(|_| NO_REPORT)?;
+    let saved = store.evaluation_run(target.run).map_err(|_| NO_REPORT)?;
+    let report = Report::from_saved(&version, &saved)?;
+    match report.decision.behavior {
+        Behavior::InsufficientEvidence => return Err(NO_REPORT.into()),
+        Behavior::Failed => {
+            return Err("This version did not pass behavior verification.".into());
+        }
+        Behavior::Verified => {}
+    }
+    if confirm {
+        if version.state != "canary"
+            || target.decision.is_none()
+            || target.active != Some(version.version)
+            || target.uses < TRIAL_USES
+        {
+            return Err(NOT_READY.into());
+        }
+    } else if target.decision.is_some()
+        || !matches!(
+            version.state.as_str(),
+            "draft" | "practiced" | "behavior_verified" | "canary" | "active"
+        )
+    {
+        return Err("This version is not eligible for a new approval.".into());
+    }
+    let pack = super::parse(&source)?;
+    let commands = pack
+        .commands()
+        .map(|(name, text)| (name.to_owned(), text.to_owned()))
+        .collect();
+    let previous = if let Some(parent) = version.parent_version {
+        let older = selected(store, id, Some(parent), false)?;
+        Some(SavedPack {
+            source: catalog::read(store, &older)?,
+            version: older,
+        })
+    } else {
+        None
+    };
+    Ok(Preview {
+        pack: SavedPack { version, source },
+        previous,
+        report,
+        commands,
+        uses: target.uses,
+        target,
+        confirm,
+        requested,
+    })
+}
+
+impl CloudAccess {
     fn commit_decision(&self, project: &Path, review: &Preview) -> Result<Version, String> {
         let store = self.project_store(project).map_err(|_| CHANGED)?;
         let expected = &review.target;

@@ -145,6 +145,8 @@ The runtime releases the project lock during review and rechecks the selection b
 
 The selected trial applies to real tasks. Confirmation requires matches on at least three distinct tasks under the same approval and changes `canary` to `active`. For writable native tasks, repeated matches and retries or resumption of the same task count once. Practice, evaluation, read-only and planning turns, skipped matches and `Control::without_packs` do not count. For DSH, Codex and Pi the host counts a match when recording the receipt after collection. A match says nothing about the task verdict.
 
+The desktop starts the review with `manageKnowledge` and a `reviewPack` change. The host renders the same full review and asks the same questions through one live dialog per decision. The independent `approve` command answers each request once. The final answer still requires a matching version, report revision, project, behavior decision and eligible selection. Closing the app drops pending questions. The UI cannot construct a review or submit a replacement report.
+
 ## Pack decisions and history
 
 With `learning`, use `CloudAccess::pack_status(project)` for the idle controller's [`/packs` view](cli.md#manage-pack-versions-and-review-decisions). Each `PackStatus` pairs a saved `version` with a `selected` flag. Show the selection explicitly. The version's state and number alone cannot identify it. Use `pack_decisions(project, id)` for `/packs history <id>`. This returns a `Vec<DecisionRecord>` in decision order. Both views are read-only and require no model access. Use `pack_history(project)` separately for proposal eligibility.
@@ -307,8 +309,10 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
-| `packs` | Partial | `pack_status`, `show_pack` and `pack_decisions` supply selection, content and history. Approval and confirmation require an interactive terminal. |
-| `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
+| `knowledge` | Available | Supply a registered project ID. Returns the revision, memories with local start ranks and evidence, pending suggestions and pack versions. The last two require a learning build. Missing evidence never enables a review. |
+| `knowledgeReview` | Available | Main window only. Poll for the pending controller prompt for the selected project while a management action waits. Answer through `approve` with the fresh request ID and digest. |
+| `packs` | Sample | Production uses `knowledge`. A version exposes its stage and selection separately. Always display unproven benefit when `proven` is false. |
+| `memory` | Sample | Production uses `knowledge`. Local rank applies to an empty task. Sharing restrictions apply independently. |
 | `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
 | `overview` | Available | Use `recorded` totals, check completion times, task status, `canInterrupt` and reported input plus output by executor. Older usage events lack timestamps, so totals cover visible sessions. The example client's daily counters are unused. |
@@ -349,7 +353,8 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `compare` | Covered | Supply `project`, `text`, two or three distinct worker IDs in `executors` and `selection` with the revision and optional check exclusions. Rust validates every check, captures one baseline and requests approval for the group and each launch. Each worker gets a private journal and a fresh copy. |
 | `selectResult` | Covered | Send `project`, the current `run` ID and an eligible `who` in the ready phase. The host retains the proposals. Only a fresh answer to the exact publication request can apply one. The publisher rechecks the original tree under the project lock. During publication, polls can report `applying` without candidate data or a prompt until the catalog can be checked again. Other results and stale choices cannot be applied. |
 | `endComparison` | Covered | Use the project and run ID to stop collection or dismiss the in-memory results. Publication in progress requires a decision. The example action `choose` is unavailable in the shell. |
-| `pack` | Partial | `disable_pack` clears the selected version by pack ID. Enabling requires [interactive approval](#interactive-pack-approval) of a specific version. |
+| `manageKnowledge` | Covered | Supply `project`, the current `revision` and one typed change. `reviewPack` starts an interactive review of one version. No caller can pass an approval flag. `delete` needs a separate review of the deletion plan. A worker waits for the answers with the project store closed. |
+| `pack` | Sample | The runtime refuses the sample enable switch. |
 
 ### Setup, settings and errors
 
@@ -375,16 +380,16 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 
 ### Memory, tools and access
 
-These actions come from [management.rs](../crates/runtime/src/desktop/management.rs).
+The sample actions come from [management.rs](../crates/runtime/src/desktop/management.rs). Production memory and pack actions use [KnowledgeChange](../crates/runtime/src/desktop/knowledge.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `memory.project` | Unavailable | No memory project selection. |
+| `memory.project` | Covered | Resolve one recent project by its ID through `knowledge`. |
 | `memory.edit` | Partial | Corrections create new versions. `/memory set` changes the details of an entry. |
 | `memory.remember` | Partial | Remember a requirement or confirm a candidate by ID. |
 | `memory.pin` | Available | Pin or unpin an entry by ID. |
 | `memory.delete` | Available | Preview and confirm deletion with the same plan. |
-| `memory.dismiss` | Unavailable | No individual or bulk draft dismissal. |
+| `memory.dismiss` | Partial | `ignoreProposal` dismisses one pending suggestion. The desktop has no bulk decision. |
 | `tools.approve` | Available | A controller can approve the exact MCP configuration and select environment names. |
 | `tools.disable` | Partial | Revoke a service grant for the project. |
 | `tools.review` | Partial | Inspect grants and compare user rules with server annotations. |

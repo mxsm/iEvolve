@@ -5,6 +5,7 @@ mod catalog;
 mod client;
 mod comparison;
 mod conversation;
+mod knowledge;
 mod lines;
 mod management;
 mod monitor;
@@ -17,9 +18,12 @@ mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
 pub use comparison::*;
+pub use knowledge::*;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
+#[cfg(feature = "learning")]
+pub(crate) use prompts::Dialog;
 pub use prompts::Prompts;
 pub use session::*;
 pub use settings::*;
@@ -135,6 +139,11 @@ pub enum Action {
         choice: TaskRemedy,
     },
     Memory(MemoryOperation),
+    ManageKnowledge {
+        project: String,
+        revision: String,
+        change: KnowledgeChange,
+    },
     Tools(ToolsOperation),
     Access(AccessOperation),
     Pack {
@@ -300,6 +309,9 @@ pub struct Views {
     pub errors: ((), ErrorData),
     pub packs: ((), Vec<Pack>),
     pub memory: ((), MemoryData),
+    pub knowledge: (KnowledgeArgs, ProjectKnowledge),
+    #[cfg_attr(test, ts(rename = "knowledgeReview"))]
+    pub knowledge_review: (KnowledgeArgs, Option<ApprovalRequest>),
     pub tools: ((), ToolsData),
     pub access: ((), AccessData),
     pub overview: ((), Overview),

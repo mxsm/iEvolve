@@ -18,6 +18,7 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
   const card = useRef<HTMLElement>(null);
   function label(name: string) {
     switch (name) {
+      case 'review': return t('approval.review');
       case 'request': case 'write': case 'read': case 'before': case 'after':
       case 'connection': case 'command': case 'unknown': return t(`approval.labels.${name}`);
       default: return name;

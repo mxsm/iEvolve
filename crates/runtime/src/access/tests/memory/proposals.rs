@@ -41,6 +41,68 @@ fn pending(access: &CloudAccess, project: &Path) -> Result<Candidate> {
 }
 
 #[tokio::test]
+async fn desktop_proposals_need_the_current_revision_and_match_terminal_decisions() -> Result {
+    use crate::desktop::{Action as Request, ActionResult, Desktop, KnowledgeChange};
+    let tmp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(tmp.path(), &server, Arc::new(FakeStore::default()));
+    let desktop = Desktop::new(access.clone());
+    for choice in ["confirm", "edit", "ignore"] {
+        let path = tmp.path().join(choice);
+        fs::create_dir(&path)?;
+        let project = access.remember_project(&path)?;
+        let candidate = pending(&access, &path)?;
+        let view = desktop.knowledge(&project)?.data;
+        assert!(view.memories.is_empty());
+        assert_eq!(view.proposals.len(), 1);
+        assert!(view.proposals[0].evidence[0].contains("keep cents exactly"));
+        let request = || {
+            let id = candidate.id.to_string();
+            Request::ManageKnowledge {
+                project: project.clone(),
+                revision: view.revision.clone(),
+                change: if choice == "ignore" {
+                    KnowledgeChange::IgnoreProposal { id }
+                } else {
+                    KnowledgeChange::AcceptProposal {
+                        id,
+                        text: (choice == "edit").then(|| "Edited rule.".into()),
+                    }
+                },
+            }
+        };
+        assert!(matches!(desktop.act(request()), ActionResult::Done { .. }));
+        assert!(matches!(desktop.act(request()), ActionResult::Stale));
+        let reopened = Desktop::new(access.clone()).knowledge(&project)?.data;
+        assert!(reopened.proposals.is_empty());
+        assert_eq!(reopened.memories.is_empty(), choice == "ignore");
+        if choice != "ignore" {
+            let text = if choice == "edit" {
+                "Edited rule."
+            } else {
+                "Draft amount rule."
+            };
+            assert_eq!(reopened.memories[0].text, text);
+            assert!(
+                access
+                    .memory_command(&path, "/memory list")?
+                    .lines
+                    .join(" ")
+                    .contains(text)
+            );
+        }
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn review_requires_an_explicit_decision_and_supports_batch_undo() -> Result {
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start().await;
