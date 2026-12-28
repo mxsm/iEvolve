@@ -90,7 +90,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
         {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}
         {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
       </> : section === 'develop' ? <>
-        {!forget && <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">{t('nav.newSession')}</span><span className="count">Ctrl N</span></a>}
+        {(!forget || projects.some(p => p.available)) && <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">{t('nav.newSession')}</span>{!forget && <span className="count">Ctrl N</span>}</a>}
         <button className="side-row" onClick={() => setSearch(true)}><Icon name="search"/><span className="grow">{t('nav.search')}</span><span className="count">Ctrl K</span></button>
         <h2 className="side-title">{t('nav.projects')}</h2>
         {projects.map(project => <ProjectList key={project.id ?? project.name} project={project} route={route} forget={forget}/>)}

@@ -7,6 +7,8 @@ use std::path::Path;
 pub struct Transcript {
     /// Public event frames keep their original sequence numbers across undo.
     pub events: Vec<(u64, AgentEvent)>,
+    /// Redacted user messages, positioned after the given public event.
+    pub inputs: Vec<(u64, String)>,
     /// One output per terminal completion or verifier receipt, in journal order.
     pub output: Vec<String>,
     /// The current task's authenticated endpoints, when safe to compare.
@@ -81,6 +83,7 @@ impl Session {
         visible(root, id)?;
         let records = Store::observe(root, vault, id).map_err(storage_error)?;
         let mut events = Vec::new();
+        let mut inputs = Vec::new();
         let mut output = Vec::new();
         let history = History::replay(
             &records,
@@ -90,6 +93,9 @@ impl Session {
                 }
             },
             |state, record| {
+                if let Record::DisplayInput { text } = record {
+                    inputs.push((state.last_event, text.clone()));
+                }
                 if let Some(text) = recorded_output(state, record) {
                     output.push(text);
                 }
@@ -98,6 +104,7 @@ impl Session {
         visible(root, id)?;
         Ok(Transcript {
             events,
+            inputs,
             output,
             snapshots: history.current_snapshots(),
         })

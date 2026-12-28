@@ -7,6 +7,7 @@ mod background;
 mod background_model;
 mod brief;
 mod delegation;
+mod desktop;
 #[cfg(feature = "learning")]
 mod eval_holdout;
 #[cfg(feature = "learning")]

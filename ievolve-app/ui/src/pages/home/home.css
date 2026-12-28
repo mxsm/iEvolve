@@ -37,6 +37,7 @@
 }
 .home-summary li { display: flex; align-items: start; margin-top: 13px; gap: 10px; }
 .home-summary li > svg { margin-top: 3px; }
+.home-summary input[type="checkbox"] { flex-shrink: 0; margin: 4px 0 0; accent-color: var(--sun); }
 .home-summary p { margin-top: 3px; }
 @media (max-height: 760px) {
   .home-emblem { height: 155px; }

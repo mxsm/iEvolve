@@ -3,6 +3,7 @@ import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
+import { Home } from '../pages/home/Home';
 import { Conversation } from '../pages/session/Conversation';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
@@ -33,6 +34,8 @@ export function RuntimeApp() {
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
   const projects = snapshot?.data ?? [];
+  const available = projects.filter(p => p.id && p.available);
+  const selected = available.find(p => p.id === requested.project) ?? available[0];
   const project = projects.find(p => p.sessions.some(s => s.id === route.id));
   const session = project?.sessions.find(s => s.id === route.id);
   async function forget(id: string) {
@@ -50,9 +53,11 @@ export function RuntimeApp() {
           {session && <><span>/</span><span className="clip" aria-current="page">{session.name}</span></>}
         </div>
         {session && <span className="chip small">{t(session.status === 'term' ? 'nav.terminal' : 'nav.viewOnly')}</span>}
+        {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
       {session ? <History key={session.id} id={session.id}/> :
+        selected?.id ? <Home live key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
           <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>

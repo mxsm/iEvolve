@@ -9,7 +9,7 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
-The [desktop client](../ievolve-app/README.md) still uses sample data. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Use the terminal for real project work.
+The [desktop client](../ievolve-app/README.md) uses the same runtime for read-only tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Use the terminal for writable tasks.
 
 ## Keep session evidence
 
@@ -941,6 +941,10 @@ Opening the interactive terminal adds the project to the local recent list. A JS
 Removing a recent project drops its name and path from the list and preserves its sessions, memory and grants. Opening it again registers it again. Read-only observers, evaluation and background practice do not register projects.
 
 The [desktop app](../ievolve-app/README.md) lists those projects and sessions. Select a session to read saved replies while the terminal keeps control. The terminal indicator means a different process owns the session. A stopped session makes no claim about whether its checks passed. Use the remove button beside a project to forget it. This also invalidates its desktop session links. With an empty list, open the terminal in your project first.
+
+On the desktop home page, select a recent project and describe a task. The native kernel starts in read-only mode. Check the model name before sending. Cloud tasks need prior [project permission](#control-project-connections). The preview stays local. Clear a checkbox to leave out a memory or approved pack for this task. A changed preview needs another review. The runtime restricts memory searches and reads to the displayed selection. No project acceptance commands run in read-only mode.
+
+Send to open the conversation. Switch sessions while the reply streams, then return from the sidebar. The local encrypted journal keeps a redacted display copy of each desktop prompt separately from model requests. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
 Packaged desktop builds include learning support. Learning remains off until explicitly enabled. Viewing a session does not start an agent, request model access or authorize a command.
 

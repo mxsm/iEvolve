@@ -2,6 +2,7 @@ import { act as renderChange, cleanup, fireEvent, render, screen, waitFor } from
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
+import { RuntimeBackend } from '../../backend/runtime';
 import { SampleBackend } from '../../backend/mock/sample';
 import { setLanguage } from '../../i18n';
 import { Home } from './Home';
@@ -94,4 +95,40 @@ test('English shortcuts insert editable English prompts', async () => {
   await user.click(screen.getByRole('button', { name: 'Review changes' }));
   expect((input as HTMLTextAreaElement).value).toContain('compatibility issues');
   expect(document.activeElement).toBe(input);
+});
+
+test('only reviewed context identifiers cross the start boundary and a stale draft stays editable', async () => {
+  const invoke = vi.fn(async (command: string, params: Record<string, unknown>) => {
+    if (command === 'act') return { kind: 'stale' };
+    if ((params.request as { view: string }).view === 'projects') return { seq: 0, data: [] };
+    return { seq: 0, data: {
+      revision: 'preview', model: 'test-model', sample: '', carried: [
+        { kind: 'mem', choice: 'mem1', text: 'Totals', note: 'M1' },
+        { kind: 'pack', choice: 'pack1', text: 'Compatibility', note: 'v1 · benefit unproven' },
+      ], criteria: [
+        { name: 'Required', how: 'must run', from: 'project', mark: 'folder' },
+        { name: 'Optional', how: 'extra', from: 'settings', mark: 'you', choice: 'check2' },
+      ],
+    } };
+  });
+  const backend = new RuntimeBackend(invoke);
+  render(<BackendContext value={backend}>
+    <Home live project="opaque" projects={[{ name: 'shop', id: 'opaque', sessions: [] }]}/>
+  </BackendContext>);
+  const user = userEvent.setup();
+  const input = screen.getByRole('textbox');
+  await user.type(input, 'Inspect');
+  await screen.findByText('Required');
+  expect(screen.queryByRole('checkbox', { name: 'Required' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '插入示例任务' })).toBeNull();
+  for (const name of ['Totals', 'Optional', 'Compatibility']) {
+    await user.click(screen.getByRole('checkbox', { name }));
+  }
+  await user.click(screen.getByRole('button', { name: '发送任务' }));
+  await screen.findByRole('alert');
+  expect((input as HTMLTextAreaElement).value).toBe('Inspect');
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'act')).toEqual([['act', { action: {
+    type: 'start', project: 'opaque', who: 'native', mode: 'read', text: 'Inspect',
+    selection: { revision: 'preview', omit: ['mem1', 'check2', 'pack1'] },
+  } }]]);
 });

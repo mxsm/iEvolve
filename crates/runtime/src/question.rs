@@ -361,7 +361,11 @@ impl CloudAccess {
             session.skip_packs()?;
             Vec::new()
         } else {
-            let active = crate::pack::native::pin(self, &project, &mut session)?;
+            let active = if let Some(context) = &control.context {
+                crate::pack::native::pin_selected(self, &project, &mut session, Some(context))?
+            } else {
+                crate::pack::native::pin(self, &project, &mut session)?
+            };
             let pinned = session.pack_pins().unwrap_or_default().to_vec();
             for pin in pinned {
                 if !active.iter().any(|p| p.pin == pin) {
@@ -424,7 +428,13 @@ impl CloudAccess {
         };
         let meter = Arc::new(Mutex::new(initial));
         let recall = || {
-            crate::memory::recall::MemoryRun::open(&collector, &selection, history.as_ref(), goal)
+            crate::memory::recall::MemoryRun::open(
+                &collector,
+                &selection,
+                history.as_ref(),
+                goal,
+                control.context.clone(),
+            )
         };
         #[cfg(feature = "learning")]
         let memory = if isolated {

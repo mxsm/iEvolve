@@ -3,8 +3,9 @@
 use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
-        Action, ActionResult, ApprovalRequest, Desktop, DiffArgs, DiffLine, LogLine, Page,
-        PageArgs, Project, Sequence, SessionArgs, SessionEvent, SessionView, Snapshot,
+        Action, ActionResult, ApprovalRequest, Desktop, DiffArgs, DiffLine, HomeArgs, LogLine,
+        Page, PageArgs, Preflight, Project, Sequence, SessionArgs, SessionEvent, SessionView,
+        Snapshot,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -102,6 +103,7 @@ async fn worker<T: Send + 'static>(
 )]
 pub enum Request {
     Projects,
+    Home(HomeArgs),
     Session(SessionArgs),
     Log(PageArgs),
     Output(PageArgs),
@@ -113,6 +115,7 @@ pub enum Request {
 #[serde(untagged)]
 pub enum View {
     Projects(Snapshot<Vec<Project>>),
+    Home(Snapshot<Preflight>),
     Session(Box<Snapshot<SessionView>>),
     Diff(Snapshot<Page<DiffLine>>),
     Output(Snapshot<Page<String>>),
@@ -160,6 +163,7 @@ pub async fn load_view<R: Runtime>(
         }
         _ if window.label() != MAIN => Err(refused("main_window_required")),
         Request::Projects => worker(|desktop| desktop.projects().map(View::Projects)).await,
+        Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
         Request::Session(args) => {
             worker(move |desktop| desktop.session(&args.id).map(Box::new).map(View::Session)).await
         }

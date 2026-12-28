@@ -81,7 +81,15 @@ impl SessionPages {
             let mut feed = crate::interface::Feed::new(key.clone());
             let mut items = Vec::new();
             let mut writing = false;
-            for (_, event) in &self.transcript.events {
+            let mut inputs = self.transcript.inputs.iter().peekable();
+            for (sequence, event) in &self.transcript.events {
+                while let Some((_, text)) = inputs.next_if(|(after, _)| after < sequence) {
+                    items.push(SessionItem::User {
+                        text: redact(text, key),
+                        quote: None,
+                    });
+                    writing = false;
+                }
                 match event {
                     AgentEvent::Text(_)
                     | AgentEvent::Notice(_)
@@ -126,6 +134,10 @@ impl SessionPages {
                 }
                 writing = false;
             }
+            items.extend(inputs.map(|(_, text)| SessionItem::User {
+                text: redact(text, key),
+                quote: None,
+            }));
             Ok(items)
         })
     }

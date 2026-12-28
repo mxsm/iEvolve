@@ -142,6 +142,15 @@ pub(crate) fn pin(
     project: &Path,
     session: &mut Session,
 ) -> Result<Vec<Pinned>> {
+    pin_selected(access, project, session, None)
+}
+
+pub(crate) fn pin_selected(
+    access: &CloudAccess,
+    project: &Path,
+    session: &mut Session,
+    context: Option<&crate::control::Context>,
+) -> Result<Vec<Pinned>> {
     let store = access.project_store(project)?;
     let mut selected = Vec::new();
     let mut disabled = Vec::new();
@@ -161,6 +170,16 @@ pub(crate) fn pin(
     let mut bundles = verified(&store, selected)?;
     drop(store);
     if session.pack_pins().is_none() {
+        if let Some(context) = context {
+            bundles.retain(|p| {
+                context.packs.iter().any(|(id, version, hash, grant)| {
+                    *id == p.pin.id
+                        && *version == p.pin.version
+                        && *hash == p.pin.content_sha
+                        && p.approval.as_ref().is_some_and(|a| a.id == *grant)
+                })
+            });
+        }
         session.pin_approved_packs(
             bundles.iter().map(|p| p.pin.clone()).collect(),
             bundles

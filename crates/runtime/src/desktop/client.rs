@@ -17,18 +17,19 @@ struct OpenView {
 
 #[derive(Clone)]
 pub struct Desktop {
-    access: CloudAccess,
+    pub(super) access: CloudAccess,
+    pub(super) tasks: super::conversation::Tasks,
     view: Arc<Mutex<Option<Arc<OpenView>>>>,
 }
 
-fn refused(code: &str) -> Refusal {
+pub(super) fn refused(code: &str) -> Refusal {
     Refusal {
         code: code.into(),
         details: Default::default(),
     }
 }
 
-fn reason(error: RunError) -> Refusal {
+pub(super) fn reason(error: RunError) -> Refusal {
     refused(&error.code)
 }
 
@@ -156,6 +157,7 @@ impl Desktop {
     pub fn new(access: CloudAccess) -> Self {
         Self {
             access,
+            tasks: Default::default(),
             view: Default::default(),
         }
     }
@@ -176,6 +178,12 @@ impl Desktop {
                         id: format!("{}-{}", project.id, session.id),
                         name: session.id.clone(),
                         status: match session.activity {
+                            _ if self
+                                .tasks
+                                .running(&format!("{}-{}", project.id, session.id)) =>
+                            {
+                                Status::Now
+                            }
                             Activity::Terminal => Status::Term,
                             Activity::Running => Status::Now,
                             Activity::Waiting => Status::Ask,
@@ -211,6 +219,18 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::Start {
+                text,
+                project,
+                who: ExecutorId::Native,
+                mode: GrantMode::Read,
+                selection: Some(selection),
+            } => self
+                .start(project, text, selection)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::ForgetProject { id } if self.tasks.working_in(&id) => ActionResult::Refused {
+                reason: refused("session_busy"),
+            },
             Action::ForgetProject { id } if valid(&id, 64) => match self.access.forget_project(&id)
             {
                 Ok(true) => {

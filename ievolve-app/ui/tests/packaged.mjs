@@ -172,6 +172,16 @@ async function checkCatalog(page, profile, locale) {
   const projects = await page.evaluate(() =>
     window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
   assert.deepEqual(projects.data, [{ id, name: 'recent-folder', available: true, sessions: [] }]);
+  const draft = page.locator('.home textarea');
+  await draft.fill('Read the greeting');
+  await page.locator('.home .send').click();
+  await page.locator('.home [role="alert"]').filter({ hasText: /permission|授权/ }).waitFor();
+  assert.equal(await draft.inputValue(), 'Read the greeting');
+  assert.equal(await page.locator('.home button[aria-label="Insert sample task"], .home button[aria-label="插入示例任务"]').count(), 0);
+  const after = await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
+  assert.deepEqual(after.data, projects.data);
+  console.log('An unapproved project kept its draft and created no session');
   await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
   await item.waitFor({ state: 'detached' });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);

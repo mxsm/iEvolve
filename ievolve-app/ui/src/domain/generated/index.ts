@@ -8,7 +8,7 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
@@ -26,7 +26,7 @@ export type BrokenRun = { title: string, facts: Array<[string, string]>, ways: A
 
 export type Candidate = { who: string, passed: number, total: number, approach: string, tradeoff: string, code: string, seconds: number, memoryGb: number, extra?: string, changed: string, cost: string, };
 
-export type CarriedItem = { kind: CarriedKind, text: string, note: string, local?: boolean, };
+export type CarriedItem = { choice?: string, kind: CarriedKind, text: string, note: string, local?: boolean, };
 
 export type CarriedKind = "mem" | "pack";
 
@@ -86,7 +86,7 @@ export type FileSummary = { count: number, dir: string, name: string, add: numbe
 
 export type GrantMode = "read" | "each" | "auto";
 
-export type HomeArgs = { project?: string, text?: string, };
+export type HomeArgs = { mode?: GrantMode, project?: string, text?: string, };
 
 export type LogLine = { at: string, text: string, bad?: boolean, };
 
@@ -132,9 +132,9 @@ export type PreferenceKey = "showHints" | "keepDrafts" | "checkTests" | "checkFo
 
 export type Preferences = { showHints: boolean, keepDrafts: boolean, checkTests: boolean, checkFormatting: boolean, reviewMemory: boolean, evaluatePacks: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyUpdates: boolean, };
 
-export type Preflight = { sample: string, criteria: Array<PreflightCriterion>, carried: Array<CarriedItem>, };
+export type Preflight = { revision?: string, model?: string, sample: string, criteria: Array<PreflightCriterion>, carried: Array<CarriedItem>, };
 
-export type PreflightCriterion = { name: string, from: string, how: string, mark: PreflightMark, };
+export type PreflightCriterion = { choice?: string, name: string, from: string, how: string, mark: PreflightMark, };
 
 export type PreflightMark = "you" | "mem" | "folder";
 
@@ -169,6 +169,8 @@ export type SandboxOutcome = "blocked" | "allowed";
 export type ScopeIcon = "folder" | "globe" | "lock";
 
 export type SecurityMark = "shield";
+
+export type Selection = { revision: string, omit: Array<string>, };
 
 export type Sequence = number;
 

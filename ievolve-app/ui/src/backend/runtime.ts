@@ -42,6 +42,7 @@ export class RuntimeBackend implements Backend {
         return await this.invoke('approve', { answer: { id, request, digest, allow } }) as Result;
       }
       const result = await this.invoke('act', { action }) as Result;
+      if (result.kind === 'stale' && action.type === 'start') this.changed('home');
       if (result.kind === 'done') this.changed('projects');
       return result;
     } catch { return refused('runtime_unavailable'); }

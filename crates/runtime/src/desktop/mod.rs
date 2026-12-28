@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 mod catalog;
 mod client;
+mod conversation;
 mod lines;
 mod management;
 mod monitor;
@@ -148,6 +149,9 @@ pub enum Action {
         project: String,
         who: ExecutorId,
         mode: GrantMode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        selection: Option<Selection>,
     },
     Message {
         id: String,
@@ -175,7 +179,18 @@ pub enum Action {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub revision: String,
+    pub omit: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HomeArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub mode: Option<GrantMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,

@@ -34,6 +34,9 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 enum Record {
     Forked(Box<checkpoints::Seed>),
+    DisplayInput {
+        text: String,
+    },
     Event {
         sequence: u64,
         event: AgentEvent,
@@ -415,6 +418,7 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
+            Record::DisplayInput { .. } => {}
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
                 self.progress.observe(&event);
@@ -590,6 +594,12 @@ impl Session {
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Keep a redacted copy for local display only. Observers and model
+    /// requests have their own formats and never consume these records.
+    pub fn display_input(&mut self, text: String) -> Result<(), RunError> {
+        self.append(Record::DisplayInput { text })
     }
 
     /// Persist a sanitized event before publishing it. Sequence numbers start

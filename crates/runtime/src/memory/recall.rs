@@ -28,6 +28,7 @@ pub(crate) struct MemoryRun {
     audience: Audience,
     key: SecretString,
     enabled: bool,
+    allow: Option<Arc<crate::control::Context>>,
     state: Mutex<State>,
 }
 
@@ -87,6 +88,7 @@ impl MemoryRun {
             },
             key: collector.key.clone(),
             enabled: false,
+            allow: None,
             state: Mutex::default(),
         })
     }
@@ -96,6 +98,7 @@ impl MemoryRun {
         selection: &crate::Selection,
         history: Option<&ModelRequest>,
         goal: &str,
+        allow: Option<Arc<crate::control::Context>>,
     ) -> Result<Arc<Self>> {
         let store = collector.access.project_store(collector.project)?;
         let audience = if selection.local() {
@@ -148,6 +151,9 @@ impl MemoryRun {
             .into_iter()
             .map(|(_, id, _)| id)
             .collect();
+        if let Some(context) = &allow {
+            due.retain(|entry| context.memory.contains(&entry.id));
+        }
         Ok(Arc::new(Self {
             access: collector.access.clone(),
             project: collector.project.into(),
@@ -158,6 +164,7 @@ impl MemoryRun {
             audience,
             key: collector.key.clone(),
             enabled,
+            allow,
             state: Mutex::new(State {
                 goal: history.is_none().then(|| goal.to_owned()),
                 offset: history.map_or(0, |h| h.items.len()),
@@ -198,13 +205,20 @@ impl MemoryRun {
         excluded: &[i64],
     ) -> Result<Vec<Entry>> {
         loop {
-            let found = store
+            let mut found = store
                 .recall(text, self.audience, mode, excluded)
                 .map_err(store_error)?;
+            found.retain(|entry| self.permits(entry.id));
             if check::recheck(&self.project, store, &found)?.is_empty() {
                 return Ok(found);
             }
         }
+    }
+
+    fn permits(&self, id: i64) -> bool {
+        self.allow
+            .as_ref()
+            .is_none_or(|allow| allow.memory.contains(&id))
     }
 
     pub(crate) fn check_egress(&self) -> Result<()> {
@@ -261,9 +275,11 @@ impl MemoryRun {
         let mut replaced = vec![];
         state.context.scan(request)?;
         if let Some(goal) = state.goal.take() {
-            topics = store
-                .directory(&self.session, self.audience)
-                .map_err(store_error)?;
+            if self.allow.is_none() {
+                topics = store
+                    .directory(&self.session, self.audience)
+                    .map_err(store_error)?;
+            }
             for entry in &state.due {
                 entries.extend(
                     store
@@ -280,6 +296,7 @@ impl MemoryRun {
                 .current_versions(&self.session, self.audience)
                 .map_err(store_error)?
             {
+                let current = current.filter(|entry| self.permits(entry.id));
                 let by = current.as_ref().map(|e| e.id);
                 if by != Some(id)
                     && state.context.shown.contains(&id)

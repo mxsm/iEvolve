@@ -148,6 +148,9 @@ pub enum CarriedKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CarriedItem {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub choice: Option<String>,
     pub kind: CarriedKind,
     pub text: String,
     pub note: String,
@@ -168,6 +171,9 @@ pub enum PreflightMark {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PreflightCriterion {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub choice: Option<String>,
     pub name: String,
     pub from: String,
     pub how: String,
@@ -177,6 +183,12 @@ pub struct PreflightCriterion {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Preflight {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub model: Option<String>,
     pub sample: String,
     pub criteria: Vec<PreflightCriterion>,
     pub carried: Vec<CarriedItem>,

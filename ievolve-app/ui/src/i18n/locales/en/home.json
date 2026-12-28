@@ -2,6 +2,7 @@
   "native": "Native kernel",
   "multi": "Compare executors",
   "read": "Read only",
+  "noChecks": "Read-only tasks do not edit files or run acceptance commands.",
   "each": "Ask every time",
   "auto": "Within permissions",
   "review": "Review changes",

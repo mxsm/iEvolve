@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
@@ -22,13 +22,22 @@ function Emblem() {
   </div>;
 }
 
-function Summary({ data }: { data: Preflight }) {
+type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean };
+
+function Summary({ data, choices }: { data: Preflight; choices?: Choices }) {
   const t = useT();
+  function option(key: string | undefined, label: string) {
+    if (!choices || !key) return null;
+    return <input type="checkbox" checked={!choices.omit.includes(key)} aria-label={label}
+      disabled={choices.busy} onChange={() => choices.toggle(key)}/>;
+  }
   return <div className="home-summary" id="home-summary">
     <section>
       <h2 className="h2">{t('home.criteria')}</h2>
-      <ul>{data.criteria.map(({ mark, name, from, how }, index) =>
+      {choices && !data.criteria.length && <p className="mute">{t('home.noChecks')}</p>}
+      <ul>{data.criteria.map(({ mark, name, from, how, choice }, index) =>
         <li key={index}>
+          {option(choice, name)}
           {mark === 'folder' ? <Icon name="folder" size={16}/> : <Mark kind={mark}/>}
           <div>{name}<p className="small mute">{from} · {how}</p></div>
         </li>)}</ul>
@@ -36,8 +45,9 @@ function Summary({ data }: { data: Preflight }) {
     <section>
       <h2 className="h2">{t('home.carried')}</h2>
       {!data.carried.length && <p className="mute">{t('home.empty')}</p>}
-      <ul>{data.carried.map(({ kind, text, note }) =>
-        <li key={text}>
+      <ul>{data.carried.map(({ kind, text, note, choice }) =>
+        <li key={choice ?? text}>
+          {option(choice, text)}
           {kind === 'mem' ? <Mark kind="mem"/> : <Icon name="pack" size={16}/>}
           <div>{text}<p className="small mute">{note}</p></div>
         </li>)}</ul>
@@ -45,9 +55,9 @@ function Summary({ data }: { data: Preflight }) {
   </div>;
 }
 
-type Props = { readOnly?: boolean; project: string; projects: Project[]; scene?: string };
+type Props = { readOnly?: boolean; live?: boolean; project: string; projects: Project[]; scene?: string };
 
-export function Home({ readOnly, project, projects, scene }: Props) {
+export function Home({ readOnly, live, project, projects, scene }: Props) {
   const t = useT();
   const executors = [
     { key: 'native', name: t('home.native') }, { key: 'codex', name: 'Codex' },
@@ -66,16 +76,29 @@ export function Home({ readOnly, project, projects, scene }: Props) {
   const [draft, setDraft] = useState<string>();
   const [expanded, setExpanded] = useState(scene === 'confirm');
   const [who, setWho] = useState<ExecutorId>('native');
-  const [mode, setMode] = useState<GrantMode>('auto');
+  const [mode, setMode] = useState<GrantMode>(live ? 'read' : 'auto');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Refused | 'stale' | 'failed'>();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const { snapshot, error } = useView('home', { project, text: draft?.trim() });
-  const data = snapshot?.data;
+  const [omit, exclude] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const prompt = draft?.trim() ?? '';
+  useEffect(() => {
+    if (!live) return;
+    const timer = setTimeout(() => setQuery(prompt), 150);
+    return () => clearTimeout(timer);
+  }, [live, prompt]);
+  const { snapshot, error } = useView('home', live ? { project, text: query, mode } : { project, text: draft?.trim() });
+  const data = live && query !== prompt ? undefined : snapshot?.data;
+  const projectName = live ? projects.find(p => p.id === project)?.name : project;
+  const choices = live ? { busy, omit, toggle: (id: string) =>
+    exclude(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id]) } : undefined;
+  const included = (item: { choice?: string }) => !item.choice || !omit.includes(item.choice);
   const text = draft ?? (scene === 'confirm' ? data?.sample ?? '' : '');
-  const memories = data?.carried.filter(item => item.kind === 'mem').length ?? 0;
-  const packs = (data?.carried.length ?? 0) - memories;
+  const carried = data?.carried.filter(included) ?? [];
+  const memories = carried.filter(item => item.kind === 'mem').length;
+  const packs = carried.length - memories;
   const executor = executors.find(item => item.key === who)?.name;
   const grant = modes.find(item => item.key === mode)?.name;
 
@@ -87,9 +110,14 @@ export function Home({ readOnly, project, projects, scene }: Props) {
 
   async function send() {
     if (!text.trim() || busy || composing.current || error) return;
+    if (live && !data?.revision) return;
     setBusy(true);
     try {
-      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode });
+      const selection = data?.revision ? { selection: {
+        revision: data.revision,
+        omit: omit.filter(key => [...data.carried, ...data.criteria].some(item => item.choice === key)),
+      } } : {};
+      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode, ...selection });
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
       else setProblem(result.kind === 'refused' ? result : 'stale');
     } catch {
@@ -99,7 +127,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
     }
   }
 
-  return <main className="home scroll">
+  return <main className="home scroll" data-ready={live && !!data ? true : undefined}>
     <div className={expanded ? 'home-body expanded' : 'home-body'}>
       {!expanded && <Emblem/>}
       <h1>{t(expanded ? 'home.confirm' : 'home.headline')}</h1>
@@ -116,9 +144,9 @@ export function Home({ readOnly, project, projects, scene }: Props) {
             if (!event.repeat) void send();
           }}/>
         <div className="home-tools">
-          <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
-            onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>
-          {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
+          {!live && <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
+            onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>}
+          {readOnly || live ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
           <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
               {executor}</>}/>
@@ -127,17 +155,18 @@ export function Home({ readOnly, project, projects, scene }: Props) {
           </>}
           <span className="grow"/>
           <IconButton icon="task" label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
-          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error} onClick={send}>
+          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && !data?.revision)} onClick={send}>
             <Icon name="up" size={20} width={2}/>
           </button>
         </div>
       </div>
       <div className="home-meta small mute">
-        <ChoiceMenu label={t('home.project', { name: project })} value={project} options={projects.map(({ name }) => ({ key: name, name }))}
-          showValue={<><Icon name="folder" size={16}/>{project}</>}
+        <ChoiceMenu label={t('home.project', { name: projectName })} value={project} options={projects.map(({ name, id }) => ({ key: live && id ? id : name, name }))}
+          showValue={<><Icon name="folder" size={16}/>{projectName}</>}
           onChange={name => { location.hash = href('/', { project: name }); }}
           placement={expanded ? 'down' : 'up'}/>
-        <span><Icon name="branch" size={16}/>main</span>
+        {live ? <span role="status">{data?.model ?? (!error && t('common.loading'))}</span>
+          : <span><Icon name="branch" size={16}/>main</span>}
         <button className="tool-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <Mark kind="mem" size={14}/>{t('home.includes', {
             memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
@@ -147,7 +176,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
       {(problem || error) && <p className="c-bad" role="alert">
         {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
       </p>}
-      {expanded ? data && <Summary data={data}/> :
+      {expanded ? data && <Summary data={data} choices={choices}/> :
         <div className="home-shortcuts">
           {suggestions.map(([icon, name, prompt]) =>
             <button key={icon} onClick={() => { change(prompt); input.current?.focus(); }}>

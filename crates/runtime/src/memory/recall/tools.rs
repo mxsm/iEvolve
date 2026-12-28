@@ -84,6 +84,7 @@ impl MemoryRun {
         }
         let entries = match action {
             Action::Search { query } => self.recall(&store, &query, Recall::Search, &[])?,
+            Action::Read { id } if !self.permits(id) => Vec::new(),
             Action::Read { id } => {
                 let read = || {
                     let entry = store.read_memory(id, self.audience);
