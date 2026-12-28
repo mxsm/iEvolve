@@ -3,6 +3,7 @@
 
 mod commands;
 mod main_window;
+mod preview;
 mod startup;
 mod tray;
 
@@ -18,6 +19,7 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
         .manage(tray::Language::default())
         .manage(commands::Exit(exit))
         .manage(commands::Approvals::default())
+        .manage(preview::State::default())
         .invoke_handler(tauri::generate_handler![
             commands::ui_ready,
             commands::show_splash,
@@ -247,6 +249,7 @@ mod tests {
                 for request in [
                     json!({"view":"preferences"}),
                     json!({"view":"userData"}),
+                    json!({"view":"previewPick","args":{"project":"private"}}),
                     json!({"view":"projectSettings","args":{"project":"private"}}),
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),

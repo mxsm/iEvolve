@@ -152,6 +152,7 @@ export class SampleBackend implements Backend {
     preferences: () => { throw new Error('Use the sample settings view'); },
     projectSettings: () => { throw new Error('Use the sample settings view'); },
     userData: () => { throw new Error('Use the sample settings view'); },
+    previewPick: () => null,
     projectAccess: () => { throw new Error('Use the sample access view'); },
     knowledgeReview: () => null,
     home: args => this.preflight(args),
@@ -332,6 +333,7 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     if (action.type === 'undo' || action.type === 'answer' || action.type === 'proceed' ||
+      action.type === 'openPreview' || action.type === 'citePreview' ||
       action.type === 'configure' || action.type === 'projectSetting' ||
       action.type === 'manageAccess' || action.type === 'manageTools' || action.type === 'manageKnowledge' ||
       action.type === 'compare' || action.type === 'selectResult' || action.type === 'endComparison' ||

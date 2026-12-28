@@ -49,6 +49,7 @@ ievolve-tools = { path = "crates/tools" }
 ievolve-tui = { path = "crates/tui" }
 ievolve-workspace = { path = "crates/workspace" }
 futures-executor = "0.3.34"
+dom_query = "0.30.1"
 httpdate = "1.0.4"
 http-body-util = "0.1.5"
 hyper = "1.13.1"

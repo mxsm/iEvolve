@@ -12,6 +12,8 @@ live = []
 learning = ["dep:crossterm", "dep:ievolve-evolve", "ievolve-evolve/learning", "ievolve-policy/learning", "ievolve-skills/learning", "ievolve-store/learning", "ievolve-supervisor/learning", "ievolve-tools/learning", "ievolve-workspace/learning"]
 
 [dependencies]
+dom_query.workspace = true
+reqwest.workspace = true
 crossterm = { workspace = true, optional = true }
 fs4.workspace = true
 getrandom.workspace = true

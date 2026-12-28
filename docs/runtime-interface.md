@@ -309,6 +309,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `settings` | Sample | Production uses the three views below. |
 | `preferences` | Covered | No arguments. Returns validated user defaults and a revision of the file. |
 | `userData` | Covered | No arguments. Local usage, profile location, model capabilities, published scores when available and credential availability and import time. |
+| `previewPick` | Covered | Main only. Pass `project`. Rust reads the current element index from the preview window and returns its tag, text and opaque revision or null. |
 | `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
@@ -351,6 +352,8 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |
 | `proceed` | Covered | Send the session ID and current sequence as `after` when `canProceed` is true. The runtime requests approval for the exact pending plan before continuing. Tool checks still apply. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
+| `openPreview` | Covered | Main only. Send a registered `project`, nonzero `port` and optionally the idle native session route as `sandbox`. Answer the host's `knowledgeReview` through `approve`. |
+| `citePreview` | Covered | Main only. Send the target session `id`, the selected element's `revision` and the user's `text`. A changed selection or replaced page is stale. |
 | `comment` | Covered | Send `id`, `file`, `token`, the zero-based patch row `line` and `text`. Rust resolves the visible file and original or new source line. Stale, out-of-range and context rows cannot send feedback. The controller routes valid comments through steering or an idle continuation. |
 | `mapChange` | Covered | Send `id`, `file`, `token` and a zero-based `criterion` or null to unlink. Only an idle desktop controller can save an override. The encrypted journal keeps display mappings separate from verifier results. The model can suggest an exact relative path and one-based requirement number in a JSON line in the final reply. No suggested path is opened. |
 | `skipMemory` | Unavailable | No recalled memory or linked criterion to skip. |
@@ -360,6 +363,12 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `endComparison` | Covered | Use the project and run ID to stop collection or dismiss the in-memory results. Publication in progress requires a decision. The example action `choose` is unavailable in the shell. |
 | `manageKnowledge` | Covered | Supply `project`, the current `revision` and one typed change. `reviewPack` starts an interactive review of one version. No caller can pass an approval flag. `delete` needs a separate review of the deletion plan. A worker waits for the answers with the project store closed. |
 | `pack` | Sample | The runtime refuses the sample enable switch. |
+
+### Local page preview
+
+The shell gives each preview a separate data directory and no command grants. Only Rust reads the approved loopback origin. A sandbox request requires write-and-command review mode and serves a filtered copy of `index.html` over a private pipe. The host strips active resources and attributes before rendering a bounded tree in the bundled preview page. The webview has no network access.
+
+The host binds the current selection to the registered project and checks the element index again when sending. The client supplies no markup or selected text. The message goes through the normal pasted-input path with the [selection marked as external](cli.md#preview-a-local-page).
 
 ### Shared preferences
 

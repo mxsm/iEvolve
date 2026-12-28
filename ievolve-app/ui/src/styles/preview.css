@@ -1,0 +1,11 @@
+@import './tokens.css';
+body { color-scheme: light dark; margin: 2rem; font: 16px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 68rem; margin-inline: auto; }
+[data-index] { cursor: crosshair; }
+[data-index]:focus-visible, [data-index]:hover:not(:has([data-index]:hover)) { outline: 2px dashed currentColor; outline-offset: 3px; }
+[data-index][data-picked] { outline: 3px solid var(--sun); background: var(--sunwash); outline-offset: 3px; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border: 1px solid; padding: .5rem .75rem; text-align: start; }
+button { font: inherit; padding: .4em 1em; }
+a { text-decoration: underline; }
+pre { white-space: pre-wrap; }

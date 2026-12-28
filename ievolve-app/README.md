@@ -25,6 +25,10 @@ The first start compiles all Rust dependencies and takes a few minutes. UI chang
 
 Development uses examples by default. Set `VITE_IEVOLVE_DATA=runtime` for the local development process to use real projects. The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
 
+## Preview a local page
+
+The session panel can [open a static project page](../docs/cli.md#preview-a-local-page) in a separate window. The [embedded trial](#reproduce-the-embedded-preview-trial) found that the child webview intercepted clicks on overlapping menus. The separate window has a fresh profile and no command grants. Rust requests the approved local page and renders only its text and structure. The packaged test checks denied commands, inactive resources, element selection and recovery after stopping the server.
+
 ## Display language
 
 Use the language switch on the project list to choose the system language, Simplified Chinese or English. In the example app, use first run or Settings > General. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt and tray use the selected language. User messages, edited content, code and logs keep their original text.

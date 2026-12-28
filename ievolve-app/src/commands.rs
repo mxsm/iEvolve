@@ -106,6 +106,7 @@ pub enum Request {
     Preferences,
     UserData,
     ProjectSettings(KnowledgeArgs),
+    PreviewPick(KnowledgeArgs),
     Overview,
     Evidence(SessionArgs),
     Comparison(ComparisonArgs),
@@ -128,6 +129,7 @@ pub enum View {
     Preferences(Box<Snapshot<SharedPreferences>>),
     UserData(Box<Snapshot<UserData>>),
     ProjectSettings(Box<Snapshot<ProjectSettings>>),
+    PreviewPick(Box<Snapshot<Option<ievolve_runtime::desktop::PreviewElement>>>),
     Overview(Box<Snapshot<Overview>>),
     Evidence(Box<Snapshot<DeliveryEvidence>>),
     Comparison(Box<Snapshot<ComparisonView>>),
@@ -182,6 +184,21 @@ pub async fn load_view<R: Runtime>(
             worker(|d| d.preferences().map(Box::new).map(View::Preferences)).await
         }
         Request::UserData => worker(|d| d.user_data().map(Box::new).map(View::UserData)).await,
+        Request::PreviewPick(args) => {
+            let app = window.app_handle().clone();
+            worker(move |d| {
+                let selected = if let Some((shown, index)) = crate::preview::selection(&app)? {
+                    d.preview_pick(&args.project, &shown.page, index)?
+                } else {
+                    Snapshot {
+                        seq: Sequence::try_from(0).map_err(refused)?,
+                        data: None,
+                    }
+                };
+                Ok(View::PreviewPick(Box::new(selected)))
+            })
+            .await
+        }
         Request::ProjectSettings(args) => {
             worker(move |d| {
                 d.project_settings(&args.project)
@@ -300,6 +317,7 @@ pub async fn act<R: Runtime>(
     }
     let app = window.app_handle().clone();
     let prompts = app.state::<Approvals>().inner().clone();
+    let host = app.clone();
     let inbox = prompts.on_approval(move || {
         let focused = app
             .get_webview_window(MAIN)
@@ -311,6 +329,24 @@ pub async fn act<R: Runtime>(
     worker(move |desktop| {
         let desktop = desktop.with_prompts(inbox);
         match action {
+            Action::OpenPreview {
+                project,
+                port,
+                sandbox,
+            } => Ok(desktop
+                .open_preview(&project, port, sandbox.as_deref())
+                .and_then(|page| crate::preview::show(&host, page))
+                .map(|()| ActionResult::Done { session: None })
+                .unwrap_or_else(|reason| ActionResult::Refused { reason })),
+            Action::CitePreview { id, revision, text } => {
+                let Some((shown, index)) = crate::preview::selection(&host)? else {
+                    return Ok(ActionResult::Stale);
+                };
+                Ok(desktop
+                    .configured()?
+                    .cite_preview(&id, &shown.page, index, &revision, &text)
+                    .unwrap_or_else(|reason| ActionResult::Refused { reason }))
+            }
             Action::ProjectSetting {
                 project,
                 revision,

@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,6 +13,7 @@ import { chromium } from 'playwright-core';
 const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
 const exe = fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
 const grants = {
+  preview: [],
   main: [
     'load_view', 'act', 'follow_session', 'approve',
     'ui_ready', 'show_approval', 'plugin:window|close', 'plugin:window|minimize',
@@ -205,6 +207,62 @@ async function checkLocale(page, locale) {
   assert.equal(await page.getByText(/^(Sample data|示例数据)$/).count(), 0);
 }
 
+async function checkPreview(page, project) {
+  const requests = [];
+  let leaked = 0;
+  const sink = createServer((_, res) => { leaked++; res.end(); });
+  const server = createServer((req, res) => {
+    requests.push([req.method, req.url, req.headers.host, req.headers.cookie, req.headers.authorization]);
+    const url = 'http://127.0.0.1:' + sink.address().port;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<script>fetch("${url}")</script><button onclick="fetch('${url}')">Cart quantity</button>
+      <img src="${url}"><iframe src="${url}"></iframe><input value="private"><p>Other content</p>`);
+  });
+  const open = (port, allow) => page.evaluate(async ({ project, port, allow }) => {
+    const { invoke } = window.__TAURI_INTERNALS__;
+    const pending = invoke('act', { action: { type: 'openPreview', project, port } });
+    for (let i = 0; i < 100; i++) {
+      const { data } = await invoke('load_view', { request: { view: 'knowledgeReview', args: { project } } });
+      if (data) {
+        if (!data.facts.some(f => f.value.includes('127.0.0.1:' + port))) throw new Error('Wrong preview destination');
+        await invoke('approve', { answer: { id: data.session, request: data.id, digest: data.digest, allow } });
+        return pending;
+      }
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw new Error('Missing preview review');
+  }, { project, port, allow });
+  try {
+    await once(sink.listen(0, '127.0.0.1'), 'listening');
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const { port } = server.address();
+    assert.equal((await open(port, false)).reason.code, 'approval_declined');
+    assert.deepEqual(requests, []);
+    assert.deepEqual(await open(port, true), { kind: 'done' });
+    const preview = await findWindow(page.context(), 'preview');
+    await checkPermissions(preview, 'preview');
+    await checkPolicy(preview);
+    assert.equal(await preview.locator('main script, img, iframe, input, [onclick]').count(), 0);
+    await preview.getByRole('button', { name: 'Cart quantity' }).click();
+    const { data } = await page.evaluate(project => window.__TAURI_INTERNALS__.invoke('load_view', {
+      request: { view: 'previewPick', args: { project } },
+    }), project);
+    assert.equal(data.tag, 'button');
+    assert.equal(data.text, 'Cart quantity');
+    assert.match(data.revision, /^[a-f0-9]{32}-\d+$/);
+    assert.deepEqual(requests, [['GET', '/', '127.0.0.1:' + port, undefined, undefined]]);
+    assert.equal(leaked, 0);
+    await preview.close();
+    await once(server.close(), 'close');
+    assert.equal((await open(port, true)).reason.code, 'preview_unavailable');
+    assert.equal(leaked, 0);
+    console.log('The isolated preview returned only the selected button. A stopped server did not block the project.');
+  } finally {
+    if (server.listening) server.close();
+    sink.close();
+  }
+}
+
 async function checkCatalog(page, profile, locale) {
   const project = join(profile, 'recent-folder');
   await mkdir(project, { recursive: true });
@@ -290,6 +348,7 @@ async function checkCatalog(page, profile, locale) {
   await page.locator('.side-tabs a[href="#/"]').click();
   await item.waitFor();
   console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');
+  await checkPreview(page, id);
   await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
   await item.waitFor({ state: 'detached' });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);

@@ -7,6 +7,7 @@ import type { PanelTab } from '../../domain/types';
 import { ErrorCard } from '../../components/ErrorCard';
 import { refusalText, useT } from '../../i18n';
 import { Changes } from './Changes';
+import { LocalPreview } from './LocalPreview';
 import './panel.css';
 
 const sampleTabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
@@ -54,7 +55,9 @@ export function Panel({ session, scene, sequence, target, onOpen, onClose }: Pro
       {active === 'term' && <Terminal session={session} scene={scene} sequence={sequence}/>}
       {active === 'check' && <Checks session={session}/>}
       {active === 'plan' && <Plan session={session}/>}
-      {active === 'preview' && (scene === 'preview' ? <div className="panel-content scroll"><ErrorCard id="preview"/></div> : <Preview session={session}/>)}
+      {active === 'preview' && (session.previewProject
+        ? <LocalPreview key={session.id} session={session} project={session.previewProject}/>
+        : scene === 'preview' ? <div className="panel-content scroll"><ErrorCard id="preview"/></div> : <Preview session={session}/>)}
       {active === 'log' && <Log session={session} scene={scene}/>}
     </div>
   </aside>;

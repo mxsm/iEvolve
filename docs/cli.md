@@ -985,6 +985,16 @@ Reopen a page after an external edit. A stale save reloads the current settings.
 
 To import a key on Windows, choose a project with OpenAI access on the model page. Review the replacement of the system credential and choose a file in the native dialog. The runtime validates the key with OpenAI before saving it. The web interface sees only whether a credential is available and the recorded import time, if known. Existing credentials can predate tracking. The file picker and validation remain disabled for local-only projects.
 
+### Preview a local page
+
+In a desktop session, open the preview tab in the side panel. Start your own development server, enter its port and review the address shown by the host. Approval permits one HTTP GET for `/` at that port on `127.0.0.1`. The host sends no cookies or credentials and follows no redirects. Reopen the page to refresh it.
+
+For an idle native session with **Ask every time**, you can instead request a sandbox preview. Review the separate forwarding request before it starts. A one-shot Python server inside a new sandbox serves a read-only copy of the project's root `index.html`. The selected port is local to that sandbox. The reply travels through a private pipe and the server stops. There is no listener on the host.
+
+The separate preview window shows static text and structure from UTF-8 HTML up to 256 KiB. It skips scripts, styles, images and form values. For pages that need JavaScript, serve a pre-rendered version. If the server is unreachable, check the port or restart the server. The rest of the session stays available.
+
+Click an element, or focus it and press Enter. Back in the side panel, read the selection and check its text before adding a comment. Sending the comment includes the tag, up to 400 characters of selected text and the port as untrusted external data. The preview itself cannot call application commands or send a message.
+
 ### Monitor tasks and inspect delivery
 
 Choose **Monitor** to follow sessions in recent projects, including work owned by a terminal. The timeline uses recorded check completion times in UTC. Select a row and use the arrow keys, Home or End to inspect a change in the pass count. Open the session to review the transcript and use its available checkpoint controls. Only a task controlled by this desktop can offer **Stop**.

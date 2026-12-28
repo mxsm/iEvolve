@@ -1,4 +1,13 @@
 {
+  "port": "本机端口",
+  "sandbox": "在沙箱内运行 index.html 的副本",
+  "openPreview": "打开预览窗口",
+  "readPick": "读取选中元素",
+  "pickHint": "在预览窗口中点选元素，再回到这里读取。",
+  "previewHint": "只读取所选端口返回的 HTML，省略脚本、样式和链接资源。",
+  "external": "外部网页内容",
+  "commentElement": "给这个元素添加说明",
+  "noSelection": "请先在预览中选择有可见文字的元素。",
   "details": "会话详情",
   "tabs": "详情类别",
   "diff": "改动",

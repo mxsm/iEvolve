@@ -91,3 +91,9 @@
   .preview-sheet { padding: 12px; }
   .preview-sheet :is(td, th) { padding: 8px 4px; }
 }
+
+.local-preview { display: flex; flex-direction: column; gap: 16px; }
+.local-preview > * { flex-shrink: 0; }
+.local-preview .panel-line { flex-wrap: wrap; }
+.local-preview input[inputmode=numeric] { width: 8em; }
+.local-preview textarea { display: block; width: 100%; margin-top: 8px; }

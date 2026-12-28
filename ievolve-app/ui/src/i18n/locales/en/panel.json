@@ -1,4 +1,13 @@
 {
+  "port": "Local port",
+  "sandbox": "Serve a copy of index.html in the sandbox",
+  "openPreview": "Open preview",
+  "readPick": "Read selection",
+  "pickHint": "Choose an element in the preview window, then read the selection here.",
+  "previewHint": "Read the HTML at the selected port once. Scripts, styles and linked resources are excluded.",
+  "external": "External page content",
+  "commentElement": "Comment on this element",
+  "noSelection": "Select a visible text element in the preview first.",
   "details": "Session details",
   "tabs": "Detail views",
   "diff": "Changes",

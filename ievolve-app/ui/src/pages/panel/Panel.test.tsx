@@ -16,6 +16,11 @@ function setup(target: string, override: Partial<SessionView> = {}) {
   const load = vi.fn().mockResolvedValue({
     seq: 1, data: { rows: target === 'diff' ? [{ n: 79, sign: '+', text: untrusted }] : [untrusted], total: 101, offset: 0 },
   });
+  if (override.previewProject) {
+    load.mockImplementation(async (view: string) => ({
+      seq: 0, data: view === 'previewPick' ? { tag: 'button', revision: 'picked', text: untrusted } : null,
+    }));
+  }
   const backend: Backend = { act, load, follow: () => vi.fn(), onChanged: () => vi.fn() };
   const session: SessionView = {
     id: 'demo', name: '示例', project: 'shop', who: 'native', mode: 'read', hint: '',
@@ -170,4 +175,26 @@ test('tab selection, panel size, output and current page survive a live language
   await user.keyboard('{Home}');
   expect(screen.getByRole('tab', { name: 'Changes', selected: true })).toBe(document.activeElement);
   expect(screen.getByText('0 files')).toBeTruthy();
+});
+
+test('a local preview cannot request a URL or forward a read-only session', async () => {
+  setLanguage('en');
+  const { user, act, container } = setup('preview', { tabs: ['preview'], canControl: true, previewProject: 'shop' });
+  const field = await screen.findByRole('textbox', { name: 'Local port' });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  await user.clear(field);
+  await user.type(field, 'http://localhost:8080');
+  const button = screen.getByRole('button', { name: 'Open preview' });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  await user.clear(field);
+  await user.type(field, '8080');
+  await user.click(button);
+  expect(act).toHaveBeenCalledWith({ type:'openPreview', project:'shop', port:8080 });
+  await user.click(screen.getByRole('button', { name: 'Read selection' }));
+  expect(await screen.findByText(untrusted)).toBeTruthy();
+  expect(container.querySelector('iframe, script, form')).toBeNull();
+  expect(act).toHaveBeenCalledTimes(1);
+  await user.type(screen.getByRole('textbox', {name:'Comment on this element'}),'Make it shorter');
+  await user.click(screen.getByRole('button', {name:'Add to chat'}));
+  expect(act).toHaveBeenLastCalledWith({type:'citePreview',id:'demo',revision:'picked',text:'Make it shorter'});
 });

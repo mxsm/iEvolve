@@ -13,6 +13,14 @@
     "follow": "跟踪会话"
   },
   "codes": {
+    "preview_port": "请输入 1 到 65535 之间的端口号。",
+    "preview_unavailable": "预览无法连接，请检查本机服务或沙箱后重试。",
+    "preview_changed": "预览已变化，请重新打开页面并点选元素。",
+    "preview_read_only": "沙箱预览需要空闲的原生会话，授权方式需为“每次都问”。",
+    "preview_window": "无法打开独立预览窗口。",
+    "preview_content": "请使用不超过 256 KiB 的 UTF-8 HTML，不能含重定向或私密数据。",
+    "preview_index": "沙箱需要项目根目录中有可读的 index.html。",
+    "preview_empty": "没有可预览的静态文字，暂不支持由脚本渲染的网页。",
     "invalid_project_access": "请检查域名、提供商和技能名称。",
     "permissions_unavailable": "无法读取或保存项目权限，请刷新后核对。",
     "invalid_mcp_settings": "请检查名称、参数、环境变量名和服务设置。",

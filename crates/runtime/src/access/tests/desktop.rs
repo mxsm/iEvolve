@@ -7,6 +7,7 @@ use ievolve_model::{Recording, openai::response_body};
 mod equipment;
 mod knowledge;
 mod permissions;
+mod preview;
 mod problems;
 mod prompts;
 mod settings;

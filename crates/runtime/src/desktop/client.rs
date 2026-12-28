@@ -106,6 +106,7 @@ impl Desktop {
         let running = matches!(summary.status, Status::Now | Status::Term | Status::Ask);
         let panel = pages.panel(running).map_err(reason)?;
         let data = SessionData {
+            preview_project: Some(project.into()),
             can_take_over: Some(
                 matches!(summary.status, Status::Idle)
                     && pages.transcript.scope.is_none()
@@ -134,6 +135,7 @@ impl Desktop {
                 PanelTab::Term,
                 PanelTab::Check,
                 PanelTab::Plan,
+                PanelTab::Preview,
             ],
             note: None,
             queued: pending.first().map(|s| s.text.clone()),

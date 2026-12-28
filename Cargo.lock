@@ -954,6 +954,7 @@ dependencies = [
  "cssparser",
  "foldhash",
  "html5ever",
+ "memchr",
  "precomputed-hash",
  "selectors",
  "tendril",
@@ -2133,6 +2134,7 @@ name = "ievolve-runtime"
 version = "0.1.0"
 dependencies = [
  "crossterm",
+ "dom_query",
  "fs4",
  "getrandom 0.4.4",
  "git2",
@@ -2152,6 +2154,7 @@ dependencies = [
  "ievolve-supervisor",
  "ievolve-tools",
  "ievolve-workspace",
+ "reqwest",
  "rusqlite",
  "secrecy",
  "serde",

@@ -26,7 +26,7 @@ export default defineConfig({
     // The content security policy does not allow data: URLs.
     assetsInlineLimit: 0,
     rolldownOptions: {
-      input: ['index.html', 'approval.html', 'tray.html', 'splash.html'],
+      input: ['index.html', 'approval.html', 'tray.html', 'splash.html', 'preview.html'],
     },
   },
   test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },

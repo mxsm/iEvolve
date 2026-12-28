@@ -13,6 +13,7 @@ mod management;
 mod monitor;
 mod pages;
 mod preferences;
+mod preview;
 mod problems;
 mod programs;
 mod prompts;
@@ -28,6 +29,7 @@ pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
 pub use preferences::*;
+pub use preview::*;
 pub(crate) use prompts::Dialog;
 pub use prompts::Prompts;
 pub use session::*;
@@ -132,6 +134,18 @@ pub enum Action {
     },
     Setup(SetupOperation),
     Settings(SettingsOperation),
+    OpenPreview {
+        project: String,
+        port: u16,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        sandbox: Option<String>,
+    },
+    CitePreview {
+        id: String,
+        revision: String,
+        text: String,
+    },
     Configure {
         revision: String,
         values: UserPreferences,
@@ -330,6 +344,8 @@ pub struct DiffArgs {
 pub struct Views {
     pub settings: ((), SettingsData),
     pub preferences: ((), SharedPreferences),
+    #[cfg_attr(test, ts(rename = "previewPick"))]
+    pub preview_pick: (KnowledgeArgs, Option<PreviewElement>),
     #[cfg_attr(test, ts(rename = "userData"))]
     pub user_data: ((), UserData),
     #[cfg_attr(test, ts(rename = "projectSettings"))]
