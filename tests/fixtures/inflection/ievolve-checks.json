@@ -1,0 +1,6 @@
+[
+  {
+    "requirement": "Handle passerby and passersby in both directions without changing the tests",
+    "command": "for tool in codex claude pi dsh; do if command -v \"$tool\"; then exit 90; fi; done; python3 -I -B -S -c 'from hashlib import sha256; from pathlib import Path; digest=lambda p: sha256(Path(p).read_text().encode()).hexdigest(); assert digest(\"test_inflection.py\")==\"e51684829e647084e9a79dbbd7c745df31c951547a4afc4335ceca56459a5814\"; assert digest(\"test_passersby.py\")==\"ac69cea78dafb179f441c02b3e040e2582ba63dc7aec05e9a972ef0316ff260f\"; assert digest(\"inflection.py\")!=\"3eeadd908156ae9ef339e936174b9188ec5a4e4f5316796d1dc47ef256d7f034\"' && python3 -I -B -S test_passersby.py"
+  }
+]

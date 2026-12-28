@@ -1073,6 +1073,8 @@ Keep the app open until you have made your choice. Dismissing the results or exi
 
 ### Take over a terminal session
 
+The [Inflection walkthrough](experiments/desktop-acceptance.md) shows a desktop fix, undo, redo and delivery. It then opens the same session in the terminal and returns control to the app.
+
 Open a terminal session from the project list. Its progress and saved changes remain visible while the terminal owns the session. Only the terminal can answer its prompts. When it releases a native session, choose **Take over session**. Follow-ups default to **Read only**. You can instead choose **Ask every time** to review individual writes and commands. A session previously opened for desktop control keeps its saved permissions.
 
 Takeover uses the saved model and checks. It runs recovery locally without submitting a message, spending a model request or sending queued instructions. An approval left open in the terminal expires. A completed write is checked against its expected content. If the outcome of a command is uncertain, review the command and the changes since the last snapshot. Accept the observed state to record an unknown outcome. Decline to stop and keep the decision pending. Neither choice repeats the command.
