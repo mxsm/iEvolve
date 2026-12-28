@@ -484,6 +484,31 @@ async fn record_desktop_plan() -> Result {
     .await
 }
 
+struct CartMemory(rusqlite::Connection);
+
+impl CartMemory {
+    fn day(&self, id: i64) -> rusqlite::Result<String> {
+        self.0.query_row(
+            "SELECT date(confirmed_at, 'unixepoch', 'localtime') FROM memory WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
+    }
+
+    fn restore(&self) -> Result {
+        // Both cart tapes show M1 confirmed on this local day. The header
+        // records the request date in UTC, which can be a different day.
+        let changed = self.0.execute(
+            "UPDATE memory SET confirmed_at=unixepoch('2026-12-27 12:00:00', 'utc')
+             WHERE id=1 AND source='user' AND confirmed=1",
+            [],
+        )?;
+        assert_eq!(changed, 1);
+        assert_eq!(self.day(1)?, "2026-12-27");
+        Ok(())
+    }
+}
+
 async fn cart(path: &Path, live: Option<Provider>, planning: bool) -> Result {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -520,6 +545,16 @@ async fn cart(path: &Path, live: Option<Provider>, planning: bool) -> Result {
             Some(crate::review::recording(&project.canonicalize()?, path)?),
         )
     } else {
+        let root = access.consent.state_root(&project, false)?;
+        let memory = CartMemory(rusqlite::Connection::open(root.join("state.db"))?);
+        // Exercise a different local day even when recording and replaying together.
+        memory.0.execute(
+            "UPDATE memory SET confirmed_at=unixepoch('2020-02-01 12:00:00', 'utc')",
+            [],
+        )?;
+        memory.restore()?;
+        assert_eq!(memory.day(2)?, "2020-02-01");
+        assert_eq!(memory.day(3)?, "2020-02-01");
         super::interface::replay_responses(&server, &Recording::load(path)?).await;
         (access, None)
     };
