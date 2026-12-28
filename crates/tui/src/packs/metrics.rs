@@ -1,5 +1,5 @@
 use super::{benefit, safe, timestamp};
-use crate::{Language, Transcript};
+use crate::{Language, history::Transcript};
 use ievolve_runtime::{PermissionMode, pack::PackUse};
 
 const RECENT: usize = 10;

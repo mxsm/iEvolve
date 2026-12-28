@@ -1,4 +1,4 @@
-use crate::review::Review;
+use crate::overlay::Review;
 use ievolve_runtime::ReplacementPreview;
 use std::cell::{Cell, RefCell};
 
@@ -152,10 +152,10 @@ impl Command {
             }
             _ => return None,
         };
-        let mut text = crate::review::escaped(&command);
+        let mut text = crate::overlay::escaped(&command);
         if !scope.is_empty() {
             text.push('\n');
-            text.push_str(&crate::review::escaped(&scope[1..]));
+            text.push_str(&crate::overlay::escaped(&scope[1..]));
         }
         Some(Self {
             check: name == "run_check",

@@ -1,4 +1,4 @@
-use crate::Transcript;
+use crate::history::Transcript;
 use ievolve_runtime::{CloudAccess, PermissionMode};
 use std::path::Path;
 
@@ -35,7 +35,7 @@ pub(super) fn show(chat: &mut Transcript, _: &CloudAccess, _: &Path, _: Permissi
 }
 
 #[cfg(feature = "learning")]
-use crate::{Language, view::safe};
+use crate::{Language, text::safe};
 #[cfg(feature = "learning")]
 use ievolve_runtime::pack::{DecisionRecord, PackStatus};
 
