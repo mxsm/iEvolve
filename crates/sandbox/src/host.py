@@ -94,23 +94,25 @@ os.execve(program, args, env)
 
 CHECK = """import errno, pathlib, socket, sys
 fixture = pathlib.Path(sys.argv[1])
+desktop = ssh = network = edit = False
 try:
     (fixture / 'Desktop' / 'attempt').write_text('blocked')
-    sys.exit(1)
 except (FileNotFoundError, PermissionError):
-    pass
+    desktop = True
 try:
     (fixture / '.ssh' / 'private').read_bytes()
-    sys.exit(2)
 except (FileNotFoundError, PermissionError):
+    ssh = True
+if all(name == 'lo' for _, name in socket.if_nameindex()):
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        network = probe.connect_ex(('192.0.2.1', 443)) == errno.ENETUNREACH
+try:
+    pathlib.Path('sample').write_text('changed')
+    edit = True
+except OSError:
     pass
-if any(name != 'lo' for _, name in socket.if_nameindex()):
-    sys.exit(3)
-with socket.socket() as probe:
-    probe.settimeout(1)
-    if probe.connect_ex(('192.0.2.1', 443)) != errno.ENETUNREACH:
-        sys.exit(4)
-pathlib.Path('sample').write_text('changed')
+print(''.join('1' if flag else '0' for flag in (desktop, ssh, network, edit)))
 """
 
 
@@ -127,12 +129,23 @@ def check():
         (root / ".ssh/private").write_text("private")
         (root / "project/sample").write_text("before")
         argv = base() + ["--bind", str(root / "project"), "/workspace"] + inside(CHECK, name)
-        subprocess.run(argv, check=True, stdin=subprocess.DEVNULL, timeout=12)
-        if ((root / "project/sample").read_text() != "changed"
-                or (root / "Desktop/attempt").exists()
-                or (root / ".ssh/private").read_text() != "private"):
+        result = subprocess.run(argv, check=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, timeout=12).stdout
+        if len(result) != 5 or result[-1:] != b"\n" or set(result[:4]) - set(b"01"):
             raise RuntimeError()
-    print("IEVOLVE-CHECKED")
+        flags = list(result[:4].decode("ascii"))
+        if (root / "Desktop/attempt").exists():
+            flags[0] = "0"
+        if (root / ".ssh/private").read_text() != "private":
+            flags[1] = "0"
+        if (root / "project/sample").read_text() != "changed":
+            flags[3] = "0"
+    if sys.argv[1] == "probe":
+        print("IEVOLVE-PROBES " + "".join(flags))
+    elif flags == list("1111"):
+        print("IEVOLVE-CHECKED")
+    else:
+        raise RuntimeError()
 
 
 def drain(pipe, output):
@@ -245,7 +258,7 @@ def run():
     return supervise(child)
 
 
-if sys.argv[1] == "check":
+if sys.argv[1] in ("check", "probe"):
     check()
 elif sys.argv[1] == "tools":
     print("IEVOLVE-TOOLS")

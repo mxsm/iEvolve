@@ -28,6 +28,8 @@ pub use equipment::*;
 pub use knowledge::*;
 pub use management::*;
 pub use monitor::*;
+mod onboarding;
+pub use onboarding::*;
 pub use pages::SessionPages;
 pub use preferences::*;
 pub use preview::*;
@@ -134,6 +136,15 @@ pub enum Action {
         id: String,
     },
     Setup(SetupOperation),
+    ChooseProject {},
+    InspectSandbox {},
+    FinishSetup {
+        revision: String,
+        project: Option<String>,
+        #[serde(rename = "readOnly")]
+        #[cfg_attr(test, ts(rename = "readOnly"))]
+        read_only: bool,
+    },
     Settings(SettingsOperation),
     OpenPreview {
         project: String,
@@ -353,6 +364,7 @@ pub struct Views {
     #[cfg_attr(test, ts(rename = "projectSettings"))]
     pub project_settings: (KnowledgeArgs, ProjectSettings),
     pub setup: ((), SetupData),
+    pub onboarding: ((), Onboarding),
     pub errors: ((), ErrorData),
     pub packs: ((), Vec<Pack>),
     pub memory: ((), MemoryData),

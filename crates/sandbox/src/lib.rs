@@ -1,4 +1,6 @@
 //! Each command gets a fresh Bubblewrap namespace and private project snapshot.
+mod assessment;
+pub use assessment::{Assessment, Fault, assess};
 mod proxy;
 mod stdio;
 pub use stdio::Stdio;
@@ -83,10 +85,7 @@ pub fn unusable_tools(tools: &[String]) -> io::Result<Vec<String>> {
     Ok(refused)
 }
 
-fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
-    if tools.len() > MAX_TOOLS || !tools.iter().all(|path| tool_path(path)) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+fn environment() -> io::Result<ProcessSpec> {
     #[cfg(windows)]
     let mut spec = {
         let system =
@@ -99,10 +98,18 @@ fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
     };
     #[cfg(not(windows))]
     let mut spec = ProcessSpec::new("/usr/bin/env", "/tmp");
+    spec.args
+        .extend(["PATH=/usr/bin:/bin", "HOME=/nonexistent"].map(std::ffi::OsString::from));
+    Ok(spec)
+}
+
+fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
+    if tools.len() > MAX_TOOLS || !tools.iter().all(|path| tool_path(path)) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut spec = environment()?;
     spec.args.extend(
         [
-            "PATH=/usr/bin:/bin",
-            "HOME=/nonexistent",
             "/usr/bin/python3",
             "-I",
             "-S",

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct UserPreferences {
+    pub startup: super::StartupMode,
     pub model: String,
     pub effort: String,
     pub max_micros: Option<u32>,
@@ -26,6 +27,7 @@ impl Default for UserPreferences {
     fn default() -> Self {
         let choice = crate::Selection::default();
         Self {
+            startup: super::StartupMode::Initial,
             model: choice.model,
             effort: choice.effort,
             max_micros: None,
@@ -129,7 +131,9 @@ impl UserPreferences {
 
     fn validate(&self) -> Result<(), RunError> {
         self.selection()?;
-        if self.executor == ExecutorId::All
+        if self.startup == super::StartupMode::ReadOnly
+            && (self.executor != ExecutorId::Native || !matches!(self.mode, GrantMode::Read))
+            || self.executor == ExecutorId::All
             || matches!(self.mode, GrantMode::Auto)
             || (self.executor != ExecutorId::Native && !matches!(self.mode, GrantMode::Each))
             || !matches!(self.theme.as_str(), "light" | "dark" | "system")
@@ -190,6 +194,17 @@ impl Desktop {
     }
 
     pub(super) fn configure(
+        &self,
+        revision: &str,
+        values: UserPreferences,
+    ) -> Result<ActionResult, Refusal> {
+        if self.preferences()?.data.values.startup != values.startup {
+            return Err(refused("setup_read_only"));
+        }
+        self.save_preferences(revision, values)
+    }
+
+    pub(super) fn save_preferences(
         &self,
         revision: &str,
         values: UserPreferences,

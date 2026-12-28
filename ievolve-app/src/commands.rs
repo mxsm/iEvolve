@@ -4,9 +4,10 @@ use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
         Action, ActionResult, ApprovalRequest, ComparisonArgs, ComparisonView, DeliveryEvidence,
-        Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Overview, Page,
-        PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge, ProjectSettings, Sequence,
-        SessionArgs, SessionEvent, SessionView, SharedPreferences, Snapshot, UserData,
+        Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Onboarding,
+        Overview, Page, PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge,
+        ProjectSettings, Sequence, SessionArgs, SessionEvent, SessionView, SharedPreferences,
+        Snapshot, UserData,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -226,6 +227,7 @@ pub enum Request {
     Tray,
     Projects,
     Preferences,
+    Onboarding,
     UserData,
     ProjectSettings(KnowledgeArgs),
     PreviewPick(KnowledgeArgs),
@@ -250,6 +252,7 @@ pub enum View {
     Tray(Snapshot<Vec<TrayTask>>),
     Projects(Snapshot<Vec<Project>>),
     Preferences(Box<Snapshot<SharedPreferences>>),
+    Onboarding(Snapshot<Onboarding>),
     UserData(Box<Snapshot<UserData>>),
     ProjectSettings(Box<Snapshot<ProjectSettings>>),
     PreviewPick(Box<Snapshot<Option<ievolve_runtime::desktop::PreviewElement>>>),
@@ -310,6 +313,7 @@ pub async fn load_view<R: Runtime>(
             let inbox = approvals.inner().clone();
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
         }
+        Request::Onboarding => worker(|d| d.onboarding().map(View::Onboarding)).await,
         Request::Preferences => {
             worker(|d| d.preferences().map(Box::new).map(View::Preferences)).await
         }
@@ -458,6 +462,14 @@ pub async fn act<R: Runtime>(
     });
     worker(move |desktop| {
         let gate = host.state::<Dispatch>();
+        // Changing the desktop-wide boundary must exclude simultaneous launches.
+        if matches!(action, Action::FinishSetup { .. }) {
+            let closing = gate.0.try_write().map_err(|_| refused("session_busy"))?;
+            if *closing {
+                return Err(refused("session_busy"));
+            }
+            return Ok(desktop.with_prompts(inbox).act(action));
+        }
         let closing = gate.0.try_read().map_err(|_| refused("session_busy"))?;
         if *closing {
             return Err(refused("session_busy"));
@@ -466,7 +478,13 @@ pub async fn act<R: Runtime>(
         let desktop = desktop
             .with_prompts(inbox)
             .with_notifications(move |event| crate::notifications::send(&notifier, event));
+        if let Err(reason) = desktop.guard_window(&action) {
+            return Ok(ActionResult::Refused { reason });
+        }
         match action {
+            Action::ChooseProject {} => Ok(desktop
+                .choose_project(pick_project)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason })),
             Action::OpenPreview {
                 project,
                 port,
@@ -504,6 +522,17 @@ pub async fn act<R: Runtime>(
         }
     })
     .await
+}
+
+fn pick_project() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new().pick_folder()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 fn pick_credential() -> Option<std::path::PathBuf> {

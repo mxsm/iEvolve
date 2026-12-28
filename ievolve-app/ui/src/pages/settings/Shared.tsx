@@ -99,13 +99,13 @@ function Editor({ profile, page, data, report }: {
         <Field title={t('settings.during')}><select value={draft.queue ? 'queue' : 'steer'} onChange={e => update({ queue: e.target.value === 'queue' })}>
           <option value="steer">{t('settings.steer')}</option><option value="queue">{t('settings.queue')}</option>
         </select></Field>
-        <Field title={t('settings.defaultExecutor')}><select value={draft.executor} onChange={e => {
+        <Field title={t('settings.defaultExecutor')}><select disabled={draft.startup === 'readOnly'} value={draft.executor} onChange={e => {
           const executor = e.target.value as ExecutorId;
           update({ executor, mode: executor === 'native' ? draft.mode : 'each' });
         }}>
           <option value="native">{t('home.native')}</option><option value="dsh">DSH</option><option value="codex">Codex</option><option value="pi">Pi</option>
         </select></Field>
-        <Field title={t('settings.grant')}><select value={draft.mode} onChange={e => update({ mode: e.target.value as GrantMode })}>
+        <Field title={t('settings.grant')}><select disabled={draft.startup === 'readOnly'} value={draft.mode} onChange={e => update({ mode: e.target.value as GrantMode })}>
           <option disabled={draft.executor !== 'native'} value="read">{t('home.read')}</option><option value="each">{t('home.each')}</option>
         </select></Field>
         <Field title={t('settings.tray')}><input type="checkbox" checked={draft.closeToTray} onChange={e => update({ closeToTray: e.target.checked })}/></Field>

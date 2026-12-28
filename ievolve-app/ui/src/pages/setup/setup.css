@@ -44,3 +44,10 @@
   .setup-alternatives section { padding: 12px; }
   .setup footer { padding-top: 14px; }
 }
+
+.setup .setup-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 20px 28px; margin: 4px 0 22px; }
+.setup-controls > div { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.setup-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; max-width: 100%; }
+.setup-controls select { max-width: 100%; background: var(--panel); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; }
+.setup[data-setup] footer { flex-wrap: wrap; }
+.setup[data-setup] .setup-checks li[data-passed="true"]::before { background: var(--okwash); border-right: 10px solid var(--ok); }

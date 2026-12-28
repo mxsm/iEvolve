@@ -246,6 +246,7 @@ mod tests {
                 assert!(error.contains("main_window_required"));
                 for request in [
                     json!({"view":"preferences"}),
+                    json!({"view":"onboarding"}),
                     json!({"view":"userData"}),
                     json!({"view":"previewPick","args":{"project":"private"}}),
                     json!({"view":"projectSettings","args":{"project":"private"}}),

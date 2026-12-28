@@ -5,6 +5,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, CheckBars, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
+import { FirstRun } from '../pages/setup/FirstRun';
 import { Knowledge } from '../pages/manage/Knowledge';
 import { Equipment } from '../pages/manage/Equipment';
 import { Permissions } from '../pages/manage/Permissions';
@@ -78,6 +79,12 @@ export function RuntimeApp() {
     fail(result.kind !== 'done');
     if (result.kind === 'done' && project?.id === id) location.hash = href('/');
   }
+  if (shared && (profile?.startup === 'initial' || requested.path === '/setup')) {
+    return <div className="app"><div className="main">
+      <TitleBar live/>
+      <FirstRun projects={available} prefs={shared}/>
+    </div></div>;
+  }
   return <Defaults value={profile}><div className="app">
     {!collapsed && <Sidebar projects={projects} route={route} theme={theme} forget={forget} collapse={() => collapse(true)}/>}
     <div className="main">
@@ -89,6 +96,7 @@ export function RuntimeApp() {
         </div>
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
         {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
+        {!session && <a className="tool-btn small" href={href('/setup')}>{t('common.startupChecks')}</a>}
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
@@ -100,11 +108,11 @@ export function RuntimeApp() {
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar}/> :
-        selected?.id ? <Home live key={selected.id + (shared?.revision ?? '')} project={selected.id} projects={available}/> :
+        selected?.id ? <Home live readOnly={profile?.startup === 'readOnly'} key={selected.id + (shared?.revision ?? '')} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
           <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>
-          {snapshot && <p className="mute">{t(projects.length ? 'nav.chooseSession' : 'nav.openTerminal')}</p>}
+          {snapshot && <a className="tool-btn" href={href('/setup')}>{t('setup.chooseFolder')}</a>}
           <LanguageSelector compact/>
         </main>}
     </div>

@@ -385,20 +385,21 @@ For `projectSetting` pass `project`, `revision` and a single `change`. Use `reca
 
 ### Setup, settings and errors
 
+The main window calls `inspectSandbox` with no arguments. The runtime clears its previous result and tests a disposable fixture. The `onboarding` view returns four booleans in order (desktop write blocked, SSH read blocked, network blocked, project edit permitted) or a prerequisite failure. No probe input, path, result or system command comes from the renderer. `chooseProject` opens the native folder picker and updates the recent list without authorizing the provider.
+
+`finishSetup` takes the preference revision, an optional recent project ID and `readOnly`. The shell excludes simultaneous launches and the runtime refuses changes while work is running. Enabling normal task choices requires a registered project, a complete successful host report from this process and an interactive review. The persistent `startup` field is `initial`, `readOnly` or `checked`. Ordinary `configure` calls cannot change it. Read-only setup also checks continuations against the saved task mode and executor. The shell blocks task actions during initial setup.
+
 Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [settings.rs](../crates/runtime/src/desktop/settings.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `setup.readonly` | Partial | Select read-only permissions and disable writes for a run. No persistent wizard state. |
-| `setup.start` | Partial | The runtime enforces sandbox readiness on use. There is no wizard completion action or persistent switch to enable writes. |
+| `setup.readonly`, `setup.start` | Sample | Production uses `finishSetup`. |
 | `setup.wsl` | Unavailable | No action to install or select a WSL distribution. |
-| `setup.retry` | Partial | Call the runtime self-check again. Per-probe wizard results and retry counts are unavailable. |
+| `setup.retry` | Sample | Production uses `inspectSandbox`. |
 | `setup.update` | Unavailable | No OS update action. |
 | `setup.docker` | Unavailable | No Docker setup action. |
-| `setup.model` | Unavailable | No setup-time model picker. |
-| `setup.project` | Partial | A caller can supply the project directory for a run. There is no persistent project picker. |
-| `setup.learn` | Unavailable | No learning opt-in. |
-| `setup.skip` | Unavailable | No learning preference to skip or store. |
+| `setup.model`, `setup.project` | Sample | Production uses `configure` and `chooseProject`. |
+| `setup.learn`, `setup.skip` | Sample | Production uses `projectSetting.learning` for explicit changes only. |
 | `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review or pack evaluation. Use the shared profile for task notifications. Run checks are specified explicitly. |
 | `settings.select` | Sample | Production selects a supported profile through `configure`. |
 | `settings.retest` | Unavailable | No profile retest action. |

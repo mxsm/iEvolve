@@ -140,7 +140,7 @@ async fn confirmed_exit_stops_only_owned_work_and_reopens_the_journal() -> Resul
 #[tokio::test]
 async fn a_background_cart_turn_finishes_without_a_renderer() -> Result {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-tray.json");
-    super::settings::cart(&path, None, true).await
+    super::settings::cart(&path, None, super::settings::Check::Tray).await
 }
 
 #[cfg(all(feature = "learning", feature = "live"))]
@@ -152,7 +152,7 @@ async fn record_desktop_tray() -> Result {
     super::settings::cart(
         Path::new(&path),
         Some(super::super::practice::example_provider),
-        true,
+        super::settings::Check::Tray,
     )
     .await
 }

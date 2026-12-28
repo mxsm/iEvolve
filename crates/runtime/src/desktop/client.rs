@@ -296,7 +296,20 @@ impl Desktop {
     }
 
     pub fn act(&self, action: Action) -> ActionResult {
+        if let Err(reason) = self.guard(&action) {
+            return ActionResult::Refused { reason };
+        }
         match action {
+            Action::InspectSandbox {} => self
+                .inspect_sandbox()
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::FinishSetup {
+                revision,
+                project,
+                read_only,
+            } => self
+                .finish_setup(&revision, project.as_deref(), read_only)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Configure { revision, values } => self
                 .configure(&revision, values)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

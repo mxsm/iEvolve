@@ -23,6 +23,14 @@ $ievolve = Join-Path $env:LOCALAPPDATA 'iEvolve\ievolve.exe'
 
 Setup does not change `PATH`, install WSL or download a model. Sandbox execution uses the embedded Linux helpers, the default WSL2 distribution, Bubblewrap and Python 3. The copies under `linux` are for inspection. Editing them cannot change a sandbox launch. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
 
+### Check isolation on first run
+
+The desktop app starts with a real check in a disposable project. The sandbox must block writing to a temporary Desktop, reading a temporary SSH file and connecting to an external address. A project edit must succeed and be visible outside the namespace in the disposable copy. Missing or unexpected results cannot pass. If WSL2, Python 3 or Bubblewrap is unavailable, review the suggested commands and run the applicable ones yourself. Choose **Check again** after making changes.
+
+Choose a model and open a folder with the system picker. Opening a folder registers it locally. Cloud use needs separate project consent. Review OpenAI access before importing a key through the system file picker. The page sees only credential availability. Learning starts off for new projects and requires a separate decision when available.
+
+Choose **Use read-only mode** even if the sandbox is unavailable. The desktop remembers this across launches and restricts tasks to native reads and planning. It blocks editing, command execution, external workers and continuations of writable tasks. To change this, open **View startup checks**, select a project and choose **Start** after all four checks pass. Review the change in the approval card. Normal per-task permissions, sandbox checks and project consent still apply. The terminal has its own task permissions.
+
 ## Keep session evidence
 
 The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.

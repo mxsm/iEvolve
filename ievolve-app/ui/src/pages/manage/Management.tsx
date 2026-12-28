@@ -25,7 +25,8 @@ export function Management({ projects, title, children }: {
   </main>;
 }
 
-export function Decisions({project, refresh, children}: {
+export function Decisions({project, refresh, children, onDone}: {
+  onDone?: (action: Action) => void;
   project: string; refresh: () => void; children: (act: (action: Action) => void) => ReactNode;
 }) {
   const t = useT();
@@ -50,7 +51,7 @@ export function Decisions({project, refresh, children}: {
     try {
       const result = await backend.act(action);
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
-      else if (result.kind === 'done') report(t('memory.updated'));
+      else if (result.kind === 'done') { report(t('memory.updated')); onDone?.(action); }
       else if (result.kind === 'stale') report(t('memory.staleReview'));
       else if (result.reason.code === 'approval_declined') report(t('memory.deny'));
       else if (result.reason.code === 'pack_review_changed') report(t('memory.staleReview'));

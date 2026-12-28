@@ -299,6 +299,10 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const projects = await page.evaluate(() =>
     window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
   assert.deepEqual(projects.data, [{ id, name: 'recent-folder', available: true, sessions: [] }]);
+  const denied = await page.evaluate(project => window.__TAURI_INTERNALS__.invoke('act', {
+    action: { type: 'start', project, text: 'Write a greeting', mode: 'each', who: 'native' },
+  }), id);
+  assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
   await draft.fill('Read the greeting');
   await page.locator('.home .send').click();
@@ -575,6 +579,15 @@ async function run(profile, locale) {
     await checkPermissions(tray, 'tray');
     console.log('Startup rendered the real project view with bundled fonts in', readyMs, 'ms');
     if (!splash.isClosed()) await splash.waitForEvent('close');
+    if (!relaunch) {
+      await main.locator('[data-setup] .setup-checks[data-ready="true"]').waitFor({timeout:45000});
+      assert.equal(await main.locator('[data-setup] li[data-passed="true"]').count(), 4);
+      await main.locator('[data-setup-read]').click();
+      console.log('Four real boundary checks passed and the user selected read-only setup');
+    }
+    await main.locator('[data-setup]').waitFor({state:'detached'});
+    const prefs = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } }));
+    assert.equal(prefs.data.values.startup, 'readOnly');
     if (relaunch) {
       assert.equal(await main.evaluate(() => localStorage.getItem('language')), 'en');
       console.log('English persisted across process relaunch');

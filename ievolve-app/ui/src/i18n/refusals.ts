@@ -7,6 +7,7 @@ const shared = {
   main_window_unavailable: 'windows.unavailable',
   main_window_required: 'windows.actInMain',
   setup_blocked: 'setup.blocked',
+  setup_read_only: 'setup.denied',
   invalid_address: 'settings.addressInvalid',
 } as const;
 export type RefusalCode = keyof typeof codes | keyof typeof shared;

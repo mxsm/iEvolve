@@ -157,6 +157,7 @@ export class SampleBackend implements Backend {
     projectAccess: () => { throw new Error('Use the sample access view'); },
     knowledgeReview: () => null,
     home: args => this.preflight(args),
+    onboarding: () => ({ missing: null, checks: null }),
     setup: ({ scene }) => this.setup.read(scene),
     settings: () => this.settings.read(),
     errors: () => this.errors.read(),
@@ -280,6 +281,9 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'chooseProject' || action.type === 'inspectSandbox' || action.type === 'finishSetup') {
+      return refused('operation_unavailable');
+    }
     if (action.type === 'forgetProject') {
       const index = this.projects.findIndex(project => (project.id ?? project.name) === action.id);
       if (index < 0) return { kind: 'stale' };

@@ -5,7 +5,7 @@ use crate::desktop::{ProjectSetting, Prompts};
 async fn stored_desktop_defaults_apply_to_the_first_request() -> Result {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-settings.json");
-    cart(&path, None, false).await
+    cart(&path, None, Check::Defaults).await
 }
 
 #[cfg(all(feature = "learning", feature = "live"))]
@@ -17,12 +17,19 @@ async fn record_desktop_settings() -> Result {
     cart(
         Path::new(&path),
         Some(super::super::practice::example_provider),
-        false,
+        Check::Defaults,
     )
     .await
 }
 
-pub(super) async fn cart(path: &Path, live: Option<Provider>, background: bool) -> Result {
+pub(super) enum Check {
+    Defaults,
+    Tray,
+    Setup,
+}
+
+pub(super) async fn cart(path: &Path, live: Option<Provider>, check: Check) -> Result {
+    let background = matches!(check, Check::Tray);
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
@@ -36,6 +43,16 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, background: bool) 
     let key = access.remember_project(&project)?;
     access.set(&project, true)?;
     let desktop = Desktop::new(access.clone());
+    if matches!(check, Check::Setup) {
+        assert!(matches!(
+            desktop.act(Action::FinishSetup {
+                revision: desktop.preferences()?.data.revision,
+                project: Some(key.clone()),
+                read_only: true
+            }),
+            ActionResult::Done { .. }
+        ));
+    }
     let mut state = desktop.preferences()?.data;
     state.values.model = "gpt-6-luna".into();
     state.values.effort = "none".into();
@@ -64,6 +81,12 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, background: bool) 
         (access, None)
     };
     let mut desktop = Desktop::new(access.clone()).configured()?;
+    if matches!(check, Check::Setup) {
+        assert_eq!(
+            desktop.preferences()?.data.values.startup,
+            crate::desktop::StartupMode::ReadOnly
+        );
+    }
     let (send, receive) = std::sync::mpsc::channel();
     if background {
         desktop = desktop.with_notifications(move |event| {
