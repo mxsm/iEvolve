@@ -1,14 +1,16 @@
 //! Keys that change the draft with the help of a list, and leaving.
-use super::App;
+use super::{
+    App, Sandbox,
+    choices::{Picker, moved},
+};
 use crate::{
     command::Intent,
     composer::Editor,
     history::Entry,
     keymap::{self, Action},
-    list::{Kind, List, one_row},
+    list::{Kind, List, Row, one_row},
 };
 use crossterm::event::{KeyEvent, KeyEventKind};
-use ievolve_runtime::SentMessage;
 use std::time::{Duration, Instant};
 
 /// How long the second press of a key can take.
@@ -22,38 +24,18 @@ pub(super) enum Again {
     GoBack,
 }
 
-pub(super) struct UndoList {
-    messages: Vec<SentMessage>,
-    selected: usize,
-}
-
-/// The next entry of a list, or nothing if the key does something else.
-fn moved(action: Option<Action>, selected: usize, count: usize) -> Option<usize> {
-    let last = count.saturating_sub(1);
-    Some(match action? {
-        Action::Up => selected.checked_sub(1).unwrap_or(last),
-        Action::Down if selected >= last => 0,
-        Action::Down => selected + 1,
-        _ => return None,
-    })
-}
-
 impl App {
     /// The list below the draft.
     pub(super) fn list(&self) -> Option<List> {
         let list = |kind, rows: Vec<String>, selected: usize, loading| {
-            let selected = selected.min(rows.len().saturating_sub(1));
-            Some(List {
-                kind,
-                rows,
-                selected,
-                loading,
-            })
+            let rows = rows.into_iter().map(Row::from).collect();
+            let mut list = List::new(kind, rows, selected);
+            list.loading = loading;
+            Some(list)
         };
-        if let Some(undo) = &self.undo {
-            let rows = undo.messages.iter();
-            let rows = rows.map(|m| format!("#{}  {}", m.number, one_row(&m.content.text)));
-            return list(Kind::Undo, rows.collect(), undo.selected, false);
+        let choice = self.choice_list();
+        if choice.is_some() {
+            return choice;
         }
         if self.prompt.is_some() || self.watch || self.reviewing() {
             return None;
@@ -87,37 +69,7 @@ impl App {
         if key.kind == KeyEventKind::Release || self.prompt.is_some() {
             return false;
         }
-        self.undo_key(key) || self.search_key(key) || self.file_key(key)
-    }
-
-    fn undo_key(&mut self, key: KeyEvent) -> bool {
-        let Some(undo) = &mut self.undo else {
-            return false;
-        };
-        let action = keymap::action(key);
-        if let Some(selected) = moved(action, undo.selected, undo.messages.len()) {
-            undo.selected = selected;
-            return true;
-        }
-        match action {
-            Some(Action::Escape | Action::Interrupt | Action::Leave) => self.undo = None,
-            Some(Action::Enter) if key.kind == KeyEventKind::Press => {
-                let message = undo.messages.get(undo.selected).cloned();
-                self.undo = None;
-                if let Some(message) = message {
-                    match self.handle(Intent::Undo(message.number)) {
-                        // The user can now send it in another form.
-                        Ok(()) => {
-                            let text = crate::composer::layout::clean(&message.content.text);
-                            self.input.set(text, message.content.pasted);
-                        }
-                        Err(code) => self.show_error(&code),
-                    }
-                }
-            }
-            _ => {}
-        }
-        true
+        self.picker_key(key) || self.search_key(key) || self.file_key(key)
     }
 
     fn search_key(&mut self, key: KeyEvent) -> bool {
@@ -196,6 +148,12 @@ impl App {
 
     pub(super) fn hint(&self) -> Option<&'static str> {
         let l = self.options.display.language;
+        if self.again.is_none() && matches!(self.sandbox, Sandbox::Checking(..)) {
+            return Some(l.text(
+                "Checking the sandbox for auto mode…",
+                "正在为 auto 模式检查沙箱…",
+            ));
+        }
         let busy = self.worker.is_some() && !self.watch;
         Some(match self.again?.0 {
             Again::Interrupt => l.text("Press Ctrl+C again to exit", "再按一次 Ctrl+C 退出"),
@@ -252,10 +210,8 @@ impl App {
             );
             return Ok(());
         }
-        self.undo = Some(UndoList {
-            selected: messages.len() - 1,
-            messages,
-        });
+        let newest = messages.len() - 1;
+        self.picker = Some(Picker::Undo(messages, newest));
         Ok(())
     }
 
@@ -267,8 +223,10 @@ impl App {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
-        if self.undo.is_some() {
-            return;
+        match self.picker {
+            Some(Picker::Shortcuts(_)) => self.picker = None,
+            Some(_) => return,
+            None => {}
         }
         if self.recall.searching().is_some() {
             for c in one_row(text).chars().filter(|c| !c.is_control()) {

@@ -35,6 +35,8 @@ pub(crate) enum Action {
     /// Show or hide the details of the conversation.
     Details,
     Language,
+    /// Go on to the next permission mode.
+    NextMode,
     Type(char),
 }
 
@@ -89,6 +91,12 @@ const BINDINGS: &[(KeyCode, Held, Action)] = &[
         Action::Newline,
     ),
     (KeyCode::Enter, Held::Any, Action::Enter),
+    (KeyCode::BackTab, Held::Any, Action::NextMode),
+    (
+        KeyCode::Tab,
+        Held::Exactly(KeyModifiers::SHIFT),
+        Action::NextMode,
+    ),
     (KeyCode::Tab, Held::Any, Action::Tab),
     (KeyCode::Esc, Held::Any, Action::Escape),
     (KeyCode::PageUp, Held::Any, Action::PageUp),
@@ -101,6 +109,37 @@ const BINDINGS: &[(KeyCode, Held, Action)] = &[
     (KeyCode::End, Held::Any, Action::End),
     (KeyCode::Backspace, Held::Any, Action::Backspace),
     (KeyCode::Delete, Held::Any, Action::Delete),
+];
+
+/// The keys and what they do, in English and Chinese.
+pub(crate) const SHORTCUTS: &[(&str, &str, &str)] = &[
+    (
+        "Enter",
+        "Send, or add to the running task",
+        "发送，或补充给正在运行的任务",
+    ),
+    ("Tab", "Send after the running task", "排到当前任务之后发送"),
+    ("Shift+Enter  Ctrl+J", "Break the line", "换行"),
+    ("Shift+Tab", "Change the permission mode", "切换权限模式"),
+    ("Esc", "Stop the task", "停止任务"),
+    ("Esc Esc", "Undo an earlier message", "撤销以前的消息"),
+    ("Ctrl+C", "Stop, clear, then exit", "依次停止、清空、退出"),
+    ("Ctrl+D Ctrl+D", "Exit", "退出"),
+    (
+        "↑ ↓  Ctrl+R",
+        "Recall or search earlier messages",
+        "取回或搜索以前的消息",
+    ),
+    ("Ctrl+G", "Write in your editor", "用你的编辑器编写"),
+    ("Ctrl+T", "Show every detail", "查看完整过程"),
+    ("Ctrl+V  Alt+V  F6", "Attach an image", "粘贴图片"),
+    (
+        "Ctrl+A  E  W  U  K",
+        "Move and delete as in a shell",
+        "移动和删除，同常见终端",
+    ),
+    ("F4", "中文", "English"),
+    ("/  @", "Commands and files", "命令和文件"),
 ];
 
 pub(crate) fn action(key: KeyEvent) -> Option<Action> {

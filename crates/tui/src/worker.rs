@@ -1,3 +1,4 @@
+use crate::decision::{Decision, Details};
 use ievolve_core::{AgentEvent, RunError};
 use ievolve_runtime::{
     Action, ApprovalReply, CloudAccess, Control, LaunchOptions, Limits, Offer, ReviewTarget,
@@ -16,13 +17,9 @@ pub enum Notice {
     Phase(ievolve_runtime::Phase),
     Output(Update, Instant),
     Waited(Duration),
-    Prompt {
-        approval: bool,
-        preview: Option<ievolve_runtime::ReplacementPreview>,
-        details: crate::decision::Details,
-        command: Option<crate::decision::Command>,
-        reply: Sender<String>,
-    },
+    Approval(Box<Decision>, Sender<ApprovalReply>),
+    /// Suggested answers and where the answer goes.
+    Question(Vec<String>, Sender<String>),
     End(Result<(), String>),
 }
 
@@ -40,6 +37,8 @@ enum Kind {
 }
 
 struct Dialog {
+    /// The plan that the user has just accepted.
+    plan: Option<String>,
     pictures: Vec<ievolve_runtime::Picture>,
     pasted: bool,
     tx: Sender<Notice>,
@@ -83,12 +82,16 @@ impl User for Dialog {
         self.pasted
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        if !matches!(event, AgentEvent::Question { .. }) {
+        let AgentEvent::Question { options, .. } = event else {
             return Ok(None);
-        }
-        self.ask(event, Default::default(), None)
+        };
+        let (reply, answers) = mpsc::channel();
+        self.tx
+            .send(Notice::Question(options.clone(), reply))
+            .map_err(|_| disconnected())?;
+        Ok(self.wait_for_reply(&answers, |_| false))
     }
-    // The prompt still reads a typed word. The list with every choice follows.
+
     fn approve(
         &self,
         event: &AgentEvent,
@@ -97,47 +100,39 @@ impl User for Dialog {
         let AgentEvent::ApprovalRequested { request, effects } = event else {
             return Ok(None);
         };
-        let details = crate::decision::Details::new(request, effects);
-        let answer = self.ask(event, details, Some(offer))?;
-        Ok(answer.map(|text| ApprovalReply::typed(&text)))
+        // The user has seen exactly this text and chosen to start.
+        let accepted = |plan: &String| ievolve_runtime::plan_request(plan) == *request;
+        if effects.is_empty() && self.plan.as_ref().is_some_and(accepted) {
+            return Ok(Some(ApprovalReply::Once));
+        }
+        let details = Details::new(request, effects);
+        let mut decision = Decision::new(offer.preview.cloned(), details, offer.session);
+        decision.command = crate::decision::Command::parse(event);
+        let (reply, answers) = mpsc::channel();
+        let started = Instant::now();
+        self.tx
+            .send(Notice::Approval(Box::new(decision), reply))
+            .map_err(|_| disconnected())?;
+        // A refusal counts even if the task stops at the same time.
+        let result = self.wait_for_reply(&answers, |reply| !reply.allows());
+        let _ = self.tx.send(Notice::Waited(started.elapsed()));
+        Ok(result)
     }
 }
 
 impl Dialog {
-    fn ask(
-        &self,
-        event: &AgentEvent,
-        details: crate::decision::Details,
-        approval: Option<Offer<'_>>,
-    ) -> Result<Option<String>, RunError> {
-        let (reply, rx) = mpsc::channel();
-        let started = Instant::now();
-        self.tx
-            .send(Notice::Prompt {
-                details,
-                command: crate::decision::Command::parse(event),
-                approval: approval.is_some(),
-                reply,
-                preview: approval.and_then(|offer| offer.preview.cloned()),
-            })
-            .map_err(|_| disconnected())?;
-        let result = self.wait_for_reply(rx);
-        if approval.is_some() {
-            let _ = self.tx.send(Notice::Waited(started.elapsed()));
-        }
-        result
-    }
-
-    fn wait_for_reply(&self, rx: Receiver<String>) -> Result<Option<String>, RunError> {
-        while !self.control.cancelled() {
-            match rx.recv_timeout(Duration::from_millis(25)) {
-                Ok(_) if self.control.cancelled() => break,
-                Ok(s) => return Ok(Some(s)),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+    /// Wait for the user. After the task was stopped, an answer only counts if
+    /// it is `durable`.
+    fn wait_for_reply<T>(&self, answers: &Receiver<T>, durable: fn(&T) -> bool) -> Option<T> {
+        loop {
+            let stopped = self.control.cancelled();
+            match answers.recv_timeout(Duration::from_millis(25)) {
+                Ok(answer) if durable(&answer) => return Some(answer),
+                Ok(answer) => return (!self.control.cancelled()).then_some(answer),
+                Err(mpsc::RecvTimeoutError::Timeout) if !stopped => {}
+                Err(_) => return None,
             }
         }
-        Ok(None)
     }
 }
 
@@ -154,7 +149,8 @@ pub struct Run {
     pub project: PathBuf,
     pub id: String,
     pub launch: LaunchOptions,
-    pub approve_plan: bool,
+    /// Start work on this plan, which the user has accepted.
+    pub plan: Option<String>,
     pub approvals: SessionApprovals,
     pub goal: String,
     pub record: Option<PathBuf>,
@@ -168,6 +164,7 @@ impl Worker {
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let dialog = Dialog {
+            plan: None,
             pictures: vec![],
             pasted: false,
             tx: tx.clone(),
@@ -212,11 +209,12 @@ impl Worker {
         Self::spawn(Kind::Conversation, control, move |mut dialog| {
             dialog.pasted = run.pasted;
             dialog.pictures = run.pictures;
+            dialog.plan = run.plan;
             let options = SessionOptions {
                 id: Some(&run.id),
                 record: run.record.as_deref(),
                 user: Some(&dialog),
-                ..run.launch.turn(run.approve_plan)
+                ..run.launch.turn(dialog.plan.is_some())
             };
             dialog.act(
                 &run.client,
@@ -305,7 +303,7 @@ fn script(dialog: &Dialog) -> Result<(), RunError> {
     };
     let offer = Offer {
         preview: Some(&preview),
-        session: false,
+        session: true,
     };
     let event = AgentEvent::ApprovalRequested {
         request: "write".into(),
@@ -331,21 +329,42 @@ fn script(dialog: &Dialog) -> Result<(), RunError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn replacement_preview_lives_only_with_the_new_reply_channel()
-    -> Result<(), Box<dyn std::error::Error>> {
+
+    type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+    fn dialog(plan: Option<&str>) -> (Dialog, Receiver<Notice>) {
         let (tx, rx) = mpsc::channel();
         let dialog = Dialog {
+            plan: plan.map(Into::into),
             pictures: vec![],
             pasted: false,
             tx,
             control: Control::default(),
         };
+        (dialog, rx)
+    }
+
+    fn request(text: &str, effects: Vec<ievolve_core::Effect>) -> AgentEvent {
+        AgentEvent::ApprovalRequested {
+            request: text.into(),
+            effects,
+        }
+    }
+
+    fn asked(
+        rx: &Receiver<Notice>,
+    ) -> Result<(Box<Decision>, Sender<ApprovalReply>), Box<dyn std::error::Error>> {
+        match rx.recv_timeout(Duration::from_secs(3))? {
+            Notice::Approval(decision, reply) => Ok((decision, reply)),
+            _ => Err("no approval".into()),
+        }
+    }
+
+    #[test]
+    fn replacement_preview_lives_only_with_the_new_reply_channel() -> Outcome {
+        let (dialog, rx) = dialog(None);
         let pending = thread::spawn(move || {
-            let event = AgentEvent::ApprovalRequested {
-                request: "write".into(),
-                effects: vec![],
-            };
+            let event = request("write", vec![]);
             let preview = ievolve_runtime::ReplacementPreview {
                 path: "cart.js".into(),
                 before: Some(String::new()),
@@ -353,88 +372,112 @@ mod tests {
             };
             let offer = Offer {
                 preview: Some(&preview),
-                session: false,
+                session: true,
             };
             let refused = dialog.approve(&event, offer)?;
             Ok::<_, RunError>((refused, dialog.approve(&event, Offer::default())?))
         });
-        let Notice::Prompt {
-            preview: Some(file),
-            reply,
-            ..
-        } = rx.recv_timeout(Duration::from_secs(3))?
-        else {
-            return Err("missing preview".into());
-        };
+        let (decision, reply) = asked(&rx)?;
+        let file = decision.file.as_ref().ok_or("missing preview")?;
         assert!(
             file.path == "cart.js" && file.before.as_deref() == Some("") && file.after == "hello"
         );
-        reply.send("no".into())?;
+        // Enter alone allows only what can be allowed for the session.
+        assert_eq!((decision.choices().len(), decision.selected), (4, 0));
+        reply.send(ApprovalReply::Refuse(None))?;
         assert!(matches!(
             rx.recv_timeout(Duration::from_secs(3))?,
             Notice::Waited(_)
         ));
-        let Notice::Prompt {
-            preview: None,
-            reply: next,
-            ..
-        } = rx.recv_timeout(Duration::from_secs(3))?
-        else {
-            return Err("stale preview".into());
-        };
-        assert!(reply.send("yes".into()).is_err());
+        let (decision, next) = asked(&rx)?;
+        assert!(decision.file.is_none());
+        assert_eq!((decision.choices().len(), decision.selected), (3, 1));
+        assert!(reply.send(ApprovalReply::Once).is_err());
         drop(next);
         let answers = pending.join().map_err(|_| "worker")??;
         assert_eq!(answers, (Some(ApprovalReply::Refuse(None)), None));
         Ok(())
     }
+
     #[test]
-    fn only_a_fresh_response_can_approve_and_escape_releases_a_waiting_tool()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let refused = || Some(ApprovalReply::Refuse(None));
-        for (answer, expected) in [
-            (Some("yes"), Some(ApprovalReply::Once)),
-            (Some(" yes "), refused()),
-            (Some("yes "), refused()),
-            (Some("YES"), refused()),
-            (Some(""), refused()),
-            (
-                Some("no reason"),
-                Some(ApprovalReply::Refuse(Some("reason".into()))),
-            ),
-            (None, None),
+    fn only_a_decision_approves_and_stopping_keeps_a_refusal() -> Outcome {
+        use ApprovalReply::*;
+        for (answer, stopped, expected) in [
+            (Some(Once), false, Some(Once)),
+            (Some(Session), false, Some(Session)),
+            (Some(Refuse(None)), true, Some(Refuse(None))),
+            (Some(Stop), true, Some(Stop)),
+            // Permission from before the stop is worth nothing.
+            (Some(Once), true, None),
+            (None, true, None),
         ] {
-            let (tx, rx) = mpsc::channel();
-            let control = Control::default();
-            let dialog = Dialog {
-                pictures: vec![],
-                pasted: false,
-                tx,
-                control: control.clone(),
-            };
+            let (dialog, rx) = dialog(None);
+            let control = dialog.control.clone();
             let job = thread::spawn(move || {
-                let event = AgentEvent::ApprovalRequested {
-                    request: "write".into(),
-                    effects: vec![],
-                };
+                let event = request("write", vec![]);
                 assert_eq!(dialog.answer(&event)?, None);
                 dialog.approve(&event, Offer::default())
             });
-            let Notice::Prompt {
-                approval: true,
-                preview: None,
-                reply,
-                ..
-            } = rx.recv_timeout(Duration::from_secs(3))?
-            else {
-                return Err("prompt".into());
-            };
-            match answer {
-                Some(s) => reply.send(s.into())?,
-                None => control.cancel(),
+            let (_, reply) = asked(&rx)?;
+            if stopped {
+                control.cancel();
             }
-            assert_eq!(job.join().map_err(|_| "worker")??, expected);
+            // The task may have ended already.
+            if let Some(answer) = answer {
+                let durable = !answer.allows();
+                assert!(reply.send(answer).is_ok() || durable || stopped);
+            }
+            let result = job.join().map_err(|_| "worker")??;
+            assert!(result == expected || (stopped && result.is_none()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_accepted_plan_starts_without_a_second_question() -> Outcome {
+        let plan = "1. Fix the cart";
+        let (accepted, rx) = dialog(Some(plan));
+        let event = request(&ievolve_runtime::plan_request(plan), vec![]);
+        let reply = accepted.approve(&event, Offer::default())?;
+        assert_eq!(reply, Some(ApprovalReply::Once));
+        assert!(rx.try_recv().is_err());
+        // Another plan, a command and an edit still need a decision.
+        for event in [
+            request(&ievolve_runtime::plan_request("1. Remove the cart"), vec![]),
+            request(
+                &ievolve_runtime::plan_request(plan),
+                vec![ievolve_core::Effect::Unknown],
+            ),
+            request(plan, vec![]),
+        ] {
+            let (dialog, rx) = dialog(Some(plan));
+            let job = thread::spawn(move || dialog.approve(&event, Offer::default()));
+            drop(asked(&rx)?);
+            assert_eq!(job.join().map_err(|_| "worker")??, None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_to_a_question_is_only_text() -> Outcome {
+        let (dialog, rx) = dialog(None);
+        let job = thread::spawn(move || {
+            let event = AgentEvent::Question {
+                question: "Which?".into(),
+                options: vec!["yes".into()],
+            };
+            Ok::<_, RunError>((
+                dialog.approve(&event, Offer::default())?,
+                dialog.answer(&event)?,
+            ))
+        });
+        let Notice::Question(options, reply) = rx.recv_timeout(Duration::from_secs(3))? else {
+            return Err("no question".into());
+        };
+        assert_eq!(options, ["yes"]);
+        reply.send("yes".into())?;
+        let answers = job.join().map_err(|_| "worker")??;
+        assert_eq!(answers, (None, Some("yes".into())));
         Ok(())
     }
 }

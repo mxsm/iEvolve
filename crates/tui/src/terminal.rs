@@ -15,7 +15,12 @@ use crossterm::{
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ievolve_runtime::CloudAccess;
-use ratatui::{DefaultTerminal, backend::CrosstermBackend, layout::Size, text::Line};
+use ratatui::{
+    DefaultTerminal,
+    backend::CrosstermBackend,
+    layout::{Position, Size},
+    text::Line,
+};
 use std::{
     io::{self, BufWriter, IsTerminal},
     sync::atomic::{AtomicBool, Ordering},
@@ -219,6 +224,21 @@ impl Surface {
         }
     }
 
+    /// Draw something other than a conversation on the whole screen.
+    pub fn draw_page(
+        &mut self,
+        draw: impl FnOnce(&mut ratatui::Frame<'_>) -> Option<Position>,
+    ) -> io::Result<()> {
+        match self {
+            Self::Full { terminal, .. }
+            | Self::History {
+                page: Some(terminal),
+                ..
+            } => place(terminal, draw),
+            Self::History { page: None, .. } => Ok(()),
+        }
+    }
+
     pub fn close(&mut self) -> io::Result<()> {
         // Undo every step even if an earlier one fails.
         let paste = execute!(io::stdout(), DisableBracketedPaste);
@@ -303,9 +323,16 @@ pub(crate) fn present<B: ratatui::backend::Backend>(
     term: &mut ratatui::Terminal<B>,
     view: View<'_>,
 ) -> Result<(), B::Error> {
+    place(term, |frame| draw(frame, view))
+}
+
+fn place<B: ratatui::backend::Backend>(
+    term: &mut ratatui::Terminal<B>,
+    draw: impl FnOnce(&mut ratatui::Frame<'_>) -> Option<Position>,
+) -> Result<(), B::Error> {
     term.hide_cursor()?;
     let mut cursor = None;
-    term.draw(|frame| cursor = draw(frame, view))?;
+    term.draw(|frame| cursor = draw(frame))?;
     if let Some(position) = cursor {
         term.set_cursor_position(position)?;
         term.show_cursor()?;

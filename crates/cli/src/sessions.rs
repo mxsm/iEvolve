@@ -21,13 +21,78 @@ const SHOWN: usize = 20;
 
 type Row = (StoredSession, Option<Summary>);
 
-/// Open a session, or list the sessions when the command names none.
+/// Open a session, or let the user choose one when the command names none.
 pub(super) fn resume(project: &Project, resume: &Resume) -> Result<(), Box<dyn Error>> {
     let Some(target) = resume.target() else {
-        return list(project, resume.all);
+        return if io::stdin().is_terminal() && io::stdout().is_terminal() {
+            choose(project, resume)
+        } else {
+            list(project, resume.all)
+        };
     };
     let id = find(&project.root, &target)?;
     question::open(project, Some(&id), &resume.open)
+}
+
+/// Let the user pick a session, also one of another project.
+fn choose(project: &Project, resume: &Resume) -> Result<(), Box<dyn Error>> {
+    let client = CloudAccess::system()?;
+    let display = question::display(&resume.open, &client.preferences()?);
+    let sessions = stored(&client, project, resume.all)?;
+    let root = project.root.clone();
+    let now = SystemTime::now();
+    let rows = sessions.clone().into_iter().enumerate();
+    let rows = rows.filter_map(move |(number, session)| {
+        // A damaged session must not hide the others.
+        let summary = client.session_summary(&session).ok()??;
+        let text = entry(&session, &summary, &root, now);
+        Some(ievolve_tui::SessionRow { number, text })
+    });
+    let Some(number) = ievolve_tui::choose_session(display, rows)? else {
+        return Ok(());
+    };
+    let session = &sessions[number];
+    if session.project == project.root {
+        question::open(project, Some(&session.id), &resume.open)
+    } else {
+        let project = Project::find(Some(&session.project))?;
+        question::open(&project, Some(&session.id), &resume.open)
+    }
+}
+
+/// One session in the interactive list.
+fn entry(session: &StoredSession, summary: &Summary, project: &Path, now: SystemTime) -> String {
+    let age = ago(now.duration_since(session.updated).unwrap_or_default());
+    let mut text = format!("{age:<12}  {}", clean(&title(summary)));
+    if !matches!(session.activity, Activity::Stopped) {
+        text.push_str(" · open elsewhere");
+    }
+    if session.project != project {
+        text.push_str(" · ");
+        text.push_str(&clean(&readable(&session.project)));
+    }
+    text
+}
+
+fn stored(
+    client: &CloudAccess,
+    project: &Project,
+    all: bool,
+) -> Result<Vec<StoredSession>, ievolve_core::RunError> {
+    if all {
+        client.all_stored_sessions(&project.root)
+    } else {
+        client.stored_sessions(&project.root)
+    }
+}
+
+fn title(summary: &Summary) -> String {
+    let origin = match &summary.origin {
+        Origin::Interface => String::new(),
+        Origin::Command => " (exec)".into(),
+        Origin::Agent(name) => format!(" ({name})"),
+    };
+    format!("{}{origin}", summary.title)
 }
 
 /// Turn the session named on the command line into a whole ID.
@@ -87,11 +152,7 @@ fn describe(client: &CloudAccess, sessions: Vec<StoredSession>, limit: usize) ->
 
 fn list(project: &Project, all: bool) -> Result<(), Box<dyn Error>> {
     let client = CloudAccess::system()?;
-    let sessions = if all {
-        client.all_stored_sessions(&project.root)?
-    } else {
-        client.stored_sessions(&project.root)?
-    };
+    let sessions = stored(&client, project, all)?;
     // Look one further to know whether the list is complete.
     let mut rows: Vec<Row> = sessions
         .into_iter()
@@ -117,13 +178,7 @@ fn list(project: &Project, all: bool) -> Result<(), Box<dyn Error>> {
         )?;
     }
     out.flush()?;
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err(usage("Name a session, or use --last").into());
-    }
-    if !rows.is_empty() {
-        writeln!(out, "\nOpen one with ievolve resume and its ID.")?;
-    }
-    Ok(())
+    Err(usage("Name a session, or use --last").into())
 }
 
 /// The shortest prefix that tells all listed sessions apart.
@@ -150,14 +205,7 @@ fn table(rows: &[Row], project: &Path, now: SystemTime) -> String {
         };
         let title = match summary {
             None => "(review or subagent)".into(),
-            Some(summary) => {
-                let origin = match &summary.origin {
-                    Origin::Interface => String::new(),
-                    Origin::Command => " (exec)".into(),
-                    Origin::Agent(name) => format!(" ({name})"),
-                };
-                format!("{}{origin}", summary.title)
-            }
+            Some(summary) => title(summary),
         };
         let _ = writeln!(
             text,
@@ -277,6 +325,22 @@ abcdef0129  2 h ago       open elsewhere  Explain (exec)
 8800000000  2 h ago       idle            (review or subagent)
 "
         );
+    }
+
+    #[test]
+    fn a_choice_names_the_state_and_another_project() -> Result<(), &'static str> {
+        let show = |(session, summary): Row| {
+            let summary = summary.ok_or("no summary")?;
+            let now = SystemTime::UNIX_EPOCH + Duration::from_secs(120);
+            Ok::<_, &str>(entry(&session, &summary, Path::new("one"), now))
+        };
+        let mut open = row("1", "one", Some("Fix the cart"), Origin::Command);
+        open.0.activity = Activity::Waiting;
+        let text = show(open)?;
+        assert!(text.starts_with("2 min ago     Fix") && text.ends_with("(exec) · open elsewhere"));
+        let text = show(row("2", "two", Some("Port it"), Origin::Interface))?;
+        assert_eq!(text, "2 min ago     Port it · two");
+        Ok(())
     }
 
     #[test]

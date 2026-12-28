@@ -9,7 +9,6 @@ use std::path::PathBuf;
 /// What the user asked for with a key or a command.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Intent {
-    ToggleReview,
     PasteImage,
     ClearDraft,
     Skills,
@@ -40,11 +39,14 @@ pub(crate) enum Intent {
     /// Plan, optionally starting with this message.
     Plan(Option<String>),
     ApprovePlan,
+    /// Go on to the next mode.
+    NextMode,
+    /// List the keys.
+    Shortcuts,
     Scroll(isize),
     Send(String),
     Steer(String),
     Queue(String),
-    Answer(String),
     Undo(usize),
     Fork(usize, Option<PathBuf>),
     Invalid,

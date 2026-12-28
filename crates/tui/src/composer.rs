@@ -186,15 +186,14 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn key(&mut self, key: KeyEvent, running: bool, prompt: bool, watch: bool) -> Intent {
-        self.key_with_skills(key, running, prompt, watch, false, |_| false)
+    fn key(&mut self, key: KeyEvent, running: bool, watch: bool) -> Intent {
+        self.key_with_skills(key, running, watch, false, |_| false)
     }
 
     pub fn key_with_skills(
         &mut self,
         key: KeyEvent,
         running: bool,
-        prompt: bool,
         watch: bool,
         attached: bool,
         known: impl FnOnce(&str) -> bool,
@@ -203,7 +202,7 @@ impl Editor {
         if key.kind == KeyEventKind::Release {
             return Intent::None;
         }
-        let eligible = !watch && !running && !prompt && !attached && !self.pasted;
+        let eligible = !watch && !running && !attached && !self.pasted;
         if !eligible {
             self.selection = None;
         }
@@ -219,8 +218,8 @@ impl Editor {
             _ if watch => return Intent::None,
             Escape if running => return Intent::Stop,
             _ if eligible && self.menu_key(action, pressed) => return Intent::None,
-            PasteImage if !running && !prompt && pressed => return Intent::PasteImage,
-            Escape if self.text.is_empty() && !attached && !prompt => {
+            PasteImage if !running && pressed => return Intent::PasteImage,
+            Escape if self.text.is_empty() && !attached => {
                 return if pressed {
                     Intent::GoBack
                 } else {
@@ -231,19 +230,16 @@ impl Editor {
                 *self = Self::default();
                 return Intent::ClearDraft;
             }
-            Search if !prompt && pressed => return Intent::Search,
-            OpenEditor if !prompt && pressed => return Intent::OpenEditor,
-            Up if !self.vertical(false) && !prompt => return Intent::Previous,
-            Down if !self.vertical(true) && !prompt => return Intent::Next,
+            Search if pressed => return Intent::Search,
+            OpenEditor if pressed => return Intent::OpenEditor,
+            NextMode if pressed => return Intent::NextMode,
+            Type('?') if self.text.is_empty() => return Intent::Shortcuts,
+            Up if !self.vertical(false) => return Intent::Previous,
+            Down if !self.vertical(true) => return Intent::Next,
             Up | Down => {}
-            Original if prompt && pressed => return Intent::ToggleReview,
-            Tab if prompt => {}
             Enter | Tab => {
                 if !pressed {
                     return Intent::None;
-                }
-                if prompt {
-                    return Intent::Answer(std::mem::take(self).text);
                 }
                 return self.submit(action, running, attached, eligible, known);
             }
@@ -252,9 +248,6 @@ impl Editor {
                     self.selection = Some(0);
                 }
                 self.edit(action);
-                if prompt {
-                    self.files = None;
-                }
             }
         }
         if self.selection.is_some() {

@@ -5,7 +5,7 @@ use crate::{
     motion::{AMBER, MotionFrame},
     pane::{approval, draft_rows, editor, hints},
     status::{activity, header, title, welcome},
-    text::{MUTED, RULE, put, safe, wrap},
+    text::{AQUA, MUTED, RULE, put, safe, wrap},
 };
 use ratatui::{
     Frame,
@@ -25,6 +25,8 @@ pub(crate) struct View<'a> {
     pub status: Status,
     pub undo: Option<usize>,
     pub decision: Option<&'a crate::decision::Decision>,
+    /// Keys count for the open choice.
+    pub ready: bool,
     pub motion: MotionFrame,
     pub phase: ievolve_runtime::Phase,
     pub streaming: bool,
@@ -176,7 +178,7 @@ pub(crate) fn pane(
         approval(&mut buf, view, most, decision);
         let needed = match gap(&buf) {
             0 => height,
-            rows => (most.height - rows).max(height.min(18)),
+            rows => (most.height - rows).max(height.min(12)),
         };
         buf.reset();
         let area = Rect::new(0, height - needed, width, needed);
@@ -261,7 +263,7 @@ fn controls(buf: &mut Buffer, area: Rect, view: &View<'_>) -> (u16, Option<Posit
         put(buf, state(view, width), split(bottom, 1));
     }
     if let Some(list) = view.list {
-        let height = list.height().min(area.height.saturating_sub(4));
+        let height = list.height(width).min(area.height.saturating_sub(4));
         bottom -= height;
         list.draw(buf, split(bottom, height), view.display);
     } else {
@@ -326,7 +328,7 @@ fn controls(buf: &mut Buffer, area: Rect, view: &View<'_>) -> (u16, Option<Posit
                     break;
                 }
                 bottom -= 1;
-                put(buf, Line::from(text).fg(AMBER).bold(), split(bottom, 1));
+                put(buf, Line::from(text).fg(AQUA).bold(), split(bottom, 1));
             }
         }
         if matches!(view.status, Status::Running | Status::Stopping) && bottom > area.y {

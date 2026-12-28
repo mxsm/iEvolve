@@ -1,8 +1,19 @@
 //! Permission modes and plans.
 use super::{App, Sandbox};
 use crate::display;
-use ievolve_runtime::{Fault, PlanState, SessionMode};
+use ievolve_runtime::{Fault, PermissionMode, PlanState, SessionMode};
 use std::sync::mpsc::TryRecvError;
+
+/// What continues once the sandbox is known to work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// The user asked for automatic mode by name.
+    Command,
+    /// The user is going through the modes.
+    Mode,
+    /// Work on an accepted plan starts.
+    Plan,
+}
 
 impl App {
     /// A session that was planning goes on planning until the user approves the
@@ -37,9 +48,56 @@ impl App {
             ),
             PlanState::Proposed(_) => self.chat.push_localized(
                 "Plan",
-                "The plan is ready. Use /plan approve to review it and start work, or send a message to change it.".into(),
+                "The plan is ready. Use /plan approve to read it again and start work, or send a message to change it.".into(),
                 "计划已写好。用 /plan approve 核对并开始执行，或发送消息继续修改。".into(),
             ),
+        }
+    }
+
+    /// Go on to the next mode. The status shows it, so the conversation stays
+    /// as it is.
+    pub(super) fn next_mode(&mut self) {
+        // Do not wait for the sandbox if the user is already past auto mode.
+        let now = if matches!(self.sandbox, Sandbox::Checking(_, Next::Mode)) {
+            self.sandbox = Sandbox::Unknown;
+            SessionMode::Auto
+        } else {
+            self.options.launch.session_mode()
+        };
+        let modes = SessionMode::ALL;
+        let at = modes.iter().position(|mode| *mode == now);
+        match modes[at.map_or(0, |at| (at + 1) % modes.len())] {
+            SessionMode::Auto => self.automatic(Next::Mode),
+            mode => self.options.launch.choose(mode),
+        }
+    }
+
+    /// Choose automatic mode once the sandbox is known to work.
+    pub(super) fn automatic(&mut self, next: Next) {
+        match self.sandbox {
+            Sandbox::Ready => self.sandbox_ready(next),
+            // The reason is already in the conversation.
+            Sandbox::Broken if next == Next::Mode => {
+                self.options.launch.choose(SessionMode::Plan);
+            }
+            _ => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || tx.send(ievolve_runtime::sandbox_fault()));
+                self.sandbox = Sandbox::Checking(rx, next);
+            }
+        }
+    }
+
+    fn sandbox_ready(&mut self, next: Next) {
+        self.sandbox = Sandbox::Ready;
+        match next {
+            Next::Command => self.choose_mode(SessionMode::Auto),
+            Next::Mode => self.options.launch.choose(SessionMode::Auto),
+            Next::Plan => {
+                if let Err(code) = self.start_plan(PermissionMode::Auto) {
+                    self.show_error(&code);
+                }
+            }
         }
     }
 
@@ -62,33 +120,29 @@ impl App {
         }
     }
 
-    pub(super) fn check_sandbox(&mut self) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(ievolve_runtime::sandbox_fault()));
-        self.sandbox = Sandbox::Checking(rx);
-        self.chat.push_localized(
-            "Permissions",
-            "Checking the sandbox for auto mode.".into(),
-            "正在检查沙箱，通过后切换到 auto 模式。".into(),
-        );
-    }
-
     /// Finish a change to automatic mode once the check has a result.
     pub(super) fn sandbox_checked(&mut self) -> bool {
-        let Sandbox::Checking(result) = &self.sandbox else {
+        let Sandbox::Checking(result, next) = &self.sandbox else {
             return false;
         };
+        let next = *next;
         let fault = match result.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Some(Fault::Inconclusive),
             Ok(fault) => fault,
         };
-        if let Some(fault) = fault {
-            self.sandbox = Sandbox::Unknown;
-            self.auto_unavailable(fault);
-        } else {
-            self.sandbox = Sandbox::Ready;
-            self.choose_mode(SessionMode::Auto);
+        let Some(fault) = fault else {
+            self.sandbox_ready(next);
+            return true;
+        };
+        self.sandbox = Sandbox::Broken;
+        if next == Next::Mode {
+            self.options.launch.choose(SessionMode::Plan);
+        }
+        self.auto_unavailable(fault);
+        if next == Next::Plan {
+            self.options.launch.mode = PermissionMode::Ask;
+            self.offer_plan();
         }
         true
     }
@@ -105,22 +159,13 @@ impl App {
 
     pub(super) fn change_mode(&mut self, mode: Option<SessionMode>) {
         // A newer choice replaces one that still waits for the sandbox.
-        if mode.is_some() && matches!(self.sandbox, Sandbox::Checking(_)) {
+        if mode.is_some() && matches!(self.sandbox, Sandbox::Checking(..)) {
             self.sandbox = Sandbox::Unknown;
         }
         match mode {
-            Some(SessionMode::Auto) if !matches!(self.sandbox, Sandbox::Ready) => {
-                self.check_sandbox();
-            }
+            Some(SessionMode::Auto) => self.automatic(Next::Command),
             Some(mode) => self.choose_mode(mode),
-            None => {
-                let mode = self.options.launch.session_mode().name();
-                self.chat.push_localized(
-                    "Permissions",
-                    format!("Now {mode}. Use /permissions with one of these modes.\nask  Ask before each edit and command\nauto  Edit files and run sandboxed commands without asking\nplan  Propose a plan without changing files\nread-only  Inspect files only"),
-                    format!("当前为 {mode}。用 /permissions 加模式名切换。\nask  每次改文件或运行命令前询问\nauto  直接改文件，在沙箱里直接运行命令\nplan  只制定计划，不改文件\nread-only  只读文件"),
-                );
-            }
+            None => self.open_modes(),
         }
     }
 

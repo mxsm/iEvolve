@@ -1,17 +1,19 @@
 //! The state of the interface and how work changes it.
 mod actions;
+pub(crate) mod choices;
 mod editing;
 mod events;
 mod modes;
 use crate::{
     Options, Screen, Status,
     composer::{Editor, files::Files, recall::Recall},
-    decision, display,
+    display,
     history::{Entry, Transcript},
     keymap::{self, Action},
     motion, view,
     worker::{Notice, Run, Worker},
 };
+use choices::{Asked, Picker, Prompt, Question};
 use crossterm::event;
 use ievolve_core::AgentEvent;
 use ievolve_runtime::{
@@ -19,16 +21,9 @@ use ievolve_runtime::{
 };
 use std::{
     collections::VecDeque,
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::mpsc::{Receiver, TryRecvError},
     time::Instant,
 };
-
-struct Prompt {
-    decision: Option<decision::Decision>,
-    saved: Editor,
-    approval: bool,
-    reply: Sender<String>,
-}
 
 /// Automatic mode needs a working sandbox. A check takes about a second, so it
 /// runs beside the interface.
@@ -36,8 +31,10 @@ struct Prompt {
 enum Sandbox {
     #[default]
     Unknown,
-    Checking(Receiver<Option<Fault>>),
+    Checking(Receiver<Option<Fault>>, modes::Next),
     Ready,
+    /// The conversation says why.
+    Broken,
 }
 
 /// Sent when the user accepts a plan. The plan itself is already in the session.
@@ -67,7 +64,9 @@ pub(crate) struct App {
     page: Option<Page>,
     recall: Recall,
     files: Files,
-    undo: Option<editing::UndoList>,
+    picker: Option<Picker>,
+    /// Work on an accepted plan is starting.
+    starting: bool,
     again: Option<(editing::Again, Instant)>,
 }
 
@@ -127,7 +126,8 @@ impl App {
             page: None,
             recall: Recall::default(),
             files: Files::default(),
-            undo: None,
+            picker: None,
+            starting: false,
             again: None,
         };
         if let Some(id) = app.options.id.as_deref() {
@@ -306,7 +306,6 @@ impl App {
             false,
             false,
             false,
-            false,
             |name| self.client.is_skill(&self.options.project, name),
         );
         if let Err(code) = self.handle(intent) {
@@ -315,10 +314,10 @@ impl App {
     }
 
     fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
-        self.begin(goal, pasted, false)
+        self.begin(goal, pasted, None)
     }
 
-    fn begin(&mut self, goal: String, pasted: bool, approve_plan: bool) -> Result<(), String> {
+    fn begin(&mut self, goal: String, pasted: bool, plan: Option<String>) -> Result<(), String> {
         let project = self.options.project.clone();
         if self.options.id.is_none() {
             let (owner, id) = self.client.claim(&project, None).map_err(|e| e.code)?;
@@ -326,11 +325,11 @@ impl App {
             self.options.id = Some(id);
         }
         let id = self.options.id.clone().ok_or("session_missing")?;
-        if !approve_plan && self.options.launch.plan.is_none() && self.plan != PlanState::None {
+        if plan.is_none() && self.options.launch.plan.is_none() && self.plan != PlanState::None {
             self.client.leave_plan(&project, &id).map_err(|e| e.code)?;
             self.plan = PlanState::None;
         }
-        self.turn = Some(if approve_plan {
+        self.turn = Some(if plan.is_some() {
             self.options.launch.mode.into()
         } else {
             self.options.launch.session_mode()
@@ -340,6 +339,8 @@ impl App {
         self.last_delta = None;
         self.clock.start(Instant::now());
         self.focus = None;
+        self.picker = None;
+        self.starting = plan.is_some();
         self.worker = Some(Worker::start(Run {
             pasted,
             pictures: std::mem::take(&mut self.pictures),
@@ -347,11 +348,15 @@ impl App {
             project,
             id,
             launch: self.options.launch.clone(),
-            approve_plan,
+            plan,
             approvals: self.approvals.clone(),
             goal,
             record: self.options.record.take(),
         }));
+        if self.starting {
+            // The next message is ordinary work.
+            self.options.launch.plan = None;
+        }
         Ok(())
     }
 
@@ -420,14 +425,18 @@ impl App {
         self.chat.pending_goal = None;
         self.turn = None;
         let failed = result.is_err();
-        if self.options.launch.plan.is_some() && !self.watch {
+        let starting = std::mem::take(&mut self.starting);
+        let mut planned = false;
+        if (starting || self.options.launch.plan.is_some()) && !self.watch {
             if let Err(code) = self.refresh_plan() {
                 self.show_error(&code);
             } else if self.plan == PlanState::None {
-                // The user approved the plan during this message.
                 self.options.launch.plan = None;
-            } else if !failed {
-                self.explain_plan();
+            } else if starting {
+                // Work did not start, so the plan still waits.
+                self.options.launch.plan = Some(self.options.launch.mode);
+            } else {
+                planned = !failed && matches!(self.plan, PlanState::Proposed(_));
             }
         }
         let previous = self.queue.clone();
@@ -440,10 +449,14 @@ impl App {
             self.show_error(&code);
             return;
         }
-        if let Some(goal) = next
-            && let Err(code) = self.send(goal.text, goal.pasted)
-        {
-            self.show_error(&code);
+        match next {
+            Some(goal) => {
+                if let Err(code) = self.send(goal.text, goal.pasted) {
+                    self.show_error(&code);
+                }
+            }
+            None if planned => self.offer_plan(),
+            None => {}
         }
     }
 
@@ -538,28 +551,11 @@ impl App {
                         self.chat.apply_live(u.event, at);
                     }
                 }
-                Ok(Notice::Prompt {
-                    approval,
-                    reply,
-                    preview,
-                    details,
-                    command,
-                }) => {
-                    if !worker.reviewing() && !worker.control.cancelled() {
-                        self.recall.cancel_search(&mut self.input);
-                        self.focus = None;
-                        self.prompt = Some(Prompt {
-                            decision: approval.then(|| {
-                                let mut decision = decision::Decision::new(preview, details);
-                                decision.command = command;
-                                decision
-                            }),
-                            approval,
-                            reply,
-                            saved: std::mem::take(&mut self.input),
-                        });
-                        self.scroll = 0;
-                    }
+                Ok(Notice::Approval(decision, reply)) => {
+                    self.ask(Asked::Approval(decision, reply));
+                }
+                Ok(Notice::Question(options, reply)) => {
+                    self.ask(Asked::Question(Question::new(options), reply));
                 }
                 Ok(Notice::End(result)) => self.finish(result),
                 Err(TryRecvError::Disconnected) => self.finish(Err("worker_failed".into())),
@@ -584,11 +580,24 @@ impl App {
         changed
     }
 
+    /// Show what the task waits for. The draft comes back afterwards.
+    fn ask(&mut self, asked: Asked) {
+        let stopped = |w: &Worker| w.reviewing() || w.control.cancelled();
+        if self.worker.as_ref().is_none_or(stopped) {
+            return;
+        }
+        self.recall.cancel_search(&mut self.input);
+        self.focus = None;
+        self.picker = None;
+        self.scroll = 0;
+        self.prompt = Some(Prompt::new(asked, std::mem::take(&mut self.input)));
+    }
+
     fn status(&self) -> Status {
         if self.watch {
             Status::Watch
         } else if let Some(prompt) = &self.prompt {
-            if prompt.approval {
+            if prompt.decision().is_some() {
                 Status::Approval
             } else {
                 Status::Question
@@ -625,11 +634,7 @@ impl App {
         {
             return false;
         }
-        // The reply to an approval is one line.
-        if action == Some(Action::Newline) && self.prompt.as_ref().is_some_and(|p| p.approval) {
-            return false;
-        }
-        if let Some(d) = self.prompt.as_ref().and_then(|p| p.decision.as_ref())
+        if let Some(d) = self.prompt.as_ref().and_then(Prompt::decision)
             && !d.readable.get()
         {
             return matches!(

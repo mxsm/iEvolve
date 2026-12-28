@@ -32,7 +32,7 @@ pub(super) struct Cli {
     /// Continue the latest session in this project
     #[arg(short = 'c', long = "continue")]
     latest: bool,
-    /// Continue this session. Without an ID, list the sessions
+    /// Continue this session. Without an ID, choose from a list
     #[arg(
         short,
         long,
@@ -87,7 +87,7 @@ pub(super) enum Command {
     /// Run one task without the interface and exit
     #[command(visible_alias = "e")]
     Exec(Box<Exec>),
-    /// Open the interface on an earlier session, or list the sessions
+    /// Open the interface on an earlier session
     Resume(Box<Resume>),
     /// Copy a session and its project into a new folder
     Fork(Fork),
@@ -291,10 +291,10 @@ pub(super) enum Target {
 #[command(
     override_usage = "ievolve resume [OPTIONS] <SESSION> [PROMPT]\n       \
                       ievolve resume [OPTIONS] --last [PROMPT]\n       \
-                      ievolve resume [--all]"
+                      ievolve resume [OPTIONS] [--all]"
 )]
 pub(super) struct Resume {
-    /// The first characters of a session ID. Without one, list the sessions
+    /// The first characters of a session ID. Without one, choose from a list
     #[arg(value_name = "SESSION")]
     session: Option<String>,
     /// Open the latest session in this project

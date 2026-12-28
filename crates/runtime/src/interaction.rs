@@ -258,6 +258,12 @@ pub(crate) fn present(
 
 pub(crate) const PLAN_REQUEST: &str = "Start work on this plan?";
 
+/// The request that a user confirms before work on a plan starts. A client that
+/// has already shown the plan can recognize it.
+pub fn plan_request(plan: &str) -> String {
+    format!("{PLAN_REQUEST}\n{plan}")
+}
+
 pub(crate) fn begin(
     session: &mut Session,
     options: &SessionOptions<'_>,
@@ -272,7 +278,7 @@ pub(crate) fn begin(
             .ok_or_else(|| error("no_pending_plan"))?
             .to_owned();
         let prompt = AgentEvent::ApprovalRequested {
-            request: format!("{PLAN_REQUEST}\n{plan}"),
+            request: plan_request(&plan),
             effects: vec![],
         };
         let reply = approve(prompt, options.user, &mut |event| emit(session, event))?;

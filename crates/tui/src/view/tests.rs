@@ -17,6 +17,7 @@ fn sample<'a>() -> View<'a> {
         status: Status::Running,
         undo: None,
         decision: None,
+        ready: true,
         motion: MotionFrame::default(),
         phase: ievolve_runtime::Phase::Working,
         streaming: false,
@@ -58,9 +59,7 @@ fn language_switch_groups_the_entire_approval_repaint() -> io::Result<()> {
             let mut view = sample();
             view.display.language = language;
             view.status = Status::Approval;
-            view.input = "ye";
-            view.cursor = 2;
-            let d = crate::decision::Decision::new(None, Default::default());
+            let d = decided(None, Default::default());
             view.decision = Some(&d);
             present_frame(&mut term, previous, view)?;
         }
@@ -70,7 +69,7 @@ fn language_switch_groups_the_entire_approval_repaint() -> io::Result<()> {
             assert!(!output.contains("?2026"));
             continue;
         }
-        assert!(output.contains("ye") && output.contains("Enter"));
+        assert!(output.contains("(y)") && output.contains("Enter"));
         if previous == language {
             assert!(!output.contains("?2026"));
         } else {
@@ -119,7 +118,7 @@ fn command_approval_keeps_scope_and_raw_details() -> io::Result<()> {
             effects: vec![ievolve_core::Effect::Unknown],
         })
     };
-    let mut d = Decision::new(None, crate::decision::Details::new("raw request", &[]));
+    let mut d = decided(None, crate::decision::Details::new("raw request", &[]));
     d.command = parse(
         "run_check {\"command\":\"grep cart.js\"}\nAllow the download proxy for this command? example.org",
     );
@@ -350,7 +349,7 @@ fn compact_mark_uses_one_cell_and_leaves_a_gap() {
 
 #[test]
 fn approval_pins_current_goal_and_download_scope_above_long_requests() -> io::Result<()> {
-    use crate::decision::{Command, Decision};
+    use crate::decision::Command;
     let lines = [
         Entry::User {
             message: 1,
@@ -362,7 +361,7 @@ fn approval_pins_current_goal_and_download_scope_above_long_requests() -> io::Re
         },
         Entry::from("Usage  tokens"),
     ];
-    let mut d = Decision::new(
+    let mut d = decided(
         None,
         crate::decision::Details::new(&"raw ".repeat(350), &[]),
     );
@@ -390,7 +389,7 @@ fn approval_pins_current_goal_and_download_scope_above_long_requests() -> io::Re
             assert!(
                 text.contains("只改默认参数")
                     && text.contains("Download proxy")
-                    && text.contains("yes")
+                    && text.contains("(y)")
                     && b.cursor_visible(),
                 "{text}"
             );
@@ -398,6 +397,14 @@ fn approval_pins_current_goal_and_download_scope_above_long_requests() -> io::Re
         }
     }
     Ok(())
+}
+
+/// An action that the user can allow for the whole session.
+fn decided(
+    file: Option<ievolve_runtime::ReplacementPreview>,
+    details: crate::decision::Details,
+) -> crate::decision::Decision {
+    crate::decision::Decision::new(file, details, true)
 }
 
 fn screen(w: u16, h: u16, view: View<'_>) -> io::Result<(String, TestBackend)> {
@@ -447,25 +454,24 @@ fn phase_is_explicit_and_suppressed_by_questions() -> io::Result<()> {
                 ..sample()
             },
         )?;
-        assert!(!prompt.contains(label) && !prompt.contains("yes"));
+        assert!(!prompt.contains(label) && !prompt.contains("(y)"));
     }
     Ok(())
 }
 
 #[test]
 fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
-    use crate::decision::Decision;
     use crate::{command::Intent, composer::Editor};
     use crossterm::event::KeyCode;
     let mut input = Editor::default();
     for key in [KeyCode::Char('/'), KeyCode::Down] {
         assert_eq!(
-            input.key_with_skills(key.into(), false, false, false, false, |_| false),
+            input.key_with_skills(key.into(), false, false, false, |_| false),
             Intent::None
         );
     }
     let cart = include_str!("../../../../tests/fixtures/js-cart/cart.js");
-    let decision = Decision::new(
+    let decision = decided(
         Some(ievolve_runtime::ReplacementPreview {
             path: "cart.js".into(),
             before: Some(cart.into()),
@@ -525,7 +531,7 @@ fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
                 assert_eq!(decision.readable.get(), w >= 40);
                 if w >= 40 {
                     assert!(
-                        text.contains("cart.js") && text.contains("+1 -1") && text.contains("yes"),
+                        text.contains("cart.js") && text.contains("+1 -1") && text.contains("(y)"),
                         "{text}"
                     );
                     assert!(
@@ -702,7 +708,8 @@ fn typed_states_survive_translation_and_theme_changes() -> io::Result<()> {
             text.contains(status.label(display.language)) && text.contains("cart"),
             "{text}"
         );
-        assert_eq!(text.contains("yes"), status == Status::Approval);
+        let label = "模型提问 · 回答不会批准任何操作";
+        assert_eq!(text.contains(label), status == Status::Question);
         assert!(
             b.buffer()
                 .content()
@@ -723,7 +730,7 @@ fn review_has_cancel_and_scroll_without_conversation_controls() -> io::Result<()
             ..sample()
         },
     )?;
-    assert!(ready.contains("/review"));
+    assert!(ready.contains("Shift+Tab") && ready.contains("? shortcuts"));
     let (text, backend) = screen(
         80,
         20,
@@ -766,11 +773,8 @@ fn switching_language_keeps_the_draft_in_the_same_cell() -> io::Result<()> {
                 assert!(text.contains(draft));
                 let p = backend.cursor_position();
                 assert_eq!(*position.get_or_insert(p), p, "{width} {status:?}");
-                if width >= 80 && status == Status::Editing {
-                    assert!(
-                        text.contains(language.text("F4 中文", "F4 English")),
-                        "{text}"
-                    );
+                if status == Status::Editing {
+                    assert!(text.contains(language.text("? shortcuts", "? 快捷键")));
                 }
             }
         }
@@ -920,7 +924,7 @@ fn approval_opens_on_late_changes_and_keeps_the_header() -> io::Result<()> {
     for n in [20usize, 200] {
         for language in [crate::Language::Chinese, crate::Language::English] {
             let before = format!("begin\n{}old\n", "middle\n".repeat(n - 2));
-            let mut d = crate::decision::Decision::new(
+            let mut d = decided(
                 Some(ievolve_runtime::ReplacementPreview {
                     path: "cart.js".into(),
                     after: before.replace("old", "new"),
@@ -945,7 +949,7 @@ fn approval_opens_on_late_changes_and_keeps_the_header() -> io::Result<()> {
                 .map(|s| s.0)
             };
             let first = render(&d)?;
-            for part in ["cart.js", "+1 -1", "- old", "+ new", "yes", &n.to_string()] {
+            for part in ["cart.js", "+1 -1", "- old", "+ new", "(y)", &n.to_string()] {
                 assert!(first.contains(part), "{first}");
             }
             for _ in 0..60 {
@@ -1044,7 +1048,7 @@ fn short_report_keeps_repair_evidence_and_project_count() -> io::Result<()> {
 
 #[test]
 fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
-    use crate::decision::{Command, Decision};
+    use crate::decision::Command;
     use ievolve_core::{Check, CheckResult, Verdict};
     let command = "node --test --test-reporter=./brief.mjs cart.test.js";
     let error = "TypeError: Cannot read properties of null (reading 'reduce')";
@@ -1053,7 +1057,7 @@ fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
         started_ms: 0, duration_ms: 1, verdict: Verdict::Failed,
         output: serde_json::json!({"exit":1,"output":format!("FAIL omitted | {error}\n2/3 passed\n")}).to_string(),
     }, Default::default())];
-    let file = Decision::new(
+    let file = decided(
         Some(ievolve_runtime::ReplacementPreview {
             path: "cart.js".into(),
             before: Some("cart = null".into()),
@@ -1061,7 +1065,7 @@ fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
         }),
         Default::default(),
     );
-    let mut rerun = Decision::new(None, Default::default());
+    let mut rerun = decided(None, Default::default());
     rerun.command = Some(Command {
         check: true,
         background: false,
@@ -1076,7 +1080,7 @@ fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
             view.decision = Some(decision);
             view.display.language = language;
             let (text, backend) = screen(96, 26, view)?;
-            for item in [error, "2/3", "yes", "Enter", "F2"] {
+            for item in [error, "2/3", "(y)", "Enter", "F2"] {
                 assert!(text.contains(item), "{text}");
             }
             assert!(backend.cursor_visible());
@@ -1108,7 +1112,7 @@ fn retry_context_marks_clipping_without_splitting_wide_or_combining_text() {
 
 #[test]
 fn retry_approval_is_bound_to_the_command_and_turn() {
-    use crate::decision::{Command, Decision};
+    use crate::decision::Command;
     use ievolve_core::{Check, CheckResult, Verdict};
     let receipt = CheckResult {
         check: Check {
@@ -1122,7 +1126,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
     };
     let mut lines = vec![Entry::Checked(receipt, Default::default())];
     for l in [crate::Language::English, crate::Language::Chinese] {
-        let d = Decision::new(
+        let d = decided(
             Some(ievolve_runtime::ReplacementPreview {
                 path: "cart.js".into(),
                 before: None,
@@ -1132,7 +1136,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
         );
         let reason = retry_context(&lines, &d, l, 90).unwrap_or_default();
         assert!(reason.contains("TypeError") && reason.contains(l.text("Repair", "修复")));
-        let mut d = Decision::new(None, Default::default());
+        let mut d = decided(None, Default::default());
         d.command = Some(Command {
             check: true,
             background: false,
@@ -1359,7 +1363,7 @@ fn switching_language_refreshes_the_pending_review_at_the_same_width() -> io::Re
         )
         .map(|x| x.0)
     };
-    let mut file = Decision::new(
+    let mut file = decided(
         Some(ievolve_runtime::ReplacementPreview {
             path: "cart.js".into(),
             before: None,
@@ -1368,7 +1372,7 @@ fn switching_language_refreshes_the_pending_review_at_the_same_width() -> io::Re
         Default::default(),
     );
     file.toggle();
-    let raw = Decision::new(
+    let raw = decided(
         None,
         Details::new("echo\nEffects  original", &[ievolve_core::Effect::Unknown]),
     );
@@ -1396,7 +1400,7 @@ fn switching_language_refreshes_the_pending_review_at_the_same_width() -> io::Re
 #[test]
 fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io::Result<()> {
     use crate::decision::Decision;
-    let mut d = Decision::new(
+    let mut d = decided(
         Some(ievolve_runtime::ReplacementPreview {
             path: "cart.js".into(),
             before: Some("first\n".into()),
@@ -1428,7 +1432,7 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
         d.scroll(-5);
     }
     let (end, after) = draw_decision(&d, 40, 12)?;
-    assert!(end.contains("+ last value") && end.contains("yes"), "{end}");
+    assert!(end.contains("+ last value") && end.contains("(y)"), "{end}");
     assert_eq!(b.cursor_position(), after.cursor_position());
     for _ in 0..25 {
         d.scroll(5);
@@ -1438,7 +1442,7 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
     assert!(d.full && d.cache.borrow().is_none());
     let (_, tiny) = draw_decision(&d, 20, 5)?;
     assert!(!d.readable.get() && !tiny.cursor_visible());
-    let fallback = Decision::new(
+    let fallback = decided(
         None,
         crate::decision::Details::new("command\twith definition", &[ievolve_core::Effect::Unknown]),
     );
@@ -1451,7 +1455,7 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
 }
 
 #[test]
-fn approval_can_be_scrolled_by_display_row_and_is_escaped() -> io::Result<()> {
+fn a_question_can_be_scrolled_by_display_row_and_is_escaped() -> io::Result<()> {
     let raw = "before\x1b[2J\u{202e}\u{061c}\u{9b}\r\u{2066}after";
     let details = [format!("Review  {raw}\n{}\nlast action", "more ".repeat(200)).into()];
     for scroll in [0, 1, usize::MAX] {
@@ -1462,8 +1466,8 @@ fn approval_can_be_scrolled_by_display_row_and_is_escaped() -> io::Result<()> {
                 project: raw,
                 lines: &details,
                 scroll,
-                status: Status::Approval,
-
+                status: Status::Question,
+                audit: true,
                 input: raw,
                 cursor: raw.len(),
                 jobs: &[raw.into()],
@@ -1474,7 +1478,7 @@ fn approval_can_be_scrolled_by_display_row_and_is_escaped() -> io::Result<()> {
             !text.contains(['\x1b', '\u{202e}', '\u{061c}', '\u{9b}', '\r', '\u{2066}']),
             "{text:?}"
         );
-        assert!(text.contains("Approval · type yes to allow"), "{text}");
+        assert!(text.contains("The model asks"), "{text}");
         assert_eq!(text.contains("last action"), scroll == 0, "{text}");
         assert_eq!(text.contains("Review"), scroll == usize::MAX, "{text}");
     }
@@ -1569,9 +1573,9 @@ fn a_pane_is_only_as_tall_as_its_content() {
 
 #[test]
 fn an_approval_in_the_pane_shows_the_request_and_the_question() {
-    use crate::decision::{Command, Decision, Details};
+    use crate::decision::{Command, Details};
     for (lines, w, h) in [(1, 80, 24), (1, 120, 60), (40, 80, 60), (40, 100, 20)] {
-        let mut decision = Decision::new(None, Details::new("raw", &[]));
+        let mut decision = decided(None, Details::new("raw", &[]));
         let body: Vec<_> = (0..lines).map(|n| format!("echo step{n}.")).collect();
         decision.command = Some(Command {
             check: false,
@@ -1596,9 +1600,10 @@ fn an_approval_in_the_pane_shows_the_request_and_the_question() {
         let all = body.iter().all(|line| rows.contains(line));
         assert_eq!(all, h == 60 || lines == 1, "{rows:#?}");
         assert!(all || rows.iter().any(|row| row.contains("/")));
-        assert!(rows.len() <= usize::from(h) && (lines > 1 || rows.len() <= 18));
+        assert!(rows.len() <= usize::from(h) && (lines > 1 || rows.len() <= 13));
+        assert!(rows.iter().any(|row| row.contains("exact command")));
     }
-    let decision = Decision::new(None, Details::new("raw", &[]));
+    let decision = decided(None, Details::new("raw", &[]));
     let view = View {
         status: Status::Approval,
         decision: Some(&decision),
@@ -1775,9 +1780,9 @@ fn the_page_of_changes_scrolls_and_never_hides_an_approval() -> io::Result<()> {
             assert!(text.contains(l.text("100 more changed lines", "另有 100 行改动")));
             page.scroll(-3);
             assert_ne!(show(None)?.0, text);
-            let decision = crate::decision::Decision::new(None, Default::default());
+            let decision = decided(None, Default::default());
             let (text, _) = show(Some(&decision))?;
-            assert!(text.contains("yes") && !text.contains("line 1."));
+            assert!(text.contains("(y)") && !text.contains("line 1."));
         }
     }
     Ok(())
@@ -1826,5 +1831,123 @@ fn a_hint_takes_the_place_of_the_keys() -> io::Result<()> {
     assert!(keys.contains("Enter") && !text.contains("Enter"));
     assert!(text.contains("Ctrl+C again"));
     assert_eq!(before.cursor_position(), after.cursor_position());
+    Ok(())
+}
+
+#[test]
+fn every_choice_and_the_whole_command_stay_readable() -> io::Result<()> {
+    use crate::decision::{Command, Details};
+    let command = (0..30).map(|n| format!("step{n}")).collect::<Vec<_>>();
+    let mut d = decided(None, Details::new("raw", &[]));
+    d.command = Some(Command {
+        check: false,
+        background: false,
+        proxy: false,
+        text: command.join(" "),
+    });
+    for (w, h) in [(40, 24), (40, 12), (80, 24), (120, 40)] {
+        for language in [crate::Language::English, crate::Language::Chinese] {
+            d.position.set(None);
+            let mut seen = String::new();
+            // Scroll through the request. The choices stay in place.
+            for _ in 0..12 {
+                let mut view = sample();
+                view.status = Status::Approval;
+                view.decision = Some(&d);
+                view.display.language = language;
+                let (text, _) = screen(w, h, view)?;
+                for key in ["1. ", "2. ", "3. ", "4. ", "(y)", "(a)", "(n)", "(Esc)"] {
+                    assert!(text.contains(key), "{w}x{h} {key:?}\n{text}");
+                }
+                assert!(d.readable.get());
+                seen.push_str(&text);
+                d.scroll(-5);
+            }
+            let seen: String = seen.split_whitespace().collect();
+            assert!(command.iter().all(|step| seen.contains(step.as_str())));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_long_diff_says_how_much_is_hidden() -> io::Result<()> {
+    let after: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+    let d = decided(
+        Some(ievolve_runtime::ReplacementPreview {
+            path: "cart.js".into(),
+            before: None,
+            after,
+        }),
+        Default::default(),
+    );
+    let show = |d: &crate::decision::Decision| {
+        let mut view = sample();
+        view.status = Status::Approval;
+        view.decision = Some(d);
+        screen(80, 24, view)
+    };
+    let hidden = |text: &str| {
+        let row = text.lines().find(|row| row.contains("more line"))?;
+        row.split("↓ ").nth(1)?.split(' ').next()?.parse().ok()
+    };
+    let (text, _) = show(&d)?;
+    let last = |text: &str| {
+        (1..=40)
+            .rev()
+            .find(|n| text.contains(&format!("line {n}")))
+            .unwrap_or_default()
+    };
+    assert_eq!(hidden(&text).map(|n: usize| n + last(&text)), Some(40));
+    for _ in 0..20 {
+        d.scroll(-5);
+    }
+    let (text, _) = show(&d)?;
+    assert!(hidden(&text).is_none() && text.contains("↑ ") && text.contains("line 40"));
+    Ok(())
+}
+
+#[test]
+fn nothing_looks_selected_before_keys_count() -> io::Result<()> {
+    let d = decided(None, Default::default());
+    for ready in [false, true] {
+        let mut view = sample();
+        view.status = Status::Approval;
+        view.decision = Some(&d);
+        view.ready = ready;
+        let (text, _) = screen(80, 24, view)?;
+        assert_eq!(text.contains("❯ 1. Allow once (y)"), ready, "{text}");
+        assert!(text.contains("1. Allow once (y)"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_question_shows_its_options_apart_from_an_approval() -> io::Result<()> {
+    use crate::list::{Kind, List};
+    let options = [
+        "Keep integer cents in every total and also in the receipt",
+        "yes",
+    ];
+    let rows = options.map(|text| text.to_owned().into());
+    let list = List::new(Kind::Answers, rows.into(), 0);
+    for w in [40, 100] {
+        let (text, b) = screen(
+            w,
+            24,
+            View {
+                status: Status::Question,
+                list: Some(&list),
+                input: "",
+                cursor: 0,
+                ..sample()
+            },
+        )?;
+        let joined: String = text.split_whitespace().collect();
+        assert!(joined.contains("receipt") && text.contains("❯ 1. ") && text.contains("2. yes"));
+        assert!(text.contains("no permission") || w == 40, "{text}");
+        assert!(!text.contains("Allow") && !text.contains("(y)"));
+        assert!(b.cursor_visible());
+    }
     Ok(())
 }

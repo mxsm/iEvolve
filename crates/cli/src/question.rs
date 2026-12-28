@@ -141,15 +141,8 @@ pub(super) fn open(project: &Project, id: Option<&str>, open: &Open) -> Result<(
     ievolve_tui::open(client, options)
 }
 
-/// Command-line options win over saved preferences. A resumed session starts
-/// read-only, so a preference cannot raise its permissions.
-fn interface(
-    project: PathBuf,
-    id: Option<&str>,
-    open: &Open,
-    prefs: &UserPreferences,
-    mode: PermissionMode,
-) -> Result<ievolve_tui::Options, clap::Error> {
+/// The options of the command line win over the desktop preferences.
+pub(super) fn display(open: &Open, prefs: &UserPreferences) -> ievolve_tui::DisplayOptions {
     use ievolve_tui::{Motion, Theme};
     let theme = if prefs.theme == "dark" {
         Theme::Dark
@@ -161,6 +154,23 @@ fn interface(
     } else {
         Motion::default()
     };
+    ievolve_tui::DisplayOptions {
+        language: open.lang.unwrap_or_default(),
+        theme: open.theme.unwrap_or(theme),
+        motion: open.motion.unwrap_or(motion),
+        screen: open.screen(),
+    }
+}
+
+/// Command-line options win over saved preferences. A resumed session starts
+/// read-only, so a preference cannot raise its permissions.
+fn interface(
+    project: PathBuf,
+    id: Option<&str>,
+    open: &Open,
+    prefs: &UserPreferences,
+    mode: PermissionMode,
+) -> Result<ievolve_tui::Options, clap::Error> {
     let mode = if id.is_none() {
         mode
     } else {
@@ -169,12 +179,7 @@ fn interface(
     let mut launch = choices(&open.launch, mode, false)?;
     launch.limits.usd_micros = prefs.cap(launch.limits.usd_micros);
     Ok(ievolve_tui::Options {
-        display: ievolve_tui::DisplayOptions {
-            language: open.lang.unwrap_or_default(),
-            theme: open.theme.unwrap_or(theme),
-            motion: open.motion.unwrap_or(motion),
-            screen: open.screen(),
-        },
+        display: display(open, prefs),
         project,
         id: id.map(Into::into),
         prompt: open.prompt.clone(),
