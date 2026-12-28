@@ -237,6 +237,22 @@ impl Credentials for Transient {
 }
 
 impl CloudAccess {
+    pub(crate) fn worker_balance(
+        &self,
+        project: &Path,
+        id: &str,
+    ) -> Option<crate::desktop::WorkerBalance> {
+        let draft = Pending::load(self, project, id).ok()?;
+        if draft.needs_packs {
+            return None;
+        }
+        Some(crate::desktop::WorkerBalance {
+            seconds: draft.seconds.try_into().ok()?,
+            turns: draft.turns,
+            tokens: draft.tokens.try_into().ok()?,
+        })
+    }
+
     /// Run on a blocking controller thread. Only the pinned
     /// local model is eligible, even for a handoff from a cloud worker.
     pub fn recover_agent(

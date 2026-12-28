@@ -463,6 +463,9 @@ pub struct SessionScope {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub problem: Option<SessionProblem>,
     pub id: String,
     pub project: String,
     pub name: String,
@@ -555,4 +558,32 @@ mod tests {
             assert!(serde_json::from_value::<SessionItem>(item).is_err());
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum TaskRemedy {
+    Retry,
+    Continue,
+    Restart,
+    Discard,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SessionProblem {
+    pub code: String,
+    pub choices: Vec<TaskRemedy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub remaining: Option<WorkerBalance>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WorkerBalance {
+    pub seconds: u32,
+    pub turns: u32,
+    pub tokens: u32,
 }

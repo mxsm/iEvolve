@@ -4,6 +4,7 @@ use crate::desktop::{
 };
 use ievolve_model::{Recording, openai::response_body};
 
+mod problems;
 mod prompts;
 
 const TASK: &str = "Use the read tool once on cart.js. Reply with only the two item property names in source order separated by a space. Do not use other tools.";
@@ -386,6 +387,9 @@ async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() ->
     let desktop = Desktop::new(access.clone());
     let (owner, session) = access.claim(&project, None)?;
     let route = format!("{key}-{session}");
+    let waiting = desktop.session(&route)?.data.data;
+    assert_eq!(waiting.problem.ok_or("missing lock")?.code, "terminal");
+    assert_eq!(waiting.can_control, Some(false));
     let queue = |id: &str| Action::Message {
         id: id.into(),
         text: "Queued input".into(),

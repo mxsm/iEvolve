@@ -7,12 +7,13 @@ use std::{fs, time::Instant};
 #[ignore = "independent verification of example proposals in the real sandbox"]
 fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    for (who, valid, accept) in [
-        (ExecutorId::Dsh, true, true),
-        (ExecutorId::Codex, true, true),
-        (ExecutorId::Pi, true, true),
-        (ExecutorId::Pi, false, false),
-        (ExecutorId::Dsh, true, false),
+    for (who, valid, accept, conflict) in [
+        (ExecutorId::Dsh, true, true, false),
+        (ExecutorId::Codex, true, true, false),
+        (ExecutorId::Pi, true, true, false),
+        (ExecutorId::Pi, false, false, false),
+        (ExecutorId::Dsh, true, false, false),
+        (ExecutorId::Codex, true, true, true),
     ] {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("cart");
@@ -76,6 +77,9 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
                             .any(|f| f.value.contains("field.txt") && f.value.contains("quantity"))
                     );
                     reviewed = true;
+                    if conflict {
+                        fs::write(path.join("field.txt"), "user edit\n")?;
+                    }
                     accept
                 } else {
                     let data = desktop.session(&id)?.data.data;
@@ -108,6 +112,64 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
             (true, Some(CheckOutcome::Passed)) | (false, Some(CheckOutcome::Failed))
         ));
         assert_eq!(path.join("field.txt").exists(), accept);
+        if conflict {
+            assert_eq!(fs::read_to_string(path.join("field.txt"))?, "user edit\n");
+            assert_eq!(
+                data.problem.ok_or("missing conflict")?.code,
+                "publish_conflict"
+            );
+            continue;
+        }
+        if !valid {
+            use crate::desktop::{Action, TaskRemedy};
+            let problem = data.problem.ok_or("missing worker failure")?;
+            assert_eq!(problem.code, "worker_stopped");
+            assert!(
+                problem
+                    .remaining
+                    .is_some_and(|b| b.seconds > 0 && b.turns > 0)
+            );
+            for choice in [
+                TaskRemedy::Continue,
+                TaskRemedy::Restart,
+                TaskRemedy::Discard,
+            ] {
+                let after = desktop.session(&id)?.seq;
+                let action = || Action::RecoverTask {
+                    id: id.clone(),
+                    after,
+                    choice,
+                };
+                assert!(matches!(desktop.act(action()), ActionResult::Done { .. }));
+                let timeout = Instant::now() + Duration::from_secs(10);
+                let mut seen = false;
+                while desktop.tasks.running(&id) {
+                    assert!(Instant::now() < timeout);
+                    if let Some(request) = prompts.approval() {
+                        assert!(
+                            request
+                                .facts
+                                .iter()
+                                .any(|f| f.value.contains("grep -x quantity field.txt"))
+                        );
+                        assert_eq!(
+                            request.facts.iter().any(|f| f.value.contains("cents")),
+                            choice == TaskRemedy::Continue
+                        );
+                        assert!(matches!(
+                            prompts.approve(&id, &request.id, &request.digest, false),
+                            ActionResult::Done { .. }
+                        ));
+                        seen = true;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(seen, choice != TaskRemedy::Discard);
+                assert!(matches!(desktop.act(action()), ActionResult::Stale));
+                assert!(!path.join("field.txt").exists());
+            }
+            assert!(desktop.session(&id)?.data.data.problem.is_none());
+        }
         if accept {
             assert_eq!(fs::read_to_string(path.join("field.txt"))?, "quantity\n");
         }

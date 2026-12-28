@@ -8,6 +8,7 @@ mod lines;
 mod management;
 mod monitor;
 mod pages;
+mod problems;
 mod programs;
 mod prompts;
 mod session;
@@ -121,6 +122,11 @@ pub enum Action {
     Setup(SetupOperation),
     Settings(SettingsOperation),
     Error(ErrorOperation),
+    RecoverTask {
+        id: String,
+        after: Sequence,
+        choice: TaskRemedy,
+    },
     Memory(MemoryOperation),
     Tools(ToolsOperation),
     Access(AccessOperation),

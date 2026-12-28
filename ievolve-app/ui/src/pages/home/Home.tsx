@@ -3,6 +3,7 @@ import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
 import { Atom, ChoiceMenu, Icon, IconButton, Mark } from '../../components/ui';
+import { TaskProblem } from '../../components/TaskProblem';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
 import { refusalText, useT } from '../../i18n';
 import './home.css';
@@ -199,7 +200,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
           })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
         </button>
       </div>
-      {(problem || error) && <p className="c-bad" role="alert">
+      {problem && typeof problem !== 'string' && problem.reason.code === 'disk_low'
+        ? <TaskProblem problem={{ code: 'disk_low', choices: [] }}/>
+        : (problem || error) && <p className="c-bad" role="alert">
         {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
       </p>}
       {expanded ? data && <Summary data={data} choices={choices}/> :

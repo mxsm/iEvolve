@@ -972,6 +972,16 @@ Keep user profiles and credentials out of these directories. The host checks the
 
 Review the launch, selected references, checks and each requested operation. Workers have a three-minute task limit. iEvolve checks a proposal independently and asks again before applying passing changes. Declining leaves the project unchanged. You can interrupt a running worker and reopen its history. Plans, steering, follow-ups and undo are available for native sessions.
 
+### Recover a stopped desktop task
+
+The card in the conversation explains the current state. A rate limit calls for a pause. An exhausted OpenAI quota needs a billing or usage limit change. An invalid key needs a fresh import. Check access before retrying. The desktop keeps provider messages out of the card. A local model failure keeps the task local.
+
+**Retry this turn** sends the last visible instruction again as a new turn with the saved model, context restrictions and permissions. It can use more tokens. Check earlier edits and command results first. A timeout leaves the last results available for review. A command whose outcome is uncertain needs separate recovery.
+
+For an interrupted or unsuccessful worker, iEvolve can show the [local recovery](#external-agents) options and remaining time, turns and tokens when it has a compatible saved copy. Continuing uses the remaining allowance. Starting over uses the original time limit. Both require a fresh approval and the pinned local model. **Set aside** dismisses recovery and preserves history. If publication fails, inspect the project before beginning another task.
+
+The desktop checks for at least 128 MiB free on the project, state and temporary volumes before each native turn and external launch. Free up space before resuming. iEvolve leaves existing files alone.
+
 Packaged desktop builds include learning support. Learning remains off until explicitly enabled. Viewing a session does not start an agent, request model access or authorize a command.
 
 To isolate a test launch, set `IEVOLVE_HOME` for the child process to a fresh, trusted absolute local directory outside any project. The terminal and desktop use that directory for iEvolve state in place of the usual `.ievolve` directory. Leave it unset for normal use. A separate directory starts without project grants or history. It does not change the system credential service. Relative paths, parent traversal and Windows network prefixes are rejected. Never take this setting from repository content.

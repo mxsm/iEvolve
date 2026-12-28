@@ -1,4 +1,97 @@
 {
+  "task": {
+    "retry": "Retry this turn",
+    "continue": "Continue locally",
+    "restart": "Start over",
+    "discard": "Set aside",
+    "review": "Review checks",
+    "left": "Remaining {{seconds}} s · {{turns}} turns · {{tokens}} tokens",
+    "invalid_api_key": {
+      "title": "OpenAI key unavailable",
+      "what": "OpenAI rejected the key or the credential store could not supply it.",
+      "now": "Import a valid key before retrying. Your session is saved."
+    },
+    "insufficient_quota": {
+      "title": "OpenAI quota exhausted",
+      "what": "The provider reported a billing or usage limit.",
+      "now": "The task paused. Check the account or project limit before retrying."
+    },
+    "rate_limit": {
+      "title": "Requests are rate limited",
+      "what": "OpenAI asked the client to slow down.",
+      "now": "The turn is paused. Wait before retrying."
+    },
+    "provider_busy": {
+      "title": "Provider unavailable",
+      "what": "The provider is temporarily busy.",
+      "now": "The current turn stopped. Retry after service resumes."
+    },
+    "local_model_required": {
+      "title": "Local model unavailable",
+      "what": "The selected local model could not respond.",
+      "now": "The session stays local. Start the configured model before retrying."
+    },
+    "sandbox_unavailable": {
+      "title": "Sandbox unavailable",
+      "what": "The isolated command could not start.",
+      "now": "Check the sandbox and tool folders before retrying. Earlier edits may remain."
+    },
+    "time_limit": {
+      "title": "Time limit reached",
+      "what": "The turn ran out of time.",
+      "now": "Review the checks. Retrying starts another timed turn with the same permissions."
+    },
+    "budget_exhausted": {
+      "title": "Task limit reached",
+      "what": "The turn reached a token, cost or request limit.",
+      "now": "Review the previous work and the limit before sending a follow-up."
+    },
+    "interrupted": {
+      "title": "Turn interrupted",
+      "what": "This turn stopped before completion.",
+      "now": "Review the conversation and changes before sending another message."
+    },
+    "project_consent_required": {
+      "title": "Provider access blocked",
+      "what": "The project does not allow this connection.",
+      "now": "No new request can use this route until access is granted."
+    },
+    "recovery_required": {
+      "title": "Recovery required",
+      "what": "A previous operation has an uncertain result.",
+      "now": "Review it before continuing. The command has not been repeated automatically."
+    },
+    "worker_stopped": {
+      "title": "Worker did not finish verification",
+      "what": "The proposal did not pass every independent check.",
+      "now": "The project was left alone. Recovery uses the local model and asks for approval. Setting the run aside preserves its history."
+    },
+    "worker_unavailable": {
+      "title": "External task stopped",
+      "what": "The worker could not complete this task.",
+      "now": "Check its prerequisites and the saved output before starting again."
+    },
+    "publish_conflict": {
+      "title": "Could not apply the proposal",
+      "what": "The project may have changed or rejected the write.",
+      "now": "Review your files before starting again. No automatic retry will run."
+    },
+    "terminal": {
+      "title": "Running in the terminal",
+      "what": "Another controller holds the session lock.",
+      "now": "You can follow progress here. Wait for it to release the session."
+    },
+    "disk_low": {
+      "title": "Low disk space",
+      "what": "There is too little storage for another snapshot.",
+      "now": "Free space before trying again. No files are removed automatically."
+    },
+    "task_stopped": {
+      "title": "Task stopped",
+      "what": "The runtime could not complete the turn.",
+      "now": "Inspect the transcript and any saved changes before continuing."
+    }
+  },
   "what": "What happened",
   "now": "Current status",
   "actions": "Available actions",

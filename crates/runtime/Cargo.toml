@@ -13,6 +13,7 @@ learning = ["dep:crossterm", "dep:ievolve-evolve", "ievolve-evolve/learning", "i
 
 [dependencies]
 crossterm = { workspace = true, optional = true }
+fs4.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 ievolve-authz.workspace = true

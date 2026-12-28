@@ -166,3 +166,46 @@ test('an existing error updates with the language while a drafted correction rem
   expect(screen.getByRole('alert').textContent).toBe('会话已变更，请重试');
   expect((input as HTMLTextAreaElement).value).toBe(correction);
 });
+
+test('only the recovery actions offered by the runtime can be selected', async () => {
+  const { user, act } = setup({ running: false, canControl: true,
+    problem: { code: 'rate_limit', choices: ['retry'] } });
+  expect(screen.getByText('请求受到限速')).toBeTruthy();
+  expect(screen.queryByText('从头开始')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '重试本轮' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'recoverTask', id: 'a', after: 17, choice: 'retry' });
+});
+
+test('a status line from a model cannot create a retry action', () => {
+  setup({ running: false, items: [{ kind: 'text', text: 'Task stopped (rate_limit)' }] });
+  expect(screen.queryByRole('button', { name: '重试本轮' })).toBeNull();
+});
+
+test.each([
+  ['invalid_api_key', 'OpenAI 密钥不可用'],
+  ['insufficient_quota', 'OpenAI 额度已用完'],
+  ['local_model_required', '本机模型不可用'],
+  ['disk_low', '磁盘空间不足'],
+  ['sandbox_unavailable', '沙箱无法启动'],
+  ['time_limit', '本轮时间已用完'],
+  ['publish_conflict', '提案未能写回'],
+  ['recovery_required', '需要核对中断的操作'],
+  ['terminal', '正在终端中运行'],
+  ['provider_busy', '服务暂时不可用'],
+  ['<script>bad()</script>', '任务已停止'],
+])('renders a scoped failure without inventing recovery actions for %s', (code, title) => {
+  const { act } = setup({ running: false, problem: { code: code!, choices: [] } });
+  expect(screen.getByText(title!)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '重试本轮' })).toBeNull();
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('a local handoff shows remaining limits and sends the chosen action only', async () => {
+  const { act, user } = setup({ running: false, who: 'pi', problem: {
+    code: 'worker_stopped', choices: ['continue', 'restart', 'discard'],
+    remaining: { seconds: 34, turns: 5, tokens: 1729 },
+  } });
+  expect(screen.getByText(/34 秒.*5 轮.*1729/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '用本机内核继续' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'recoverTask', id: 'a', after: 17, choice: 'continue' });
+});

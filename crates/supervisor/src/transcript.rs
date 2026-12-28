@@ -20,6 +20,7 @@ pub struct RecordedCommand {
 }
 
 pub struct Transcript {
+    pub failure: Option<String>,
     pub agent: Option<String>,
     pub receipt: Option<String>,
     pub checks: Vec<ievolve_core::Check>,
@@ -151,6 +152,7 @@ impl Session {
         let mut scope = None;
         let mut agent = None;
         let mut receipt = None;
+        let mut failure = None;
         let mut output = Vec::new();
         let history = History::replay(
             &records,
@@ -198,10 +200,15 @@ impl Session {
                 } = record
                 {
                     agent = Some(name.clone());
+                    failure = None;
                     receipt = id.clone();
                 }
                 if let Record::DisplayInput { text } = record {
+                    failure = None;
                     inputs.push((state.last_event, text.clone()));
+                }
+                if let Record::DesktopFailure(code) = record {
+                    failure = Some(code.clone());
                 }
                 if let Some(text) = recorded_output(state, record) {
                     output.push(text);
@@ -218,6 +225,7 @@ impl Session {
             .unwrap_or_else(|| history.progress.steps.clone());
         visible(root, id)?;
         Ok(Transcript {
+            failure,
             agent,
             receipt,
             commands,

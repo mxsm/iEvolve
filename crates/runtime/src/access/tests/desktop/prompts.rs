@@ -132,7 +132,7 @@ async fn question(path: &Path, live: Option<Provider>) -> Result {
     Ok(())
 }
 
-async fn verify_requests(
+pub(super) async fn verify_requests(
     live: Option<Provider>,
     server: &MockServer,
     events: &[crate::Update],

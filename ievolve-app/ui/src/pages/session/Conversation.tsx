@@ -6,6 +6,7 @@ import { useBackend } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
 import type { Action, SessionView } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
+import { TaskProblem } from '../../components/TaskProblem';
 import { Icon, IconButton, Mark } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, refusalText, useT } from '../../i18n';
@@ -187,8 +188,12 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       </div> : <div className="chat-content">{items.map((item, index) => (
         <div className={'chat-entry entry-' + item.kind} key={index}>{renderItem(item, index)}</div>
       ))}{notice}</div>}
+      {session.problem && <div className="chat-content"><TaskProblem problem={session.problem}
+        busy={busy} review={session.tabs.includes('check') && onOpen ? () => onOpen('check') : undefined}
+        respond={sequence === undefined ? undefined : choice =>
+          void act({ type: 'recoverTask', id, after: sequence, choice })}/></div>}
     </div>
-    {readOnly && session.who !== 'native' && <div className="chat-bottom actions small">
+    {readOnly && (session.who !== 'native' || session.canInterrupt) && <div className="chat-bottom actions small">
       <span className="grow">{executors[session.who]}</span>
       {error && <p role="alert">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {session.canInterrupt && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}

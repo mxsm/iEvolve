@@ -117,7 +117,8 @@ async function checkReply(page) {
         if (request.view === 'projects') return reply([{ id: 'fixture', name, sessions: [session] }]);
         if (request.view === 'session' && request.args.id === id) {
           return reply({
-            id, name, running: false, canControl: false, items: [{ kind: 'text', text }],
+            id, name, who: 'native', running: true, canControl: false, items: [{ kind: 'text', text }],
+            problem: { code: 'terminal', choices: [] },
             tabs: ['diff', 'term', 'check', 'plan'], plan: [text],
             files: [{ dir: '', name: 'note', token: 'saved', add: 1, del: 0, count: 1, why: '' }],
             commands: [{ cmd: 'echo sample', state: 'ok', result: '0' }],
@@ -155,6 +156,12 @@ async function checkReply(page) {
     await panel.getByText('Suite', { exact: true }).waitFor();
     await panel.getByRole('tab', { name: /^(Plan|计划)$/ }).click();
     await checkLiteral(page, '.plan-steps li', hostile);
+    const held = page.locator('[data-error="terminal"]');
+    await held.getByText(/^(Running in the terminal|正在终端中运行)$/).waitFor();
+    assert.equal(await held.getByRole('button').count(), 1);
+    await held.getByRole('button', { name: /^(Review checks|查看验收)$/ }).click();
+    await panel.getByText('Suite', { exact: true }).waitFor();
+    console.log('Locked session exposed only the read-only checks panel from the error card');
     console.log('Verified all four read-only tabs, a separate task verdict and inert untrusted content');
   } finally {
     await page.evaluate(() => { window.restoreReader(); location.hash = '/'; });

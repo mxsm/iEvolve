@@ -304,7 +304,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | --- | --- | --- |
 | `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
-| `errors` | Partial | Runtime refusals carry a code and details. The desktop notice list, localized remedies and selected outcomes are unavailable. |
+| `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
 | `packs` | Partial | `pack_status`, `show_pack` and `pack_decisions` supply selection, content and history. Approval and confirmation require an interactive terminal. |
 | `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
 | `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
@@ -333,6 +333,7 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `message` | Partial | Send `id`, `text`, `pasted` and `queue`. An immediate message steers the active worker or reclaims an idle desktop session with its saved context restrictions. Queuing requires a live desktop worker. |
 | `queue` | Covered | Send `id`, `send` and `token` from the snapshot's `queueToken` to send or discard the head. Reject stale tokens. The desktop and terminal share encrypted submissions. Only the controller can call `CloudAccess::pending` and `replace_pending`. |
 | `undo` | Covered | Send the desktop route, positive `message` number and snapshot sequence as `after`. Reject a stale sequence, unsafe checkpoint or busy session. |
+| `recoverTask` | Covered | Supply the project-scoped `id`, current `after` sequence and one choice offered in `problem.choices`. Rust takes the controller lock, checks the cursor and reloads the authenticated failure. A native retry requires the saved prompt, scope, model and current permission. A worker handoff uses the saved receipt and asks again. Discarding the offer preserves the audit record. Message text cannot create an action. |
 | `interrupt` | Covered | The active controller calls `Control::cancel` and clears its pending queue. Disconnecting an observer only stops delivery to that observer. |
 | `approve` | Covered | Use the dedicated command. Rust recomputes a SHA-256 digest of the session, unique request ID and displayed facts, including the full request, effects, replacement path, before and after text and any proposed plan. The matching response channel is consumed under one lock. Interrupting the worker invalidates its prompts. |
 | `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |

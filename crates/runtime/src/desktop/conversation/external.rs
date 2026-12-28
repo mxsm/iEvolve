@@ -121,7 +121,13 @@ impl Owner {
             proposal.id,
             proposal.attempt().stop
         )))?;
-        if self.cancelled() || changed.is_empty() || proposal.verdict() != Verdict::Passed {
+        if proposal.verdict() != Verdict::Passed {
+            self.journal
+                .desktop_failure("worker_stopped")
+                .map_err(io::Error::other)?;
+            return Ok(());
+        }
+        if self.cancelled() || changed.is_empty() {
             return Ok(());
         }
         let changes = proposal
@@ -136,7 +142,12 @@ impl Owner {
             "results":proposal.results,"changed_results":proposal.changed_results,
         });
         if self.approve(&review) {
-            proposal.accept(access)?;
+            if proposal.accept(access).is_err() {
+                self.journal
+                    .desktop_failure("publish_conflict")
+                    .map_err(io::Error::other)?;
+                return Ok(());
+            }
             self.emit(AgentEvent::Notice("Proposal applied".into()))?;
         } else {
             self.emit(AgentEvent::Notice("Proposal left unapplied".into()))?;
@@ -246,10 +257,106 @@ impl Desktop {
                 let result = run(&client, &path, task, &mut owner)
                     .and_then(|proposal| owner.complete(&client, proposal));
                 if result.is_err() {
-                    let _ = owner.emit(AgentEvent::Notice("External task stopped".into()));
+                    let _ = owner.journal.desktop_failure("worker_unavailable");
                 }
             })
             .map_err(|_| refused("runtime_unavailable"))?;
         Ok(ActionResult::Done { session: Some(id) })
+    }
+}
+
+impl Desktop {
+    pub(super) fn recover_worker(
+        &self,
+        client: CloudAccess,
+        path: PathBuf,
+        id: &str,
+        history: &ievolve_supervisor::Transcript,
+        choice: crate::desktop::TaskRemedy,
+    ) -> Result<ActionResult> {
+        use crate::{agents::dsh::Recovery, desktop::TaskRemedy};
+        let (_, session) = route(id)?;
+        let receipt = history
+            .receipt
+            .clone()
+            .ok_or_else(|| refused("session_missing"))?;
+        let root = client
+            .consent
+            .state_root(&path, false)
+            .map_err(|_| refused("session_missing"))?;
+        let mut journal =
+            Session::open(&root, &*client.credentials, Some(session)).map_err(reason)?;
+        if choice == TaskRemedy::Discard {
+            // End the desktop workflow. Keep the original receipt and encrypted audit trail.
+            journal
+                .desktop_agent(history.agent.as_deref().unwrap_or("native"), None)
+                .map_err(reason)?;
+            journal
+                .record_event(&AgentEvent::Notice(
+                    "Recovery set aside. No changes applied.".into(),
+                ))
+                .map_err(reason)?;
+            return Ok(done());
+        }
+        let mode = match choice {
+            TaskRemedy::Continue => Recovery::Continue,
+            TaskRemedy::Restart => Recovery::Restart,
+            _ => return Ok(ActionResult::Stale),
+        };
+        let key = match client.credentials.get(crate::access::NAME) {
+            Ok(key) => key,
+            Err(ievolve_store::credentials::CredentialError::Missing) => "".into(),
+            Err(_) => return Err(refused("credential_unavailable")),
+        };
+        let control = Control::default();
+        let dialog = self
+            .tasks
+            .prompts
+            .dialog(id, "iEvolve", control.clone(), false);
+        journal
+            .record_event(&AgentEvent::Notice("Requested local recovery".into()))
+            .map_err(reason)?;
+        self.tasks
+            .live
+            .lock()
+            .map_err(|_| refused("session_failed"))?
+            .insert(
+                id.into(),
+                Live {
+                    external: true,
+                    client: client.clone(),
+                    control: control.clone(),
+                },
+            );
+        let running = Running {
+            id: id.into(),
+            finished: false,
+            tasks: self.tasks.clone(),
+        };
+        std::thread::Builder::new()
+            .name("desktop-recovery".into())
+            .spawn(move || {
+                let _running = running;
+                let mut owner = Owner {
+                    journal,
+                    feed: Feed::new(key),
+                    dialog,
+                    control,
+                    context: Default::default(),
+                    agent: ExecutorId::Native,
+                };
+                match client.recover_agent(&path, &receipt, mode, None, &mut owner) {
+                    Ok(proposal) => {
+                        if owner.complete(&client, proposal).is_err() {
+                            let _ = owner.journal.desktop_failure("worker_unavailable");
+                        }
+                    }
+                    Err(_) => {
+                        let _ = owner.journal.desktop_failure("worker_stopped");
+                    }
+                }
+            })
+            .map_err(|_| refused("runtime_unavailable"))?;
+        Ok(done())
     }
 }

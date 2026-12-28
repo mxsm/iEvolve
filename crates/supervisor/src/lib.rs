@@ -49,6 +49,7 @@ pub struct TaskScope {
 enum Record {
     Forked(Box<checkpoints::Seed>),
     DesktopScope(TaskScope),
+    DesktopFailure(String),
     DesktopAgent {
         agent: String,
         receipt: Option<String>,
@@ -443,7 +444,8 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
-            Record::DesktopAgent { .. }
+            Record::DesktopFailure(_)
+            | Record::DesktopAgent { .. }
             | Record::DisplayInput { .. }
             | Record::DesktopScope(_)
             | Record::ChangeMapping { .. } => {}
@@ -628,6 +630,21 @@ impl Session {
     /// requests have their own formats and never consume these records.
     pub fn display_input(&mut self, text: String) -> Result<(), RunError> {
         self.append(Record::DisplayInput { text })
+    }
+
+    /// Never interpret user, provider or command text as instructions to a controller.
+    pub fn desktop_failure(&mut self, code: &str) -> Result<(), RunError> {
+        if code.is_empty()
+            || code.len() > 64
+            || !code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        {
+            return Err(RunError {
+                code: "invalid_failure".into(),
+            });
+        }
+        self.append(Record::DesktopFailure(code.into()))?;
+        self.record_event(&AgentEvent::Notice(format!("Task stopped ({code})")))?;
+        Ok(())
     }
 
     pub fn desktop_scope(&mut self, scope: TaskScope) -> Result<(), RunError> {

@@ -28,6 +28,12 @@ type Result<T> = std::result::Result<T, Refusal>;
 pub(super) struct Tasks {
     pub(super) prompts: super::Prompts,
     pub(super) probes: super::programs::Cache,
+    #[cfg(test)]
+    pub(crate) available: Option<u64>,
+    #[cfg(test)]
+    pub(crate) missing_local: bool,
+    #[cfg(test)]
+    pub(crate) short_turn: bool,
     live: Arc<Mutex<HashMap<String, Live>>>,
     #[cfg(test)]
     recording: Option<Option<PathBuf>>,
@@ -330,6 +336,7 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         }
         if who != ExecutorId::Native {
+            self.tasks.space(&self.access, &path)?;
             return self.external(external::Launch {
                 project,
                 path,
@@ -737,10 +744,7 @@ impl Conversation {
 
     fn failure(&self, error: Refusal) {
         if let Ok(mut journal) = self.journal() {
-            let code = redact(&error.code, &"".into());
-            let _ = journal.record_event(&ievolve_core::AgentEvent::Notice(format!(
-                "Task stopped ({code})"
-            )));
+            let _ = journal.desktop_failure(super::problems::public_code(&error.code));
         }
     }
 
@@ -769,6 +773,15 @@ impl Conversation {
         #[cfg(not(test))]
         let limits = crate::DEFAULT_LIMITS;
         #[cfg(test)]
+        let limits = if running.tasks.short_turn {
+            crate::Limits {
+                seconds: 1,
+                ..limits
+            }
+        } else {
+            limits
+        };
+        #[cfg(test)]
         let record = running.tasks.recording.clone().flatten();
         #[cfg(not(test))]
         let record: Option<PathBuf> = None;
@@ -780,6 +793,10 @@ impl Conversation {
             .unwrap_or_default();
         let task_name = format!("{} · {}", redact(project, &"".into()), self.id);
         loop {
+            running.tasks.space(&self.client, &self.path)?;
+            running
+                .tasks
+                .prerequisites(&self.client, &self.path, self.scope.ask)?;
             let dialog = running.tasks.prompts.dialog(
                 &running.id,
                 &task_name,
@@ -849,5 +866,57 @@ impl Conversation {
                 .control = control.clone();
             turn = Turn::Continue;
         }
+    }
+}
+
+impl Desktop {
+    pub(super) fn recover_task(
+        &self,
+        id: &str,
+        after: Sequence,
+        choice: super::TaskRemedy,
+    ) -> Result<ActionResult> {
+        use super::TaskRemedy;
+        let (project, session) = route(id)?;
+        let path = self.access.recent_project(project).map_err(reason)?;
+        // Claim before inspecting the cursor so two windows cannot spend the same decision.
+        let (client, _) = self.access.claim(&path, Some(session)).map_err(reason)?;
+        let pages = client.session_pages(&path, session).map_err(reason)?;
+        if pages.sequence() != after
+            || !self
+                .problem(&path, &pages, super::Status::Idle)
+                .is_some_and(|p| p.choices.contains(&choice))
+        {
+            return Ok(ActionResult::Stale);
+        }
+        if choice != TaskRemedy::Retry {
+            if choice != TaskRemedy::Discard {
+                self.tasks.space(&client, &path)?;
+            }
+            return self.recover_worker(client, path, id, &pages.transcript, choice);
+        }
+        let selection = client.session_model(&path, session).map_err(reason)?;
+        let Some(scope) = pages.transcript.scope else {
+            return Ok(ActionResult::Stale);
+        };
+        let Some((_, text)) = pages.transcript.inputs.last() else {
+            return Ok(ActionResult::Stale);
+        };
+        let task = Conversation {
+            client: client.with_model(selection),
+            path,
+            id: session.into(),
+            route: format!("{project}-"),
+            scope: Arc::new(scope),
+        };
+        // A retry is an explicit new turn. Do not execute the prompt as a local shortcut.
+        self.launch(
+            task,
+            Submission {
+                text: text.clone(),
+                pasted: true,
+            },
+            Turn::Continue,
+        )
     }
 }

@@ -87,6 +87,7 @@ impl Desktop {
         let running = matches!(summary.status, Status::Now | Status::Term | Status::Ask);
         let panel = pages.panel(running).map_err(reason)?;
         let data = SessionData {
+            problem: self.problem(&path, &pages, summary.status.clone()),
             id: id.into(),
             name: summary.name.clone(),
             project: row.name.clone(),
@@ -269,6 +270,9 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::RecoverTask { id, after, choice } => self
+                .recover_task(&id, after, choice)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Start {
                 text,
                 plan,

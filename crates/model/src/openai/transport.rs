@@ -293,6 +293,16 @@ impl OpenAi {
             error: error.clone(),
             may_have_been_billed: discard,
         });
+        // Preserve a terminal 429 for the controller without changing retry policy.
+        if !local
+            && status == Some(429)
+            && ((*retries >= 2 && matches!(error, ModelError::Busy { .. }))
+                || matches!(&error,ModelError::Rejected{code,..} if code=="retry_disabled"))
+        {
+            return Err(ModelError::NeedsUser {
+                code: "rate_limit".into(),
+            });
+        }
         if local || *retries >= 2 {
             return Err(error);
         }

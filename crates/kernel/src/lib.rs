@@ -31,6 +31,21 @@ fn error(code: &str) -> RunError {
 fn model_error(err: ModelError) -> RunError {
     // Provider errors can carry untrusted text, including the code itself.
     error(match &err {
+        ModelError::NeedsUser { code }
+            if matches!(
+                code.as_str(),
+                "credit_balance_exhausted"
+                    | "billing_hard_limit_reached"
+                    | "spending_limit_reached"
+                    | "usage_limit_reached"
+                    | "organization_spend_limit_exceeded"
+                    | "project_spend_limit_exceeded"
+                    | "api_key_spend_limit_exceeded"
+                    | "organization_usage_limit_exceeded"
+            ) =>
+        {
+            "insufficient_quota"
+        }
         ModelError::NeedsUser { code } | ModelError::Rejected { code, .. }
             if matches!(
                 code.as_str(),
@@ -49,6 +64,7 @@ fn model_error(err: ModelError) -> RunError {
                     | "unknown_price"
                     | "invalid_usage"
                     | "insufficient_quota"
+                    | "rate_limit"
             ) =>
         {
             code

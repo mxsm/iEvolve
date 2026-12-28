@@ -113,7 +113,15 @@ pub(crate) fn example_proposal(
                 deadline: Instant::now() + task.limit,
             },
         )?
-        .receipt(access, agent)
+        .receipt(access, agent)?
+        .preserve(
+            access,
+            task.goal,
+            &task.checks,
+            task.limit.as_secs(),
+            Instant::now() + task.limit,
+            crate::DEFAULT_LIMITS,
+        )
 }
 
 impl Usage {
