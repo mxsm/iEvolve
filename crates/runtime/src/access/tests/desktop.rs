@@ -16,6 +16,7 @@ fn home(id: &str) -> HomeArgs {
 
 fn start(id: &str, revision: &str, omit: Vec<String>) -> Action {
     Action::Start {
+        plan: None,
         project: id.into(),
         text: TASK.into(),
         who: ExecutorId::Native,
@@ -139,7 +140,7 @@ async fn await_task(desktop: &Desktop, id: &str) -> Result {
 #[tokio::test]
 async fn reopen_a_real_desktop_conversation_without_the_omitted_context() -> Result {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-cart.json");
-    cart(&path, None).await
+    cart(&path, None, false).await
 }
 
 #[cfg(all(feature = "learning", feature = "live"))]
@@ -148,12 +149,342 @@ async fn reopen_a_real_desktop_conversation_without_the_omitted_context() -> Res
 async fn record_desktop_cart() -> Result {
     let output = std::env::var_os("IEVOLVE_TEST_DESKTOP_RECORD").ok_or("missing destination")?;
     assert!(!Path::new(&output).try_exists()?);
-    cart(Path::new(&output), Some(super::practice::example_provider)).await
+    cart(
+        Path::new(&output),
+        Some(super::practice::example_provider),
+        false,
+    )
+    .await
 }
 
 type Provider = fn(CloudAccess) -> Result<CloudAccess>;
 
-async fn cart(path: &Path, live: Option<Provider>) -> Result {
+#[tokio::test]
+async fn desktop_checks_cannot_be_replaced_by_an_omission_or_a_new_command() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone());
+    let config = project.join("ievolve-checks.json");
+    let required = r#"[{"requirement":"Price","command":"python3 test.py"}]"#;
+    fs::write(&config, required)?;
+    fs::write(
+        temp.path().join("state/hooks.json"),
+        r#"{"sandbox":true,"hooks":[],"checks":{"lint":"python3 lint.py"}}"#,
+    )?;
+    let preview = desktop.home(home(&key))?.data;
+    assert_eq!(preview.criteria.len(), 2);
+    assert_eq!(preview.criteria[0].choice, None);
+    let optional = preview.criteria[1]
+        .choice
+        .clone()
+        .ok_or("missing optional check")?;
+    let revision = preview.revision.ok_or("revision")?;
+    assert!(matches!(
+        desktop.act(start(&key, &revision, vec!["Price".into()])),
+        ActionResult::Stale
+    ));
+    fs::write(&config, required.replace("test.py", "other.py"))?;
+    assert!(matches!(
+        desktop.act(start(&key, &revision, vec![])),
+        ActionResult::Stale
+    ));
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Plan"}]}])))
+        .mount(&server).await;
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } =
+        desktop.act(start(&key, &revision, vec![optional]))
+    else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let root = access.consent.state_root(&project, false)?;
+    let journal = ievolve_supervisor::Session::open(
+        &root,
+        &*access.credentials,
+        Some(id.split_once('-').ok_or("route")?.1),
+    )?;
+    assert_eq!(journal.checks().len(), 1);
+    assert_eq!(journal.checks()[0].command, "python3 other.py");
+    assert!(
+        !desktop
+            .session(&id)?
+            .data
+            .data
+            .items
+            .iter()
+            .any(|i| matches!(i, SessionItem::Step { .. }))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn desktop_intervention_reaches_the_next_request_before_the_fifo_and_survives_reopening()
+-> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone());
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Progress"}]}])).set_delay(Duration::from_millis(600)))
+        .mount(&server).await;
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("start".into());
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while server
+            .received_requests()
+            .await
+            .is_none_or(|r| r.is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    for (text, queue) in [("inspect second", true), ("inspect first", false)] {
+        let action = Action::Message {
+            id: id.clone(),
+            text: text.into(),
+            queue,
+            pasted: Some(queue),
+        };
+        assert!(matches!(desktop.act(action), ActionResult::Done { .. }));
+    }
+    await_task(&desktop, &id).await?;
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 3);
+    let text = |i: usize| String::from_utf8_lossy(&requests[i].body);
+    assert!(text(1).contains("inspect first") && !text(1).contains("inspect second"));
+    assert!(text(2).contains("inspect second"));
+    let reopened = Desktop::new(access).session(&id)?.data.data;
+    assert!(reopened.queued.is_none());
+    let inputs = reopened
+        .items
+        .iter()
+        .filter_map(|i| {
+            if let SessionItem::User { text, .. } = i {
+                Some(text.as_str())
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(inputs, [TASK, "inspect first", "inspect second"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone());
+    let (owner, session) = access.claim(&project, None)?;
+    let route = format!("{key}-{session}");
+    let queue = |id: &str| Action::Message {
+        id: id.into(),
+        text: "Queued input".into(),
+        queue: true,
+        pasted: Some(true),
+    };
+    assert!(matches!(
+        desktop.act(queue(&route)),
+        ActionResult::Refused { .. } | ActionResult::Stale
+    ));
+    assert!(owner.pending(&project, &session)?.is_empty());
+    assert!(
+        access
+            .replace_pending(&project, &session, &["forged".into()])
+            .is_err()
+    );
+    owner.replace_pending(&project, &session, &["From the terminal".into()])?;
+    assert!(access.pending(&project, &session).is_err());
+    drop(owner);
+    assert_eq!(
+        desktop.session(&route)?.data.data.queued.as_deref(),
+        Some("From the terminal")
+    );
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}])).set_delay(Duration::from_secs(5)))
+        .mount(&server).await;
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("did not start".into());
+    };
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while server
+            .received_requests()
+            .await
+            .is_none_or(|r| r.is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await?;
+    assert!(matches!(desktop.act(queue(&id)), ActionResult::Done { .. }));
+    let reader = Desktop::new(access.clone());
+    let saved = reader.session(&id)?.data.data;
+    assert_eq!(saved.queued.as_deref(), Some("Queued input"));
+    assert!(matches!(
+        reader.act(Action::Interrupt { id: id.clone() }),
+        ActionResult::Stale | ActionResult::Refused { .. }
+    ));
+    assert!(matches!(
+        desktop.act(Action::Queue {
+            id: id.clone(),
+            send: true,
+            token: Some("forged".into())
+        }),
+        ActionResult::Stale
+    ));
+    assert!(matches!(
+        desktop.act(Action::Interrupt { id: id.clone() }),
+        ActionResult::Done { .. }
+    ));
+    await_task(&desktop, &id).await?;
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    assert!(
+        desktop
+            .session(&id)?
+            .data
+            .data
+            .items
+            .iter()
+            .all(|i| !matches!(i,SessionItem::Text{text} if text=="Done"))
+    );
+    assert!(desktop.session(&id)?.data.data.queued.is_none());
+    let (_, sid) = id.split_once('-').ok_or("session")?;
+    let (controller, _) = access.claim(&project, Some(sid))?;
+    controller.replace_pending(&project, sid, &["Retain if refused".into(), "Later".into()])?;
+    drop(controller);
+    let token = desktop.session(&id)?.data.data.queue_token;
+    access.set(&project, false)?;
+    assert!(matches!(
+        desktop.act(Action::Queue {
+            id: id.clone(),
+            token,
+            send: true
+        }),
+        ActionResult::Refused { .. }
+    ));
+    let (controller, _) = access.claim(&project, Some(sid))?;
+    assert_eq!(
+        controller.pending(&project, sid)?,
+        ["Retain if refused".into(), "Later".into()]
+    );
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn desktop_planning_and_undo_need_a_current_checkpoint_and_never_write_a_plan() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone());
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Inspect tests first."}]}])))
+        .expect(1).mount(&server).await;
+    let revision = desktop
+        .home(home(&key))?
+        .data
+        .revision
+        .ok_or("missing revision")?;
+    let mut action = start(&key, &revision, vec![]);
+    if let Action::Start { plan, .. } = &mut action {
+        *plan = Some(true);
+    }
+    let ActionResult::Done { session: Some(id) } = desktop.act(action) else {
+        return Err("did not start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let view = desktop.session(&id)?;
+    assert_eq!(view.data.data.planning, Some(true));
+    assert_eq!(view.data.data.checkpoint, Some(1));
+    let undo = |after| Action::Undo {
+        id: id.clone(),
+        message: 1,
+        after,
+    };
+    assert!(matches!(
+        desktop.act(undo(0.try_into()?)),
+        ActionResult::Stale
+    ));
+    assert!(matches!(
+        desktop.act(undo(view.seq)),
+        ActionResult::Done { .. }
+    ));
+    let restored = Desktop::new(access).session(&id)?;
+    assert_eq!(restored.data.data.checkpoint, None);
+    assert!(
+        !restored
+            .data
+            .data
+            .items
+            .iter()
+            .any(|v| matches!(v,SessionItem::Text{text} if text=="Inspect tests first."))
+    );
+    assert!(matches!(desktop.act(undo(view.seq)), ActionResult::Stale));
+    assert_eq!(fs::read_dir(&project)?.count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_a_desktop_plan_with_no_workspace_changes() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-plan.json");
+    cart(&path, None, true).await
+}
+
+#[cfg(all(feature = "learning", feature = "live"))]
+#[tokio::test]
+#[ignore = "One paid desktop planning example"]
+async fn record_desktop_plan() -> Result {
+    let output = std::env::var_os("IEVOLVE_TEST_PLAN_RECORD").ok_or("missing destination")?;
+    assert!(!Path::new(&output).try_exists()?);
+    cart(
+        Path::new(&output),
+        Some(super::practice::example_provider),
+        true,
+    )
+    .await
+}
+
+async fn cart(path: &Path, live: Option<Provider>, planning: bool) -> Result {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
@@ -166,7 +497,7 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/js-cart/cart.js");
     fs::write(
         project.join("cart.js"),
-        fs::read_to_string(fixture)?.replace("\r\n", "\n"),
+        fs::read_to_string(&fixture)?.replace("\r\n", "\n"),
     )?;
     let key = access.remember_project(&project)?;
     access.set(&project, true)?;
@@ -194,7 +525,17 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
     };
     let mut desktop = Desktop::new(access.clone());
     desktop.example(record);
-    let preview = desktop.home(home(&key))?.data;
+    let goal = if planning {
+        "Use update_plan once with the single step Inspect cart tests. Do not edit or run commands. Reply only with the plan text Inspect cart tests."
+    } else {
+        TASK
+    };
+    let preview = desktop
+        .home(HomeArgs {
+            text: Some(goal.into()),
+            ..home(&key)
+        })?
+        .data;
     assert_eq!(
         preview.carried.len(),
         if cfg!(feature = "learning") { 3 } else { 2 }
@@ -205,7 +546,12 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
         .filter(|c| c.text != "Prices use cents")
         .filter_map(|c| c.choice.clone())
         .collect();
-    let result = desktop.act(start(&key, &preview.revision.ok_or("revision")?, omit));
+    let mut request = start(&key, &preview.revision.ok_or("revision")?, omit);
+    if let Action::Start { text, plan, .. } = &mut request {
+        *text = goal.into();
+        *plan = Some(planning);
+    }
+    let result = desktop.act(request);
     let ActionResult::Done { session: Some(id) } = result else {
         return Err(format!("start failed: {result:?}").into());
     };
@@ -233,12 +579,28 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
     assert!(desktop.follow(&id, 0.try_into()?)?.is_some());
     drop(desktop);
     let reopened = Desktop::new(access).session(&id)?.data.data;
-    assert!(matches!(reopened.items.first(),Some(SessionItem::User{text,..}) if text==TASK));
+    assert!(matches!(reopened.items.first(),Some(SessionItem::User{text,..}) if text==goal));
+    assert_eq!(reopened.planning, Some(planning));
+    if planning {
+        assert!(events.iter().any(
+            |u| matches!(&u.event,ievolve_core::AgentEvent::Plan(steps) if !steps.is_empty())
+        ));
+        assert_eq!(fs::read_dir(&project)?.count(), 1);
+        assert_eq!(
+            fs::read_to_string(project.join("cart.js"))?,
+            fs::read_to_string(&fixture)?.replace("\r\n", "\n")
+        );
+    }
+    let expected = if planning {
+        "Inspect cart tests"
+    } else {
+        "cents quantity"
+    };
     assert!(
         reopened
             .items
             .iter()
-            .any(|item| matches!(item, SessionItem::Text{text} if text.trim()=="cents quantity")),
+            .any(|item| matches!(item, SessionItem::Text{text} if text.trim()==expected || (planning && text.trim()=="Inspect cart tests."))),
         "{:?}",
         reopened.items
     );

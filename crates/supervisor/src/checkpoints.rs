@@ -61,6 +61,11 @@ pub(super) fn validate_id(value: &str) -> Result<(), RunError> {
 }
 
 impl History {
+    pub(super) fn current_message(&self) -> Option<usize> {
+        self.current_snapshots()
+            .map(|_| self.timeline.messages.len())
+    }
+
     pub(super) fn current_snapshots(&self) -> Option<(String, String)> {
         self.target(self.timeline.messages.len()).ok()
     }

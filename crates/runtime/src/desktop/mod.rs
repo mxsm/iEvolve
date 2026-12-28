@@ -146,6 +146,9 @@ pub enum Action {
     },
     Start {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        plan: Option<bool>,
         project: String,
         who: ExecutorId,
         mode: GrantMode,
@@ -157,10 +160,21 @@ pub enum Action {
         id: String,
         text: String,
         queue: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pasted: Option<bool>,
+    },
+    Undo {
+        id: String,
+        message: u32,
+        after: Sequence,
     },
     Queue {
         id: String,
         send: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        token: Option<String>,
     },
     Interrupt {
         id: String,

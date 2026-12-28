@@ -45,7 +45,7 @@ pub struct SessionPages {
     root: PathBuf,
     id: String,
     vault: Arc<dyn Credentials>,
-    transcript: Transcript,
+    pub(super) transcript: Transcript,
     sequence: Sequence,
 }
 
@@ -73,6 +73,17 @@ impl CloudAccess {
 }
 
 impl SessionPages {
+    pub(super) fn pending(&self) -> Result<(Vec<crate::Submission>, Option<String>), RunError> {
+        self.read(|key| {
+            let (mut entries, token) = Store::pending_snapshot(&self.root, &*self.vault, &self.id)
+                .map_err(|_| error("queue_unavailable"))?;
+            for entry in &mut entries {
+                entry.text = redact(&entry.text, key);
+            }
+            Ok((entries, token))
+        })
+    }
+
     /// Replay only public display events. Reapply masking with the current
     /// credential before combining deltas from the stored journal.
     pub(super) fn conversation(&self) -> Result<Vec<super::SessionItem>, RunError> {
@@ -81,9 +92,12 @@ impl SessionPages {
             let mut feed = crate::interface::Feed::new(key.clone());
             let mut items = Vec::new();
             let mut writing = false;
+            let mut checkpoints = std::collections::BTreeMap::new();
+            let mut start = 0;
             let mut inputs = self.transcript.inputs.iter().peekable();
             for (sequence, event) in &self.transcript.events {
                 while let Some((_, text)) = inputs.next_if(|(after, _)| after < sequence) {
+                    start = items.len();
                     items.push(SessionItem::User {
                         text: redact(text, key),
                         quote: None,
@@ -91,6 +105,26 @@ impl SessionPages {
                     writing = false;
                 }
                 match event {
+                    AgentEvent::Session { .. } => {
+                        // Older terminal journals may have no display input.
+                        start = items.len()
+                            - usize::from(matches!(items.last(), Some(SessionItem::User { .. })));
+                        writing = false;
+                        continue;
+                    }
+                    AgentEvent::Checkpoint { message } => {
+                        checkpoints.insert(*message, start);
+                        writing = false;
+                        continue;
+                    }
+                    AgentEvent::Rewound { message } => {
+                        if let Some(index) = checkpoints.get(message) {
+                            items.truncate(*index);
+                        }
+                        checkpoints.retain(|n, _| n < message);
+                        writing = false;
+                        continue;
+                    }
                     AgentEvent::Text(_)
                     | AgentEvent::Notice(_)
                     | AgentEvent::ToolStarted { .. }

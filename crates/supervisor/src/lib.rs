@@ -28,12 +28,22 @@ use ievolve_core::{
 use ievolve_store::{Controller, Store, StoreError, credentials::Credentials};
 use serde::{Deserialize, Serialize};
 
+/// A ceiling on what a controller may recall and pin on later turns.
+/// These identifiers cannot authorize a memory or an approval on their own.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskScope {
+    pub memory: Vec<i64>,
+    pub packs: Vec<(String, u32, String, String)>,
+}
+
 // Keep the wire JSON as a string so that even its outer whitespace survives.
 // The structured request retains raw items for continuing the conversation.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Record {
     Forked(Box<checkpoints::Seed>),
+    DesktopScope(TaskScope),
     DisplayInput {
         text: String,
     },
@@ -418,7 +428,7 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
-            Record::DisplayInput { .. } => {}
+            Record::DisplayInput { .. } | Record::DesktopScope(_) => {}
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
                 self.progress.observe(&event);
@@ -600,6 +610,10 @@ impl Session {
     /// requests have their own formats and never consume these records.
     pub fn display_input(&mut self, text: String) -> Result<(), RunError> {
         self.append(Record::DisplayInput { text })
+    }
+
+    pub fn desktop_scope(&mut self, scope: TaskScope) -> Result<(), RunError> {
+        self.append(Record::DesktopScope(scope))
     }
 
     /// Persist a sanitized event before publishing it. Sequence numbers start

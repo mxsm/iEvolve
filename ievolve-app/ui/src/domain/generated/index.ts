@@ -8,7 +8,7 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
@@ -174,7 +174,7 @@ export type Selection = { revision: string, omit: Array<string>, };
 
 export type Sequence = number;
 
-export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SessionArgs = { id: string, };
 
@@ -192,7 +192,7 @@ export type SessionScope = { icon: ScopeIcon, text: string, };
 
 export type SessionSummary = { id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
 
-export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SettingsData = { project: string, version: string, models: Array<ModelProfile>, current: string, preferences: Preferences, };
 

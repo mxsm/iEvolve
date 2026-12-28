@@ -44,6 +44,7 @@ export class RuntimeBackend implements Backend {
       const result = await this.invoke('act', { action }) as Result;
       if (result.kind === 'stale' && action.type === 'start') this.changed('home');
       if (result.kind === 'done') this.changed('projects');
+      if ('id' in action && action.type !== 'forgetProject') this.changed('session');
       return result;
     } catch { return refused('runtime_unavailable'); }
   }
@@ -78,7 +79,10 @@ export class RuntimeBackend implements Backend {
       if (!active() || current === this.catalog) return;
       const initial = this.catalog === undefined;
       this.catalog = current;
-      if (!initial) this.changed('projects');
+      if (!initial) {
+        this.changed('projects');
+        this.changed('session');
+      }
     }, 1000);
     return () => {
       this.listeners.delete(listener);

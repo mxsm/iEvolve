@@ -40,7 +40,7 @@ fn valid(value: &str, length: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn route(id: &str) -> Result<(&str, &str), Refusal> {
+pub(super) fn route(id: &str) -> Result<(&str, &str), Refusal> {
     id.split_once('-')
         .filter(|(project, session)| valid(project, 64) && valid(session, 32))
         .ok_or_else(|| refused("session_missing"))
@@ -72,6 +72,7 @@ impl Desktop {
             .iter()
             .find(|s| s.id == id)
             .ok_or_else(|| refused("session_missing"))?;
+        let (pending, token) = pages.pending().map_err(reason)?;
         let data = SessionData {
             id: id.into(),
             name: summary.name.clone(),
@@ -90,7 +91,17 @@ impl Desktop {
             panel_open: false,
             tabs: vec![],
             note: None,
-            queued: None,
+            queued: pending.first().map(|s| s.text.clone()),
+            queue_count: u32::try_from(pending.len()).ok(),
+            queue_token: token,
+            planning: Some(pages.transcript.planning),
+            checkpoint: pages
+                .transcript
+                .checkpoint
+                .and_then(|n| u32::try_from(n).ok()),
+            can_control: Some(
+                pages.transcript.scope.is_some() && !matches!(summary.status, Status::Term),
+            ),
             diff_note: None,
             preview: None,
             commands: vec![],
@@ -221,12 +232,41 @@ impl Desktop {
         match action {
             Action::Start {
                 text,
+                plan,
                 project,
                 who: ExecutorId::Native,
                 mode: GrantMode::Read,
                 selection: Some(selection),
             } => self
-                .start(project, text, selection)
+                .start(project, text, selection, plan.unwrap_or(false))
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Message {
+                id,
+                text,
+                queue,
+                pasted,
+            } => self
+                .message(
+                    &id,
+                    crate::Submission {
+                        text,
+                        pasted: pasted.unwrap_or(false),
+                    },
+                    queue,
+                )
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Interrupt { id } => self
+                .interrupt(&id)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Queue {
+                id,
+                send,
+                token: Some(token),
+            } => self
+                .queued(&id, send, &token)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Undo { id, message, after } => self
+                .undo(&id, message, after)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::ForgetProject { id } if self.tasks.working_in(&id) => ActionResult::Refused {
                 reason: refused("session_busy"),

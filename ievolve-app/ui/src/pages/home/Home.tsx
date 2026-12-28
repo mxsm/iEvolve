@@ -78,6 +78,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const [who, setWho] = useState<ExecutorId>('native');
   const [mode, setMode] = useState<GrantMode>(live ? 'read' : 'auto');
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(false);
   const [problem, setProblem] = useState<Refused | 'stale' | 'failed'>();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -117,7 +118,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
         revision: data.revision,
         omit: omit.filter(key => [...data.carried, ...data.criteria].some(item => item.choice === key)),
       } } : {};
-      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode, ...selection });
+      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode, ...selection, ...(plan && { plan }) });
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
       else setProblem(result.kind === 'refused' ? result : 'stale');
     } catch {
@@ -153,6 +154,8 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
           <ChoiceMenu label={t('home.grant', { name: grant })} options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
           </>}
+          {live && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
+            onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
           <span className="grow"/>
           <IconButton icon="task" label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
           <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && !data?.revision)} onClick={send}>

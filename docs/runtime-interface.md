@@ -248,9 +248,9 @@ The shell embeds the runtime. Only local application pages with explicit capabil
 | Command | Callers | Result |
 | --- | --- | --- |
 | `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
-| `load_view` | Main | Send `view: "home"` with a registered project ID, text and read mode. The local snapshot includes a revision, model and opaque choice IDs. |
-| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, `mode: "read"` and a selection containing the revision and an array of IDs to omit. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
-| `load_view` | Main | Send `view: "session"` with `args.id` to load the read-only conversation and pin its file list. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
+| `load_view` | Main | Send `view: "home"` with a registered project ID, text and read mode. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
+| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, `mode: "read"` and a selection containing the revision and an array of IDs to omit. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
+| `load_view` | Main | Send `view: "session"` with `args.id` to load the conversation and pin its file list. Check `canControl` before offering controls. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
 | `load_view` | Main, approval and tray | A request with `view: "approval"` returns only the first pending Rust prompt or null. |
 | `follow_session` | Main | Pass the route as `id` and the last applied sequence as `after`. A single poll returns null or a `changed` event with the newest committed sequence. Reload the snapshot on change. A future cursor is invalid. |
 | `act` | Main | Send `action` with `type: "forgetProject"` and the project `id`. A missing entry is stale. Unsupported operations and approvals are refused. |
@@ -312,9 +312,9 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
 | `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
-| `home` | Partial | The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. Project checks apply to writable tasks. |
+| `home` | Partial | The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |
-| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts. Missing fields include command history, queued messages, preview and panel state. |
+| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. Missing fields include command history, preview and panel state. |
 | `diff` | Partial | `SessionPages::diff` supplies paged lines by file index. Line annotations are pending. |
 | `output` | Available | `SessionPages::output` pages plain terminal output. |
 | `log` | Available | `SessionPages::log` pages numbered events and marks reported failures. |
@@ -326,9 +326,10 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
 | `start` | Partial | A registered project, a current preview and prior provider authorization are required. Only native read-only tasks are enabled. Redacted prompts are local display records anchored after the latest event. They never enter the public event stream. |
-| `message` | Partial | Resume an idle session with `Action::Run` and its ID. Use `Control::steer` within an active run. The terminal holds queued messages locally. |
-| `queue` | Unavailable | No shared or persistent message queue to send or discard. |
-| `interrupt` | Covered | The active controller calls `Control::cancel`. Disconnecting an observer only stops delivery to that observer. |
+| `message` | Partial | Send `id`, `text`, `pasted` and `queue`. An immediate message steers the active worker or reclaims an idle desktop session with its saved context restrictions. Queuing requires a live desktop worker. |
+| `queue` | Covered | Send `id`, `send` and `token` from the snapshot's `queueToken` to send or discard the head. Reject stale tokens. The desktop and terminal share encrypted submissions. Only the controller can call `CloudAccess::pending` and `replace_pending`. |
+| `undo` | Covered | Send the desktop route, positive `message` number and snapshot sequence as `after`. Reject a stale sequence, unsafe checkpoint or busy session. |
+| `interrupt` | Covered | The active controller calls `Control::cancel` and clears its pending queue. Disconnecting an observer only stops delivery to that observer. |
 | `approve` | Partial | An active controller can answer the exact `ApprovalRequested` prompt through `User::answer`. The desktop's asynchronous request ID and digest exchange needs a bridge that rejects stale, mismatched and repeated responses. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
 | `comment` | Unavailable | No line comments or quoted diff references. |

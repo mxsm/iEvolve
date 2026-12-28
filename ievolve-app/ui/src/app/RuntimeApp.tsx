@@ -17,7 +17,7 @@ function History({ id }: { id: string }) {
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   return <main className="with-aside" data-ready>
     <h1 className="sr">{snapshot.data.name}</h1>
-    <Conversation session={snapshot.data} readOnly
+    <Conversation session={snapshot.data} readOnly={!snapshot.data.canControl} sequence={snapshot.seq}
       notice={!snapshot.data.items.length && <p className="mute">{t('nav.noReplies')}</p>}/>
   </main>;
 }
@@ -52,7 +52,7 @@ export function RuntimeApp() {
           <Icon name="folder" size={16}/>{project?.name ?? t('nav.projects')}
           {session && <><span>/</span><span className="clip" aria-current="page">{session.name}</span></>}
         </div>
-        {session && <span className="chip small">{t(session.status === 'term' ? 'nav.terminal' : 'nav.viewOnly')}</span>}
+        {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}

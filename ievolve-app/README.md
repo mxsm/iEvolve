@@ -1,6 +1,6 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). Open a project in the terminal, then select that project on the home page. Review the model, memories and packs before sending a read-only task. The sidebar opens saved conversations. Removing a recent entry leaves the project and history intact. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). Open a project in the terminal, then select that project on the home page. Review the model, memories, packs and checks before sending a read-only task or asking for a plan. Use Enter to steer, Tab to queue and Esc to stop. The sidebar opens saved conversations with their queues. Type `/undo N` at an idle checkpoint to rewind. Removing a recent entry leaves the project and history intact. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 

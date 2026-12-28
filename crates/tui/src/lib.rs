@@ -17,7 +17,9 @@ use crossterm::{
     execute,
 };
 use ievolve_core::AgentEvent;
-use ievolve_runtime::{CloudAccess, Limits, PROFILES, PermissionMode, Selection, select};
+use ievolve_runtime::{
+    CloudAccess, Limits, PROFILES, PermissionMode, Selection, Submission, select,
+};
 use input::{Editor, Intent};
 use std::{
     collections::VecDeque,
@@ -44,20 +46,6 @@ struct Prompt {
     saved: Editor,
     approval: bool,
     reply: Sender<String>,
-}
-
-#[derive(Debug, PartialEq)]
-struct Submission {
-    text: String,
-    pasted: bool,
-}
-impl From<&str> for Submission {
-    fn from(text: &str) -> Self {
-        Self {
-            text: text.into(),
-            pasted: false,
-        }
-    }
 }
 
 struct App {
@@ -116,6 +104,13 @@ impl App {
                     return Err("session_busy".into());
                 }
                 app.worker = Some(Worker::watch(app.client.follow(project, id, after)));
+            } else {
+                app.queue = app.client.pending(project, id).map_err(|e| e.code)?.into();
+                if !app.queue.is_empty() {
+                    app.chat.push_localized("Queued",
+                        "Saved messages are waiting. With an empty draft, press Tab to send or Esc to discard.".into(),
+                        "有已保存的排队消息。输入框为空时按 Tab 发送，按 Esc 取消。".into());
+                }
             }
             match app.options.selection.take() {
                 Some(selection) => app.change_model(selection)?,
@@ -159,6 +154,53 @@ impl App {
             self.chat.apply(AgentEvent::Compacted { summary });
         }
         Ok(())
+    }
+
+    fn save_queue(&self) -> Result<(), String> {
+        if let Some(id) = self.options.id.as_deref()
+            && !self.watch
+        {
+            let pending = Vec::from(self.queue.clone());
+            self.client
+                .replace_pending(&self.options.project, id, &pending)
+                .map_err(|e| e.code)?;
+        }
+        Ok(())
+    }
+
+    fn restored_queue_key(&mut self, key: event::KeyEvent) -> Result<bool, String> {
+        if self.watch
+            || self.worker.is_some()
+            || self.prompt.is_some()
+            || self.picture.is_some()
+            || self.queue.is_empty()
+            || !self.input.text.is_empty()
+            || key.kind != event::KeyEventKind::Press
+            || !key.modifiers.is_empty()
+        {
+            return Ok(false);
+        }
+        let old = self.queue.clone();
+        let next = match key.code {
+            event::KeyCode::Esc => {
+                self.queue.clear();
+                None
+            }
+            event::KeyCode::Tab => self.queue.pop_front(),
+            _ => return Ok(false),
+        };
+        if let Err(error) = self.save_queue() {
+            self.queue = old;
+            return Err(error);
+        }
+        if let Some(entry) = next
+            && let Err(error) = self.send(entry.text, entry.pasted)
+        {
+            self.queue = old;
+            self.save_queue()?;
+            return Err(error);
+        }
+        Ok(true)
     }
 
     fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
@@ -404,7 +446,17 @@ impl App {
                 return Ok(());
             }
             Intent::Send(goal) => self.send(goal, pasted)?,
-            Intent::Queue(goal) => self.queue.push_back(Submission { text: goal, pasted }),
+            Intent::Queue(goal) => {
+                self.queue.push_back(Submission { text: goal, pasted });
+                if let Err(error) = self.save_queue() {
+                    if let Some(unsaved) = self.queue.pop_back() {
+                        self.input.text = unsaved.text;
+                        self.input.cursor = self.input.text.len();
+                        self.input.pasted = unsaved.pasted;
+                    }
+                    return Err(error);
+                }
+            }
             Intent::Steer(text) => {
                 if let Some(worker) = &self.worker {
                     let id = self.options.id.as_deref().ok_or("session_missing")?;
@@ -422,7 +474,10 @@ impl App {
                 if let Some(prompt) = self.prompt.take() {
                     self.input = prompt.saved;
                 }
-                self.queue.clear();
+                if !self.queue.is_empty() {
+                    self.queue.clear();
+                    self.save_queue()?;
+                }
             }
             Intent::Answer(text) => {
                 if text == "yes" && self.prompt.as_ref().is_some_and(|prompt| {
@@ -496,8 +551,16 @@ impl App {
             self.input = prompt.saved;
         }
         self.chat.pending_goal = None;
+        let previous = self.queue.clone();
         let next = self.next_goal(&worker.control, result);
         drop(worker);
+        if self.queue != previous
+            && let Err(code) = self.save_queue()
+        {
+            self.queue = previous;
+            self.show_error(&code);
+            return;
+        }
         if let Some(goal) = next
             && let Err(code) = self.send(goal.text, goal.pasted)
         {
@@ -843,6 +906,14 @@ impl App {
             match event {
                 Event::Key(key) if self.language_shortcut(key) => continue,
                 Event::Key(key) if self.accepts_key(key) => {
+                    match self.restored_queue_key(key) {
+                        Ok(true) => continue,
+                        Err(code) => {
+                            self.show_error(&code);
+                            continue;
+                        }
+                        Ok(false) => {}
+                    }
                     if key.code == event::KeyCode::F(3)
                         && key.kind == event::KeyEventKind::Press
                         && self.prompt.is_none()
@@ -1095,6 +1166,33 @@ mod tests {
         assert_eq!(rx.recv()?, "no");
         Ok(())
     }
+    #[test]
+    fn restored_queue_never_steals_drafts_or_answers_a_prompt()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use event::KeyCode;
+        let mut app = app()?;
+        app.queue.push_back("retained".into());
+        app.input.text = "draft".into();
+        assert!(!app.restored_queue_key(KeyCode::Tab.into())?);
+        assert!(!app.restored_queue_key(KeyCode::Esc.into())?);
+        app.input.text.clear();
+        let (reply, rx) = std::sync::mpsc::channel();
+        app.prompt = Some(Prompt {
+            approval: true,
+            decision: None,
+            reply,
+            saved: Editor::default(),
+        });
+        assert!(!app.restored_queue_key(KeyCode::Tab.into())?);
+        assert!(!app.restored_queue_key(KeyCode::Enter.into())?);
+        assert!(rx.try_recv().is_err());
+        app.prompt = None;
+        assert_eq!(app.queue.len(), 1);
+        assert!(app.restored_queue_key(KeyCode::Esc.into())?);
+        assert!(app.queue.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn cancellation_never_leaks_a_late_submission_into_the_next_run()
     -> Result<(), Box<dyn std::error::Error>> {

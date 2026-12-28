@@ -81,6 +81,30 @@ pub(super) fn publish(
     Ok(())
 }
 
+pub(super) fn session_cipher(
+    root: &Path,
+    vault: &dyn Credentials,
+    id: &str,
+) -> Result<Cipher, StoreError> {
+    if !cipher::valid_id(id) {
+        return Err(StoreError::Missing);
+    }
+    let dir = root.join("sessions");
+    for path in [root, &dir] {
+        match check_dir(path) {
+            Err(StoreError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(StoreError::Missing);
+            }
+            result => result?,
+        }
+    }
+    let bytes = marker(&dir.join(format!("{id}.watch")))?;
+    let key = std::str::from_utf8(&bytes[..ID_LEN]).map_err(|_| StoreError::Corrupt)?;
+    let cipher = Cipher::existing(key, vault)?;
+    cipher.open(&context(&dir, id, key)?, &bytes[ID_LEN..])?;
+    Ok(cipher)
+}
+
 impl Store {
     /// Return the authenticated prefix visible at open time. A torn final
     /// frame belongs to the writer and must never be repaired by a watcher.
@@ -89,22 +113,8 @@ impl Store {
         vault: &dyn Credentials,
         id: &str,
     ) -> Result<Vec<Vec<u8>>, StoreError> {
-        if !cipher::valid_id(id) {
-            return Err(StoreError::Missing);
-        }
+        let cipher = session_cipher(root, vault, id)?;
         let dir = root.join("sessions");
-        for path in [root, &dir] {
-            match check_dir(path) {
-                Err(StoreError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
-                    return Err(StoreError::Missing);
-                }
-                result => result?,
-            }
-        }
-        let bytes = marker(&dir.join(format!("{id}.watch")))?;
-        let key = std::str::from_utf8(&bytes[..ID_LEN]).map_err(|_| StoreError::Corrupt)?;
-        let cipher = Cipher::existing(key, vault)?;
-        cipher.open(&context(&dir, id, key)?, &bytes[ID_LEN..])?;
         let file = open(&dir.join(format!("{id}.log")))?;
         journal::Journal::observe(file, &cipher, id)
     }

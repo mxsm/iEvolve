@@ -289,6 +289,12 @@ impl CloudAccess {
             user: options.user,
             sequence: sequence.into(),
         };
+        if !isolated
+            && control.context.is_none()
+            && options.user.is_some_and(crate::User::interactive)
+        {
+            session.display_input(ievolve_store::redact::redact(goal, &key))?;
+        }
         let observe = |update: crate::Update| {
             collector
                 .sequence
@@ -525,6 +531,17 @@ impl CloudAccess {
         let mut emit = |event| {
             let update = {
                 let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
+                if control.context.is_some() {
+                    for text in control
+                        .display
+                        .lock()
+                        .map_err(|_| error("session_failed"))?
+                        .drain(..)
+                    {
+                        session
+                            .display_input(ievolve_store::redact::redact(&text, &collector.key))?;
+                    }
+                }
                 feed.record(&mut session, event)?
             };
             #[cfg(feature = "learning")]

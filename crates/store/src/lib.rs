@@ -40,6 +40,7 @@ pub mod redact;
 #[cfg(feature = "learning")]
 pub mod retrospective;
 mod search;
+pub mod submissions;
 mod watch;
 
 #[derive(Debug, thiserror::Error)]

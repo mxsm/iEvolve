@@ -15,14 +15,14 @@ fn error(code: &str) -> RunError {
     RunError { code: code.into() }
 }
 
-pub fn prepare(
-    session: &mut Session,
+pub(crate) fn configured(
     project: &Path,
-    options: &SessionOptions<'_>,
+    enabled: bool,
+    additional: &[Check],
     key: &secrecy::SecretString,
 ) -> Result<Vec<Check>> {
     let invalid = || error("invalid_check");
-    let configured = if matches!(options.writes, crate::Writes::Project { .. }) {
+    let configured = if enabled {
         let bytes = Project::open(project)?
             .current(CONFIG)
             .map_err(|_| invalid())?;
@@ -36,13 +36,28 @@ pub fn prepare(
     } else {
         vec![]
     };
-    for check in configured.iter().chain(&options.checks) {
+    for check in configured.iter().chain(additional) {
         for s in [&check.requirement, &check.command] {
             if ievolve_store::redact::redact(s, key) != *s {
                 return Err(invalid());
             }
         }
     }
+    Ok(configured)
+}
+
+pub fn prepare(
+    session: &mut Session,
+    project: &Path,
+    options: &SessionOptions<'_>,
+    key: &secrecy::SecretString,
+) -> Result<Vec<Check>> {
+    let configured = configured(
+        project,
+        matches!(options.writes, crate::Writes::Project { .. }),
+        &options.checks,
+        key,
+    )?;
     session.configure_checks(&configured, &options.checks, &options.remove_checks)?;
     Ok(session.checks().to_vec())
 }

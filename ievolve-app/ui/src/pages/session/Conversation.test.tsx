@@ -21,7 +21,7 @@ function setup(props: Partial<SessionView> = {}) {
     carried: [], scope: [], ...props,
   };
   const onOpen = vi.fn();
-  render(<BackendContext value={backend}><Conversation session={session} onOpen={onOpen}/></BackendContext>);
+  render(<BackendContext value={backend}><Conversation session={session} onOpen={onOpen} sequence={17}/></BackendContext>);
   return { act, onOpen, user: userEvent.setup(), input: screen.getByRole('textbox', { name: '追加消息' }) };
 }
 
@@ -35,6 +35,33 @@ test('a working session distinguishes interjections, queued messages and interru
   ]);
   await user.tab();
   expect(document.activeElement).not.toBe(input);
+});
+
+test('only a typed undo targets the visible checkpoint and queued actions carry the current token', async () => {
+  const { input, act, user } = setup({ running: false, canControl: true, checkpoint: 3,
+    queued: 'Review tests', queueCount: 2, queueToken: 'current' });
+  await user.click(screen.getByText('现在就说'));
+  expect(act).toHaveBeenCalledWith({ type: 'queue', id: 'a', send: true, token: 'current' });
+  await user.type(input, '/undo 2{Enter}');
+  expect(act).toHaveBeenLastCalledWith({ type: 'undo', id: 'a', message: 2, after: 17 });
+  fireEvent.paste(input);
+  fireEvent.change(input, { target: { value: '/undo 3' } });
+  await user.keyboard('{Enter}');
+  expect(act).toHaveBeenLastCalledWith({ type: 'message', text: '/undo 3', id: 'a', queue: false, pasted: true });
+});
+
+test('a late response never promotes a new paste into an undo command', async () => {
+  const { input, act, user } = setup({ running: false, canControl: true, checkpoint: 3 });
+  let finish!: () => void;
+  act.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ kind: 'done' });
+  }));
+  await user.type(input, 'Inspect{Enter}');
+  fireEvent.paste(input);
+  fireEvent.change(input, { target: { value: '/undo 2' } });
+  await update(async () => finish());
+  await user.keyboard('{Enter}');
+  expect(act).toHaveBeenLastCalledWith({ type: 'message', id: 'a', text: '/undo 2', queue: false, pasted: true });
 });
 
 test('composition never submits or interrupts, and Shift+Enter inserts a newline', async () => {

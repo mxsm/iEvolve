@@ -119,6 +119,7 @@ test('only reviewed context identifiers cross the start boundary and a stale dra
   const input = screen.getByRole('textbox');
   await user.type(input, 'Inspect');
   await screen.findByText('Required');
+  await user.click(screen.getByRole('checkbox', { name: '制定计划' }));
   expect(screen.queryByRole('checkbox', { name: 'Required' })).toBeNull();
   expect(screen.queryByRole('button', { name: '插入示例任务' })).toBeNull();
   for (const name of ['Totals', 'Optional', 'Compatibility']) {
@@ -128,7 +129,7 @@ test('only reviewed context identifiers cross the start boundary and a stale dra
   await screen.findByRole('alert');
   expect((input as HTMLTextAreaElement).value).toBe('Inspect');
   expect(invoke.mock.calls.filter(([cmd]) => cmd === 'act')).toEqual([['act', { action: {
-    type: 'start', project: 'opaque', who: 'native', mode: 'read', text: 'Inspect',
+    type: 'start', project: 'opaque', who: 'native', mode: 'read', text: 'Inspect', plan: true,
     selection: { revision: 'preview', omit: ['mem1', 'check2', 'pack1'] },
   } }]]);
 });

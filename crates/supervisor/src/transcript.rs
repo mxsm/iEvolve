@@ -5,6 +5,9 @@ use ievolve_store::{Store, StoreError, credentials::Credentials, redact::redact}
 use std::path::Path;
 
 pub struct Transcript {
+    pub scope: Option<crate::TaskScope>,
+    pub planning: bool,
+    pub checkpoint: Option<usize>,
     /// Public event frames keep their original sequence numbers across undo.
     pub events: Vec<(u64, AgentEvent)>,
     /// Redacted user messages, positioned after the given public event.
@@ -84,6 +87,7 @@ impl Session {
         let records = Store::observe(root, vault, id).map_err(storage_error)?;
         let mut events = Vec::new();
         let mut inputs = Vec::new();
+        let mut scope = None;
         let mut output = Vec::new();
         let history = History::replay(
             &records,
@@ -93,6 +97,9 @@ impl Session {
                 }
             },
             |state, record| {
+                if let Record::DesktopScope(value) = record {
+                    scope = Some(value.clone());
+                }
                 if let Record::DisplayInput { text } = record {
                     inputs.push((state.last_event, text.clone()));
                 }
@@ -103,6 +110,9 @@ impl Session {
         )?;
         visible(root, id)?;
         Ok(Transcript {
+            scope,
+            planning: !matches!(history.plan, crate::Plan::Inactive),
+            checkpoint: history.current_message(),
             events,
             inputs,
             output,

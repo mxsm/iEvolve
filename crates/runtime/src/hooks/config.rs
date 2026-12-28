@@ -21,6 +21,15 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    pub(crate) fn optional_checks(&self) -> impl Iterator<Item = ievolve_core::Check> + '_ {
+        self.checks
+            .iter()
+            .map(|(name, command)| ievolve_core::Check {
+                requirement: name.clone(),
+                command: command.clone(),
+            })
+    }
+
     pub(crate) fn enabled(&self) -> bool {
         !self.hooks.is_empty()
     }

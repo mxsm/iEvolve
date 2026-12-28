@@ -28,6 +28,7 @@ export const Reply = memo(function Reply({ text }: { text: string }) {
 
 type Props = {
   session: SessionView;
+  sequence?: number;
   onOpen?: (target: string) => void;
   notice?: ReactNode;
   readOnly?: boolean;
@@ -54,7 +55,7 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
   </div>;
 }
 
-export function Conversation({ session, onOpen, extra, notice, readOnly }: Props) {
+export function Conversation({ session, onOpen, extra, notice, readOnly, sequence }: Props) {
   const t = useT();
   const executors = { native: t('home.native'), codex: 'Codex', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
@@ -64,9 +65,12 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
   const pending = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const pasted = useRef(false);
+  const revision = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const { id, items, running, queued } = session;
+  const token = session.queueToken ? { token: session.queueToken } : {};
   const awaiting = items.some(item => item.kind === 'approval');
   const long = items.length > 100;
   const virtual = useVirtualizer({
@@ -87,6 +91,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
 
   const act = useCallback(async (action: Action) => {
     if (pending.current) return;
+    const submitted = revision.current;
     pending.current = true;
     setBusy(true);
     setError(undefined);
@@ -94,8 +99,9 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
       const result = await backend.act(action);
       if (result.kind !== 'done') {
         setError(result.kind === 'refused' ? result : 'session.stale');
-      } else if (action.type === 'message') {
-        setDraft(current => current.trim() === action.text ? '' : current);
+      } else if ((action.type === 'message' || action.type === 'undo') && submitted === revision.current) {
+        pasted.current = false;
+        setDraft('');
         input.current?.focus();
       }
     } catch {
@@ -121,7 +127,17 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
   function send(queue: boolean) {
     if (!draft.trim() || awaiting || composing.current) return;
     pinned.current = true;
-    void act({ type: 'message', id, queue, text: draft.trim() });
+    const text = draft.trim();
+    if (session.canControl && !pasted.current && /^\/undo(?:\s|$)/.test(text)) {
+      const number = /^\/undo\s+([1-9]\d*)$/.exec(text)?.[1];
+      if (running || sequence === undefined || !number || !session.checkpoint || Number(number) > session.checkpoint) {
+        setError('session.stale');
+        return;
+      }
+      void act({ type: 'undo', id, message: Number(number), after: sequence });
+      return;
+    }
+    void act({ type: 'message', id, queue, text, ...(session.canControl && pasted.current && { pasted: true }) });
   }
 
   function renderItem(item: SessionItem, index: number) {
@@ -145,6 +161,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
           <div className="actions">
             <button className="link gold" disabled={busy} onClick={() => act({ type: 'skipMemory', id, index })}>{t('session.skipMemory')}</button>
             <button className="link gold" onClick={() => {
+              revision.current++;
               setDraft(previous => (previous ? previous + '\n' : '') + t('session.correction', { text: item.text }));
               input.current?.focus();
             }}>{t('session.correctMemory')}</button>
@@ -172,16 +189,21 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
     {!readOnly && <div className="chat-bottom">
       {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {queued && <div className="chat-queue small">
-        <span className="mute">{t('session.queued')}</span><span className="grow scroll">{queued}</span>
-        <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'queue', id, send: true })}>{t('session.sendNow')}</button>
-        <IconButton icon="close" label={t('session.cancelQueue')} small disabled={busy} onClick={() => act({ type: 'queue', id, send: false })}/>
+        <span className="mute">{t('session.queued')} {session.queueCount && formatNumber(session.queueCount)}</span><span className="grow scroll">{queued}</span>
+        <button className="tool-btn" disabled={busy || awaiting} onClick={() => act({ type: 'queue', id, send: true, ...token })}>{t('session.sendNow')}</button>
+        <IconButton icon="close" label={t('session.cancelQueue')} small disabled={busy} onClick={() => act({ type: 'queue', id, send: false, ...token })}/>
       </div>}
       <div className="chat-box">
         <textarea aria-label={t('session.message')} value={draft} rows={2} disabled={awaiting}
           aria-describedby="chat-help" placeholder={t(hint)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
-          onChange={e => setDraft(e.target.value)}
+          onPaste={() => { revision.current++; pasted.current = true; }}
+          onChange={e => {
+            revision.current++;
+            if (!e.target.value) pasted.current = false;
+            setDraft(e.target.value);
+          }}
           ref={input} onKeyDown={e => {
             if (e.nativeEvent.isComposing || composing.current || e.nativeEvent.keyCode === 229 ||
                 e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -192,6 +214,17 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
           }}/>
         <div className="chat-tools small">
           <Icon name="shield" size={16}/><span>{t(`home.${session.mode}`)}</span>
+          {session.planning && <span className="chip small">{t('home.task')}</span>}
+          {session.canControl && !running && session.checkpoint &&
+            <button className="tool-btn" disabled={busy}
+              onClick={() => {
+                revision.current++;
+                pasted.current = false;
+                setDraft('/undo ' + session.checkpoint);
+                input.current?.focus();
+              }}>
+              /undo {session.checkpoint}
+            </button>}
           <span className="grow"/><span>{executors[session.who]}</span>
           {active && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
           <button className="send" aria-label={t('session.send')} disabled={busy || awaiting || !draft.trim()} onClick={() => send(false)}>

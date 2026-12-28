@@ -8,6 +8,7 @@ use std::{
 };
 
 mod prompt;
+mod submissions;
 
 pub(crate) struct Lease {
     path: PathBuf,
@@ -54,19 +55,13 @@ fn controller_release_with_duplicated_descriptor() -> std::io::Result<()> {
     Ok(())
 }
 
-/// A controller can narrow the context supplied by the runtime for this task.
-/// Only internal identities from the preview are used for matching.
-#[derive(Default)]
-pub(crate) struct Context {
-    pub memory: Vec<i64>,
-    #[cfg(feature = "learning")]
-    pub packs: Vec<(String, u32, String, String)>,
-}
+pub(crate) use ievolve_supervisor::TaskScope as Context;
 
 #[derive(Clone, Default)]
 pub struct Control {
     pub(crate) kernel: ievolve_kernel::Control,
     pub(crate) context: Option<Arc<Context>>,
+    pub(crate) display: Arc<Mutex<Vec<String>>>,
     pub(crate) skip_packs: bool,
     #[cfg(feature = "learning")]
     intervention: Option<Arc<crate::eval::intervention::Intervention>>,
@@ -98,6 +93,7 @@ impl Control {
         Self {
             kernel: self.kernel.child(),
             context: self.context.clone(),
+            display: Default::default(),
             skip_packs: self.skip_packs,
             #[cfg(feature = "learning")]
             intervention: self.intervention.clone(),

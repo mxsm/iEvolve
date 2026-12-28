@@ -220,7 +220,7 @@ impl Store {
             }
             locks.push(exclusive(&self.root.join(format!("{session}.controller")))?);
             locks.push(exclusive(&dir.join(format!("{session}.lock")))?);
-            for suffix in ["log", "watch"] {
+            for suffix in ["log", "watch", "pending"] {
                 check_file(&dir.join(format!("{session}.{suffix}")))?;
             }
         }
@@ -289,7 +289,7 @@ impl Store {
             {
                 return Err(StoreError::Corrupt);
             }
-            for suffix in ["watch", "log"] {
+            for suffix in ["watch", "log", "pending"] {
                 let path = dir.join(format!("{id}.{suffix}"));
                 check_file(&path)?;
                 match fs::remove_file(path) {
