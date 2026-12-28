@@ -145,6 +145,8 @@ pub(crate) fn present_with_preview(
     }
 }
 
+pub(crate) const PLAN_REQUEST: &str = "Start work on this plan?";
+
 pub(crate) fn begin(
     session: &mut Session,
     options: &SessionOptions<'_>,
@@ -159,7 +161,7 @@ pub(crate) fn begin(
             .ok_or_else(|| error("no_pending_plan"))?
             .to_owned();
         let prompt = AgentEvent::ApprovalRequested {
-            request: format!("Start work on this plan?\n{plan}"),
+            request: format!("{PLAN_REQUEST}\n{plan}"),
             effects: vec![],
         };
         if present(prompt, options.user, &mut |event| emit(session, event))?.as_deref()

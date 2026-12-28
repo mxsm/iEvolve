@@ -39,7 +39,10 @@ export class RuntimeBackend implements Backend {
     try {
       if (action.type === 'approve') {
         const { id, request, digest, allow } = action;
-        return await this.invoke('approve', { answer: { id, request, digest, allow } }) as Result;
+        const result = await this.invoke('approve', { answer: { id, request, digest, allow } }) as Result;
+        this.changed('session');
+        this.changed('projects');
+        return result;
       }
       const result = await this.invoke('act', { action }) as Result;
       if (result.kind === 'stale' && action.type === 'start') this.changed('home');

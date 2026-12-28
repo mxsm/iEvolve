@@ -248,8 +248,8 @@ The shell embeds the runtime. Only local application pages with explicit capabil
 | Command | Callers | Result |
 | --- | --- | --- |
 | `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
-| `load_view` | Main | Send `view: "home"` with a registered project ID, text and read mode. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
-| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, `mode: "read"` and a selection containing the revision and an array of IDs to omit. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
+| `load_view` | Main | Send `view: "home"` with a registered project ID, text and the requested mode. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
+| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, the previewed mode (`read` or `each`) and a selection containing the revision and an array of IDs to omit. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
 | `load_view` | Main | Send `view: "session"` with `args.id` to load the conversation and pin its file list. Check `canControl` before offering controls. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
 | `load_view` | Main, approval and tray | A request with `view: "approval"` returns only the first pending Rust prompt or null. |
 | `follow_session` | Main | Pass the route as `id` and the last applied sequence as `after`. A single poll returns null or a `changed` event with the newest committed sequence. Reload the snapshot on change. A future cursor is invalid. |
@@ -325,12 +325,14 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `start` | Partial | A registered project, a current preview and prior provider authorization are required. Only native read-only tasks are enabled. Redacted prompts are local display records anchored after the latest event. They never enter the public event stream. |
+| `start` | Partial | A registered project, a current preview and prior provider authorization are required. Native tasks default to read-only. The `each` selection enables project writes with `PermissionMode::Ask` and is bound to the preview revision and saved desktop scope. Redacted prompts are local display records anchored after the latest event. They never enter the public event stream. |
 | `message` | Partial | Send `id`, `text`, `pasted` and `queue`. An immediate message steers the active worker or reclaims an idle desktop session with its saved context restrictions. Queuing requires a live desktop worker. |
 | `queue` | Covered | Send `id`, `send` and `token` from the snapshot's `queueToken` to send or discard the head. Reject stale tokens. The desktop and terminal share encrypted submissions. Only the controller can call `CloudAccess::pending` and `replace_pending`. |
 | `undo` | Covered | Send the desktop route, positive `message` number and snapshot sequence as `after`. Reject a stale sequence, unsafe checkpoint or busy session. |
 | `interrupt` | Covered | The active controller calls `Control::cancel` and clears its pending queue. Disconnecting an observer only stops delivery to that observer. |
-| `approve` | Partial | An active controller can answer the exact `ApprovalRequested` prompt through `User::answer`. The desktop's asynchronous request ID and digest exchange needs a bridge that rejects stale, mismatched and repeated responses. |
+| `approve` | Covered | Use the dedicated command. Rust recomputes a SHA-256 digest of the session, unique request ID and displayed facts, including the full request, effects, replacement path, before and after text and any proposed plan. The matching response channel is consumed under one lock. Interrupting the worker invalidates its prompts. |
+| `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |
+| `proceed` | Covered | Send the session ID and current sequence as `after` when `canProceed` is true. The runtime requests approval for the exact pending plan before continuing. Tool checks still apply. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
 | `comment` | Unavailable | No line comments or quoted diff references. |
 | `skipMemory` | Unavailable | No recalled memory or linked criterion to skip. |

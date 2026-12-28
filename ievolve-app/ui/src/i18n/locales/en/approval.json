@@ -1,4 +1,22 @@
 {
+  "review": "Review request",
+  "approve": "Approve",
+  "question": "Question from the model",
+  "answerOnly": "Your answer goes to the model. It grants no permissions.",
+  "reply": "Send answer",
+  "skip": "Skip",
+  "reviewPlan": "Review plan",
+  "noChecks": "No acceptance checks are configured. Changes may remain unverified.",
+  "labels": {
+    "request": "Request",
+    "write": "Write",
+    "read": "Read",
+    "before": "Before",
+    "after": "After",
+    "connection": "Connection",
+    "command": "Command and arguments",
+    "unknown": "Unclassified effect"
+  },
   "allowed": "Allowed once",
   "denied": "Denied",
   "stale": "The request changed. Review it again.",

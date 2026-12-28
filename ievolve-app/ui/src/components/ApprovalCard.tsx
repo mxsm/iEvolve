@@ -15,6 +15,14 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
   const [notice, setNotice] = useState<Notice>();
   const busy = useRef(false);
   const title = useId();
+  const card = useRef<HTMLElement>(null);
+  function label(name: string) {
+    switch (name) {
+      case 'request': case 'write': case 'read': case 'before': case 'after':
+      case 'connection': case 'command': case 'unknown': return t(`approval.labels.${name}`);
+      default: return name;
+    }
+  }
 
   async function answer(allow: boolean) {
     if (busy.current) return;
@@ -40,6 +48,18 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.isComposing || event.keyCode === 229 || event.repeat || event.defaultPrevented) return;
+      if (event.altKey || event.metaKey || event.shiftKey) return;
+      if (document.hidden) {
+        if (event.key === 'Enter') event.preventDefault();
+        return;
+      }
+      if (request.live && event.key === 'Enter') {
+        const rect = card.current?.getBoundingClientRect();
+        if (!rect || rect.bottom <= 0 || rect.top >= window.innerHeight || !document.hasFocus()) {
+          event.preventDefault();
+          return;
+        }
+      }
       if (event.key === 'Escape' || (event.key === 'Enter' && event.ctrlKey)) {
         event.preventDefault();
         void answer(event.key === 'Enter');
@@ -49,21 +69,22 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
     return () => window.removeEventListener('keydown', shortcut);
   });
 
-  return <section aria-labelledby={title} className="approval-card card gold">
-    <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {request.title}</h2>
-    <p className="mute">{request.short}</p>
+  return <section ref={card} aria-labelledby={title} className="approval-card card gold">
+    <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {request.live ? t('approval.review') : request.title}</h2>
+    {request.live ? <p className="small mute">{request.task} · <code>{request.id}</code></p> : <p className="mute">{request.short}</p>}
     <h3>{t('approval.facts')}</h3>
     <dl className="kv">
-      {request.facts.map(fact => <div key={fact.label}>
-        <dt>{fact.label}</dt>
+      {request.facts.map((fact, index) => <div key={index}>
+        <dt>{request.live ? label(fact.label) : fact.label}</dt>
         <dd>{fact.code ? <code>{fact.value}</code> : fact.value}</dd>
       </div>)}
     </dl>
-    <div className="claim"><h3>{t('approval.claim')}</h3><p>{request.claim}</p></div>
+    {request.claim && <div className="claim"><h3>{t('approval.claim')}</h3><p>{request.claim}</p></div>}
+    {request.live && <p className="mute small">SHA-256 · <code>{request.digest}</code></p>}
     <div className="actions">
       <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
-        onKeyDown={e => { if (e.key === 'Enter' && !e.ctrlKey) e.preventDefault(); }}
-        onClick={() => void answer(true)}>{t('approval.allow')} <span className="small">Ctrl + Enter</span></Button>
+        onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing)) e.preventDefault(); }}
+        onClick={() => void answer(true)}>{t(request.live ? 'approval.approve' : 'approval.allow')} <span className="small">Ctrl + Enter</span></Button>
       <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('approval.deny')} <span className="small">Esc</span></Button>
       {!onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
       <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>

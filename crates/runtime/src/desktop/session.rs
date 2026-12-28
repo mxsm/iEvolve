@@ -207,6 +207,9 @@ pub struct ApprovalFact {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ApprovalRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub live: Option<bool>,
     pub id: String,
     pub digest: String,
     pub session: String,
@@ -338,6 +341,12 @@ pub enum SessionItem {
     Approval {
         request: ApprovalRequest,
     },
+    Question {
+        request: String,
+        digest: String,
+        question: String,
+        options: Vec<String>,
+    },
     Broken {
         run: BrokenRun,
     },
@@ -452,6 +461,9 @@ pub struct SessionData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub planning: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub can_proceed: Option<bool>,
     pub tabs: Vec<PanelTab>,
     pub panel_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

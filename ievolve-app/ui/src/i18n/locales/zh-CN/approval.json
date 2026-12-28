@@ -1,4 +1,22 @@
 {
+  "review": "核对审批请求",
+  "approve": "批准",
+  "question": "模型提问",
+  "answerOnly": "回答会发给模型，不会授予任何权限。",
+  "reply": "发送回答",
+  "skip": "跳过",
+  "reviewPlan": "审核计划",
+  "noChecks": "尚未配置验收检查，改动可能无法验证。",
+  "labels": {
+    "request": "请求原文",
+    "write": "写入路径",
+    "read": "读取路径",
+    "before": "写入前",
+    "after": "写入后",
+    "connection": "连接地址",
+    "command": "命令和参数",
+    "unknown": "未分类操作"
+  },
   "allowed": "已允许一次",
   "denied": "已拒绝",
   "stale": "请求已更新，请重新查看",

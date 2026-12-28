@@ -2,6 +2,10 @@
 .approval-card h3 { margin: 14px 0 6px; font-weight: 600; }
 .approval-card .kv > div { display: contents; }
 .approval-card dd { white-space: pre-wrap; }
+.approval-card code { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.approval-card .question-options { margin-block-start: 12px; flex-wrap: wrap; }
+.question-options button { white-space: normal; height: auto; min-height: 34px; overflow-wrap: anywhere; }
+.question-options input { padding: 7px 10px; border-radius: 8px; color: inherit; background: var(--bg); border: 1px solid var(--line); }
 .approval-card .claim { margin: 14px 0 18px; padding: 10px 14px; background: var(--bg); border-radius: 9px; }
 .approval-card .claim h3 { margin: 0 0 4px; color: var(--mute); font-size: 13px; }
 .approval-card button span { font: 11px var(--mono); }

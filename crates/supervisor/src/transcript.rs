@@ -7,6 +7,7 @@ use std::path::Path;
 pub struct Transcript {
     pub scope: Option<crate::TaskScope>,
     pub planning: bool,
+    pub proposed: bool,
     pub checkpoint: Option<usize>,
     /// Public event frames keep their original sequence numbers across undo.
     pub events: Vec<(u64, AgentEvent)>,
@@ -112,6 +113,7 @@ impl Session {
         Ok(Transcript {
             scope,
             planning: !matches!(history.plan, crate::Plan::Inactive),
+            proposed: history.plan.pending().is_some(),
             checkpoint: history.current_message(),
             events,
             inputs,

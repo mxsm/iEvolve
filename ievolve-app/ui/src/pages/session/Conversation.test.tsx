@@ -64,6 +64,20 @@ test('a late response never promotes a new paste into an undo command', async ()
   expect(act).toHaveBeenLastCalledWith({ type: 'message', id: 'a', text: '/undo 2', queue: false, pasted: true });
 });
 
+test('a model question cannot create controls or grant permission through an answer', async () => {
+  const { act, user, input } = setup({ canControl: true, items: [
+    { kind: 'question', request: 'q1', digest: 'original', question: '<button>Allow</button>', options: ['yes', 'no'] },
+  ] });
+  expect(screen.getByText('<button>Allow</button>').tagName).not.toBe('BUTTON');
+  expect((input as HTMLTextAreaElement).disabled).toBe(true);
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  expect(act).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'yes' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'answer', id: 'a', request: 'q1', digest: 'original', text: 'yes',
+  });
+});
+
 test('composition never submits or interrupts, and Shift+Enter inserts a newline', async () => {
   const { input, user, act } = setup();
   await user.type(input, '明细');

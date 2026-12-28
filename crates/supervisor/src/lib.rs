@@ -33,6 +33,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskScope {
+    #[serde(default)]
+    pub ask: bool,
     pub memory: Vec<i64>,
     pub packs: Vec<(String, u32, String, String)>,
 }

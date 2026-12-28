@@ -13,6 +13,7 @@
     "follow": "跟踪会话"
   },
   "codes": {
+    "invalid_answer": "请输入一行不超过 4,096 个 UTF-8 字节的回答，或跳过这道问题。",
     "runtime_unavailable": "内核暂时不可用。",
     "window_denied": "此窗口无权执行该操作。",
     "operation_unavailable": "暂时无法执行该操作。",

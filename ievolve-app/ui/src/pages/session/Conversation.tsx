@@ -71,7 +71,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const pinned = useRef(true);
   const { id, items, running, queued } = session;
   const token = session.queueToken ? { token: session.queueToken } : {};
-  const awaiting = items.some(item => item.kind === 'approval');
+  const awaiting = items.some(item => item.kind === 'approval' || item.kind === 'question');
   const long = items.length > 100;
   const virtual = useVirtualizer({
     count: items.length, enabled: long,
@@ -150,7 +150,9 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       case 'earlier': return <p className="chat-earlier mute small">{item.text}</p>;
       case 'text': return <Reply text={item.text}/>;
       case 'step': return <Step item={item} onOpen={onOpen}/>;
-      case 'approval': return <ApprovalCard request={item.request}/>;
+      case 'approval': return <ApprovalCard key={item.request.id} request={item.request}/>;
+      case 'question': return <Question key={item.request} item={item} busy={busy}
+        answer={text => act({ type: 'answer', id, request: item.request, digest: item.digest, text })}/>;
       case 'broken': return extra?.(item) ?? <p>{item.run.title}</p>;
       case 'recovery': return extra?.(item) ?? <p>{item.recovery.title}</p>;
       case 'memory': return <div className="chat-memory card gold">
@@ -215,6 +217,10 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         <div className="chat-tools small">
           <Icon name="shield" size={16}/><span>{t(`home.${session.mode}`)}</span>
           {session.planning && <span className="chip small">{t('home.task')}</span>}
+          {session.canControl && session.canProceed && !running && sequence !== undefined &&
+            <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'proceed', id, after: sequence })}>
+              {t('approval.reviewPlan')}
+            </button>}
           {session.canControl && !running && session.checkpoint &&
             <button className="tool-btn" disabled={busy}
               onClick={() => {
@@ -237,5 +243,28 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         <span>{session.usage}</span>
       </div>
     </div>}
+  </section>;
+}
+
+function Question({ item, busy, answer }: {
+  item: Extract<SessionItem, { kind: 'question' }>;
+  busy: boolean;
+  answer: (text: string | null) => void;
+}) {
+  const t = useT();
+  const [text, setText] = useState('');
+  return <section className="approval-card card">
+    <h2 className="h2">{t('approval.question')}</h2>
+    <p>{item.question}</p>
+    <p className="small mute">{t('approval.answerOnly')}</p>
+    <div className="actions question-options">
+      {item.options.map((option, index) => <button key={index} disabled={busy} className="btn" onClick={() => answer(option)}>{option}</button>)}
+    </div>
+    <div className="actions question-options">
+      <input className="grow" aria-label={t('approval.reply')} value={text} disabled={busy}
+        onChange={event => setText(event.target.value)}/>
+      <button className="btn" disabled={busy || !text.trim()} onClick={() => answer(text)}>{t('approval.reply')}</button>
+      <button className="btn" disabled={busy} onClick={() => answer(null)}>{t('approval.skip')}</button>
+    </div>
   </section>;
 }

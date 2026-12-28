@@ -22,7 +22,7 @@ function Emblem() {
   </div>;
 }
 
-type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean };
+type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean; mode: GrantMode };
 
 function Summary({ data, choices }: { data: Preflight; choices?: Choices }) {
   const t = useT();
@@ -34,7 +34,7 @@ function Summary({ data, choices }: { data: Preflight; choices?: Choices }) {
   return <div className="home-summary" id="home-summary">
     <section>
       <h2 className="h2">{t('home.criteria')}</h2>
-      {choices && !data.criteria.length && <p className="mute">{t('home.noChecks')}</p>}
+      {choices && !data.criteria.length && <p className="mute">{t(choices.mode === 'read' ? 'home.noChecks' : 'approval.noChecks')}</p>}
       <ul>{data.criteria.map(({ mark, name, from, how, choice }, index) =>
         <li key={index}>
           {option(choice, name)}
@@ -93,7 +93,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const { snapshot, error } = useView('home', live ? { project, text: query, mode } : { project, text: draft?.trim() });
   const data = live && query !== prompt ? undefined : snapshot?.data;
   const projectName = live ? projects.find(p => p.id === project)?.name : project;
-  const choices = live ? { busy, omit, toggle: (id: string) =>
+  const choices = live ? { busy, omit, mode, toggle: (id: string) =>
     exclude(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id]) } : undefined;
   const included = (item: { choice?: string }) => !item.choice || !omit.includes(item.choice);
   const text = draft ?? (scene === 'confirm' ? data?.sample ?? '' : '');
@@ -147,11 +147,11 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
         <div className="home-tools">
           {!live && <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>}
-          {readOnly || live ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
-          <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
+          {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
+          {live ? <span className="actions small"><Atom size={20}/>{executor}</span> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
-              {executor}</>}/>
-          <ChoiceMenu label={t('home.grant', { name: grant })} options={modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
+              {executor}</>}/>}
+          <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
           </>}
           {live && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}

@@ -4,6 +4,8 @@ use crate::desktop::{
 };
 use ievolve_model::{Recording, openai::response_body};
 
+mod prompts;
+
 const TASK: &str = "Use the read tool once on cart.js. Reply with only the two item property names in source order separated by a space. Do not use other tools.";
 
 fn home(id: &str) -> HomeArgs {

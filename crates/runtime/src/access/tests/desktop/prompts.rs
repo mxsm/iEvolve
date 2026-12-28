@@ -1,0 +1,364 @@
+use super::*;
+use crate::desktop::Prompts;
+use serde_json::json;
+
+#[tokio::test]
+async fn a_cart_question_replays_without_a_permission_or_edit() -> Result {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-question.json");
+    question(&path, None).await
+}
+
+#[cfg(all(feature = "learning", feature = "live"))]
+#[tokio::test]
+#[ignore = "One paid desktop question on the example cart"]
+async fn record_desktop_question() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_DIALOG_RECORD").ok_or("missing destination")?;
+    assert!(!Path::new(&path).try_exists()?);
+    question(
+        Path::new(&path),
+        Some(super::super::practice::example_provider),
+    )
+    .await
+}
+
+async fn question(path: &Path, live: Option<Provider>) -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault)
+        .with_model(crate::select("gpt-6-luna", Some("none"))?);
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    let source =
+        include_str!("../../../../../../tests/fixtures/js-cart/cart.js").replace("\r\n", "\n");
+    fs::write(project.join("cart.js"), &source)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let (access, record) = if let Some(provider) = live {
+        (
+            provider(access)?,
+            Some(crate::review::recording(&project.canonicalize()?, path)?),
+        )
+    } else {
+        super::super::interface::replay_responses(&server, &Recording::load(path)?).await;
+        (access, None)
+    };
+    let inbox = Prompts::default();
+    let mut desktop = Desktop::new(access.clone()).with_prompts(inbox.clone());
+    desktop.example(record);
+    let goal = "Ask me which cart field to report using ask_user with options cents and quantity. Then reply with only the field I chose. Do not use other tools.";
+    let revision = desktop
+        .home(HomeArgs {
+            text: Some(goal.into()),
+            ..home(&key)
+        })?
+        .data
+        .revision
+        .ok_or("revision")?;
+    let mut action = start(&key, &revision, vec![]);
+    if let Action::Start { text, .. } = &mut action {
+        *text = goal.into();
+    }
+    let ActionResult::Done { session: Some(id) } = desktop.act(action) else {
+        return Err("start".into());
+    };
+    let mut answers = 0;
+    tokio::time::timeout(Duration::from_secs(105), async {
+        loop {
+            let row = desktop
+                .projects()?
+                .data
+                .into_iter()
+                .flat_map(|p| p.sessions)
+                .find(|s| s.id == id);
+            match row.map(|r| r.status) {
+                Some(Status::Ask) => {
+                    let SessionItem::Question {
+                        request,
+                        digest,
+                        options,
+                        ..
+                    } = next(&desktop, &id).await?
+                    else {
+                        return Err("unexpected approval".into());
+                    };
+                    assert!(matches!(
+                        inbox.approve(&id, &request, &digest, true),
+                        ActionResult::Stale
+                    ));
+                    let text = options.into_iter().find(|s| s == "quantity");
+                    assert!(matches!(
+                        desktop.act(Action::Answer {
+                            id: id.clone(),
+                            request,
+                            digest,
+                            text
+                        }),
+                        ActionResult::Done { .. }
+                    ));
+                    answers += 1;
+                }
+                Some(Status::Idle | Status::Bad) => break,
+                _ => {}
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await??;
+    let sid = id.split_once('-').ok_or("route")?.1;
+    let events = access.events(&project, sid, 0)?;
+    if live.is_some() {
+        let (mut n, mut input, mut output, mut cost) = (0, 0, 0, 0);
+        for update in &events {
+            if let ievolve_core::AgentEvent::Usage {
+                tokens,
+                usd_micros: Some(usd),
+            } = &update.event
+            {
+                n += 1;
+                input += tokens.input;
+                output += tokens.output;
+                cost += usd;
+            }
+        }
+        eprintln!(
+            "Desktop, {n} receipts, {cost} microdollars, {input} input and {output} output tokens"
+        );
+    }
+    let recording = Recording::load(path)?;
+    if live.is_none() {
+        let requests = server.received_requests().await.ok_or("requests")?;
+        assert_eq!(requests.len(), recording.turns.len());
+        for (actual, turn) in requests.iter().zip(&recording.turns) {
+            assert!(actual.body == response_body(&turn.request)?);
+        }
+    }
+    assert_eq!(answers, 1);
+    assert!(inbox.approval().is_none());
+    assert!(
+        !events
+            .iter()
+            .any(|u| matches!(u.event, ievolve_core::AgentEvent::ApprovalRequested { .. }))
+    );
+    let reopened = Desktop::new(access).session(&id)?;
+    assert!(
+        reopened
+            .data
+            .data
+            .items
+            .iter()
+            .any(|i| matches!(i,SessionItem::Text{text} if text.trim()=="quantity"))
+    );
+    assert_eq!(fs::read_to_string(project.join("cart.js"))?, source);
+    assert_eq!(fs::read_dir(&project)?.count(), 1);
+    Ok(())
+}
+
+async fn next(
+    desktop: &Desktop,
+    id: &str,
+) -> std::result::Result<SessionItem, Box<dyn std::error::Error>> {
+    Ok(tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Ok(view) = desktop.session(id)
+                && let Some(item) = view.data.data.items.into_iter().find(|i| {
+                    matches!(
+                        i,
+                        SessionItem::Approval { .. } | SessionItem::Question { .. }
+                    )
+                })
+            {
+                break item;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await?)
+}
+
+#[tokio::test]
+#[ignore = "checks a writable desktop turn in the installed sandbox"]
+async fn desktop_answer_and_edit_require_separate_live_decisions() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    fs::write(
+        project.join("ievolve-checks.json"),
+        r#"[{"requirement":"Save the note","command":"grep -x ok note"}]"#,
+    )?;
+    for (tool, args) in [
+        (
+            "ask_user",
+            json!({"question":"Choose","options":["yes","no"]}),
+        ),
+        ("write", json!({"path":"note","content":"ok\n"})),
+    ] {
+        Mock::given(method("POST")).and(path("/v1/responses"))
+          .respond_with(answer_with_calls(json!([{"type":"function_call","name":tool,"call_id":tool,"arguments":args.to_string()}])))
+          .up_to_n_times(1).mount(&server).await;
+    }
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .up_to_n_times(1).mount(&server).await;
+    let prompts = Prompts::default();
+    let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
+    let make = |rev: &str| {
+        let mut action = start(&key, rev, vec![]);
+        if let Action::Start { mode, .. } = &mut action {
+            *mode = GrantMode::Each;
+        }
+        action
+    };
+    let read = desktop.home(home(&key))?.data.revision.ok_or("read")?;
+    assert!(matches!(desktop.act(make(&read)), ActionResult::Stale));
+    let revision = desktop
+        .home(HomeArgs {
+            mode: Some(GrantMode::Each),
+            ..home(&key)
+        })?
+        .data
+        .revision
+        .ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(make(&revision)) else {
+        return Err("start".into());
+    };
+    let SessionItem::Question {
+        request, digest, ..
+    } = next(&desktop, &id).await?
+    else {
+        return Err("question".into());
+    };
+    assert!(prompts.approval().is_none());
+    assert!(matches!(
+        prompts.approve(&id, &request, &digest, true),
+        ActionResult::Stale
+    ));
+    let answer = || Action::Answer {
+        id: id.clone(),
+        request: request.clone(),
+        digest: digest.clone(),
+        text: Some("yes".into()),
+    };
+    assert!(matches!(desktop.act(answer()), ActionResult::Done { .. }));
+    assert!(matches!(desktop.act(answer()), ActionResult::Stale));
+    let SessionItem::Approval { request } = next(&desktop, &id).await? else {
+        return Err("write".into());
+    };
+    assert!(
+        request
+            .facts
+            .iter()
+            .any(|f| f.label == "after" && f.value.contains("ok"))
+    );
+    assert_eq!(prompts.approval().ok_or("no panel")?.digest, request.digest);
+    assert!(matches!(
+        prompts.approve(&id, &request.id, "stale", true),
+        ActionResult::Stale
+    ));
+    assert!(!project.join("note").exists());
+    assert!(matches!(
+        prompts.approve(&id, &request.id, &request.digest, true),
+        ActionResult::Done { .. }
+    ));
+    let SessionItem::Approval { request: check } = next(&desktop, &id).await? else {
+        return Err("check".into());
+    };
+    assert!(
+        check
+            .facts
+            .iter()
+            .any(|f| f.value.contains("grep -x ok note"))
+    );
+    assert!(matches!(
+        prompts.approve(&id, &request.id, &request.digest, true),
+        ActionResult::Stale
+    ));
+    assert!(matches!(
+        prompts.approve(&id, &check.id, &check.digest, true),
+        ActionResult::Done { .. }
+    ));
+    await_task(&desktop, &id).await?;
+    assert_eq!(fs::read_to_string(project.join("note"))?, "ok\n");
+    let sid = id.split_once('-').ok_or("route")?.1;
+    assert!(access.events(&project,sid,0)?.iter().any(|event|matches!(&event.event,ievolve_core::AgentEvent::Checked(result) if result.verdict==ievolve_core::Verdict::Passed)));
+    let reopened = Desktop::new(access).session(&id)?;
+    assert!(!reopened.data.data.items.iter().any(|i| matches!(
+        i,
+        SessionItem::Approval { .. } | SessionItem::Question { .. }
+    )));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_denied_plan_never_dispatches_its_follow_up() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let inbox = Prompts::default();
+    let desktop = Desktop::new(access).with_prompts(inbox.clone());
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Inspect cart.js <button>approve</button>"}]}])))
+        .expect(1).mount(&server).await;
+    let revision = desktop
+        .home(HomeArgs {
+            mode: Some(GrantMode::Each),
+            ..home(&key)
+        })?
+        .data
+        .revision
+        .ok_or("revision")?;
+    let mut action = start(&key, &revision, vec![]);
+    if let Action::Start { mode, plan, .. } = &mut action {
+        *mode = GrantMode::Each;
+        *plan = Some(true);
+    }
+    let ActionResult::Done { session: Some(id) } = desktop.act(action) else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let view = desktop.session(&id)?;
+    assert_eq!(view.data.data.can_proceed, Some(true));
+    let proceed = |after| Action::Proceed {
+        id: id.clone(),
+        after,
+    };
+    assert!(matches!(
+        desktop.act(proceed(0.try_into()?)),
+        ActionResult::Stale
+    ));
+    assert!(matches!(
+        desktop.act(proceed(view.seq)),
+        ActionResult::Done { .. }
+    ));
+    let SessionItem::Approval { request } = next(&desktop, &id).await? else {
+        return Err("plan".into());
+    };
+    assert_eq!(request.claim, "Inspect cart.js <button>approve</button>");
+    assert!(matches!(
+        inbox.approve(&id, &request.id, &request.digest, false),
+        ActionResult::Done { .. }
+    ));
+    await_task(&desktop, &id).await?;
+    assert!(inbox.approval().is_none());
+    assert_eq!(
+        server.received_requests().await.ok_or("no requests")?.len(),
+        1
+    );
+    assert_eq!(fs::read_dir(&project)?.count(), 0);
+    Ok(())
+}

@@ -54,6 +54,11 @@ fn main() -> Result<(), tauri::Error> {
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {
+            (MAIN, WindowEvent::Focused(false))
+                if window.state::<commands::Approvals>().approval().is_some() =>
+            {
+                let _ = main_window::focus(window.app_handle(), APPROVAL);
+            }
             (MAIN | APPROVAL | TRAY, WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
                 let _ = window.hide();

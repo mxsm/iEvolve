@@ -27,6 +27,7 @@ test('ordinary Enter even on Allow, composition and repeated keystrokes cannot a
   await user.keyboard('{Enter}');
   fireEvent.keyDown(allow, { key: 'Enter', ctrlKey: true, isComposing: true });
   fireEvent.keyDown(allow, { key: 'Enter', ctrlKey: true, repeat: true });
+  fireEvent.keyDown(allow, { key: 'Enter', ctrlKey: true, altKey: true });
   expect(act).not.toHaveBeenCalled();
   await user.keyboard('{Control>}{Enter}{/Control}');
   expect(act).toHaveBeenCalledExactlyOnceWith({
@@ -69,4 +70,29 @@ test('a live switch keeps the exact pending request and keyboard focus through a
   expect(screen.getByRole('status').textContent).toContain('已更新');
   await user.keyboard('{Escape}');
   expect(act).toHaveBeenLastCalledWith(expect.objectContaining({ digest: TOKIO_APPROVAL.digest, allow: false }));
+});
+
+test('live facts and plan text are inert and an offscreen prompt cannot take a keyboard approval', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'done' });
+  const request = { ...TOKIO_APPROVAL, live: true, digest: 'a'.repeat(64),
+    facts: [{ label: 'after', value: '<button>fake</button>', code: true }],
+    claim: '<form>fake explanation</form>' };
+  const { container } = render(<BackendContext value={backend}><ApprovalCard request={request}/></BackendContext>);
+  expect(screen.getByText('<button>fake</button>').tagName).toBe('CODE');
+  expect(screen.getByText('<form>fake explanation</form>')).toBeTruthy();
+  expect(container.querySelector('form')).toBeNull();
+  const user = userEvent.setup();
+  const allow = screen.getByRole('button', { name: /批准/ });
+  allow.focus();
+  await user.keyboard('{Enter}');
+  fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+  expect(act).not.toHaveBeenCalled();
+  const card = container.querySelector('section')!;
+  const position = vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 100));
+  try { await user.keyboard('{Control>}{Enter}{/Control}'); }
+  finally { position.mockRestore(); }
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'approve', id: request.session, request: request.id, digest: request.digest, allow: true,
+  });
 });

@@ -8,6 +8,7 @@ mod lines;
 mod management;
 mod monitor;
 mod pages;
+mod prompts;
 mod session;
 mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
@@ -15,6 +16,7 @@ pub use client::Desktop;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
+pub use prompts::Prompts;
 pub use session::*;
 pub use settings::*;
 
@@ -182,6 +184,16 @@ pub enum Action {
     SkipMemory {
         id: String,
         index: u32,
+    },
+    Answer {
+        id: String,
+        request: String,
+        digest: String,
+        text: Option<String>,
+    },
+    Proceed {
+        id: String,
+        after: Sequence,
     },
     Approve {
         id: String,

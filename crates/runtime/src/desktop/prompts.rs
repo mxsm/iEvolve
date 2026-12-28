@@ -1,0 +1,441 @@
+//! One live response channel per trusted prompt. Nothing is restored from a log.
+use super::{ActionResult, ApprovalFact, ApprovalRequest, SessionItem};
+use crate::{Control, ReplacementPreview, User};
+use ievolve_core::{AgentEvent, Effect, RunError};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{Arc, Mutex, mpsc},
+    time::Duration,
+};
+
+#[derive(Clone, Default)]
+pub struct Prompts {
+    pending: Arc<Mutex<Vec<Pending>>>,
+    notify: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+struct Pending {
+    session: String,
+    prompt: SessionItem,
+    response: mpsc::Sender<Option<String>>,
+    control: Control,
+}
+
+pub struct Dialog {
+    inbox: Prompts,
+    session: String,
+    task: String,
+    pasted: bool,
+    control: Control,
+}
+
+fn invalid() -> RunError {
+    RunError {
+        code: "invalid_prompt".into(),
+    }
+}
+
+fn digest(session: &str, item: &SessionItem) -> Result<String, RunError> {
+    let mut data = item.clone();
+    match &mut data {
+        SessionItem::Approval { request } => request.digest.clear(),
+        SessionItem::Question { digest, .. } => digest.clear(),
+        _ => return Err(invalid()),
+    }
+    let bytes = serde_json::to_vec(&("desktop-prompt-v1", session, data)).map_err(|_| invalid())?;
+    Ok(hex::encode(Sha256::digest(bytes)))
+}
+
+enum Reply {
+    Decision(bool),
+    Text(Option<String>),
+}
+
+impl Prompts {
+    pub fn dialog(&self, session: &str, task: &str, control: Control, pasted: bool) -> Dialog {
+        Dialog {
+            inbox: self.clone(),
+            session: session.into(),
+            task: task.into(),
+            pasted,
+            control,
+        }
+    }
+
+    /// The shell can bring its own trusted dialog forward, without passing
+    /// the operation through a webview event or a notification.
+    pub fn on_approval(mut self, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        self.notify = Some(Arc::new(notify));
+        self
+    }
+
+    pub fn approval(&self) -> Option<ApprovalRequest> {
+        self.pending
+            .lock()
+            .ok()?
+            .iter()
+            .find_map(|p| match &p.prompt {
+                SessionItem::Approval { request } if !p.control.cancelled() => {
+                    Some(request.clone())
+                }
+                _ => None,
+            })
+    }
+
+    pub(super) fn current(&self, session: &str) -> Option<SessionItem> {
+        self.pending
+            .lock()
+            .ok()?
+            .iter()
+            .find(|p| p.session == session && !p.control.cancelled())
+            .map(|p| p.prompt.clone())
+    }
+
+    pub(super) fn waiting(&self, session: &str) -> bool {
+        self.pending.lock().is_ok_and(|list| {
+            list.iter()
+                .any(|p| p.session == session && !p.control.cancelled())
+        })
+    }
+
+    pub(super) fn answer(
+        &self,
+        id: &str,
+        request: &str,
+        digest: &str,
+        text: Option<String>,
+    ) -> ActionResult {
+        if text.as_deref().is_some_and(|s| {
+            s.trim().is_empty() || s.len() > 4096 || s.chars().any(char::is_control)
+        }) {
+            return ActionResult::Refused {
+                reason: super::client::refused("invalid_answer"),
+            };
+        }
+        self.respond(id, request, digest, Reply::Text(text))
+    }
+
+    pub fn approve(&self, id: &str, request: &str, digest: &str, allow: bool) -> ActionResult {
+        self.respond(id, request, digest, Reply::Decision(allow))
+    }
+
+    fn respond(&self, session: &str, id: &str, seen: &str, reply: Reply) -> ActionResult {
+        let Ok(mut list) = self.pending.lock() else {
+            return ActionResult::Stale;
+        };
+        let Some(index) = list
+            .iter()
+            .position(|p| p.session == session && p.id() == id)
+        else {
+            return ActionResult::Stale;
+        };
+        let pending = &list[index];
+        if pending.control.cancelled()
+            || digest(session, &pending.prompt).ok().as_deref() != Some(seen)
+        {
+            return ActionResult::Stale;
+        }
+        let answer = match (&pending.prompt, reply) {
+            (SessionItem::Approval { request }, Reply::Decision(allow))
+                if request.digest == seen =>
+            {
+                Some(if allow { "yes" } else { "no" }.to_owned())
+            }
+            (SessionItem::Question { digest, .. }, Reply::Text(value)) if digest == seen => value,
+            _ => return ActionResult::Stale,
+        };
+        // Remove under the same lock as the comparison. A simultaneous reply
+        // from a second window cannot reach the waiting controller.
+        let prompt = list.remove(index);
+        if prompt.response.send(answer).is_err() {
+            return ActionResult::Stale;
+        }
+        ActionResult::Done { session: None }
+    }
+}
+
+impl Pending {
+    fn id(&self) -> &str {
+        match &self.prompt {
+            SessionItem::Approval { request } => &request.id,
+            SessionItem::Question { request, .. } => request,
+            _ => "",
+        }
+    }
+}
+
+// Make control characters and invisible directional overrides explicit.
+fn visible(value: &str) -> String {
+    value.chars().flat_map(|c| c.escape_debug()).collect()
+}
+
+impl Dialog {
+    fn describe(
+        &self,
+        id: String,
+        event: &AgentEvent,
+        preview: Option<&ReplacementPreview>,
+    ) -> Result<SessionItem, RunError> {
+        let mut item = match event {
+            AgentEvent::Question { question, options } if preview.is_none() => {
+                SessionItem::Question {
+                    request: id,
+                    digest: String::new(),
+                    question: question.clone(),
+                    options: options.clone(),
+                }
+            }
+            AgentEvent::ApprovalRequested { request, effects } => {
+                let mut facts = vec![];
+                let mut fact = |label: &str, value: String| {
+                    facts.push(ApprovalFact {
+                        label: label.into(),
+                        value,
+                        code: Some(true),
+                    })
+                };
+                let proposal = request
+                    .strip_prefix(crate::interaction::PLAN_REQUEST)
+                    .and_then(|tail| tail.strip_prefix('\n'))
+                    .filter(|_| effects.is_empty());
+                fact(
+                    "request",
+                    visible(if proposal.is_some() {
+                        crate::interaction::PLAN_REQUEST
+                    } else {
+                        request
+                    }),
+                );
+                let mut write = false;
+                for effect in effects {
+                    match effect {
+                        Effect::Execute { program, args } => {
+                            let argv = std::iter::once(program)
+                                .chain(args)
+                                .map(|s| visible(s))
+                                .collect::<Vec<_>>();
+                            fact(
+                                "command",
+                                serde_json::to_string(&argv).map_err(|_| invalid())?,
+                            );
+                        }
+                        Effect::Connect { host, port } => {
+                            fact("connection", format!("{}:{}", visible(host), port))
+                        }
+                        Effect::Read(path) => {
+                            fact("read", visible(path.to_str().ok_or_else(invalid)?))
+                        }
+                        Effect::Write(path) => {
+                            let preview = preview.ok_or_else(invalid)?;
+                            if write || path.to_str() != Some(preview.path.as_str()) {
+                                return Err(invalid());
+                            }
+                            write = true;
+                            fact("write", visible(&preview.path));
+                            if let Some(before) = &preview.before {
+                                fact("before", format!("{before:?}"));
+                            }
+                            fact("after", format!("{:?}", preview.after));
+                        }
+                        Effect::Unknown => fact("unknown", String::new()),
+                    }
+                }
+                if preview.is_some() != write {
+                    return Err(invalid());
+                }
+                SessionItem::Approval {
+                    request: ApprovalRequest {
+                        id,
+                        digest: String::new(),
+                        session: self.session.clone(),
+                        live: Some(true),
+                        who: "iEvolve".into(),
+                        task: self.task.clone(),
+                        title: String::new(),
+                        short: String::new(),
+                        facts,
+                        claim: proposal.unwrap_or_default().to_owned(),
+                    },
+                }
+            }
+            _ => return Err(invalid()),
+        };
+        let hash = digest(&self.session, &item)?;
+        match &mut item {
+            SessionItem::Approval { request } => request.digest = hash,
+            SessionItem::Question { digest, .. } => *digest = hash,
+            _ => return Err(invalid()),
+        }
+        Ok(item)
+    }
+
+    fn ask(
+        &self,
+        event: &AgentEvent,
+        preview: Option<&ReplacementPreview>,
+    ) -> Result<Option<String>, RunError> {
+        if self.control.cancelled() {
+            return Ok(None);
+        }
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|_| invalid())?;
+        let id = hex::encode(nonce);
+        let prompt = self.describe(id.clone(), event, preview)?;
+        let (response, rx) = mpsc::channel();
+        self.inbox
+            .pending
+            .lock()
+            .map_err(|_| invalid())?
+            .push(Pending {
+                session: self.session.clone(),
+                prompt,
+                response,
+                control: self.control.clone(),
+            });
+        if matches!(event, AgentEvent::ApprovalRequested { .. })
+            && let Some(notify) = &self.inbox.notify
+        {
+            notify();
+        }
+        while !self.control.cancelled() {
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(answer) if !self.control.cancelled() => return Ok(answer),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => break,
+            }
+        }
+        self.inbox
+            .pending
+            .lock()
+            .map_err(|_| invalid())?
+            .retain(|p| p.id() != id);
+        Ok(None)
+    }
+}
+
+impl User for Dialog {
+    fn pasted(&self) -> bool {
+        self.pasted
+    }
+    fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+        self.ask(event, None)
+    }
+    fn answer_with_preview(
+        &self,
+        event: &AgentEvent,
+        preview: &ReplacementPreview,
+    ) -> Result<Option<String>, RunError> {
+        self.ask(event, Some(preview))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    type Test = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_digest_covers_the_whole_command_endpoint_and_exact_replacement() -> Test {
+        let prompts = Prompts::default();
+        let dialog = prompts.dialog("test", "cart", Control::default(), false);
+        let facts = |command: &str, url: &str, path: &str, content: &str| {
+            dialog.describe(
+                "fixed".into(),
+                &AgentEvent::ApprovalRequested {
+                    request: format!("fetch {url}"),
+                    effects: vec![
+                        Effect::Execute {
+                            program: "sh".into(),
+                            args: vec![command.into()],
+                        },
+                        Effect::Connect {
+                            host: "example.org".into(),
+                            port: 443,
+                        },
+                        Effect::Write(path.into()),
+                    ],
+                },
+                Some(&ReplacementPreview {
+                    path: path.into(),
+                    before: Some(String::new()),
+                    after: content.into(),
+                }),
+            )
+        };
+        let url = "https://example.org/page?item=a";
+        let original = facts("check", url, "code", "test\n")?;
+        let SessionItem::Approval { request } = &original else {
+            return Err("no approval".into());
+        };
+        assert!(request.facts.iter().any(|f| f.value.contains("check")));
+        assert!(request.facts.iter().any(|f| f.value.contains(url)));
+        assert!(request.facts.iter().any(|f| f.value.contains("code")));
+        assert_eq!(request.digest.len(), 64);
+        for changed in [
+            facts("checkx", url, "code", "test\n")?,
+            facts("check", "https://example.org/page?item=b", "code", "test\n")?,
+            facts("check", url, "Code", "test\n")?,
+            facts("check", url, "code", "test\r\n")?,
+        ] {
+            let SessionItem::Approval { request: revised } = changed else {
+                return Err("no revised approval".into());
+            };
+            assert_ne!(request.digest, revised.digest);
+        }
+        assert!(
+            dialog
+                .describe(
+                    "id".into(),
+                    &AgentEvent::ApprovalRequested {
+                        request: "blind write".into(),
+                        effects: vec![Effect::Write("code".into())]
+                    },
+                    None
+                )
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn questions_cannot_be_approved_and_cancellation_retires_pending_requests() -> Test {
+        let (tx, rx) = mpsc::channel();
+        let prompts = Prompts::default().on_approval(move || {
+            let _ = tx.send(());
+        });
+        let control = Control::default();
+        let dialog = prompts.dialog("s", "cart", control.clone(), false);
+        let worker = std::thread::spawn(move || {
+            dialog.answer(&AgentEvent::ApprovalRequested {
+                request: "run tests".into(),
+                effects: vec![],
+            })
+        });
+        rx.recv_timeout(Duration::from_secs(4))?;
+        let request = prompts.approval().ok_or("no approval")?;
+        assert!(matches!(
+            prompts.answer("s", &request.id, &request.digest, Some("yes".into())),
+            ActionResult::Stale
+        ));
+        {
+            let mut pending = prompts.pending.lock().map_err(|_| "lock")?;
+            let SessionItem::Approval { request: changed } = &mut pending[0].prompt else {
+                return Err("no prompt".into());
+            };
+            changed.facts[0].value.push_str(" with changed arguments");
+        }
+        assert!(matches!(
+            prompts.approve("s", &request.id, &request.digest, true),
+            ActionResult::Stale
+        ));
+        assert!(!worker.is_finished());
+        control.cancel();
+        assert!(matches!(
+            prompts.approve("s", &request.id, &request.digest, true),
+            ActionResult::Stale
+        ));
+        assert_eq!(worker.join().map_err(|_| "worker")??, None);
+        assert!(prompts.approval().is_none());
+        Ok(())
+    }
+}

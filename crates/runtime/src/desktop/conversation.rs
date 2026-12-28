@@ -25,6 +25,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
+    pub(super) prompts: super::Prompts,
     live: Arc<Mutex<HashMap<String, Live>>>,
     #[cfg(test)]
     recording: Option<Option<PathBuf>>,
@@ -70,10 +71,27 @@ struct Preview {
     optional: Vec<ievolve_core::Check>,
 }
 
+#[derive(Clone, Copy)]
+enum Turn {
+    Start { plan: bool },
+    Continue,
+    Proceed,
+}
+
 impl Desktop {
-    fn preview(&self, project: &Path, id: &str, text: &str, omit: &[String]) -> Result<Preview> {
+    fn preview(
+        &self,
+        project: &Path,
+        id: &str,
+        text: &str,
+        omit: &[String],
+        ask: bool,
+    ) -> Result<Preview> {
         let model = self.access.selection.clone().unwrap_or_default();
-        let mut context = Context::default();
+        let mut context = Context {
+            ask,
+            ..Default::default()
+        };
         let mut required = Vec::new();
         let mut optional = Vec::new();
         let mut view = Preflight {
@@ -186,7 +204,7 @@ impl Desktop {
                 });
             }
         }
-        let body = serde_json::to_vec(&(id, text, &model.effort, &view))
+        let body = serde_json::to_vec(&(id, text, &model.effort, ask, &view))
             .map_err(|_| refused("invalid_preview"))?;
         view.revision = Some(hex::encode(Sha256::digest(body)));
         Ok(Preview {
@@ -198,12 +216,18 @@ impl Desktop {
     }
 
     pub fn home(&self, args: HomeArgs) -> Result<Snapshot<Preflight>> {
-        if !matches!(args.mode, None | Some(GrantMode::Read)) {
+        if matches!(args.mode, Some(GrantMode::Auto)) {
             return Err(refused("invalid_mode"));
         }
         let id = args.project.ok_or_else(|| refused("project_missing"))?;
         let path = self.access.recent_project(&id).map_err(reason)?;
-        let preview = self.preview(&path, &id, &args.text.unwrap_or_default(), &[])?;
+        let preview = self.preview(
+            &path,
+            &id,
+            &args.text.unwrap_or_default(),
+            &[],
+            matches!(args.mode, Some(GrantMode::Each)),
+        )?;
         Ok(Snapshot {
             seq: Sequence::try_from(0).map_err(refused)?,
             data: preview.view,
@@ -221,6 +245,7 @@ impl Desktop {
         text: String,
         selection: Selection,
         plan: bool,
+        ask: bool,
     ) -> Result<ActionResult> {
         if text.trim().is_empty() || text.len() > 128 * 1024 {
             return Err(refused("invalid_goal"));
@@ -235,7 +260,7 @@ impl Desktop {
             context,
             required,
             optional,
-        } = self.preview(&path, &project, &text, &selection.omit)?;
+        } = self.preview(&path, &project, &text, &selection.omit, ask)?;
         if view.revision.as_ref() != Some(&selection.revision)
             || !selection.omit.iter().all(|key| {
                 view.carried.iter().any(|c| c.choice.as_ref() == Some(key))
@@ -265,7 +290,7 @@ impl Desktop {
                 text,
                 pasted: false,
             },
-            Some(plan),
+            Turn::Start { plan },
         )
     }
 
@@ -288,14 +313,9 @@ impl Desktop {
         })
     }
 
-    fn launch(
-        &self,
-        task: Conversation,
-        message: Submission,
-        plan: Option<bool>,
-    ) -> Result<ActionResult> {
+    fn launch(&self, task: Conversation, message: Submission, turn: Turn) -> Result<ActionResult> {
         let key = task.key();
-        task.save(&message, plan.is_some())?;
+        task.save(&message, matches!(turn, Turn::Start { .. }))?;
         let mut control = Control::default();
         control.context = Some(task.scope.clone());
         let live = Live {
@@ -315,12 +335,30 @@ impl Desktop {
         std::thread::Builder::new()
             .name("desktop-session".into())
             .spawn(move || {
-                if let Err(error) = task.run(running, control, message, plan.unwrap_or(false)) {
+                if let Err(error) = task.run(running, control, message, turn) {
                     task.failure(error);
                 }
             })
             .map_err(|_| refused("runtime_unavailable"))?;
         Ok(ActionResult::Done { session: Some(key) })
+    }
+
+    pub(super) fn proceed(&self, id: &str, after: Sequence) -> Result<ActionResult> {
+        let task = self.resume(id)?;
+        if !task.scope.ask
+            || task
+                .client
+                .session_pages(&task.path, &task.id)
+                .map_err(reason)?
+                .sequence()
+                != after
+            || task.journal()?.pending_plan().is_none()
+        {
+            return Ok(ActionResult::Stale);
+        }
+        // The kernel asks the user to approve the exact saved plan before
+        // sending this follow-up. A plan grants no tool permissions.
+        self.launch(task, "Carry out the approved plan.".into(), Turn::Proceed)
     }
 
     pub(super) fn interrupt(&self, id: &str) -> Result<ActionResult> {
@@ -380,7 +418,7 @@ impl Desktop {
                 .lock()
                 .map_err(|_| refused("session_failed"))?;
             if let Some(live) = tasks.get(id) {
-                if live.control.cancelled() {
+                if live.control.cancelled() || self.tasks.prompts.waiting(id) {
                     return Ok(ActionResult::Stale);
                 }
                 if queued {
@@ -399,7 +437,7 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         }
         let task = self.resume(id)?;
-        self.launch(task, input, None)
+        self.launch(task, input, Turn::Continue)
     }
 
     pub(super) fn queued(&self, id: &str, send: bool, token: &str) -> Result<ActionResult> {
@@ -411,7 +449,9 @@ impl Desktop {
             .lock()
             .map_err(|_| refused("session_failed"))?;
         let active = tasks.get(id);
-        if active.is_some_and(|live| live.control.cancelled()) {
+        if active.is_some_and(|live| live.control.cancelled())
+            || (send && self.tasks.prompts.waiting(id))
+        {
             return Ok(ActionResult::Stale);
         }
         let resumed = if active.is_none() {
@@ -450,7 +490,7 @@ impl Desktop {
             self.launch(
                 resumed.ok_or_else(|| refused("session_failed"))?,
                 head.clone(),
-                None,
+                Turn::Continue,
             )
         };
         if result.is_err() {
@@ -488,20 +528,6 @@ struct Conversation {
     id: String,
     route: String,
     scope: Arc<Context>,
-}
-
-struct Pasted;
-
-impl crate::User for Pasted {
-    fn pasted(&self) -> bool {
-        true
-    }
-    fn answer(
-        &self,
-        _: &ievolve_core::AgentEvent,
-    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
-        Ok(None)
-    }
 }
 
 impl Conversation {
@@ -554,7 +580,7 @@ impl Conversation {
         mut running: Running,
         mut control: Control,
         mut message: Submission,
-        mut plan: bool,
+        mut turn: Turn,
     ) -> Result<()> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -578,20 +604,40 @@ impl Conversation {
         #[cfg(not(test))]
         let record: Option<PathBuf> = None;
 
+        let project = self
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let task_name = format!("{} · {}", redact(project, &"".into()), self.id);
         loop {
+            let dialog = running.tasks.prompts.dialog(
+                &running.id,
+                &task_name,
+                control.clone(),
+                message.pasted,
+            );
             let task = crate::Action::Run {
                 goal: &message.text,
                 options: SessionOptions {
                     id: Some(&self.id),
                     limits,
                     record: record.as_deref(),
-                    mode: crate::PermissionMode::ReadOnly,
-                    writes: crate::Writes::Disabled,
+                    mode: if self.scope.ask {
+                        crate::PermissionMode::Ask
+                    } else {
+                        crate::PermissionMode::ReadOnly
+                    },
+                    writes: if self.scope.ask {
+                        crate::Writes::Project { denied: vec![] }
+                    } else {
+                        crate::Writes::Disabled
+                    },
                     checks: vec![],
                     remove_checks: vec![],
-                    plan,
-                    approve_plan: false,
-                    user: message.pasted.then_some(&Pasted as &dyn crate::User),
+                    plan: matches!(turn, Turn::Start { plan: true }),
+                    approve_plan: matches!(turn, Turn::Proceed),
+                    user: Some(&dialog),
                 },
             };
             let result = runtime.block_on(self.client.act_controlled(
@@ -632,7 +678,7 @@ impl Conversation {
             list.get_mut(&running.id)
                 .ok_or_else(|| refused("session_failed"))?
                 .control = control.clone();
-            plan = false;
+            turn = Turn::Continue;
         }
     }
 }

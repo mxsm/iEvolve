@@ -10,7 +10,7 @@ The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenA
 
 Project memory supports confirmed requirements, recall and user review. Optional background learning can propose memory changes and practice a proposed pack on disposable copies. Learning starts off. Pack activation requires independent evaluation and interactive user approval. The runtime monitors active packs and can suspend them. Claude Code is deferred. `docs/experiments` holds the trial results.
 
-The desktop app in `ievolve-app` uses the runtime for recent projects, read-only native tasks and session history. Examples are available during development only. Production builds reject sample modules. The runtime defines the data types in `crates/runtime/src/desktop`. Follow `ievolve-app/README.md` for setup and TypeScript generation.
+The desktop app in `ievolve-app` uses the runtime for recent projects, native conversations, live approvals and session history. Examples are available during development only. Production builds reject sample modules. The runtime defines the data types in `crates/runtime/src/desktop`. Follow `ievolve-app/README.md` for setup and TypeScript generation.
 
 ## Commands
 

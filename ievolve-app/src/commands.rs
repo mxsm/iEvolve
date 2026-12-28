@@ -9,7 +9,6 @@ use ievolve_runtime::{
     },
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, mpsc};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 
 use crate::{
@@ -123,8 +122,7 @@ pub enum View {
     Approval(Box<Snapshot<Option<ApprovalRequest>>>),
 }
 
-#[derive(Default)]
-pub struct Approvals(Mutex<Vec<(ApprovalRequest, mpsc::Sender<bool>)>>);
+pub type Approvals = ievolve_runtime::desktop::Prompts;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -151,21 +149,26 @@ pub async fn load_view<R: Runtime>(
 ) -> Result<View, Refusal> {
     prompt_window(window.label())?;
     match request {
-        Request::Approval => {
-            let entries = approvals
-                .0
-                .lock()
-                .map_err(|_| refused("runtime_unavailable"))?;
-            Ok(View::Approval(Box::new(Snapshot {
-                seq: Sequence::try_from(0).map_err(refused)?,
-                data: entries.first().map(|(request, _)| request.clone()),
-            })))
-        }
+        Request::Approval => Ok(View::Approval(Box::new(Snapshot {
+            seq: Sequence::try_from(0).map_err(refused)?,
+            data: approvals.approval(),
+        }))),
         _ if window.label() != MAIN => Err(refused("main_window_required")),
-        Request::Projects => worker(|desktop| desktop.projects().map(View::Projects)).await,
+        Request::Projects => {
+            let inbox = approvals.inner().clone();
+            worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
+        }
         Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
         Request::Session(args) => {
-            worker(move |desktop| desktop.session(&args.id).map(Box::new).map(View::Session)).await
+            let inbox = approvals.inner().clone();
+            worker(move |desktop| {
+                desktop
+                    .with_prompts(inbox)
+                    .session(&args.id)
+                    .map(Box::new)
+                    .map(View::Session)
+            })
+            .await
         }
         Request::Diff(args) => worker(move |desktop| desktop.diff(args).map(View::Diff)).await,
         Request::Output(args) => {
@@ -188,7 +191,17 @@ pub async fn act<R: Runtime>(
             reason: refused("approval_required"),
         });
     }
-    worker(move |desktop| Ok(desktop.act(action))).await
+    let app = window.app_handle().clone();
+    let prompts = app.state::<Approvals>().inner().clone();
+    let inbox = prompts.on_approval(move || {
+        let focused = app
+            .get_webview_window(MAIN)
+            .is_some_and(|main| main.is_focused().unwrap_or(false));
+        if !focused {
+            let _ = main_window::focus(&app, APPROVAL);
+        }
+    });
+    worker(move |desktop| Ok(desktop.with_prompts(inbox).act(action))).await
 }
 
 #[tauri::command]
@@ -210,22 +223,7 @@ pub async fn approve<R: Runtime>(
     answer: Answer,
 ) -> Result<ActionResult, Refusal> {
     prompt_window(window.label())?;
-    let mut entries = approvals
-        .0
-        .lock()
-        .map_err(|_| refused("runtime_unavailable"))?;
-    // Only Rust can create a pending request. Take it under the same lock
-    // that matches all three identifiers, before notifying its waiter.
-    let Some(index) = entries.iter().position(|(prompt, _)| {
-        prompt.session == answer.id && prompt.id == answer.request && prompt.digest == answer.digest
-    }) else {
-        return Ok(ActionResult::Stale);
-    };
-    let (_, sender) = entries.remove(index);
-    if sender.send(answer.allow).is_err() {
-        return Ok(ActionResult::Stale);
-    }
-    Ok(ActionResult::Done { session: None })
+    Ok(approvals.approve(&answer.id, &answer.request, &answer.digest, answer.allow))
 }
 
 #[cfg(test)]
@@ -242,30 +240,24 @@ mod tests {
         let main = open(MAIN)?;
         let panel = open(APPROVAL)?;
         let pending = app.state::<Approvals>();
-        let (sender, receiver) = mpsc::channel();
-        let request = ApprovalRequest {
-            id: "request".into(),
-            digest: "bound".into(),
-            session: "task".into(),
-            who: "native".into(),
-            task: "review".into(),
-            title: "check".into(),
-            short: "run".into(),
-            facts: vec![],
-            claim: String::new(),
-        };
-        pending
-            .0
-            .lock()
-            .map_err(|_| "lock failed")?
-            .push((request, sender));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let inbox = pending.inner().clone().on_approval(move || {
+            let _ = sender.send(());
+        });
+        let dialog = inbox.dialog("task", "review", Default::default(), false);
+        let event = serde_json::from_value(serde_json::json!({
+            "ApprovalRequested":{"request":"Run a check","effects":[]}
+        }))?;
+        let result = std::thread::spawn(move || ievolve_runtime::User::answer(&dialog, &event));
+        receiver.recv_timeout(std::time::Duration::from_secs(3))?;
+        let request = pending.approval().ok_or("missing prompt")?;
         let submit = |window, digest: &str, allow| {
             tauri::async_runtime::block_on(approve(
                 window,
                 app.state(),
                 Answer {
                     id: "task".into(),
-                    request: "request".into(),
+                    request: request.id.clone(),
                     digest: digest.into(),
                     allow,
                 },
@@ -275,14 +267,20 @@ mod tests {
             submit(main.clone(), "changed", true)?,
             ActionResult::Stale
         ));
-        assert!(receiver.try_recv().is_err());
+        assert!(!result.is_finished());
         assert!(matches!(
-            submit(panel, "bound", false)?,
+            submit(panel, &request.digest, false)?,
             ActionResult::Done { .. }
         ));
-        assert!(!receiver.try_recv()?);
-        assert!(matches!(submit(main, "bound", true)?, ActionResult::Stale));
-        assert!(receiver.try_recv().is_err());
+        assert_eq!(
+            result.join().map_err(|_| "dialog failed")??.as_deref(),
+            Some("no")
+        );
+        assert!(matches!(
+            submit(main, &request.digest, true)?,
+            ActionResult::Stale
+        ));
+        assert!(pending.approval().is_none());
         Ok(())
     }
 }

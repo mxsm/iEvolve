@@ -60,7 +60,15 @@ impl Desktop {
                 files.push(file);
             }
         }
-        let items = pages.conversation().map_err(reason)?;
+        let mut items = pages.conversation().map_err(reason)?;
+        if let Some(prompt) = self.tasks.prompts.current(id) {
+            if let super::SessionItem::Question { question, .. } = &prompt
+                && matches!(items.last(),Some(super::SessionItem::Text{text}) if text==question)
+            {
+                items.pop();
+            }
+            items.push(prompt);
+        }
         let projects = self.projects()?;
         let row = projects
             .data
@@ -78,9 +86,13 @@ impl Desktop {
             name: summary.name.clone(),
             project: row.name.clone(),
             items,
-            running: matches!(summary.status, Status::Now | Status::Term),
+            running: matches!(summary.status, Status::Now | Status::Term | Status::Ask),
             who: ExecutorId::Native,
-            mode: GrantMode::Read,
+            mode: if pages.transcript.scope.as_ref().is_some_and(|s| s.ask) {
+                GrantMode::Each
+            } else {
+                GrantMode::Read
+            },
             usage: String::new(),
             hint: String::new(),
             checks: SessionChecks {
@@ -95,6 +107,9 @@ impl Desktop {
             queue_count: u32::try_from(pending.len()).ok(),
             queue_token: token,
             planning: Some(pages.transcript.planning),
+            can_proceed: Some(
+                pages.transcript.proposed && pages.transcript.scope.as_ref().is_some_and(|s| s.ask),
+            ),
             checkpoint: pages
                 .transcript
                 .checkpoint
@@ -173,6 +188,11 @@ impl Desktop {
         }
     }
 
+    pub fn with_prompts(mut self, prompts: super::Prompts) -> Self {
+        self.tasks.prompts = prompts;
+        self
+    }
+
     pub fn projects(&self) -> Result<Snapshot<Vec<Project>>, Refusal> {
         let catalog = self.access.project_catalog().map_err(reason)?;
         let data = catalog
@@ -189,6 +209,13 @@ impl Desktop {
                         id: format!("{}-{}", project.id, session.id),
                         name: session.id.clone(),
                         status: match session.activity {
+                            _ if self
+                                .tasks
+                                .prompts
+                                .waiting(&format!("{}-{}", project.id, session.id)) =>
+                            {
+                                Status::Ask
+                            }
                             _ if self
                                 .tasks
                                 .running(&format!("{}-{}", project.id, session.id)) =>
@@ -235,10 +262,25 @@ impl Desktop {
                 plan,
                 project,
                 who: ExecutorId::Native,
-                mode: GrantMode::Read,
+                mode: mode @ (GrantMode::Read | GrantMode::Each),
                 selection: Some(selection),
             } => self
-                .start(project, text, selection, plan.unwrap_or(false))
+                .start(
+                    project,
+                    text,
+                    selection,
+                    plan.unwrap_or(false),
+                    matches!(mode, GrantMode::Each),
+                )
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Answer {
+                id,
+                request,
+                digest,
+                text,
+            } => self.tasks.prompts.answer(&id, &request, &digest, text),
+            Action::Proceed { id, after } => self
+                .proceed(&id, after)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Message {
                 id,
