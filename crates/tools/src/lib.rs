@@ -163,6 +163,12 @@ impl Tool for ProjectTool {
     }
 }
 
+/// The text files and images of a project for completion, without ignored
+/// files, links and places outside the project.
+pub fn project_files(project: &Path) -> std::io::Result<Vec<String>> {
+    scan::list(&files::Directory::project(project)?)
+}
+
 pub fn read_only(project: &Path) -> Result<Vec<Arc<dyn Tool>>, RunError> {
     readers(project, None, false)
 }

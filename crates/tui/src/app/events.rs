@@ -1,12 +1,13 @@
 //! The loop that draws the screen and reads the keyboard.
-use super::App;
+use super::{App, editing::Again};
 #[cfg(feature = "learning")]
 use crate::packs;
 use crate::{
     Motion, Status,
     app::{Page, Sandbox},
     command::Intent,
-    history,
+    external, history,
+    keyboard::Keyboard,
     keymap::{self, Action},
     motion,
     terminal::Surface,
@@ -29,6 +30,7 @@ impl App {
         let mut last_caption = None;
         let mut displayed_language = self.options.display.language;
         let mut last_jobs = Vec::new();
+        let mut keyboard = Keyboard::default();
         let mut size = surface.size()?;
         let mut resized_at: Option<Instant> = None;
         #[cfg(feature = "learning")]
@@ -48,6 +50,7 @@ impl App {
                 dirty |= changes.poll();
             }
             let now = Instant::now();
+            dirty |= self.recall.poll() | self.files.poll() | self.expire(now);
             let status = self.status();
             #[cfg(feature = "learning")]
             if let Some(worker) = &idle {
@@ -143,11 +146,9 @@ impl App {
                         decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
                         phase: caption.0,
                         streaming: self.last_delta.is_some(),
-                        menu: if matches!(self.status(), Status::Editing) {
-                            self.input.menu()
-                        } else {
-                            None
-                        },
+                        list: self.list().as_ref(),
+                        hint: self.hint(),
+                        columns: Some(&self.input.columns),
                         lines: &self.chat.lines,
                         input: &self.input.text,
                         cursor: self.input.cursor,
@@ -178,6 +179,8 @@ impl App {
             let delay = if self.worker.is_some()
                 || matches!(self.sandbox, Sandbox::Checking(_))
                 || matches!(&self.page, Some(Page::Changes(c)) if c.loading())
+                || self.files.loading()
+                || (self.recall.loading() && self.recall.searching().is_some())
             {
                 Duration::from_millis(25)
             } else {
@@ -187,10 +190,15 @@ impl App {
                 delay.min(time.saturating_duration_since(Instant::now()))
             });
             let delay = if settled { delay } else { delay.min(SETTLE) };
-            if !event::poll(delay)? {
+            let delay = if self.again.is_some() {
+                delay.min(Duration::from_millis(200))
+            } else {
+                delay
+            };
+            if !keyboard.poll(delay)? {
                 continue;
             }
-            let event = event::read()?;
+            let event = keyboard.read(self.prompt.is_some())?;
             // Windows can report buffer dimensions rather than the viewport.
             let resized = matches!(event, Event::Resize(..));
             let actual = if resized { surface.size()? } else { size };
@@ -206,6 +214,11 @@ impl App {
             match event {
                 Event::Key(key) if self.language_shortcut(key) => continue,
                 Event::Key(key) if self.accepts_key(key) => {
+                    let covered = matches!(self.page, Some(Page::Changes(_)));
+                    if !covered && self.list_key(key) {
+                        self.again = None;
+                        continue;
+                    }
                     match self.restored_queue_key(key) {
                         Ok(true) => continue,
                         Err(code) => {
@@ -235,6 +248,9 @@ impl App {
                     // A review accepts only scrolling, quit and cancellation.
                     let read_only = self.watch
                         || (self.reviewing() && keymap::action(key) != Some(Action::Escape));
+                    let sends = matches!(keymap::action(key), Some(Action::Enter | Action::Tab))
+                        && self.prompt.is_none();
+                    let draft = sends.then(|| (self.input.text.clone(), self.input.pasted));
                     let intent = self.input.key_with_skills(
                         key,
                         self.worker.is_some(),
@@ -243,10 +259,36 @@ impl App {
                         !self.pictures.is_empty(),
                         |name| self.client.is_skill(&self.options.project, name),
                     );
-                    if intent == Intent::Quit {
-                        return Ok(());
+                    if let Some((text, pasted)) = draft
+                        && self.input.text.is_empty()
+                        && !text.trim().is_empty()
+                    {
+                        self.remember(text, pasted);
                     }
+                    // A new reference reads the files again.
+                    if self.input.files.is_some()
+                        && self.input.reference().is_some_and(|(_, q)| q.is_empty())
+                    {
+                        self.files.load(self.options.project.clone());
+                    }
+                    let waiting =
+                        matches!(intent, Intent::Interrupt | Intent::Leave | Intent::GoBack);
+                    if !waiting && key.kind != event::KeyEventKind::Release {
+                        self.again = None;
+                    }
+                    let now = Instant::now();
                     let intent = match intent {
+                        Intent::Interrupt if self.interrupt(now) => return Ok(()),
+                        Intent::Leave if self.repeated(Again::Leave, now) => return Ok(()),
+                        Intent::Interrupt | Intent::Leave => Intent::None,
+                        Intent::OpenEditor => {
+                            match surface.suspend(|| external::edit(&self.input.text))? {
+                                Ok(text) => self.input.set(text, self.input.pasted),
+                                Err(code) => self.show_error(&code),
+                            }
+                            size = surface.size()?;
+                            continue;
+                        }
                         // The terminal scrolls its own history.
                         Intent::Scroll(_) if surface.inline() && self.prompt.is_none() => {
                             Intent::None
@@ -267,12 +309,8 @@ impl App {
                         && !self.reviewing()
                         && !matches!(self.page, Some(Page::Changes(_))) =>
                 {
-                    let text = s
-                        .replace(['\n', '\r', '\t'], " ")
-                        .replace(char::is_control, "");
-                    self.input.pasted = true;
-                    self.input.text.insert_str(self.input.cursor, &text);
-                    self.input.cursor += text.len();
+                    self.again = None;
+                    self.paste(&s);
                 }
                 _ => {}
             }
@@ -280,10 +318,10 @@ impl App {
     }
 
     /// Handle a key that belongs to an open page. The list of changes takes
-    /// every key except quitting. The transcript only takes Esc.
+    /// every key. The transcript only takes Esc.
     pub(super) fn page_key(&mut self, key: event::KeyEvent) -> bool {
         let action = keymap::action(key);
-        if key.kind == event::KeyEventKind::Release || action == Some(Action::Quit) {
+        if key.kind == event::KeyEventKind::Release {
             return false;
         }
         let close = match &self.page {
@@ -300,7 +338,10 @@ impl App {
                     Some(Action::End) => changes.top.set(usize::MAX),
                     _ => {}
                 }
-                matches!(action, Some(Action::Escape | Action::Type('q')))
+                matches!(
+                    action,
+                    Some(Action::Escape | Action::Interrupt | Action::Leave | Action::Type('q'))
+                )
             }
         };
         if close {

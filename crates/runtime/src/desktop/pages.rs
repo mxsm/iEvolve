@@ -98,10 +98,10 @@ impl SessionPages {
             let mut start = 0;
             let mut inputs = self.transcript.inputs.iter().peekable();
             for (sequence, event) in &self.transcript.events {
-                while let Some((_, text)) = inputs.next_if(|(after, _)| after < sequence) {
+                while let Some((_, input)) = inputs.next_if(|(after, _)| after < sequence) {
                     start = items.len();
                     items.push(SessionItem::User {
-                        text: redact(text, key),
+                        text: redact(&input.text, key),
                         quote: None,
                     });
                     writing = false;
@@ -174,8 +174,8 @@ impl SessionPages {
                 }
                 writing = false;
             }
-            items.extend(inputs.map(|(_, text)| SessionItem::User {
-                text: redact(text, key),
+            items.extend(inputs.map(|(_, input)| SessionItem::User {
+                text: redact(&input.text, key),
                 quote: None,
             }));
             Ok(items)

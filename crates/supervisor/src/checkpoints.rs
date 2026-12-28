@@ -78,6 +78,16 @@ impl History {
         self.target(self.timeline.messages.len()).ok()
     }
 
+    /// The messages that undo can go back to.
+    pub(super) fn undoable(&self) -> std::ops::RangeInclusive<usize> {
+        let last = self.timeline.messages.len();
+        if self.target(last).is_ok() {
+            self.timeline.barrier + 1..=last
+        } else {
+            std::ops::RangeInclusive::new(1, 0)
+        }
+    }
+
     /// Compare the first message with the present. If something else changed
     /// the files in between, start after that and return true as well.
     pub(super) fn session_snapshots(&self) -> (Option<(String, String)>, bool) {

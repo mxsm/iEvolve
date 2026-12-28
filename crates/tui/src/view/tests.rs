@@ -27,7 +27,9 @@ fn sample<'a>() -> View<'a> {
         queued: 0,
         images: true,
         attached: 1,
-        menu: None,
+        list: None,
+        hint: None,
+        columns: None,
         display: Default::default(),
         scroll: 0,
         audit: false,
@@ -35,6 +37,11 @@ fn sample<'a>() -> View<'a> {
         inline: false,
     }
 }
+
+fn commands(names: Vec<&'static str>, selected: usize) -> crate::list::List {
+    crate::list::List::commands(&crate::composer::Menu { names, selected })
+}
+
 #[test]
 fn language_switch_groups_the_entire_approval_repaint() -> io::Result<()> {
     use crate::Language::{Chinese, English};
@@ -466,6 +473,7 @@ fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
         }),
         Default::default(),
     );
+    let list = input.menu().map(|menu| crate::list::List::commands(&menu));
     for (w, h) in [(1, 1), (8, 3), (40, 12), (80, 24), (96, 24), (120, 32)] {
         for language in [crate::Language::Chinese, crate::Language::English] {
             for theme in [Theme::Terminal, Theme::Dark, Theme::Mono] {
@@ -484,7 +492,7 @@ fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
                         status: Status::Editing,
                         input: &input.text,
                         cursor: input.cursor,
-                        menu: input.menu(),
+                        list: list.as_ref(),
                         ..sample()
                     },
                 )?;
@@ -548,10 +556,8 @@ fn packs_menu_explains_the_project_views_in_both_languages() -> io::Result<()> {
     for language in [crate::Language::English, crate::Language::Chinese] {
         let mut view = sample();
         view.display.language = language;
-        view.menu = Some(crate::composer::Menu {
-            names: vec!["packs"],
-            selected: 0,
-        });
+        let list = commands(vec!["packs"], 0);
+        view.list = Some(&list);
         let (text, _) = screen(80, 24, view)?;
         assert!(text.contains("❯ /packs"));
         assert!(
@@ -580,10 +586,7 @@ fn menu_advertises_tab_completion_in_both_languages() -> io::Result<()> {
                         language,
                         ..Default::default()
                     },
-                    menu: Some(crate::composer::Menu {
-                        names: vec!["model", "memory"],
-                        selected: 1,
-                    }),
+                    list: Some(&commands(vec!["model", "memory"], 1)),
                     ..sample()
                 },
             )?;
@@ -609,10 +612,7 @@ fn picker_reserves_the_input_and_tracks_the_visible_choice() -> io::Result<()> {
                 status: Status::Editing,
                 input: "/m",
                 cursor: 2,
-                menu: Some(crate::composer::Menu {
-                    names: vec!["model", "memory"],
-                    selected: 1,
-                }),
+                list: Some(&commands(vec!["model", "memory"], 1)),
                 ..sample()
             },
         )?;
@@ -841,7 +841,6 @@ fn controller_shows_context_jobs_queue_and_keys_without_filling_the_background()
         "Enter",
         "Tab",
         "Esc",
-        "Ctrl+C",
         "PgUp/PgDn",
     ] {
         assert!(text.contains(value), "{value:?}\n{text}");
@@ -1781,5 +1780,51 @@ fn the_page_of_changes_scrolls_and_never_hides_an_approval() -> io::Result<()> {
             assert!(text.contains("yes") && !text.contains("line 1."));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_long_draft_scrolls_around_its_cursor() -> io::Result<()> {
+    let input: String = (1..=30).map(|n| format!("行 {n}\n")).collect();
+    for (cursor, seen, hidden) in [(0, "行 1", "行 12"), (input.len(), "行 30", "行 12")] {
+        let columns = std::cell::Cell::new(0);
+        let (text, b) = screen(
+            80,
+            24,
+            View {
+                session: None,
+                status: Status::Editing,
+                input: &input,
+                cursor,
+                columns: Some(&columns),
+                ..sample()
+            },
+        )?;
+        assert!(text.contains(seen) && !text.contains(hidden), "{text}");
+        let at = b.cursor_position();
+        assert!(b.cursor_visible() && at.y > 10, "{text}");
+        assert_eq!(columns.get(), 73);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hint_takes_the_place_of_the_keys() -> io::Result<()> {
+    let show = |hint| {
+        screen(
+            80,
+            24,
+            View {
+                status: Status::Ready,
+                hint,
+                ..sample()
+            },
+        )
+    };
+    let (keys, before) = show(None)?;
+    let (text, after) = show(Some("Press Ctrl+C again to exit"))?;
+    assert!(keys.contains("Enter") && !text.contains("Enter"));
+    assert!(text.contains("Ctrl+C again"));
+    assert_eq!(before.cursor_position(), after.cursor_position());
     Ok(())
 }

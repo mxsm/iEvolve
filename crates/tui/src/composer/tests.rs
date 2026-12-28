@@ -559,3 +559,105 @@ fn paste_an_image_only_when_editing_an_idle_draft() {
         assert_eq!(input.key(key, busy, prompt, watch), Intent::None);
     }
 }
+
+#[test]
+fn rows_and_the_cursor_agree_for_wide_characters() {
+    use super::layout::{place, position, rows};
+    let family = "👨\u{200d}👩\u{200d}👧";
+    let end = |text: &str, width| place(&rows(text, width), text, text.len());
+    for (text, expected) in [
+        ("你好", (0, 4)),
+        ("a\n", (1, 0)),
+        ("one\n\t二", (1, 6)),
+        ("字字字字字", (0, 10)),
+        ("字字字字字字", (1, 2)),
+        ("a字字字字字", (1, 2)),
+        ("xxxxxxxxxx", (0, 10)),
+        ("xxxxxxxxxxy", (1, 1)),
+        ("e\u{301}e\u{301}", (0, 2)),
+        (family, (0, 2)),
+        ("\u{202e}", (0, 8)),
+    ] {
+        assert_eq!(end(text, 10), expected, "{text:?}");
+    }
+    let text = "一二三四五六七\nx";
+    let split = rows(text, 10);
+    let shown: Vec<_> = split.iter().map(|row| row.text.as_str()).collect();
+    assert_eq!(shown, ["一二三四五", "六七", "x"]);
+    // Every place in the draft maps to a cell and back.
+    for (at, _) in text.char_indices() {
+        let (row, cells) = place(&split, text, at);
+        assert_eq!(position(&split[row], text, cells), at);
+    }
+}
+
+#[test]
+fn editing_moves_by_visible_characters_words_and_lines() {
+    let family = "👨\u{200d}👩\u{200d}👧";
+    let mut input = Editor::default();
+    input.set(format!("one 二 {family}"), false);
+    for (action, text, cursor) in [
+        (Action::Left, format!("one 二 {family}"), 8),
+        (Action::Right, format!("one 二 {family}"), 8 + family.len()),
+        (Action::Backspace, "one 二 ".into(), 8),
+        (Action::Newline, "one 二 \n".into(), 9),
+        (Action::Type('x'), "one 二 \nx".into(), 10),
+        (Action::Type(' '), "one 二 \nx ".into(), 11),
+        (Action::DeleteWord, "one 二 \n".into(), 9),
+        // At the start of a line, continue with the one above.
+        (Action::DeleteToStart, "one 二 ".into(), 8),
+        (Action::Home, "one 二 ".into(), 0),
+        (Action::Right, "one 二 ".into(), 1),
+        (Action::Leave, "oe 二 ".into(), 1),
+        (Action::DeleteToEnd, "o".into(), 1),
+        (Action::DeleteToEnd, "o".into(), 1),
+        (Action::DeleteToStart, String::new(), 0),
+        (Action::DeleteToStart, String::new(), 0),
+        (Action::DeleteWord, String::new(), 0),
+        (Action::Left, String::new(), 0),
+        (Action::Right, String::new(), 0),
+    ] {
+        input.edit(action);
+        assert_eq!((&*input.text, input.cursor), (&*text, cursor), "{action:?}");
+    }
+}
+
+#[test]
+fn arrows_follow_the_wrapped_rows_before_the_history() {
+    let mut input = Editor::default();
+    input.columns.set(10);
+    input.set("一二三四五六七\nabc".into(), false);
+    // The cursor stays between two characters, so it moves from cell 3 to 2.
+    for (intent, cursor) in [(Intent::None, 18), (Intent::None, 3), (Intent::Previous, 3)] {
+        assert_eq!(idle(&mut input, Up), intent);
+        assert_eq!(input.cursor, cursor);
+    }
+    assert_eq!(idle(&mut input, Down), Intent::None);
+    assert_eq!(idle(&mut input, Down), Intent::None);
+    assert_eq!(idle(&mut input, Down), Intent::Next);
+    // Recalling is not possible while a question waits.
+    assert_eq!(input.key(Down.into(), true, true, false), Intent::None);
+}
+
+#[test]
+fn breaking_a_line_never_sends_the_draft() {
+    use crossterm::event::KeyModifiers;
+    for (code, modifiers) in [
+        (Enter, KeyModifiers::SHIFT),
+        (Enter, KeyModifiers::ALT),
+        (Char('j'), KeyModifiers::CONTROL),
+    ] {
+        for running in [false, true] {
+            let mut input = Editor::default();
+            input.set("one".into(), false);
+            let key = KeyEvent::new(code, modifiers);
+            assert_eq!(input.key(key, running, false, false), Intent::None);
+            assert_eq!(input.text, "one\n");
+        }
+    }
+    // AltGr types a character on many keyboards.
+    let mut input = Editor::default();
+    let alt_gr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    input.key(KeyEvent::new(Char('@'), alt_gr), false, false, false);
+    assert_eq!(input.text, "@");
+}

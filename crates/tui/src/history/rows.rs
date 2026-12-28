@@ -421,8 +421,8 @@ pub(crate) fn entry_rows(
             }
         }
         Entry::User { message, goal } => {
-            let text = goal.as_deref().unwrap_or_default();
-            labeled(&mut rows, width, &format!("❯ #{message}"), text, AMBER);
+            let text = goal.as_deref().unwrap_or_default().replace('\t', "    ");
+            labeled(&mut rows, width, &format!("❯ #{message}"), &text, AMBER);
             if display.theme == Theme::Dark {
                 for row in &mut rows {
                     row.style = row.style.bg(Color::Rgb(34, 36, 42));

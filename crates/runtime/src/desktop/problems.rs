@@ -59,7 +59,7 @@ impl Desktop {
             && history
                 .inputs
                 .last()
-                .is_some_and(|(_, s)| !s.contains("[REDACTED]"))
+                .is_some_and(|(_, s)| !s.text.contains("[REDACTED]"))
             && matches!(
                 code,
                 "insufficient_quota"

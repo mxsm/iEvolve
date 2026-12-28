@@ -18,8 +18,17 @@ pub(crate) enum Intent {
     Review(ReviewTarget),
     Outside(Box<Intent>),
     None,
-    Quit,
+    /// Stop the task, clear the draft or leave.
+    Interrupt,
+    Leave,
     Stop,
+    /// Esc without anything to stop or clear.
+    GoBack,
+    /// Recall an older or newer message.
+    Previous,
+    Next,
+    Search,
+    OpenEditor,
     Compact,
     /// Show what the session changed.
     Changes,

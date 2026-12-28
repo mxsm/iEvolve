@@ -73,6 +73,7 @@ enum Mode<'a> {
     Image(&'a mut Vec<u8>),
     Current(&'a mut Option<Vec<u8>>),
     Search(&'a str),
+    List(&'a mut Vec<String>),
     Stage {
         include: &'a dyn Fn(&Path) -> bool,
         files: &'a mut Vec<(PathBuf, Vec<u8>)>,
@@ -108,6 +109,15 @@ pub(super) fn run(
         scan.output.push_str(NOTE);
     }
     Ok(scan.output)
+}
+
+/// The files that the read tool could open, in order. Stop early in a very
+/// large project.
+pub(super) fn list(project: &Directory) -> io::Result<Vec<String>> {
+    let root = project.pin_project()?;
+    let mut files = vec![];
+    Scan::new(Mode::List(&mut files)).visit(&root, "", None, 0)?;
+    Ok(files)
 }
 
 pub(super) fn image(project: &Directory, path: &str) -> io::Result<Vec<u8>> {
@@ -288,7 +298,10 @@ impl<'a> Scan<'a> {
         depth: usize,
     ) -> io::Result<()> {
         let path = format!("{prefix}{name}");
-        let browse = matches!(self.mode, Mode::Search(_) | Mode::Stage { .. });
+        let browse = matches!(
+            self.mode,
+            Mode::Search(_) | Mode::Stage { .. } | Mode::List(_)
+        );
         let directory = match dir.is_dir(name) {
             Ok(value) if !self.ignored(&path, value) => value,
             // Only a missing final component may be created. Never translate
@@ -312,7 +325,21 @@ impl<'a> Scan<'a> {
             return Ok(());
         }
         if directory {
-            return self.visit(&dir.child(name)?, &format!("{path}/"), tail, depth + 1);
+            let prefix = format!("{path}/");
+            let rules = self.rules.len();
+            let result = dir
+                .child(name)
+                .and_then(|dir| self.visit(&dir, &prefix, tail, depth + 1));
+            // One folder that cannot be read must not hide the others.
+            if matches!(self.mode, Mode::List(_)) {
+                self.rules.truncate(rules);
+                return Ok(());
+            }
+            return result;
+        }
+        if let Mode::List(files) = &mut self.mode {
+            files.push(path);
+            return Ok(());
         }
         if let Mode::Stage { include, .. } = &self.mode
             && !include(Path::new(&path))

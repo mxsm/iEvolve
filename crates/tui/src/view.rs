@@ -3,7 +3,7 @@ use crate::{
     DisplayOptions, Status, Theme,
     history::{Entry, entry_rows, report_lines},
     motion::{AMBER, MotionFrame},
-    pane::{approval, commands, editor, hints},
+    pane::{approval, draft_rows, editor, hints},
     status::{activity, header, title, welcome},
     text::{MUTED, RULE, put, safe, wrap},
 };
@@ -31,7 +31,12 @@ pub(crate) struct View<'a> {
     pub images: bool,
     /// Images that go with the draft.
     pub attached: usize,
-    pub menu: Option<crate::composer::Menu>,
+    /// The list below the draft.
+    pub list: Option<&'a crate::list::List>,
+    /// Replaces the list of keys for a moment.
+    pub hint: Option<&'static str>,
+    /// Receives the width of a row of the draft.
+    pub columns: Option<&'a std::cell::Cell<usize>>,
     pub lines: &'a [Entry],
     pub input: &'a str,
     pub cursor: usize,
@@ -255,12 +260,19 @@ fn controls(buf: &mut Buffer, area: Rect, view: &View<'_>) -> (u16, Option<Posit
         bottom -= 1;
         put(buf, state(view, width), split(bottom, 1));
     }
-    if let Some(menu) = &view.menu {
-        let height = (menu.names.len().max(1) as u16 + 2).min(area.height.saturating_sub(4));
+    if let Some(list) = view.list {
+        let height = list.height().min(area.height.saturating_sub(4));
         bottom -= height;
-        commands(buf, split(bottom, height), menu, view.display);
+        list.draw(buf, split(bottom, height), view.display);
     } else {
-        let keys = hints(view, width);
+        let mut keys = hints(view, width);
+        if let Some(hint) = view.hint {
+            // Keep the height, so that the draft does not jump.
+            keys.fill(Line::default());
+            if let Some(first) = keys.first_mut() {
+                *first = Line::from(crate::text::start(hint, width)).fg(AMBER);
+            }
+        }
         let footer = (keys.len() as u16).min(area.height / 5);
         bottom -= footer;
         put(buf, Paragraph::new(keys), split(bottom, footer));
@@ -281,8 +293,15 @@ fn controls(buf: &mut Buffer, area: Rect, view: &View<'_>) -> (u16, Option<Posit
             bottom -= 1;
             put(buf, rule(), split(bottom, 1));
         }
-        bottom -= 1;
-        cursor = Some(editor(buf, view, split(bottom, 1), AMBER));
+        // A long draft must not hide the conversation.
+        let most = match area.height {
+            18.. => (area.height / 3).min(10),
+            short => (short / 6).max(1),
+        };
+        let rows = draft_rows(view, width).min(most);
+        let rows = rows.min(bottom - area.y);
+        bottom -= rows;
+        cursor = Some(editor(buf, view, split(bottom, rows), AMBER));
         if bottom > area.y {
             bottom -= 1;
             put(buf, rule(), split(bottom, 1));

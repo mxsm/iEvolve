@@ -6,7 +6,11 @@ use crate::{
     view::{View, draw, intro, pane},
 };
 use crossterm::{
-    event::{self, DisableBracketedPaste, EnableBracketedPaste, Event},
+    cursor::Show,
+    event::{
+        self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -72,6 +76,8 @@ impl Surface {
         }
         let terminal = ratatui::try_init()?;
         execute!(io::stdout(), EnableBracketedPaste)?;
+        find_keys();
+        enter_keys()?;
         Ok(Self::Full { terminal, refused })
     }
 
@@ -91,6 +97,7 @@ impl Surface {
             if COVERED.load(Ordering::Relaxed) {
                 let _ = execute!(io::stdout(), LeaveAlternateScreen);
             }
+            let _ = leave_keys();
             scrollback::abandon();
             let _ = execute!(io::stdout(), DisableBracketedPaste);
             let _ = disable_raw_mode();
@@ -100,6 +107,8 @@ impl Surface {
         if column > 0 {
             execute!(io::stdout(), crossterm::style::Print("\r\n"))?;
         }
+        find_keys();
+        enter_keys()?;
         // xterm cuts rows instead of wrapping them. It sets this variable.
         let reflows =
             std::env::var_os("XTERM_VERSION").is_none() || std::env::var_os("TMUX").is_some();
@@ -125,6 +134,34 @@ impl Surface {
         }
     }
 
+    /// Give the terminal to another program for a while.
+    pub fn suspend<T>(&mut self, run: impl FnOnce() -> T) -> io::Result<T> {
+        self.cover(false)?;
+        leave_keys()?;
+        execute!(io::stdout(), DisableBracketedPaste)?;
+        match self {
+            Self::Full { .. } => execute!(io::stdout(), LeaveAlternateScreen, Show)?,
+            Self::History { main, .. } => main.close()?,
+        }
+        disable_raw_mode()?;
+        let result = run();
+        enable_raw_mode()?;
+        match self {
+            Self::Full { terminal, .. } => {
+                execute!(io::stdout(), EnterAlternateScreen)?;
+                terminal.clear()?;
+            }
+            Self::History { .. } => {
+                if crossterm::cursor::position().is_ok_and(|(column, _)| column > 0) {
+                    execute!(io::stdout(), crossterm::style::Print("\r\n"))?;
+                }
+            }
+        }
+        execute!(io::stdout(), EnableBracketedPaste)?;
+        enter_keys()?;
+        Ok(result)
+    }
+
     /// Open or close the page that covers the conversation for a while.
     pub fn cover(&mut self, open: bool) -> io::Result<()> {
         let Self::History { page, .. } = self else {
@@ -133,8 +170,10 @@ impl Surface {
         if open && page.is_none() {
             execute!(io::stdout(), EnterAlternateScreen)?;
             COVERED.store(true, Ordering::Relaxed);
+            enter_keys()?;
             *page = Some(ratatui::Terminal::new(CrosstermBackend::new(io::stdout()))?);
         } else if !open && page.take().is_some() {
+            leave_keys()?;
             execute!(io::stdout(), LeaveAlternateScreen)?;
             COVERED.store(false, Ordering::Relaxed);
         }
@@ -184,15 +223,47 @@ impl Surface {
         // Undo every step even if an earlier one fails.
         let paste = execute!(io::stdout(), DisableBracketedPaste);
         let screen = match self {
-            Self::Full { .. } => return ratatui::try_restore().and(paste),
+            Self::Full { .. } => {
+                let keys = leave_keys();
+                return ratatui::try_restore().and(paste).and(keys);
+            }
             Self::History { .. } => self.cover(false),
         };
+        let keys = leave_keys();
         let main = match self {
             Self::History { main, .. } => main.close(),
             Self::Full { .. } => Ok(()),
         };
-        disable_raw_mode().and(main).and(screen).and(paste)
+        disable_raw_mode()
+            .and(main)
+            .and(screen)
+            .and(paste)
+            .and(keys)
     }
+}
+
+/// The terminal can tell Shift+Enter from Enter. Each of its two screens keeps
+/// this setting for itself.
+static EXTRA_KEYS: AtomicBool = AtomicBool::new(false);
+
+fn find_keys() {
+    let found = crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
+    EXTRA_KEYS.store(found, Ordering::Relaxed);
+}
+
+fn enter_keys() -> io::Result<()> {
+    if EXTRA_KEYS.load(Ordering::Relaxed) {
+        let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+        execute!(io::stdout(), PushKeyboardEnhancementFlags(flags))?;
+    }
+    Ok(())
+}
+
+fn leave_keys() -> io::Result<()> {
+    if EXTRA_KEYS.load(Ordering::Relaxed) {
+        execute!(io::stdout(), PopKeyboardEnhancementFlags)?;
+    }
+    Ok(())
 }
 
 /// Windows consoles before version 10 do not understand escape sequences.

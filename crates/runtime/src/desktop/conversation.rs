@@ -958,7 +958,7 @@ impl Desktop {
         let Some(scope) = pages.transcript.scope else {
             return Ok(ActionResult::Stale);
         };
-        let Some((_, text)) = pages.transcript.inputs.last() else {
+        let Some((_, input)) = pages.transcript.inputs.last() else {
             return Ok(ActionResult::Stale);
         };
         let task = Conversation {
@@ -972,7 +972,7 @@ impl Desktop {
         self.launch(
             task,
             Submission {
-                text: text.clone(),
+                text: input.text.clone(),
                 pasted: true,
             },
             Turn::Continue,

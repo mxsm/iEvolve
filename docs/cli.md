@@ -351,13 +351,23 @@ The interface normally uses the whole terminal and restores the earlier content 
 
 Each finished action takes one line with its file or command and its duration. Up to five lines of output or eight changed lines follow. If there are more, the last row says how many and points to the transcript on Ctrl+T, which keeps up to 400 lines per action. These details stay in the terminal that runs the task. A resumed or watched session shows the names of its tools without commands, output or changed lines.
 
-Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
+Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables this menu.
 
 | Input | Result |
 | --- | --- |
 | Enter | Send a message. During a run the agent receives it after the current batch of tool calls. |
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
-| Esc | Stop the request and current command, discard queued instructions and keep completed work. |
+| Shift+Enter or Ctrl+J | Break the line. Use Ctrl+J if your terminal sends plain Enter for Shift+Enter. Alt+Enter also works. |
+| Esc | Close a list or page first. Otherwise stop the request and current command, discard queued instructions and keep completed work. |
+| Esc twice | With an empty draft and no task, list the messages that can be undone. Enter restores files and conversation as `/undo` does and puts the message back in the draft. |
+| Ctrl+C | Stop a task, or clear the draft. With an empty draft and no task, press it twice within two seconds to exit. It also exits this way if a stopped task does not end. |
+| Ctrl+D | With an empty draft, press it twice within two seconds to exit. A running task stops and keeps completed work. With text, delete the next character. |
+| ↑ / ↓ | Move between the rows of the draft, then recall earlier messages. ↓ after the newest one returns to your draft. |
+| Ctrl+R | Search earlier messages. Every word has to match. Enter or Tab puts a result in the draft without sending it. |
+| `@` | List project files while you type part of a name. See [Write a message](#write-a-message). |
+| Ctrl+G | Change the draft in the program from `VISUAL` or `EDITOR`. |
+| Ctrl+A / Ctrl+E | Go to the start or end of the line, like Home and End. |
+| Ctrl+W, Ctrl+U, Ctrl+K | Delete the word before the cursor, or the line before or after it. |
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
 | `/permissions` | Show the permission mode. Add `ask`, `auto`, `plan` or `read-only` to change it. During a run the new mode applies to the next message. |
 | `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. |
@@ -378,8 +388,17 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | `/diff` | Show what this session changed in the project, also during a run. If something else changed files in between, only later changes are listed. Files that cannot be shown safely are only counted. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. With `--no-alt-screen`, the terminal scrolls the output. |
 | F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
-| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
-| Ctrl+C | Close this terminal client. The controller stops its own run. |
+| F6, Ctrl+V or Alt+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
+
+### Write a message
+
+A draft can have several lines. It grows up to ten rows and then scrolls. Pasted text keeps its line breaks and never sends the draft or answers a question. Windows consoles do not mark pasted text. There the interface recognizes it because all keys arrive at once. If the interface was busy while you typed ahead, Enter can therefore only break the line. Press it again to send.
+
+Earlier messages come from the 50 most recent sessions of this project, with up to 500 messages. The interface writes no other history file. Credentials in them are masked. Tasks from `ievolve exec` are left out. A recalled message that was pasted still counts as pasted. The same applies to messages from versions that did not record it.
+
+Type `@` at the start of a word to complete a project file. Matches in the file name come first. The list leaves out files that `.gitignore` excludes, `.env` files, links and everything outside the project, and stops after 20,000 entries. Enter or Tab inserts the path, for example `@src/cart.js`. A path with spaces is inserted in quotes. An image path attaches the image if the model supports it. The agent reads other files with its tools.
+
+For Ctrl+G, set `VISUAL` or `EDITOR` to a command that waits until you close the file, for example `code --wait`. The draft goes to a temporary folder that is removed afterwards. If the editor reports an error, the draft stays as it was. The interface does not update while the editor is open, but a task continues.
 
 The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. Commands, their output and changed lines go only to the terminal that runs the task, with credentials masked. They are not saved, and JSON events and watchers never receive them. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live tools and checks separate time waiting for approval from the remaining work, including sandbox setup. Where no separate wait is available, including replay, the recorded duration is labeled as a total. The run clock still measures wall time.
 
@@ -395,7 +414,7 @@ Planned checks, each actual attempt and the final independent report are separat
 
 [Pack entries](#read-pack-events) show the ID, version, benefit, moment, reason and action with its result. They appear in both the summary and the full transcript (F3), live and on replay. Switching languages translates the labels and keeps the recorded action and result codes intact.
 
-The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History can show a numbered message without the original private draft. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
+The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History shows a numbered message without its text if the session did not keep it. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
 Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.
 

@@ -1,10 +1,9 @@
-//! The area below the conversation: the draft, its hints and the command menu.
+//! The area below the conversation: the draft and its hints.
 mod approval;
 use crate::{
-    DisplayOptions, Status, Theme, command,
-    composer::Menu,
-    motion::AMBER,
-    text::{AQUA, MUTED, RULE, put, safe, tail},
+    Status,
+    composer::layout,
+    text::{AQUA, MUTED, put},
     view::View,
 };
 pub(crate) use approval::approval;
@@ -14,7 +13,7 @@ use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
     style::{Color, Stylize},
-    text::{Line, Span},
+    text::Line,
     widgets::Paragraph,
 };
 use unicode_width::UnicodeWidthStr;
@@ -78,7 +77,12 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     if !view.inline {
         keys.push(("PgUp/PgDn", ("scroll", "滚动")));
     }
-    keys.push(("Ctrl+C", ("quit", "退出")));
+    match view.status {
+        Status::Editing | Status::Attached => keys.push(("Ctrl+C", ("clear", "清空"))),
+        // Esc has the same effect here.
+        Status::Running | Status::Reviewing | Status::Question | Status::Approval => {}
+        _ => keys.push(("Ctrl+C", ("quit", "退出"))),
+    }
     // Use the wider translation for wrapping so F4 never moves the editor.
     let cells = |key: &str, en: &str, zh: &str| {
         let label = en.width().max(zh.width());
@@ -129,97 +133,57 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
-pub(crate) fn editor(buf: &mut Buffer, view: &View<'_>, row: Rect, tint: Color) -> Position {
-    let width = usize::from(row.width);
+/// The cells left of the draft and the width of its rows. The last cell stays
+/// free for the cursor.
+fn columns(width: usize) -> (usize, usize) {
     let margin = if width > 3 { 2 } else { 0 };
-    let (left, right) = view.input.split_at(view.cursor);
-    let left = safe(left);
-    let (visible, cells) = tail(&left, width - margin - 1);
-    let prefix = if margin == 0 {
-        ""
-    } else if visible.len() < left.len() {
-        "‹ "
-    } else {
-        "❯ "
-    };
-    put(
-        buf,
-        Line::from(vec![
-            prefix.fg(tint).bold(),
-            Span::raw(visible),
-            Span::raw(safe(right)),
-            if view.status == Status::Ready && view.session.is_some() && view.input.is_empty() {
-                view.display
-                    .language
-                    .text(
-                        "  Continue or type / for commands",
-                        "  继续提问，或输入 / 查看命令",
-                    )
-                    .fg(MUTED)
-            } else {
-                Span::raw("")
-            },
-        ]),
-        row,
-    );
-    Position::new(row.x + (margin + cells) as u16, row.y)
+    (margin, width.saturating_sub(margin + 1).max(1))
 }
 
-pub(crate) fn commands(buf: &mut Buffer, area: Rect, menu: &Menu, display: DisplayOptions) {
-    let l = display.language;
-    let width = usize::from(area.width);
-    let rows = usize::from(area.height.saturating_sub(2));
-    let first = (menu.selected + 1).saturating_sub(rows);
+pub(crate) fn draft_rows(view: &View<'_>, width: usize) -> u16 {
+    let rows = layout::rows(view.input, columns(width).1).len();
+    u16::try_from(rows).unwrap_or(u16::MAX)
+}
+
+/// Draw the rows of the draft around the cursor and return its place.
+pub(crate) fn editor(buf: &mut Buffer, view: &View<'_>, area: Rect, tint: Color) -> Position {
+    let (margin, room) = columns(area.width.into());
+    if let Some(columns) = view.columns {
+        columns.set(room);
+    }
+    let rows = layout::rows(view.input, room);
+    let (row, cells) = layout::place(&rows, view.input, view.cursor);
+    let height = usize::from(area.height);
+    let first = (row + 1).saturating_sub(height);
     let mut lines = Vec::new();
-    for (i, &name) in menu.names.iter().enumerate().skip(first).take(rows) {
-        let description = command::find(name).map_or("", |c| l.text(c.about.0, c.about.1));
-        let on = i == menu.selected;
-        let marker = if on { "❯ " } else { "  " };
-        let gap = if width >= 70 { 18 } else { 13 };
-        let mut line = Line::from(vec![
-            format!("{marker}/{name:<gap$}").bold(),
-            description.fg(if on { AMBER } else { MUTED }),
-        ]);
-        if on {
-            line.push_span(" ".repeat(width.saturating_sub(line.width())));
-            line = line.fg(AMBER);
-            if display.theme == Theme::Dark {
-                line = line.bg(Color::Rgb(58, 44, 34));
-            } else {
-                line = line.reversed();
-            }
-        }
-        lines.push(line);
+    for (i, line) in rows.into_iter().enumerate().skip(first).take(height) {
+        let mark = match i {
+            _ if margin == 0 => "",
+            0 => "❯ ",
+            _ if i == first => "‹ ",
+            _ => "  ",
+        };
+        lines.push(Line::from(vec![mark.fg(tint).bold(), line.text.into()]));
     }
-    if menu.names.is_empty() && rows > 0 {
-        lines.push(Line::from(l.text("No matching commands", "无匹配命令")).fg(MUTED));
+    if view.status == Status::Ready
+        && view.session.is_some()
+        && view.input.is_empty()
+        && view.list.is_none()
+        && let Some(line) = lines.first_mut()
+    {
+        line.push_span(
+            view.display
+                .language
+                .text(
+                    "  Continue or type / for commands",
+                    "  继续提问，或输入 / 查看命令",
+                )
+                .fg(MUTED),
+        );
     }
-    if area.height > 1 {
-        lines.push(Line::from("─".repeat(width)).fg(RULE));
-    }
-    let count = format!("{} {}", menu.names.len(), l.text("commands", "个命令"));
-    let keys = if width >= 58 {
-        l.text(
-            "↑↓ Select   Tab / Enter Fill   Esc Close",
-            "↑↓ 选择   Tab / Enter 填入   Esc 关闭",
-        )
-    } else if width >= 30 {
-        "↑↓  Tab/Enter  Esc"
-    } else if width >= 13 {
-        "Tab/Enter Esc"
-    } else {
-        "Tab"
-    };
-    let count = if width > keys.width() + count.width() {
-        count
-    } else {
-        String::new()
-    };
-    let gap = width.saturating_sub(keys.width() + count.width());
-    lines.push(Line::from(vec![
-        keys.into(),
-        " ".repeat(gap).into(),
-        count.fg(MUTED),
-    ]));
     put(buf, Paragraph::new(lines), area);
+    Position::new(
+        (area.x + (margin + cells.min(room)) as u16).min(area.right().saturating_sub(1)),
+        area.y + (row - first) as u16,
+    )
 }

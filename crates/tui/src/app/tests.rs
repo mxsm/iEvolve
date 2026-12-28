@@ -1,3 +1,4 @@
+use super::editing::Again;
 use super::events::interrupts_intro;
 use super::*;
 use crate::{DisplayOptions, Language, command::Intent, history};
@@ -275,11 +276,209 @@ fn a_page_takes_its_keys_and_leaves_the_task_alone() -> Result<(), Box<dyn std::
     app.handle(Intent::Changes)?;
     assert!(app.page_key(KeyCode::Char('x').into()) && app.page_key(KeyCode::Enter.into()));
     assert!(app.page.is_some());
-    let quit = event::KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-    assert!(!app.page_key(quit));
     assert!(app.page_key(KeyCode::Char('q').into()) && app.page.is_none());
+    // Closing the page is all that Ctrl+C does here.
+    app.handle(Intent::Changes)?;
+    let interrupt = event::KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(app.page_key(interrupt) && app.page.is_none() && app.again.is_none());
     assert_eq!(app.input.text, "draft");
     assert!(app.chat.lines.is_empty());
+    Ok(())
+}
+
+fn sent(texts: &[&str]) -> Vec<ievolve_runtime::Submission> {
+    let sent = |text: &&str| ievolve_runtime::Submission {
+        text: (*text).into(),
+        pasted: false,
+    };
+    texts.iter().map(sent).collect()
+}
+
+fn press(app: &mut App, code: event::KeyCode) -> Result<Intent, String> {
+    let key = event::KeyEvent::from(code);
+    if app.list_key(key) {
+        return Ok(Intent::None);
+    }
+    let intent = app
+        .input
+        .key_with_skills(key, app.worker.is_some(), false, false, false, |_| false);
+    match intent {
+        intent @ (Intent::Previous | Intent::Next | Intent::Search) => {
+            app.handle(intent)?;
+            Ok(Intent::None)
+        }
+        other => Ok(other),
+    }
+}
+
+#[test]
+fn earlier_messages_return_without_losing_the_draft() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Char, Down, Enter, Esc, Up};
+    let mut app = app()?;
+    for entry in sent(&["fix the cart", "add a test\nfor 空购物车", "/plan next"]) {
+        app.recall.add(entry.text, entry.pasted);
+    }
+    app.input.set("draft 草稿".into(), false);
+    press(&mut app, Up)?;
+    // A recalled command is only text until Enter.
+    assert_eq!(app.input.text, "/plan next");
+    assert!(app.list().is_none());
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "add a test\nfor 空购物车");
+    // The cursor moves inside a longer message first.
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "add a test\nfor 空购物车");
+    press(&mut app, Up)?;
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "fix the cart");
+    for expected in ["add a test\nfor 空购物车", "/plan next", "draft 草稿"] {
+        press(&mut app, Down)?;
+        assert_eq!(app.input.text, expected);
+    }
+    // A changed message is a new draft.
+    press(&mut app, Up)?;
+    press(&mut app, Char('!'))?;
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "/plan next");
+    press(&mut app, Down)?;
+    assert_eq!(app.input.text, "/plan next!");
+
+    // Saved messages can arrive after the first new one.
+    app.recall = Recall::loaded(sent(&["saved", START_PLAN, " ", "newer"]));
+    app.recall.add("fix the cart".into(), false);
+    app.recall.add("add a test\nfor 空购物车".into(), false);
+    app.input.set(String::new(), false);
+    press(&mut app, Up)?;
+    app.input.cursor = 0;
+    press(&mut app, Up)?;
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "newer");
+    press(&mut app, Up)?;
+    press(&mut app, Up)?;
+    assert_eq!(app.input.text, "saved");
+    app.input.set("/plan next!".into(), false);
+
+    let search = |app: &mut App, text: &str| -> Result<(), String> {
+        app.handle(Intent::Search)?;
+        assert!(app.input.text.is_empty());
+        for c in text.chars() {
+            press(app, Char(c))?;
+        }
+        Ok(())
+    };
+    search(&mut app, "CART fix")?;
+    let list = app.list().ok_or("no list")?;
+    assert_eq!(list.rows, ["fix the cart"]);
+    press(&mut app, Esc)?;
+    assert_eq!(app.input.text, "/plan next!");
+    search(&mut app, "购物")?;
+    assert_eq!(press(&mut app, Enter)?, Intent::None);
+    assert_eq!(app.input.text, "add a test\nfor 空购物车");
+    assert!(app.recall.searching().is_none() && app.worker.is_none());
+    // Without a result, the search stays open.
+    search(&mut app, "nothing")?;
+    press(&mut app, Enter)?;
+    assert_eq!(app.input.text, "nothing");
+    app.recall.cancel_search(&mut app.input);
+    assert_eq!(app.input.text, "add a test\nfor 空购物车");
+    Ok(())
+}
+
+#[test]
+fn a_reference_completes_a_project_file() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Backspace, Char, Down, Enter, Esc, Tab};
+    let mut app = app()?;
+    app.files = Files::sample(&["src/cart.js", "src/购物 车.js", "cart.test.js", "docs/a.md"]);
+    let write = |app: &mut App, text: &str| -> Result<(), String> {
+        app.input.set(String::new(), false);
+        for c in text.chars() {
+            assert_eq!(press(app, Char(c))?, Intent::None);
+        }
+        Ok(())
+    };
+    let rows = |app: &App| app.list().map(|list| list.rows).unwrap_or_default();
+    write(&mut app, "看@cart")?;
+    assert_eq!(rows(&app), ["src/cart.js", "cart.test.js"]);
+    press(&mut app, Down)?;
+    assert_eq!(press(&mut app, Enter)?, Intent::None);
+    assert_eq!(app.input.text, "看 @cart.test.js ");
+    assert!(app.list().is_none());
+    write(&mut app, "fix @SRC\\购")?;
+    press(&mut app, Tab)?;
+    assert_eq!(app.input.text, "fix \"src/购物 车.js\" ");
+    // Esc closes the list, and Enter then sends the text as it is.
+    write(&mut app, "@ca")?;
+    press(&mut app, Esc)?;
+    assert!(app.list().is_none());
+    assert_eq!(press(&mut app, Enter)?, Intent::Send("@ca".into()));
+    for text in ["me@cart", "@nothing", "@cart now"] {
+        write(&mut app, text)?;
+        assert!(app.list().is_none(), "{text}");
+        assert_eq!(press(&mut app, Enter)?, Intent::Send(text.into()));
+    }
+    // A complete path needs no second Enter.
+    write(&mut app, "@docs/a.mdx")?;
+    press(&mut app, Backspace)?;
+    write(&mut app, "@docs/a.md")?;
+    let intent = press(&mut app, Enter)?;
+    assert_eq!(intent, Intent::Send("@docs/a.md".into()));
+    // An approval never shows a list or takes its keys.
+    write(&mut app, "@ca")?;
+    let (reply, _rx) = std::sync::mpsc::channel();
+    app.prompt = Some(Prompt {
+        approval: true,
+        decision: None,
+        reply,
+        saved: Editor::default(),
+    });
+    assert!(app.list().is_none() && !app.list_key(Enter.into()));
+    let newline = event::KeyEvent::new(Enter, event::KeyModifiers::SHIFT);
+    assert!(!app.accepts_key(newline));
+    Ok(())
+}
+
+#[test]
+fn leaving_takes_two_presses_of_the_same_key() -> Result<(), Box<dyn std::error::Error>> {
+    use std::time::Duration;
+    let mut app = app()?;
+    let now = Instant::now();
+    let later = |ms| now + Duration::from_millis(ms);
+    app.input.set("draft".into(), false);
+    assert!(!app.interrupt(now) && app.input.text.is_empty());
+    // Clearing the draft does not count as the first press.
+    assert!(!app.interrupt(later(10)) && app.hint().is_some());
+    assert!(!app.repeated(Again::Leave, later(20)));
+    assert!(!app.interrupt(later(30)));
+    assert!(!app.expire(later(1000)) && app.expire(later(2100)));
+    assert!(app.hint().is_none());
+    assert!(!app.interrupt(later(2200)) && app.interrupt(later(2300)));
+    // A running task stops first. Its end needs no key.
+    let mut app = self::app()?;
+    app.options.id = Some("current".into());
+    app.worker = Some(Worker::scripted());
+    app.input.text = "next".into();
+    assert!(!app.interrupt(now));
+    assert_eq!(app.status(), Status::Stopping);
+    assert_eq!(app.input.text, "next");
+    assert!(!app.interrupt(later(1)) && app.input.text.is_empty());
+    // It can also hang.
+    assert!(!app.interrupt(later(2)) && app.interrupt(later(3)));
+    app.worker = None;
+    app.watch = true;
+    assert!(!app.interrupt(later(5000)) && app.interrupt(later(5001)));
+    Ok(())
+}
+
+#[test]
+fn a_paste_only_changes_the_draft() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    app.paste("one\r\n\ttwo\r\u{1b}[31mthree");
+    assert_eq!(app.input.text, "one\n\ttwo\n[31mthree");
+    assert!(app.input.pasted && app.worker.is_none());
+    app.input.set(String::new(), false);
+    app.paste("/memory delete 5\n");
+    let intent = press(&mut app, event::KeyCode::Enter)?;
+    assert_eq!(intent, Intent::Invalid);
     Ok(())
 }
 
