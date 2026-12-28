@@ -295,7 +295,8 @@ impl CloudAccess {
             if control.command {
                 session.command_input(shown())?;
             } else if options.user.is_some_and(crate::User::interactive) {
-                session.display_input(shown())?;
+                let pasted = options.user.is_some_and(crate::User::pasted);
+                session.typed_input(shown(), pasted)?;
             }
         }
         let observe = |update: crate::Update| {

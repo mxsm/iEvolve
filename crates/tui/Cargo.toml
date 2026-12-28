@@ -18,12 +18,11 @@ ievolve-runtime.workspace = true
 ratatui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-time = { workspace = true, optional = true }
-tokio.workspace = true
-unicode-width.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+time = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["signal"] }
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
 
 [lints]
 workspace = true

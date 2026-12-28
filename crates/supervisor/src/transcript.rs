@@ -35,7 +35,7 @@ pub struct Transcript {
     /// Public event frames keep their original sequence numbers across undo.
     pub events: Vec<(u64, AgentEvent)>,
     /// Redacted user messages, positioned after the given public event.
-    pub inputs: Vec<(u64, String)>,
+    pub inputs: Vec<(u64, Input)>,
     /// One output per terminal completion or verifier receipt, in journal order.
     pub output: Vec<String>,
     /// The current task's authenticated endpoints, when safe to compare.
@@ -43,6 +43,17 @@ pub struct Transcript {
     /// The endpoints of all messages, and whether earlier ones are left out
     /// because something else changed the files.
     pub session: (Option<(String, String)>, bool),
+    /// The numbers of the messages that undo can go back to.
+    pub undoable: std::ops::RangeInclusive<usize>,
+}
+
+/// A message that someone typed at the terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// As redacted when it was stored.
+    pub text: String,
+    /// Unknown for older sessions.
+    pub pasted: Option<bool>,
 }
 
 /// What a list of sessions says about one conversation.
@@ -177,7 +188,7 @@ impl Session {
                     event: AgentEvent::Session { .. },
                     ..
                 } => conversation = true,
-                Record::DisplayInput { text, command } if found.is_none() => {
+                Record::DisplayInput { text, command, .. } if found.is_none() => {
                     found = Some(Headline {
                         text,
                         command,
@@ -205,6 +216,24 @@ impl Session {
                     break;
                 }
                 _ => {}
+            }
+        }
+        visible(root, id)?;
+        Ok(found)
+    }
+
+    /// Read the messages without taking a controller lease. Tasks that ran
+    /// without the interface are left out.
+    pub fn inputs(root: &Path, vault: &dyn Credentials, id: &str) -> Result<Vec<Input>, RunError> {
+        let mut found = vec![];
+        for bytes in Store::observe(root, vault, id).map_err(storage_error)? {
+            if let Record::DisplayInput {
+                text,
+                command: false,
+                pasted,
+            } = serde_json::from_slice(&bytes).map_err(|_| crate::failed())?
+            {
+                found.push(Input { text, pasted });
             }
         }
         visible(root, id)?;
@@ -280,9 +309,13 @@ impl Session {
                     failure = None;
                     receipt = id.clone();
                 }
-                if let Record::DisplayInput { text, .. } = record {
+                if let Record::DisplayInput { text, pasted, .. } = record {
                     failure = None;
-                    inputs.push((state.last_event, text.clone()));
+                    let input = Input {
+                        text: text.clone(),
+                        pasted: *pasted,
+                    };
+                    inputs.push((state.last_event, input));
                 }
                 if let Record::DesktopFailure(code) = record {
                     failure = Some(code.clone());
@@ -317,6 +350,7 @@ impl Session {
             output,
             snapshots: history.current_snapshots(),
             session: history.session_snapshots(),
+            undoable: history.undoable(),
             checks: history.checks.required,
             mappings,
         })
@@ -531,6 +565,7 @@ mod tests {
         session.snapshot_taken(&c)?;
         assert_eq!(read()?.snapshots, Some((b.clone(), c.clone())));
         assert_eq!(read()?.session, (Some((a.clone(), c.clone())), false));
+        assert_eq!(read()?.undoable, 1..=2);
         session.rewind(2)?;
         session.record_event(&AgentEvent::Rewound { message: 2 })?;
         let rewound = read()?;
@@ -541,9 +576,11 @@ mod tests {
         assert!(read()?.snapshots.is_none());
         // Changes from elsewhere never count as changes of the session.
         assert_eq!(read()?.session, (None, true));
+        assert!(read()?.undoable.is_empty());
         session.checkpoint(&c)?;
         session.snapshot_taken(&d)?;
         assert_eq!(read()?.session, (Some((c, d)), true));
+        assert_eq!(read()?.undoable, 2..=2);
         Ok(())
     }
 

@@ -1,10 +1,11 @@
 //! The state of the interface and how work changes it.
 mod actions;
+mod editing;
 mod events;
 mod modes;
 use crate::{
     Options, Screen, Status,
-    composer::Editor,
+    composer::{Editor, files::Files, recall::Recall},
     decision, display,
     history::{Entry, Transcript},
     keymap::{self, Action},
@@ -40,7 +41,7 @@ enum Sandbox {
 }
 
 /// Sent when the user accepts a plan. The plan itself is already in the session.
-const START_PLAN: &str = "Start work on the approved plan.";
+pub(crate) const START_PLAN: &str = "Start work on the approved plan.";
 
 pub(crate) struct App {
     clock: motion::Clock,
@@ -64,6 +65,10 @@ pub(crate) struct App {
     deletion: Option<ievolve_runtime::Deletion>,
     scroll: usize,
     page: Option<Page>,
+    recall: Recall,
+    files: Files,
+    undo: Option<editing::UndoList>,
+    again: Option<(editing::Again, Instant)>,
 }
 
 /// What covers the conversation until the user closes it.
@@ -90,6 +95,10 @@ impl App {
         }
         // Register at the interactive entry point, outside worker and replay paths.
         let _ = app.client.remember_project(&app.options.project);
+        if !app.watch {
+            app.recall
+                .load(app.client.clone(), app.options.project.clone());
+        }
         Ok(app)
     }
 
@@ -116,6 +125,10 @@ impl App {
             deletion: None,
             scroll: 0,
             page: None,
+            recall: Recall::default(),
+            files: Files::default(),
+            undo: None,
+            again: None,
         };
         if let Some(id) = app.options.id.as_deref() {
             let project = &app.options.project;
@@ -125,8 +138,16 @@ impl App {
                 Err(e) => return Err(e.code),
             }
             let mut after = 0;
+            // Without the text, the messages still have their numbers.
+            let sent = app.client.sent_messages(project, id).unwrap_or_default();
+            let mut sent = sent.into_iter().peekable();
             for update in app.client.events(project, id, 0).map_err(|e| e.code)? {
                 after = update.sequence;
+                if let Some(message) = sent.next_if(|m| m.sequence == after)
+                    && !message.content.text.is_empty()
+                {
+                    app.chat.pending_goal = Some(message.content.text);
+                }
                 app.chat.apply_shared(update.event);
             }
             if app.watch {
@@ -214,6 +235,7 @@ impl App {
             || !self.pictures.is_empty()
             || self.queue.is_empty()
             || !self.input.text.is_empty()
+            || self.recall.searching().is_some()
             || key.kind != event::KeyEventKind::Press
             || !key.modifiers.is_empty()
         {
@@ -242,7 +264,6 @@ impl App {
         Ok(true)
     }
 
-    /// Submit the prompt from the command line as if the user had typed it.
     fn detailed(&self) -> bool {
         matches!(self.page, Some(Page::Transcript))
     }
@@ -271,6 +292,7 @@ impl App {
         );
     }
 
+    /// Submit the prompt from the command line as if the user had typed it.
     pub(crate) fn submit_prompt(&mut self) {
         let Some(text) = self.options.prompt.take() else {
             return;
@@ -346,6 +368,16 @@ impl App {
                 "请用 ievolve login --from-file <path> 导入凭据。",
             ),
             "interrupted" => ("Stopped", "Completed work was kept.", "已保留完成的工作。"),
+            "editor_missing" => (
+                "Error",
+                "Set VISUAL or EDITOR to your editor, for example \"code --wait\".",
+                "请把 VISUAL 或 EDITOR 设为你的编辑器，例如 \"code --wait\"。",
+            ),
+            "editor_failed" => (
+                "Error",
+                "The editor reported an error. The draft is unchanged.",
+                "编辑器报告了错误，输入内容没有改动。",
+            ),
             "image_attached" => (
                 "Error",
                 "Press Esc to remove the attached image first.",
@@ -514,6 +546,7 @@ impl App {
                     command,
                 }) => {
                     if !worker.reviewing() && !worker.control.cancelled() {
+                        self.recall.cancel_search(&mut self.input);
                         self.focus = None;
                         self.prompt = Some(Prompt {
                             decision: approval.then(|| {
@@ -592,10 +625,17 @@ impl App {
         {
             return false;
         }
+        // The reply to an approval is one line.
+        if action == Some(Action::Newline) && self.prompt.as_ref().is_some_and(|p| p.approval) {
+            return false;
+        }
         if let Some(d) = self.prompt.as_ref().and_then(|p| p.decision.as_ref())
             && !d.readable.get()
         {
-            return matches!(action, Some(Action::Escape | Action::Quit));
+            return matches!(
+                action,
+                Some(Action::Escape | Action::Interrupt | Action::Leave)
+            );
         }
         true
     }

@@ -89,12 +89,7 @@ impl App {
             Intent::Outside(inner) => (*inner, true),
             other => (other, false),
         };
-        if self.reviewing()
-            && !matches!(
-                intent,
-                Intent::None | Intent::Scroll(_) | Intent::Quit | Intent::Stop
-            )
-        {
+        if self.reviewing() && !matches!(intent, Intent::None | Intent::Scroll(_) | Intent::Stop) {
             return Err("review_in_progress".into());
         }
         if !self.pictures.is_empty()
@@ -104,8 +99,10 @@ impl App {
                     | Intent::Send(_)
                     | Intent::None
                     | Intent::Scroll(_)
-                    | Intent::Quit
                     | Intent::PasteImage
+                    | Intent::Previous
+                    | Intent::Next
+                    | Intent::Search
             )
         {
             return Err("image_attached".into());
@@ -205,7 +202,16 @@ impl App {
                 let selection = select(&name, effort.as_deref()).map_err(|e| e.code)?;
                 self.change_model(selection)?;
             }
-            Intent::Quit | Intent::None => return Ok(()),
+            // The event loop handles these.
+            Intent::None | Intent::Interrupt | Intent::Leave | Intent::OpenEditor => return Ok(()),
+            Intent::GoBack => return self.go_back(std::time::Instant::now()),
+            Intent::Previous => {
+                // An idle interface sleeps, so the result can still wait.
+                self.recall.poll();
+                self.recall.previous(&mut self.input);
+            }
+            Intent::Next => self.recall.next(&mut self.input),
+            Intent::Search => self.recall.start_search(&mut self.input),
             Intent::ToggleReview => {
                 if let Some(decision) = self.prompt.as_mut().and_then(|p| p.decision.as_mut()) {
                     decision.toggle();

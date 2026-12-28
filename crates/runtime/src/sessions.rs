@@ -105,6 +105,16 @@ impl CloudAccess {
         Ok(sessions)
     }
 
+    /// The key can be newer than a stored copy, so mask it again before the
+    /// copy is shown.
+    pub(crate) fn current_key(&self) -> Result<secrecy::SecretString, RunError> {
+        match self.credentials.get(crate::access::NAME) {
+            Ok(key) => Ok(key),
+            Err(CredentialError::Missing) => Ok("".into()),
+            Err(_) => Err(error("credential_unavailable")),
+        }
+    }
+
     /// Describe a conversation. Reviews, subagents and unused sessions have
     /// no message from the user, so they return nothing.
     pub fn session_summary(&self, session: &StoredSession) -> Result<Option<Summary>, RunError> {
@@ -115,12 +125,7 @@ impl CloudAccess {
         let Some(headline) = Session::headline(&root, &*self.credentials, &session.id)? else {
             return Ok(None);
         };
-        // The key can be newer than the stored copy. Mask it as well.
-        let key = match self.credentials.get(crate::access::NAME) {
-            Ok(key) => key,
-            Err(CredentialError::Missing) => "".into(),
-            Err(_) => return Err(error("credential_unavailable")),
-        };
+        let key = self.current_key()?;
         Ok(Some(Summary {
             title: title(&redact(&headline.text, &key)),
             origin: match headline.agent {

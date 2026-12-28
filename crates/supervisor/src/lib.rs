@@ -14,7 +14,7 @@ pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_che
 pub use packs::PackFailure;
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
-pub use transcript::{CommandStatus, Headline, RecordedCommand, Transcript};
+pub use transcript::{CommandStatus, Headline, Input, RecordedCommand, Transcript};
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -59,6 +59,9 @@ enum Record {
         // Set for a task that ran without the interface.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         command: bool,
+        // Whether text in it was pasted. Older records do not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pasted: Option<bool>,
     },
     ChangeMapping {
         revision: String,
@@ -657,6 +660,16 @@ impl Session {
         self.append(Record::DisplayInput {
             text,
             command: false,
+            pasted: None,
+        })
+    }
+
+    /// Keep a message from the terminal, and whether text in it was pasted.
+    pub fn typed_input(&mut self, text: String, pasted: bool) -> Result<(), RunError> {
+        self.append(Record::DisplayInput {
+            text,
+            command: false,
+            pasted: Some(pasted),
         })
     }
 
@@ -665,6 +678,7 @@ impl Session {
         self.append(Record::DisplayInput {
             text,
             command: true,
+            pasted: None,
         })
     }
 

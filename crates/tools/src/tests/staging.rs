@@ -158,3 +158,41 @@ fn unsafe_or_disallowed_rules_never_produce_a_partial_snapshot() -> Result {
     assert!(project_files(&root, |_| true).is_err());
     Ok(())
 }
+
+#[test]
+fn completion_lists_files_without_ignored_or_private_ones() -> Result {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("project");
+    fs::create_dir_all(root.join("src/deep"))?;
+    fs::create_dir_all(root.join("ignored"))?;
+    fs::create_dir_all(root.join("broken"))?;
+    fs::write(root.join(".gitignore"), "ignored/\n*.log\n")?;
+    // The rules of this folder cannot be read, so none of its files show up.
+    fs::write(root.join("broken/.gitignore"), [0xff, 0xfe, 0])?;
+    fs::write(dir.path().join("outside.txt"), "x")?;
+    for name in [
+        "a.log",
+        ".env",
+        "ignored/b.txt",
+        "broken/c.txt",
+        "src/deep/购物车.js",
+        "src/my file.js",
+        "screen.png",
+        "z.txt",
+    ] {
+        fs::write(root.join(name), "x")?;
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("outside.txt"), root.join("link.txt"))?;
+    assert_eq!(
+        crate::project_files(&root)?,
+        [
+            ".gitignore",
+            "screen.png",
+            "src/deep/购物车.js",
+            "src/my file.js",
+            "z.txt"
+        ]
+    );
+    Ok(())
+}
