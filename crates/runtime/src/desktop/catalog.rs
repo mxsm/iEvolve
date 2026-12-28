@@ -28,6 +28,16 @@ pub struct CatalogSession {
     journal_modified: SystemTime,
 }
 
+impl CatalogSession {
+    pub(super) fn revision(&self) -> String {
+        let time = self
+            .journal_modified
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("{}-{}", self.journal_len, time.as_nanos())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogProject {
     pub id: String,

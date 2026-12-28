@@ -144,6 +144,7 @@ export class SampleBackend implements Backend {
   private readers: { [V in View]: (args: Args<V>) => Data<V> } = {
     overview: () => overview(this.projects, this.sessions),
     delivery: () => delivery(this.session('order'), this.decision),
+    evidence: () => { throw new Error('No journal in the sample client'); },
     compare: () => localizedComparison(this.selected),
     home: args => this.preflight(args),
     setup: ({ scene }) => this.setup.read(scene),

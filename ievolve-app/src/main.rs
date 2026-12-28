@@ -235,6 +235,15 @@ mod tests {
                 .err()
                 .ok_or("catalog exposed")?;
                 assert!(error.contains("main_window_required"));
+                for request in [
+                    json!({"view":"overview"}),
+                    json!({"view":"evidence","args":{"id":"private"}}),
+                ] {
+                    let error = send("load_view", json!({"request":request,"label":"main"}))
+                        .err()
+                        .ok_or("monitor exposed")?;
+                    assert!(error.contains("main_window_required"));
+                }
             }
             let request = json!({"request":{"view":"approval"}});
             let snapshot: Value = send("load_view", request)?.deserialize()?;

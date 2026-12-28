@@ -125,3 +125,41 @@ impl SessionPages {
         })
     }
 }
+
+impl SessionPages {
+    pub(in crate::desktop) fn receipts(
+        &self,
+        criteria: Vec<Criterion>,
+    ) -> Result<Vec<crate::desktop::CheckEvidence>, RunError> {
+        use crate::desktop::{CheckEvidence, Receipt, monitor::finished};
+        self.read(|key| {
+            let (results, _) = attempt(&self.transcript.events);
+            let mut budget = 64 * 1024;
+            Ok(self
+                .transcript
+                .checks
+                .iter()
+                .zip(criteria)
+                .map(|(check, criterion)| {
+                    let receipt = results
+                        .iter()
+                        .find(|r| {
+                            r.check == *check && !matches!(criterion.state, CriterionState::Now)
+                        })
+                        .map(|r| {
+                            let masked = redact(&r.output, key);
+                            let limit = masked.floor_char_boundary(budget.min(4096));
+                            budget -= limit;
+                            Receipt {
+                                output: masked[..limit].into(),
+                                truncated: limit < masked.len(),
+                                duration_ms: r.duration_ms.to_string(),
+                                finished: finished(r),
+                            }
+                        });
+                    CheckEvidence { criterion, receipt }
+                })
+                .collect())
+        })
+    }
+}

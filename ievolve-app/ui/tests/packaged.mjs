@@ -227,6 +227,15 @@ async function checkCatalog(page, profile, locale) {
     window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
   assert.deepEqual(after.data, projects.data);
   console.log('An unapproved project kept its draft and created no session');
+  await page.locator('a[href="#/monitor"]').click();
+  await page.locator('main.overview').waitFor();
+  assert.equal(await page.locator('.monitor-task, a[href="#/monitor/compare"]').count(), 0);
+  await page.locator('a[href="#/monitor/delivery"]').click();
+  await page.locator('main.delivery [role=status]').waitFor();
+  assert.equal(await page.locator('main.delivery button').count(), 0);
+  await page.locator('.side-tabs a[href="#/"]').click();
+  await item.waitFor();
+  console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');
   await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
   await item.waitFor({ state: 'detached' });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);

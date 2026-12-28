@@ -48,7 +48,10 @@
 .monitor-task:hover .overview-name b { text-decoration: underline; text-underline-offset: 3px; }
 .overview-progress { padding-right: 10px; }
 .overview-name { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 11px; }
-.overview-name b { display: block; font-weight: 600; }
+.overview-name b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview-name .grow { min-width: 0; }
+.overview-detail, .overview-today { overflow-wrap: anywhere; }
+.overview-today time { flex-shrink: 0; max-width: 11em; }
 .overview-spark {
   display: block;
   height: 30px;

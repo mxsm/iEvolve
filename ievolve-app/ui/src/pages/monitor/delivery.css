@@ -3,6 +3,11 @@
 .delivery .end, .delivery-extra h2, .delivery-item header, .delivery-file button, .delivery-item li {
   display: flex; align-items: center; gap: 8px;
 }
+.evidence-select, .evidence-file { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.evidence-file { padding: 8px 10px; }
+.evidence-file code { flex: 1; min-width: 0; }
+.evidence-select select { max-width: 100%; background: var(--panel); padding: 6px 10px; color: inherit; }
+.evidence-output { white-space: pre-wrap; overflow: auto; max-height: 16em; padding: 8px; background: var(--panel); }
 .delivery-layout {
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(316px, 30%, 450px);
   align-items: start; gap: clamp(22px, 3cqw, 56px);

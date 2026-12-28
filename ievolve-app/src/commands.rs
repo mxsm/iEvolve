@@ -3,9 +3,9 @@
 use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
-        Action, ActionResult, ApprovalRequest, Desktop, DiffArgs, DiffLine, HomeArgs, LogLine,
-        Page, PageArgs, Preflight, Project, Sequence, SessionArgs, SessionEvent, SessionView,
-        Snapshot,
+        Action, ActionResult, ApprovalRequest, DeliveryEvidence, Desktop, DiffArgs, DiffLine,
+        HomeArgs, LogLine, Overview, Page, PageArgs, Preflight, Project, Sequence, SessionArgs,
+        SessionEvent, SessionView, Snapshot,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -102,6 +102,8 @@ async fn worker<T: Send + 'static>(
 )]
 pub enum Request {
     Projects,
+    Overview,
+    Evidence(SessionArgs),
     Home(HomeArgs),
     Session(SessionArgs),
     Log(PageArgs),
@@ -114,6 +116,8 @@ pub enum Request {
 #[serde(untagged)]
 pub enum View {
     Projects(Snapshot<Vec<Project>>),
+    Overview(Box<Snapshot<Overview>>),
+    Evidence(Box<Snapshot<DeliveryEvidence>>),
     Home(Snapshot<Preflight>),
     Session(Box<Snapshot<SessionView>>),
     Diff(Snapshot<Page<DiffLine>>),
@@ -159,6 +163,28 @@ pub async fn load_view<R: Runtime>(
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
         }
         Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
+        Request::Overview => {
+            let inbox = approvals.inner().clone();
+            worker(move |desktop| {
+                desktop
+                    .with_prompts(inbox)
+                    .overview()
+                    .map(Box::new)
+                    .map(View::Overview)
+            })
+            .await
+        }
+        Request::Evidence(args) => {
+            let inbox = approvals.inner().clone();
+            worker(move |desktop| {
+                desktop
+                    .with_prompts(inbox)
+                    .evidence(&args.id)
+                    .map(Box::new)
+                    .map(View::Evidence)
+            })
+            .await
+        }
         Request::Session(args) => {
             let inbox = approvals.inner().clone();
             worker(move |desktop| {

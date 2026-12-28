@@ -287,6 +287,7 @@ pub struct Views {
     pub access: ((), AccessData),
     pub overview: ((), Overview),
     pub delivery: ((), Delivery),
+    pub evidence: (SessionArgs, DeliveryEvidence),
     pub compare: ((), Comparison),
     pub home: (HomeArgs, Preflight),
     pub projects: ((), Vec<Project>),

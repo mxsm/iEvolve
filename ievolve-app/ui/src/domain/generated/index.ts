@@ -30,6 +30,8 @@ export type CarriedItem = { choice?: string, kind: CarriedKind, text: string, no
 
 export type CarriedKind = "mem" | "pack";
 
+export type CheckEvidence = { criterion: Criterion, receipt?: Receipt, };
+
 export type CheckOutcome = "passed" | "failed" | "notVerified";
 
 export type CommandRun = { cmd: string, result: string, state: CommandState, };
@@ -51,6 +53,8 @@ export type DeletionConfirmation = true;
 export type Delivery = { name: string, summary: string, minutes: number, items: Array<DeliveryItem>, extra: FileDiff, decision?: DeliveryDecision, };
 
 export type DeliveryDecision = "keep" | "remove";
+
+export type DeliveryEvidence = { id: string, checks: SessionChecks, criteria: Array<CheckEvidence>, verdict?: CheckOutcome, files: Array<FileSummary>, withheld: number, };
 
 export type DeliveryItem = { name: string, from: string, note: string, proof: Array<Proof>, files: Array<FileDiff>, };
 
@@ -118,9 +122,9 @@ export type MonitorEvent = { time: string, mark: EventMark, text: string, };
 
 export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
 
-export type MonitorTask = { id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+export type MonitorTask = { canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
 
-export type Overview = { ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
+export type Overview = { recorded?: RecordedTotals, ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
 
 export type Pack = { id: string, name: string, version: number, description: string, when: string, limits: string, sources: Array<string>, used: number, overhead: number, trials: Array<[string, boolean, boolean]>, enabled: boolean, };
 
@@ -149,6 +153,10 @@ export type Proof = { state: ProofState, title: string, text: string, };
 export type ProofState = "ok" | "bad" | "ask" | "now";
 
 export type QuoteIcon = "file";
+
+export type Receipt = { output: string, finished: string, durationMs: string, truncated: boolean, };
+
+export type RecordedTotals = { unavailable: number, completed: number, failed: number, };
 
 export type Recovery = { title: string, note: string, steps: Array<RecoveryStep>, files: Array<FileDiff>, footnote: string, };
 
@@ -196,7 +204,7 @@ export type SessionQuote = { icon: QuoteIcon, label: string, };
 
 export type SessionScope = { icon: ScopeIcon, text: string, };
 
-export type SessionSummary = { id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
+export type SessionSummary = { revision?: string, id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
 
 export type SessionView = { files: Array<FileSummary>, canTakeOver?: boolean, problem?: SessionProblem, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
@@ -242,6 +250,6 @@ x: number, passed: number, kind: TrailKind, title: string, };
 
 export type Usage = "auto" | "manual" | "off";
 
-export type Views = { settings: [null, SettingsData], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], tools: [null, ToolsData], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], compare: [null, Comparison], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
+export type Views = { settings: [null, SettingsData], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], tools: [null, ToolsData], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 
 export type WorkerBalance = { seconds: number, turns: number, tokens: number, };

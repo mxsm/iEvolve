@@ -1,0 +1,151 @@
+use crate::{
+    changes::Files,
+    desktop::{CheckOutcome, CriterionState, Desktop, Status, test_client},
+};
+use ievolve_core::{AgentEvent, Check, CheckResult, Usage, Verdict};
+use ievolve_supervisor::Session;
+use std::fs;
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+#[test]
+fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_projects() -> Test {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let access = test_client(temp.path());
+    let key = access.remember_project(&project)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut writer = Session::open(&root, &*access.credentials, None)?;
+    let id = format!("{key}-{}", writer.id());
+    let desktop = Desktop::new(access.clone());
+    let check = Check {
+        requirement: "Cart totals".into(),
+        command: "verify".into(),
+    };
+    writer.add_project_checks(std::slice::from_ref(&check))?;
+    writer.record_event(&AgentEvent::Acceptance(vec![check.clone()]))?;
+    let initial = desktop.projects()?.data[0].sessions[0].revision.clone();
+    writer.record_event(&AgentEvent::Text("CLAIM_ALL_PASSED".into()))?;
+    writer.record_event(&AgentEvent::Usage {
+        tokens: Usage {
+            input: 10,
+            cached: 5,
+            output: 7,
+            reasoning: 2,
+            ..Default::default()
+        },
+        usd_micros: None,
+    })?;
+    let mut result = CheckResult {
+        check: check.clone(),
+        verdict: Verdict::Passed,
+        output: "first attempt".into(),
+        started_ms: 1_750_000_000_000,
+        duration_ms: 22,
+    };
+    let wrong = CheckResult {
+        check: Check {
+            requirement: check.requirement.clone(),
+            command: "other".into(),
+        },
+        output: "unrelated".into(),
+        ..result.clone()
+    };
+    writer.record_event(&AgentEvent::Checked(wrong))?;
+    assert_eq!(desktop.evidence(&id)?.data.checks.passed, 0);
+    writer.record_event(&AgentEvent::Checked(result.clone()))?;
+    let live = desktop.overview()?.data;
+    assert_eq!(live.running, 1);
+    let task = live.tasks.first().ok_or("task missing")?;
+    assert!(matches!(task.status, Status::Term));
+    assert_eq!(task.can_interrupt, Some(false));
+    assert_eq!(task.used, "17");
+    assert_eq!(task.points.last().ok_or("point missing")?.passed, 1);
+    assert!(task.verdict.is_none());
+    assert_ne!(initial, desktop.projects()?.data[0].sessions[0].revision);
+    result.verdict = Verdict::Failed;
+    result.started_ms += 5000;
+    result.output = "failure synthetic-credential-only".into();
+    writer.record_event(&AgentEvent::Summary {
+        changed: vec![],
+        checks: vec![result],
+        verdict: Verdict::Failed,
+    })?;
+    drop(writer);
+    access
+        .credentials
+        .save(crate::access::NAME, &"synthetic-credential-only".into())?;
+    let desk = Desktop::new(access.clone());
+    let session = desk.session(&id)?;
+    let report = desk.evidence(&id)?;
+    let summary = desk.overview()?.data;
+    let task = summary.tasks.first().ok_or("no history")?;
+    assert_eq!(report.seq, session.seq);
+    assert!(matches!(report.data.verdict, Some(CheckOutcome::Failed)));
+    assert!(matches!(
+        report.data.criteria[0].criterion.state,
+        CriterionState::Bad
+    ));
+    assert_eq!(session.data.data.checks.passed, report.data.checks.passed);
+    assert_eq!(report.data.checks.passed, 0);
+    assert_eq!(
+        task.points.iter().map(|p| p.passed).collect::<Vec<_>>(),
+        [1, 0]
+    );
+    assert!(task.points[0].x < task.points[1].x);
+    assert!(matches!(task.status, Status::Bad));
+    let wire = serde_json::to_string(&(report, summary))?;
+    assert!(wire.contains("failure"));
+    for forbidden in [
+        "CLAIM_ALL_PASSED",
+        "unrelated",
+        "first attempt",
+        "synthetic-credential-only",
+    ] {
+        assert!(!wire.contains(forbidden));
+    }
+    assert!(access.forget_project(&key)?);
+    assert!(desk.evidence(&id).is_err());
+    assert!(desk.overview()?.data.tasks.is_empty());
+    Ok(())
+}
+
+#[test]
+fn evidence_keeps_unmapped_changes_separate_and_never_reads_working_tree_edits() -> Test {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let access = test_client(temp.path());
+    let key = access.remember_project(&project)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut writer = Session::open(&root, &*access.credentials, None)?;
+    let id = format!("{key}-{}", writer.id());
+    let check = Check {
+        requirement: "cart.js".into(),
+        command: "verify".into(),
+    };
+    writer.add_project_checks(std::slice::from_ref(&check))?;
+    let files = Files::open(&project, &root)?;
+    let mut workspace = files.workspace()?;
+    writer.checkpoint(&workspace.snapshot()?.to_string())?;
+    fs::write(project.join("cart.js"), "a\n")?;
+    fs::write(project.join("other"), "b\n")?;
+    writer.snapshot_taken(&workspace.snapshot()?.to_string())?;
+    drop(workspace);
+    drop(files);
+    drop(writer);
+    fs::write(project.join("other"), "post\nedit\n")?;
+    let desktop = Desktop::new(access);
+    let report = desktop.evidence(&id)?.data;
+    assert_eq!(report.files.len(), 2);
+    assert!(report.criteria[0].receipt.is_none());
+    assert!(report.verdict.is_none());
+    assert_eq!(report.files[1].criterion, None);
+    assert_eq!(report.files[1].data.add, 1);
+    assert_eq!(fs::read_to_string(project.join("other"))?, "post\nedit\n");
+    let db = rusqlite::Connection::open(root.join("state.db"))?;
+    db.execute("UPDATE session SET evaluation_split='holdout'", [])?;
+    assert!(desktop.evidence(&id).is_err());
+    assert!(desktop.overview()?.data.tasks.is_empty());
+    Ok(())
+}

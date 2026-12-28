@@ -248,6 +248,8 @@ The shell embeds the runtime. Only local application pages with explicit capabil
 | Command | Callers | Result |
 | --- | --- | --- |
 | `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
+| `load_view` | Main | Send `view: "overview"` without arguments. Use each session's opaque `revision` and status to refresh while monitoring. The revision does not authorize a mutation. |
+| `load_view` | Main | Send `view: "evidence"` with `args.id` for one registered session. It returns a journal sequence, per-criterion receipts, the overall verdict and safe file summaries from the same prefix. It leaves the open conversation and its diff cursor intact. |
 | `load_view` | Main | Send `view: "home"` with a registered project ID, text and the requested mode. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
 | `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, the previewed mode (`read` or `each`) and a selection containing the revision and an array of IDs to omit. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
 | `load_view` | Main | Send `view: "session"` with `args.id` to load the conversation and pin its file list. Check `canControl` before offering controls. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
@@ -309,8 +311,8 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `memory` | Partial | Controller commands expose project records, candidates, sources and usage. No graph. |
 | `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
-| `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
-| `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
+| `overview` | Available | Use `recorded` totals, check completion times, task status, `canInterrupt` and reported input plus output by executor. Older usage events lack timestamps, so totals cover visible sessions. The example client's daily counters are unused. |
+| `evidence` | Available | The delivery page uses the same attempt and file links as the session panel. Match the full requirement and command. Truncated output is marked. A missing receipt never supplies a pass. Unassigned files stay separate. The example client's `delivery` and file removal control are unavailable in production. |
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | Pass an optional `who` with the project, text and mode. The `executors` list supplies an ID and optional refusal code for each choice. The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |

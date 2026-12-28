@@ -960,6 +960,14 @@ The **Terminal** tab lists recorded commands. Inspect output one page at a time.
 
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
+### Monitor tasks and inspect delivery
+
+Choose **Monitor** to follow sessions in recent projects, including work owned by a terminal. The timeline uses recorded check completion times in UTC. Select a row and use the arrow keys, Home or End to inspect a change in the pass count. Open the session to review the transcript and use its available checkpoint controls. Only a task controlled by this desktop can offer **Stop**.
+
+Counts come from the latest attempt. A final summary supersedes provisional results. The overall verdict can differ from the check count, for example when a required pack check fails. A dash means no recorded value. Token totals include recorded input and output across the listed sessions. A session or project that could not be read contributes to the unavailable count.
+
+In **Delivery**, choose a session to see the commands, recorded output, duration and outcome for each criterion. A missing result stays unverified. The output preview is limited to 4 KiB per check and 64 KiB per report after masking. Open the session for the full record. The report separates suggested links, your own links and changes without a criterion. Review the saved diffs there before changing links. No file is applied or removed by reading this report.
+
 ### Take over a terminal session
 
 Open a terminal session from the project list. Its progress and saved changes remain visible while the terminal owns the session. Only the terminal can answer its prompts. When it releases a native session, choose **Take over session**. Follow-ups default to **Read only**. You can instead choose **Ask every time** to review individual writes and commands. A session previously opened for desktop control keeps its saved permissions.

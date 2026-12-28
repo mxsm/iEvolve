@@ -243,6 +243,7 @@ impl Desktop {
                     .sessions
                     .iter()
                     .map(|session| SessionSummary {
+                        revision: Some(session.revision()),
                         id: format!("{}-{}", project.id, session.id),
                         name: session.id.clone(),
                         status: match session.activity {

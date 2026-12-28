@@ -2,6 +2,50 @@
 use super::{FileDiff, Status};
 use serde::{Deserialize, Serialize};
 
+mod journal;
+pub(super) use journal::finished;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RecordedTotals {
+    pub unavailable: u32,
+    pub completed: u32,
+    pub failed: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CheckEvidence {
+    pub criterion: super::Criterion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub receipt: Option<Receipt>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Receipt {
+    pub output: String,
+    pub finished: String,
+    pub duration_ms: String,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveryEvidence {
+    pub id: String,
+    pub checks: super::SessionChecks,
+    pub criteria: Vec<CheckEvidence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub verdict: Option<super::CheckOutcome>,
+    pub files: Vec<super::FileSummary>,
+    pub withheld: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +108,12 @@ impl TryFrom<String> for MonitorRoute {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MonitorTask {
+    #[serde(rename = "canInterrupt", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub can_interrupt: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub verdict: Option<super::CheckOutcome>,
     pub id: String,
     pub name: String,
     pub who: String,
@@ -119,6 +169,9 @@ pub struct TokenShare {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub recorded: Option<RecordedTotals>,
     pub ticks: Vec<TimelineTick>,
     pub tasks: Vec<MonitorTask>,
     pub running: u32,

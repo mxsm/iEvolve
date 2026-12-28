@@ -74,7 +74,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
     </div>
     <div className="side-tabs">
       {([['develop', '/', 'develop'], ['monitor', '/monitor', 'pulse'], ['manage', '/manage/memory', 'boxes']] as const)
-        .filter(([key]) => !forget || key === 'develop')
+        .filter(([key]) => !forget || key === 'develop' || key === 'monitor')
         .map(([key, to, icon]) => <a key={key} href={href(to)} aria-current={section === key || undefined}>
           <Icon name={icon} size={15}/>{t(titles[key])}
           {key === 'monitor' && waiting > 0 && <span className="badge" aria-label={t('nav.waiting', { count: waiting })}>{formatNumber(waiting)}</span>}
@@ -97,8 +97,9 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
         <button className="side-row small mute" onClick={() => setSearch(true)}><Icon name="clock" size={16}/>{t('nav.sessions', { count: sessions.length })}<Icon name="right" size={14}/></button>
       </> : <>
         <h2 className="side-title">{t(titles[section])}</h2>
-        {sections[section].map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
-        {section === 'monitor' && <div className="monitor-counts">
+        {sections[section].filter(([to]) => !forget || to !== '/monitor/compare')
+          .map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
+        {section === 'monitor' && !forget && <div className="monitor-counts">
           <h2 className="side-title">{t('nav.status')}</h2>
           {([['ask', 'common.statusAsk'], ['now', 'common.statusNow'], ['bad', 'nav.bad'], ['done', 'nav.done']] as const).map(([key, title]) =>
             <div className="side-row small" key={key}>

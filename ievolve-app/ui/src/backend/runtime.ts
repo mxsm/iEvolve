@@ -28,7 +28,7 @@ export class RuntimeBackend implements Backend {
 
   async load<V extends View>(view: V, args: Args<V>): Promise<Snapshot<Data<V>>> {
     const { scene: _scene, ...params } = args;
-    const request = view === 'projects' ? { view } : { view, args: params };
+    const request = view === 'projects' || view === 'overview' ? { view } : { view, args: params };
     const result = await this.invoke('load_view', { request }) as Snapshot<Data<V>>;
     cursor(result.seq);
     if (view === 'projects') this.catalog = JSON.stringify(result.data);
