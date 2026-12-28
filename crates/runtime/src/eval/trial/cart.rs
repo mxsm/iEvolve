@@ -33,6 +33,15 @@ pub(in crate::eval) fn fixture_for(
     server: &MockServer,
     split: Split,
 ) -> Test<(CloudAccess, Comparison)> {
+    fixture_with_memory(dir, server, split, false)
+}
+
+fn fixture_with_memory(
+    dir: &Path,
+    server: &MockServer,
+    split: Split,
+    replay: bool,
+) -> Test<(CloudAccess, Comparison)> {
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &"synthetic-only-credential".into())?;
     let access = temporary(dir, server, vault);
@@ -46,6 +55,30 @@ pub(in crate::eval) fn fixture_for(
         &project,
         &format!("/remember Cart | cart.py | total_cents | {MEMORY}"),
     )?;
+    if replay {
+        let root = access.consent.state_root(&project, false)?;
+        let db = rusqlite::Connection::open(root.join("state.db"))?;
+        let confirm_on = |day: &str| -> Test {
+            let changed = db.execute(
+                "UPDATE memory SET confirmed_at=unixepoch(?1 || ' 12:00:00', 'utc')
+                 WHERE id=1 AND source='user' AND confirmed=1",
+                [day],
+            )?;
+            assert_eq!(changed, 1);
+            let local: String = db.query_row(
+                "SELECT date(confirmed_at,'unixepoch','localtime') FROM memory WHERE id=1",
+                [],
+                |row| row.get(0),
+            )?;
+            assert_eq!(local, day);
+            Ok(())
+        };
+        // Exercise a different day even on the original recording date.
+        confirm_on("2020-02-01")?;
+        // The trial freezes the reference below. Restore M1's local day from
+        // the example before that snapshot. The recording header uses UTC.
+        confirm_on("2026-12-27")?;
+    }
     fs::create_dir_all(pack.join("cases"))?;
     fs::write(
         pack.join("SKILL.md"),
@@ -233,7 +266,7 @@ type Provider = fn(CloudAccess) -> Test<CloudAccess>;
 async fn example(path: &Path, live: Option<Provider>) -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
-    let (owner, plan) = fixture(dir.path(), &server)?;
+    let (owner, plan) = fixture_with_memory(dir.path(), &server, Split::Practice, live.is_none())?;
     let owner = if let Some(provider) = live {
         assert!(!path.try_exists()?);
         provider(owner)?
