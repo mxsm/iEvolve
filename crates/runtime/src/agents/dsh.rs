@@ -83,6 +83,39 @@ use ievolve_sandbox::Agent;
 use review::overlay;
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+pub(crate) fn example_proposal(
+    access: &CloudAccess,
+    project: &Path,
+    task: Task<'_>,
+    agent: &str,
+    valid: bool,
+) -> io::Result<Proposal> {
+    let field = if valid { "quantity\n" } else { "cents\n" };
+    access
+        .evaluate_agent(
+            project,
+            review::snapshot(project)?,
+            Attempt {
+                stop: "end_turn".into(),
+                trace: vec![],
+                status: ievolve_sandbox::Update {
+                    output: String::new(),
+                    status: Some(0),
+                    unsupported: false,
+                },
+                changes: vec![("field.txt".into(), field.into())],
+            },
+            Usage::default(),
+            review::Checks {
+                required: &task.checks,
+                tools: &[],
+                deadline: Instant::now() + task.limit,
+            },
+        )?
+        .receipt(access, agent)
+}
+
 impl Usage {
     fn observe(&mut self, response: &[u8]) {
         let count = response
@@ -434,12 +467,22 @@ impl CloudAccess {
             ));
         }
         let checks = review::checks(&project, &task.checks)?;
+        if owner.selection().is_some() && checks != task.checks {
+            return Err(io::Error::other("Project checks changed"));
+        }
         let audience = if codex || login.is_some() {
             Audience::Cloud
         } else {
             Audience::Local
         };
-        let brief = Brief::prepare(self, &project, task.goal, &checks, audience)?;
+        let brief = Brief::selected(
+            self,
+            &project,
+            task.goal,
+            &checks,
+            audience,
+            owner.selection(),
+        )?;
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
         // A veto can reach a cloud model, so check its text against the key.
         let hook_key = if codex {
@@ -495,7 +538,14 @@ impl CloudAccess {
         #[cfg(feature = "learning")]
         let (brief, packs) = {
             let mut brief = brief;
-            let mut packs = packs::Packs::open(self, &project, task.goal, agent_name, mcp)?;
+            let mut packs = packs::Packs::selected(
+                self,
+                &project,
+                task.goal,
+                agent_name,
+                mcp,
+                owner.selection(),
+            )?;
             packs.prepare(&mut brief, &mut launch_request)?;
             (brief, packs)
         };

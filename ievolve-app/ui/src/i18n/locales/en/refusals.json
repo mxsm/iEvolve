@@ -13,6 +13,12 @@
     "follow": "Follow session"
   },
   "codes": {
+    "executor_missing": "Register a dedicated Linux installation.",
+    "executor_config": "Check the installation directory in executors.json.",
+    "executor_installation": "Install the supported program files in an isolated folder.",
+    "executor_domain": "Allow OpenAI and api.openai.com for this project.",
+    "executor_review": "Choose Ask every time first.",
+    "local_model_required": "Start local Ollama with qwen3:1.7b.",
     "invalid_answer": "Enter a single line of up to 4,096 UTF-8 bytes or skip this question.",
     "runtime_unavailable": "The task service is unavailable.",
     "window_denied": "This window cannot perform that action.",

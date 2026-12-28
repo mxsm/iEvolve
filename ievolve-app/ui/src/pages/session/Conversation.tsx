@@ -57,7 +57,7 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
 
 export function Conversation({ session, onOpen, extra, notice, readOnly, sequence }: Props) {
   const t = useT();
-  const executors = { native: t('home.native'), codex: 'Codex', dsh: 'DSH', all: t('nav.compare') };
+  const executors = { native: t('home.native'), codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<'session.stale' | 'session.failed' | Refused>();
@@ -188,6 +188,11 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         <div className={'chat-entry entry-' + item.kind} key={index}>{renderItem(item, index)}</div>
       ))}{notice}</div>}
     </div>
+    {readOnly && session.who !== 'native' && <div className="chat-bottom actions small">
+      <span className="grow">{executors[session.who]}</span>
+      {error && <p role="alert">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
+      {session.canInterrupt && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
+    </div>}
     {!readOnly && <div className="chat-bottom">
       {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {queued && <div className="chat-queue small">

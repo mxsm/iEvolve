@@ -20,6 +20,8 @@ pub struct RecordedCommand {
 }
 
 pub struct Transcript {
+    pub agent: Option<String>,
+    pub receipt: Option<String>,
     pub checks: Vec<ievolve_core::Check>,
     pub project_checks: std::collections::HashSet<String>,
     pub commands: Vec<RecordedCommand>,
@@ -147,6 +149,8 @@ impl Session {
         let mut commands = Vec::new();
         let mut project_checks = std::collections::HashSet::new();
         let mut scope = None;
+        let mut agent = None;
+        let mut receipt = None;
         let mut output = Vec::new();
         let history = History::replay(
             &records,
@@ -188,6 +192,14 @@ impl Session {
                 if let Record::DesktopScope(value) = record {
                     scope = Some(value.clone());
                 }
+                if let Record::DesktopAgent {
+                    agent: name,
+                    receipt: id,
+                } = record
+                {
+                    agent = Some(name.clone());
+                    receipt = id.clone();
+                }
                 if let Record::DisplayInput { text } = record {
                     inputs.push((state.last_event, text.clone()));
                 }
@@ -206,6 +218,8 @@ impl Session {
             .unwrap_or_else(|| history.progress.steps.clone());
         visible(root, id)?;
         Ok(Transcript {
+            agent,
+            receipt,
             commands,
             project_checks,
             plan,

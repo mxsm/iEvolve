@@ -92,8 +92,10 @@ impl Desktop {
             project: row.name.clone(),
             items,
             running,
-            who: ExecutorId::Native,
-            mode: if pages.transcript.scope.as_ref().is_some_and(|s| s.ask) {
+            who: ExecutorId::saved(pages.transcript.agent.as_deref()),
+            mode: if pages.transcript.agent.is_some()
+                || pages.transcript.scope.as_ref().is_some_and(|s| s.ask)
+            {
                 GrantMode::Each
             } else {
                 GrantMode::Read
@@ -125,6 +127,7 @@ impl Desktop {
             can_control: Some(
                 pages.transcript.scope.is_some() && !matches!(summary.status, Status::Term),
             ),
+            can_interrupt: Some(self.tasks.running(id)),
             diff_note: None,
             preview: None,
             commands: panel.commands,
@@ -270,7 +273,7 @@ impl Desktop {
                 text,
                 plan,
                 project,
-                who: ExecutorId::Native,
+                who,
                 mode: mode @ (GrantMode::Read | GrantMode::Each),
                 selection: Some(selection),
             } => self
@@ -280,6 +283,7 @@ impl Desktop {
                     selection,
                     plan.unwrap_or(false),
                     matches!(mode, GrantMode::Each),
+                    who,
                 )
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Answer {

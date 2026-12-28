@@ -49,6 +49,17 @@ async fn external_brief_uses_original_checks_instructions_and_only_live_project_
         assert!(cloud.prompt.contains(part), "missing {part}");
     }
     assert!(!cloud.prompt.contains("unused fallback"));
+    let omitted = Brief::selected(
+        &access,
+        &root,
+        "update parser",
+        &checks,
+        Audience::Cloud,
+        Some(&Default::default()),
+    )?;
+    assert!(omitted.entries.is_empty());
+    assert!(!omitted.prompt.contains("Preserve line breaks"));
+    assert!(omitted.prompt.contains("check parser"));
     assert!(
         !build(&other, Audience::Local)?
             .prompt

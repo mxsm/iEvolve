@@ -10,6 +10,7 @@ const TASK: &str = "Use the read tool once on cart.js. Reply with only the two i
 
 fn home(id: &str) -> HomeArgs {
     HomeArgs {
+        who: None,
         project: Some(id.into()),
         text: Some(TASK.into()),
         mode: Some(GrantMode::Read),
@@ -28,6 +29,63 @@ fn start(id: &str, revision: &str, omit: Vec<String>) -> Action {
             omit,
         }),
     }
+}
+
+#[tokio::test]
+async fn unregistered_workers_are_disabled_and_a_forged_start_cannot_use_the_native_preview()
+-> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access);
+    let view = desktop
+        .home(HomeArgs {
+            mode: Some(GrantMode::Each),
+            ..home(&key)
+        })?
+        .data;
+    let choices = view.executors.ok_or("no executor choices")?;
+    assert_eq!(choices.len(), 4);
+    assert!(
+        choices
+            .iter()
+            .any(|e| e.id == ExecutorId::Native && e.reason.is_none())
+    );
+    for who in [ExecutorId::Dsh, ExecutorId::Codex, ExecutorId::Pi] {
+        assert!(
+            choices
+                .iter()
+                .any(|e| e.id == who && e.reason.as_deref() == Some("executor_missing"))
+        );
+        let mut request = start(&key, view.revision.as_deref().ok_or("revision")?, vec![]);
+        if let Action::Start {
+            who: selected,
+            mode,
+            ..
+        } = &mut request
+        {
+            *selected = who;
+            *mode = GrantMode::Each;
+        }
+        assert!(
+            matches!(desktop.act(request),ActionResult::Refused{reason} if reason.code=="executor_missing")
+        );
+    }
+    assert!(desktop.projects()?.data[0].sessions.is_empty());
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
 }
 
 #[tokio::test]

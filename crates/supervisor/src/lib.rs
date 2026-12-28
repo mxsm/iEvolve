@@ -49,6 +49,10 @@ pub struct TaskScope {
 enum Record {
     Forked(Box<checkpoints::Seed>),
     DesktopScope(TaskScope),
+    DesktopAgent {
+        agent: String,
+        receipt: Option<String>,
+    },
     DisplayInput {
         text: String,
     },
@@ -439,7 +443,8 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
-            Record::DisplayInput { .. }
+            Record::DesktopAgent { .. }
+            | Record::DisplayInput { .. }
             | Record::DesktopScope(_)
             | Record::ChangeMapping { .. } => {}
             Record::Event { sequence, event } => {
@@ -627,6 +632,15 @@ impl Session {
 
     pub fn desktop_scope(&mut self, scope: TaskScope) -> Result<(), RunError> {
         self.append(Record::DesktopScope(scope))
+    }
+
+    /// An external receipt is for display and recovery. It never grants
+    /// control over an interactive native session.
+    pub fn desktop_agent(&mut self, agent: &str, receipt: Option<String>) -> Result<(), RunError> {
+        self.append(Record::DesktopAgent {
+            agent: agent.into(),
+            receipt,
+        })
     }
 
     /// A local display override keyed by the compared snapshots and requirements.

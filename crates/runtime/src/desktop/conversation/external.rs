@@ -1,0 +1,255 @@
+//! External agents share the desktop controller, never its native transcript or credentials.
+use super::*;
+use crate::{
+    User,
+    agents::{
+        Controller,
+        dsh::{Proposal, Task},
+    },
+    interface::Feed,
+};
+use ievolve_core::{AgentEvent, Check, Verdict};
+use serde_json::{Value, json};
+use std::{io, time::Duration};
+
+#[cfg(test)]
+mod tests;
+
+pub(super) struct Launch {
+    pub project: String,
+    pub path: PathBuf,
+    pub goal: String,
+    pub who: ExecutorId,
+    pub installation: String,
+    pub context: Context,
+    pub required: Vec<Check>,
+    pub optional: Vec<Check>,
+}
+
+struct Owner {
+    journal: Session,
+    feed: Feed,
+    dialog: crate::desktop::prompts::Dialog,
+    control: Control,
+    context: Context,
+    agent: ExecutorId,
+}
+
+impl Controller for Owner {
+    fn selection(&self) -> Option<&Context> {
+        Some(&self.context)
+    }
+    fn cancelled(&self) -> bool {
+        self.control.cancelled()
+    }
+
+    fn approve(&mut self, detail: &Value) -> bool {
+        if self.cancelled() {
+            return false;
+        }
+        let Ok(request) = serde_json::to_string(detail) else {
+            return false;
+        };
+        if request.len() > 1024 * 1024 {
+            return false;
+        }
+        let prompt = AgentEvent::ApprovalRequested {
+            request: format!("{} {request}", self.agent.key()),
+            effects: vec![],
+        };
+        // A redacted request could mean a different action. Fail closed.
+        let Ok(prompt) = self.feed.mask(prompt) else {
+            return false;
+        };
+        self.dialog.answer(&prompt).ok().flatten().as_deref() == Some("yes") && !self.cancelled()
+    }
+
+    fn progress(&mut self, update: &Value) {
+        if self.cancelled() {
+            return;
+        }
+        if update["sessionUpdate"] == "agent_message_chunk"
+            && let Some(text) = update["content"]["text"].as_str()
+            && self.emit(AgentEvent::Text(text.into())).is_err()
+        {
+            self.control.cancel();
+        }
+    }
+}
+
+impl Owner {
+    fn emit(&mut self, event: AgentEvent) -> io::Result<()> {
+        let event = self.feed.mask(event).map_err(io::Error::other)?;
+        self.journal
+            .record_event(&event)
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<()> {
+        self.journal
+            .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
+            .map_err(io::Error::other)?;
+        for event in proposal.pack_events() {
+            self.emit(AgentEvent::Pack(event.clone()))?;
+        }
+        for result in &proposal.results {
+            let AgentEvent::Checked(result) = self
+                .feed
+                .mask(AgentEvent::Checked(result.clone()))
+                .map_err(io::Error::other)?
+            else {
+                return Err(io::Error::other("Invalid check"));
+            };
+            self.journal
+                .record_check(&result)
+                .map_err(io::Error::other)?;
+            self.emit(AgentEvent::Checked(result))?;
+        }
+        let changed = proposal
+            .preview()
+            .map(|(path, _, _)| path.to_owned())
+            .collect::<Vec<_>>();
+        self.emit(AgentEvent::Summary {
+            changed: changed.clone(),
+            checks: proposal.results.clone(),
+            verdict: proposal.verdict(),
+        })?;
+        self.emit(AgentEvent::Notice(format!(
+            "{} · {} · {}",
+            self.agent.key(),
+            proposal.id,
+            proposal.attempt().stop
+        )))?;
+        if self.cancelled() || changed.is_empty() || proposal.verdict() != Verdict::Passed {
+            return Ok(());
+        }
+        let changes = proposal
+            .preview()
+            .map(|(path, before, after)| json!({"path":path,"before":before,"after":after}))
+            .collect::<Vec<_>>();
+        let tests = &proposal.tests;
+        let review = json!({
+            "action":"Apply this verified proposal to the project",
+            "receipt":proposal.id,"changes":changes,
+            "tests":{"changed":tests.changed,"added":tests.added,"helpers":tests.added_helpers,"review":tests.review},
+            "results":proposal.results,"changed_results":proposal.changed_results,
+        });
+        if self.approve(&review) {
+            proposal.accept(access)?;
+            self.emit(AgentEvent::Notice("Proposal applied".into()))?;
+        } else {
+            self.emit(AgentEvent::Notice("Proposal left unapplied".into()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Desktop {
+    pub(super) fn external(&self, launch: Launch) -> Result<ActionResult> {
+        let who = launch.who;
+        self.launch_worker(launch, move |client, path, task, owner| match who {
+            ExecutorId::Dsh => client.local_dsh(path, task, owner),
+            ExecutorId::Codex => client.codex(path, task, owner, 4),
+            ExecutorId::Pi => client.local_pi(path, task, owner),
+            _ => Err(io::Error::other("Unknown agent")),
+        })
+    }
+
+    fn launch_worker(
+        &self,
+        launch: Launch,
+        run: impl FnOnce(&CloudAccess, &Path, Task<'_>, &mut Owner) -> io::Result<Proposal>
+        + Send
+        + 'static,
+    ) -> Result<ActionResult> {
+        let Launch {
+            project,
+            path,
+            goal,
+            who,
+            installation,
+            context,
+            required,
+            optional,
+        } = launch;
+        let client = self.access.clone();
+        let root = client
+            .consent
+            .state_root(&path, true)
+            .map_err(|_| refused("session_failed"))?;
+        let key = match client.credentials.get(crate::access::NAME) {
+            Ok(key) => key,
+            Err(ievolve_store::credentials::CredentialError::Missing)
+                if who != ExecutorId::Codex =>
+            {
+                "".into()
+            }
+            Err(_) => return Err(refused("credential_unavailable")),
+        };
+        if redact(&goal, &key) != goal {
+            return Err(refused("invalid_goal"));
+        }
+        let mut journal = Session::open(&root, &*client.credentials, None).map_err(reason)?;
+        let lease = client.control_for(&root, journal.id()).map_err(reason)?;
+        let id = format!("{project}-{}", journal.id());
+        journal.desktop_agent(who.key(), None).map_err(reason)?;
+        journal.display_input(goal.clone()).map_err(reason)?;
+        journal
+            .configure_checks(&required, &optional, &[])
+            .map_err(reason)?;
+        let checks = journal.checks().to_vec();
+        journal
+            .record_event(&AgentEvent::Acceptance(checks.clone()))
+            .map_err(reason)?;
+        let control = Control::default();
+        let dialog = self
+            .tasks
+            .prompts
+            .dialog(&id, who.key(), control.clone(), false);
+        self.tasks
+            .live
+            .lock()
+            .map_err(|_| refused("session_failed"))?
+            .insert(
+                id.clone(),
+                Live {
+                    external: true,
+                    client: client.clone(),
+                    control: control.clone(),
+                },
+            );
+        let running = Running {
+            finished: false,
+            id: id.clone(),
+            tasks: self.tasks.clone(),
+        };
+        std::thread::Builder::new()
+            .name("desktop-agent".into())
+            .spawn(move || {
+                let _running = running;
+                let _lease = lease;
+                let mut owner = Owner {
+                    journal,
+                    feed: Feed::new(key),
+                    dialog,
+                    control,
+                    context,
+                    agent: who,
+                };
+                let task = Task {
+                    installation: &installation,
+                    goal: &goal,
+                    limit: Duration::from_secs(180),
+                    checks,
+                };
+                let result = run(&client, &path, task, &mut owner)
+                    .and_then(|proposal| owner.complete(&client, proposal));
+                if result.is_err() {
+                    let _ = owner.emit(AgentEvent::Notice("External task stopped".into()));
+                }
+            })
+            .map_err(|_| refused("runtime_unavailable"))?;
+        Ok(ActionResult::Done { session: Some(id) })
+    }
+}

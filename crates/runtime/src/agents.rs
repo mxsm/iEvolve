@@ -13,6 +13,11 @@ use std::{
 };
 
 pub trait Controller {
+    /// An optional ceiling on memory and pack selection. It grants no access.
+    fn selection(&self) -> Option<&ievolve_supervisor::TaskScope> {
+        None
+    }
+
     /// Only a task with a pending pack requirement can advertise this tool.
     fn record_evidence(&self) -> bool {
         false

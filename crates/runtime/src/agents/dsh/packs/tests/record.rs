@@ -19,7 +19,7 @@ const LIMITS: crate::Limits = crate::Limits {
 async fn replay_external_pack_cart() -> Test {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/external-pack-cart.json");
-    cart(&path, None).await
+    cart(&path, None, false).await
 }
 
 #[cfg(feature = "live")]
@@ -27,29 +27,45 @@ async fn replay_external_pack_cart() -> Test {
 #[ignore = "One paid read-only session with the external cart brief"]
 async fn record_external_pack_cart() -> Test {
     let path = std::env::var_os("IEVOLVE_TEST_EXTERNAL_PACK_RECORD").ok_or("recording path")?;
-    cart(Path::new(&path), Some(example_provider)).await
+    cart(Path::new(&path), Some(example_provider), false).await
 }
 
-fn opening(worker: &Path) -> Test<String> {
+#[tokio::test]
+async fn replay_desktop_brief_without_the_omitted_pack() -> Test {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-brief.json");
+    cart(&path, None, true).await
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "One paid read-only session with the desktop worker brief"]
+async fn record_desktop_brief() -> Test {
+    let path = std::env::var_os("IEVOLVE_TEST_DIALOG_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    cart(Path::new(&path), Some(example_provider), true).await
+}
+
+fn opening(worker: &Path, desktop: bool) -> Test<String> {
     let host = tempfile::tempdir()?;
     let root = host.path().join("cart");
     let access = isolated(host.path())?;
     let version = sample(host.path(), &access, &root, CHECK)?;
     activate(&access, &root, &version)?;
-    let mut packs = Packs::open(&access, &root, GOAL, "codex", false)?;
-    let mut brief = Brief::prepare(&access, &root, GOAL, &[], Audience::Cloud)?;
+    let scope = desktop.then(ievolve_supervisor::TaskScope::default);
+    let mut packs = Packs::selected(&access, &root, GOAL, "codex", false, scope.as_ref())?;
+    let mut brief = Brief::selected(&access, &root, GOAL, &[], Audience::Cloud, scope.as_ref())?;
     let mut launch = json!({});
     packs.prepare(&mut brief, &mut launch)?;
-    assert!(launch.to_string().contains(CHECK));
+    assert_eq!(launch.to_string().contains(CHECK), !desktop);
+    assert!(brief.prompt.contains(GOAL));
     for reference in [
-        GOAL,
         "cart-review",
         "Amounts are integer cents.",
         "Cite the cart function declaration.",
         "record_evidence",
         "final reply",
     ] {
-        assert!(brief.prompt.contains(reference));
+        assert_eq!(brief.prompt.contains(reference), !desktop);
     }
     for private in [
         "task MCP",
@@ -72,10 +88,10 @@ fn opening(worker: &Path) -> Test<String> {
 
 type ExampleProvider = fn(CloudAccess) -> Test<CloudAccess>;
 
-async fn cart(path: &Path, live: Option<ExampleProvider>) -> Test {
+async fn cart(path: &Path, live: Option<ExampleProvider>, desktop: bool) -> Test {
     let tmp = tempfile::tempdir()?;
     let project = tmp.path().join("cart");
-    let prompt = opening(&project)?;
+    let prompt = opening(&project, desktop)?;
     let server = MockServer::start().await;
     let mut access = isolated(tmp.path())?.with_model(crate::select("gpt-6-luna", Some("none"))?);
     access.bundled_skills = &[];
@@ -141,6 +157,9 @@ async fn cart(path: &Path, live: Option<ExampleProvider>) -> Test {
         assert_eq!(users.next().ok_or("missing user")?["content"], prompt);
         assert!(users.next().is_none());
         assert!(!std::str::from_utf8(&body)?.contains(CHECK));
+        if desktop {
+            assert!(!std::str::from_utf8(&body)?.contains("cart-review"));
+        }
         let tools = request["tools"].as_array().ok_or("missing tools")?;
         assert!(tools.iter().all(|tool| tool["name"] != "record_evidence"));
         if live.is_none() {

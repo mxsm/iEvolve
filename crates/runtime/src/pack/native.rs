@@ -55,6 +55,15 @@ fn same_approval(store: &ievolve_store::Store, pin: &PackPin, approval: &str) ->
 }
 
 impl Pinned {
+    pub(crate) fn selected(&self, context: &crate::control::Context) -> bool {
+        context.packs.iter().any(|(id, version, hash, grant)| {
+            *id == self.pin.id
+                && *version == self.pin.version
+                && *hash == self.pin.content_sha
+                && self.approval.as_ref().is_some_and(|a| a.id == *grant)
+        })
+    }
+
     pub(crate) fn current(&self, store: &ievolve_store::Store) -> bool {
         self.approval
             .as_ref()
@@ -171,14 +180,7 @@ pub(crate) fn pin_selected(
     drop(store);
     if session.pack_pins().is_none() {
         if let Some(context) = context {
-            bundles.retain(|p| {
-                context.packs.iter().any(|(id, version, hash, grant)| {
-                    *id == p.pin.id
-                        && *version == p.pin.version
-                        && *hash == p.pin.content_sha
-                        && p.approval.as_ref().is_some_and(|a| a.id == *grant)
-                })
-            });
+            bundles.retain(|p| p.selected(context));
         }
         session.pin_approved_packs(
             bundles.iter().map(|p| p.pin.clone()).collect(),

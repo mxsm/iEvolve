@@ -22,12 +22,24 @@ pub(super) fn reference(e: &Entry) -> serde_json::Value {
 }
 
 impl Brief {
+    #[cfg(test)]
     pub(crate) fn prepare(
         access: &CloudAccess,
         project: &Path,
         goal: &str,
         checks: &[Check],
         audience: Audience,
+    ) -> io::Result<Self> {
+        Self::selected(access, project, goal, checks, audience, None)
+    }
+
+    pub(crate) fn selected(
+        access: &CloudAccess,
+        project: &Path,
+        goal: &str,
+        checks: &[Check],
+        audience: Audience,
+        selected: Option<&ievolve_supervisor::TaskScope>,
     ) -> io::Result<Self> {
         let unavailable = || io::Error::other("Cannot verify project memory for the agent");
         let instructions = crate::context::instructions(project, access.folder.as_deref())
@@ -45,7 +57,10 @@ impl Brief {
                 .recall(goal, audience, Recall::Start, &[])
                 .map_err(|_| unavailable())?;
             // Another agent gets this task only, not other things to do.
-            entries.retain(|e| e.details.kind != Some(Kind::Todo));
+            entries.retain(|e| {
+                e.details.kind != Some(Kind::Todo)
+                    && selected.is_none_or(|s| s.memory.contains(&e.id))
+            });
             entries
         } else {
             vec![]

@@ -136,12 +136,24 @@ impl Packs {
             .map_err(io::Error::other)
     }
 
+    #[cfg(test)]
     pub(super) fn open(
         access: &CloudAccess,
         root: &Path,
         goal: &str,
         agent: &str,
         mcp: bool,
+    ) -> io::Result<Self> {
+        Self::selected(access, root, goal, agent, mcp, None)
+    }
+
+    pub(super) fn selected(
+        access: &CloudAccess,
+        root: &Path,
+        goal: &str,
+        agent: &str,
+        mcp: bool,
+        selection: Option<&ievolve_supervisor::TaskScope>,
     ) -> io::Result<Self> {
         let folder = access
             .consent
@@ -152,7 +164,10 @@ impl Packs {
         }
         let store = access.project_store(root).map_err(io::Error::other)?;
         let versions = store.active_packs().map_err(io::Error::other)?;
-        let pins = native::verified(&store, versions).map_err(io::Error::other)?;
+        let mut pins = native::verified(&store, versions).map_err(io::Error::other)?;
+        if let Some(scope) = selection {
+            pins.retain(|p| p.selected(scope));
+        }
         drop(store);
         if pins.is_empty() {
             return Ok(Self::default());

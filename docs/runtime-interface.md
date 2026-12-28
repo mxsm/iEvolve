@@ -312,7 +312,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `overview` | Unavailable | No cross-project task list, activity timeline, daily counters or executor usage breakdown. |
 | `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
-| `home` | Partial | The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
+| `home` | Partial | Pass an optional `who` with the project, text and mode. The `executors` list supplies an ID and optional refusal code for each choice. The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |
 | `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. The runtime advertises `diff`, `term`, `check` and `plan`. Preview and saved panel state are unavailable. |
 | `diff` | Covered | Pass the visible file index and its `token` from `session.files`. Rust translates the index and checks the token before paging the patch. A changed snapshot pair, check set or link invalidates old references. |
@@ -329,7 +329,7 @@ A criterion matches both its name and command. The latest summary replaces provi
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `start` | Partial | A registered project, a current preview and prior provider authorization are required. Native tasks default to read-only. The `each` selection enables project writes with `PermissionMode::Ask` and is bound to the preview revision and saved desktop scope. Redacted prompts are local display records anchored after the latest event. They never enter the public event stream. |
+| `start` | Partial | A registered project, a current preview and prior provider authorization are required. The preview binds the executor, installation, prompt and mode. Use `native`, `dsh`, `codex` or `pi`. Workers require `each` and reject plan mode. Native tasks default to read-only. The `each` selection enables project writes with `PermissionMode::Ask` and is bound to the preview revision and saved desktop scope. Redacted prompts are local display records anchored after the latest event. They never enter the public event stream. |
 | `message` | Partial | Send `id`, `text`, `pasted` and `queue`. An immediate message steers the active worker or reclaims an idle desktop session with its saved context restrictions. Queuing requires a live desktop worker. |
 | `queue` | Covered | Send `id`, `send` and `token` from the snapshot's `queueToken` to send or discard the head. Reject stale tokens. The desktop and terminal share encrypted submissions. Only the controller can call `CloudAccess::pending` and `replace_pending`. |
 | `undo` | Covered | Send the desktop route, positive `message` number and snapshot sequence as `after`. Reject a stale sequence, unsafe checkpoint or busy session. |
@@ -407,6 +407,8 @@ Use `CloudAccess::configure_egress` only after showing the complete replacement 
 - Treat model text, paths, commands and outputs as untrusted data. Render them as text and localize the surrounding labels and refusal codes. Unsupported actions must stay unavailable even if the sample backend can simulate them.
 
 ## External agent turns
+
+[Desktop worker selection](cli.md#choose-a-desktop-executor) uses the same adapters as terminal launches. Installation directories come from the user configuration store. Host probes may reuse static results for 30 seconds. Starting a worker refreshes the selected probe. Only the Rust controller can submit a proposal for publication. It requires a passing independent verdict and a separate approval covering the receipt, complete before and after text and check results. Superseded answers are stale. The sealed transcript retains the worker ID and receipt. Use `canInterrupt` to stop a live worker. Native message and queue controls require `canControl`.
 
 `CloudAccess::local_pi` takes a project, `agents::dsh::Task` and a mutable `agents::Controller` on a blocking thread. It uses the shared sandbox, model proxy and independently verified `Proposal`. The task is local-only. Enabling task MCP is an error. Show the launch request first and each subsequent `{id, tool, args}` request in full. Return true only for the displayed call. A refusal ends the turn. Keep `cancelled()` responsive while waiting for input.
 

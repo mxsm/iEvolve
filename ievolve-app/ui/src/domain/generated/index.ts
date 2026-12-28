@@ -78,7 +78,9 @@ export type Executor = { id: string, name: string, status: string, version: stri
 
 export type ExecutorBudget = { text: string, unknown?: boolean, };
 
-export type ExecutorId = "native" | "codex" | "dsh" | "all";
+export type ExecutorChoice = { id: ExecutorId, reason?: string, };
+
+export type ExecutorId = "native" | "codex" | "dsh" | "pi" | "all";
 
 export type ExecutorLevel = 1 | 2 | 3 | 4;
 
@@ -88,7 +90,7 @@ export type FileSummary = { count: number, token?: string, criterion?: number, e
 
 export type GrantMode = "read" | "each" | "auto";
 
-export type HomeArgs = { mode?: GrantMode, project?: string, text?: string, };
+export type HomeArgs = { who?: ExecutorId, mode?: GrantMode, project?: string, text?: string, };
 
 export type LogLine = { at: string, text: string, bad?: boolean, };
 
@@ -134,7 +136,7 @@ export type PreferenceKey = "showHints" | "keepDrafts" | "checkTests" | "checkFo
 
 export type Preferences = { showHints: boolean, keepDrafts: boolean, checkTests: boolean, checkFormatting: boolean, reviewMemory: boolean, evaluatePacks: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyUpdates: boolean, };
 
-export type Preflight = { revision?: string, model?: string, sample: string, criteria: Array<PreflightCriterion>, carried: Array<CarriedItem>, };
+export type Preflight = { executors?: Array<ExecutorChoice>, revision?: string, model?: string, sample: string, criteria: Array<PreflightCriterion>, carried: Array<CarriedItem>, };
 
 export type PreflightCriterion = { choice?: string, name: string, from: string, how: string, mark: PreflightMark, };
 
@@ -176,7 +178,7 @@ export type Selection = { revision: string, omit: Array<string>, };
 
 export type Sequence = number;
 
-export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SessionArgs = { id: string, };
 
@@ -194,7 +196,7 @@ export type SessionScope = { icon: ScopeIcon, text: string, };
 
 export type SessionSummary = { id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
 
-export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SettingsData = { project: string, version: string, models: Array<ModelProfile>, current: string, preferences: Preferences, };
 

@@ -134,6 +134,38 @@ test('only reviewed context identifiers cross the start boundary and a stale dra
   } }]]);
 });
 
+test('an unavailable executor stays disabled and a ready choice needs a fresh reviewed preview', async () => {
+  const invoke = vi.fn(async (command: string, params: Record<string, unknown>) => {
+    if (command === 'act') return { kind: 'stale' };
+    const query = params.request as { view: string; args?: { who?: string; mode?: string } };
+    if (query.view === 'projects') return { seq: 0, data: [] };
+    const model = query.args?.who ?? 'native';
+    return { seq: 0, data: {
+      model: 'model-' + model, revision: model + '-' + query.args?.mode, criteria: [], carried: [],
+      executors: [{ id: 'native' }, { id: 'dsh', reason: 'executor_missing' },
+        { id: 'pi', reason: 'local_model_required' }, { id: 'codex' }],
+    } };
+  });
+  render(<BackendContext value={new RuntimeBackend(invoke)}>
+    <Home live project="shop" projects={[{ name: 'shop', id: 'shop', sessions: [] }]}/>
+  </BackendContext>);
+  const user = userEvent.setup();
+  await screen.findByText('model-native');
+  await user.click(screen.getByRole('button', { name: /授权方式/ }));
+  await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
+  const menu = await screen.findByRole('combobox', { name: /执行器/ });
+  expect((screen.getByRole('option', { name: /DSH/ }) as HTMLOptionElement).disabled).toBe(true);
+  expect((screen.getByRole('option', { name: /Pi/ }) as HTMLOptionElement).disabled).toBe(true);
+  await user.selectOptions(menu, 'codex');
+  await user.type(screen.getByRole('textbox'), 'Fix');
+  await screen.findByText('model-codex');
+  expect(screen.queryByRole('checkbox', {name:'制定计划'})).toBeNull();
+  await user.click(screen.getByRole('button', { name: '发送任务' }));
+  expect(invoke).toHaveBeenCalledWith('act', { action: expect.objectContaining({
+    who: 'codex', mode: 'each', selection: { revision: 'codex-each', omit: [] },
+  }) });
+});
+
 test('live editing explicitly requests review and the preview follows the permission choice', async () => {
   const invoke = vi.fn(async (name: string, params: Record<string, unknown>) => {
     if (name === 'act') return { kind: 'stale' };

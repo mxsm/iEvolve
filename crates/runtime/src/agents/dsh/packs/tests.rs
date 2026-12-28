@@ -95,6 +95,19 @@ fn pack_trial_counts_external_receipts_once_and_never_counts_previews_or_skips()
     crate::access::tests::pins::canary(&access, &root, &version)?;
     let previous = Packs::open(&access, &root, GOAL, "dsh", false)?;
     assert!(previous.current(&access, &root));
+    assert!(!previous.pins.is_empty());
+    assert!(
+        Packs::selected(
+            &access,
+            &root,
+            GOAL,
+            "dsh",
+            false,
+            Some(&Default::default())
+        )?
+        .pins
+        .is_empty()
+    );
     crate::access::tests::pins::canary(&access, &root, &version)?;
     assert!(!previous.current(&access, &root));
     let uses = || -> Test<u32> {

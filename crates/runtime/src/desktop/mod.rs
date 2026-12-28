@@ -8,6 +8,7 @@ mod lines;
 mod management;
 mod monitor;
 mod pages;
+mod programs;
 mod prompts;
 mod session;
 mod settings;
@@ -223,6 +224,9 @@ pub struct Selection {
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct HomeArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub who: Option<ExecutorId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub mode: Option<GrantMode>,

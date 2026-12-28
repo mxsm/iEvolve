@@ -1,8 +1,9 @@
-//! Local context selection and native desktop tasks. The shell supplies a
+//! Local context selection and desktop tasks. The shell supplies a
 //! registered project ID and exclusions, never a path, grant or command.
+mod external;
 use super::{
-    ActionResult, CarriedItem, CarriedKind, Desktop, GrantMode, HomeArgs, Preflight, Selection,
-    Sequence, Snapshot,
+    ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, Preflight,
+    Selection, Sequence, Snapshot,
     client::{reason, refused, route},
 };
 use crate::{
@@ -26,6 +27,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
     pub(super) prompts: super::Prompts,
+    pub(super) probes: super::programs::Cache,
     live: Arc<Mutex<HashMap<String, Live>>>,
     #[cfg(test)]
     recording: Option<Option<PathBuf>>,
@@ -44,6 +46,7 @@ impl Tasks {
 }
 
 struct Live {
+    external: bool,
     client: CloudAccess,
     control: Control,
 }
@@ -65,6 +68,7 @@ impl Drop for Running {
 }
 
 struct Preview {
+    installation: Option<String>,
     view: Preflight,
     context: Context,
     required: Vec<ievolve_core::Check>,
@@ -85,9 +89,20 @@ impl Desktop {
         id: &str,
         text: &str,
         omit: &[String],
-        ask: bool,
+        target: (bool, ExecutorId),
+        launching: bool,
     ) -> Result<Preview> {
+        let (ask, who) = target;
+        if who == ExecutorId::All {
+            return Err(refused("operation_unavailable"));
+        }
+        let programs = self.programs(project, who, launching);
         let model = self.access.selection.clone().unwrap_or_default();
+        let local = match who {
+            ExecutorId::Dsh | ExecutorId::Pi => true,
+            ExecutorId::Native => model.local(),
+            _ => false,
+        };
         let mut context = Context {
             ask,
             ..Default::default()
@@ -95,13 +110,37 @@ impl Desktop {
         let mut required = Vec::new();
         let mut optional = Vec::new();
         let mut view = Preflight {
+            executors: Some(programs.options),
             sample: String::new(),
-            model: Some(model.model.clone()),
+            model: Some(match who {
+                ExecutorId::Dsh | ExecutorId::Pi => crate::LOCAL_MODEL.into(),
+                ExecutorId::Codex => "gpt-5.4-mini".into(),
+                _ => model.model.clone(),
+            }),
             revision: None,
             carried: vec![],
             criteria: vec![],
         };
-        if model.local() || self.access.check_consent(project) {
+        if who != ExecutorId::Native && (!ask || programs.selected.is_none()) {
+            if launching {
+                let code = view
+                    .executors
+                    .iter()
+                    .flatten()
+                    .find(|c| c.id == who)
+                    .and_then(|c| c.reason.as_deref())
+                    .unwrap_or("executor_review");
+                return Err(refused(code));
+            }
+            return Ok(Preview {
+                view,
+                context,
+                required,
+                optional,
+                installation: None,
+            });
+        }
+        if local || self.access.check_consent(project) {
             let store = self.access.project_store(project).map_err(reason)?;
             let key = self.access.memory_key(&store).map_err(reason)?;
             required = crate::verification::configured(project, true, &[], &key).map_err(reason)?;
@@ -133,7 +172,7 @@ impl Desktop {
                     optional.push(check);
                 }
             }
-            let audience = if model.local() {
+            let audience = if local {
                 Audience::Local
             } else {
                 Audience::Cloud
@@ -141,8 +180,10 @@ impl Desktop {
             let invalid = |e| reason(store_error(e));
             if store.offer_memory_tools(audience).map_err(invalid)? {
                 let mut entries = Vec::new();
-                for due in store.due_todos().map_err(invalid)? {
-                    entries.extend(store.usable_memory(due.id, audience).map_err(invalid)?);
+                if who == ExecutorId::Native {
+                    for due in store.due_todos().map_err(invalid)? {
+                        entries.extend(store.usable_memory(due.id, audience).map_err(invalid)?);
+                    }
                 }
                 let due = entries.iter().map(|e| e.id).collect::<Vec<_>>();
                 entries.extend(
@@ -150,7 +191,14 @@ impl Desktop {
                         .recall(text, audience, Recall::Start, &due)
                         .map_err(invalid)?,
                 );
-                for entry in entries.into_iter().take(20) {
+                for entry in entries
+                    .into_iter()
+                    .filter(|e| {
+                        who == ExecutorId::Native
+                            || e.details.kind != Some(ievolve_store::memory::Kind::Todo)
+                    })
+                    .take(20)
+                {
                     let choice = format!("memory-{}", entry.id);
                     if !omit.contains(&choice) {
                         context.memory.push(entry.id);
@@ -205,10 +253,12 @@ impl Desktop {
                 });
             }
         }
-        let body = serde_json::to_vec(&(id, text, &model.effort, ask, &view))
-            .map_err(|_| refused("invalid_preview"))?;
+        let body =
+            serde_json::to_vec(&(id, text, &model.effort, who, &programs.selected, ask, &view))
+                .map_err(|_| refused("invalid_preview"))?;
         view.revision = Some(hex::encode(Sha256::digest(body)));
         Ok(Preview {
+            installation: programs.selected,
             view,
             context,
             required,
@@ -227,7 +277,11 @@ impl Desktop {
             &id,
             &args.text.unwrap_or_default(),
             &[],
-            matches!(args.mode, Some(GrantMode::Each)),
+            (
+                matches!(args.mode, Some(GrantMode::Each)),
+                args.who.unwrap_or(ExecutorId::Native),
+            ),
+            false,
         )?;
         Ok(Snapshot {
             seq: Sequence::try_from(0).map_err(refused)?,
@@ -247,21 +301,26 @@ impl Desktop {
         selection: Selection,
         plan: bool,
         ask: bool,
+        who: ExecutorId,
     ) -> Result<ActionResult> {
         if text.trim().is_empty() || text.len() > 128 * 1024 {
             return Err(refused("invalid_goal"));
         }
         let path = self.access.recent_project(&project).map_err(reason)?;
         let model = self.access.selection.clone().unwrap_or_default();
-        if !model.local() && !self.access.check_consent(&path) {
+        if who == ExecutorId::Native && !model.local() && !self.access.check_consent(&path) {
             return Err(refused("project_consent_required"));
         }
+        if plan && who != ExecutorId::Native {
+            return Err(refused("operation_unavailable"));
+        }
         let Preview {
+            installation,
             view,
             context,
             required,
             optional,
-        } = self.preview(&path, &project, &text, &selection.omit, ask)?;
+        } = self.preview(&path, &project, &text, &selection.omit, (ask, who), true)?;
         if view.revision.as_ref() != Some(&selection.revision)
             || !selection.omit.iter().all(|key| {
                 view.carried.iter().any(|c| c.choice.as_ref() == Some(key))
@@ -269,6 +328,18 @@ impl Desktop {
             })
         {
             return Ok(ActionResult::Stale);
+        }
+        if who != ExecutorId::Native {
+            return self.external(external::Launch {
+                project,
+                path,
+                goal: text,
+                who,
+                installation: installation.ok_or_else(|| refused("executor_missing"))?,
+                context,
+                required,
+                optional,
+            });
         }
         let (client, id) = self.access.claim(&path, None).map_err(reason)?;
         let task = Conversation {
@@ -320,6 +391,7 @@ impl Desktop {
         let mut control = Control::default();
         control.context = Some(task.scope.clone());
         let live = Live {
+            external: false,
             client: task.client.clone(),
             control: control.clone(),
         };
@@ -374,6 +446,9 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         };
         live.control.cancel();
+        if live.external {
+            return Ok(done());
+        }
         live.client
             .replace_pending(&path, session, &[])
             .map_err(reason)?;
@@ -444,7 +519,9 @@ impl Desktop {
             .lock()
             .map_err(|_| refused("session_failed"))?;
         let active = tasks.get(id);
-        if active.is_some_and(|live| live.control.cancelled() || self.tasks.prompts.waiting(id)) {
+        if active.is_some_and(|live| {
+            live.external || live.control.cancelled() || self.tasks.prompts.waiting(id)
+        }) {
             return Ok(ActionResult::Stale);
         }
         // Pin the same controller from validation through dispatch. Resolve
@@ -510,7 +587,7 @@ impl Desktop {
                 .lock()
                 .map_err(|_| refused("session_failed"))?;
             if let Some(live) = tasks.get(id) {
-                if live.control.cancelled() || self.tasks.prompts.waiting(id) {
+                if live.external || live.control.cancelled() || self.tasks.prompts.waiting(id) {
                     return Ok(ActionResult::Stale);
                 }
                 if queued {
@@ -541,7 +618,7 @@ impl Desktop {
             .lock()
             .map_err(|_| refused("session_failed"))?;
         let active = tasks.get(id);
-        if active.is_some_and(|live| live.control.cancelled())
+        if active.is_some_and(|live| live.external || live.control.cancelled())
             || (send && self.tasks.prompts.waiting(id))
         {
             return Ok(ActionResult::Stale);

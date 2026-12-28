@@ -19,6 +19,7 @@
 .home-box textarea:focus-visible { outline: none; }
 .home-tools, .home-meta, .home-meta > span, .home-shortcuts, .home-shortcuts button { display: flex; gap: 8px; align-items: center; }
 .home-tools .send { width: 38px; height: 38px; color: var(--sunink); }
+.executor-select { color: inherit; background: var(--panel); padding: 5px 6px; font: inherit; max-width: 132px; border: 1px solid var(--line); border-radius: 6px; }
 .home-tools .send:disabled { opacity: 1; }
 .home-tools .send:enabled:hover { filter: brightness(1.1); }
 .home-body .menu { width: 220px; }

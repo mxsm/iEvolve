@@ -960,6 +960,18 @@ The **Terminal** tab lists recorded commands. Inspect output one page at a time.
 
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
+### Choose a desktop executor
+
+The native kernel needs no external installation. To enable an [external agent](#external-agents), put its dedicated, absolute Linux program directory in `~/.ievolve/executors.json`. Omit entries you do not use. For example, the following directories would register all three agents.
+
+```json
+{"dsh":"/opt/ievolve/dsh","codex":"/opt/ievolve/codex","pi":"/opt/ievolve/pi"}
+```
+
+Keep user profiles and credentials out of these directories. The host checks the installation from a disposable sandbox. DSH and Pi need the pinned local model. Codex needs a stored key, OpenAI access and the project grant for `api.openai.com`. It can make up to four paid requests per launch. The menu explains missing prerequisites. Choose **Ask every time** before selecting a worker. The host rechecks availability before launch. DSH also checks Node and the ACP profile after launch approval.
+
+Review the launch, selected references, checks and each requested operation. Workers have a three-minute task limit. iEvolve checks a proposal independently and asks again before applying passing changes. Declining leaves the project unchanged. You can interrupt a running worker and reopen its history. Plans, steering, follow-ups and undo are available for native sessions.
+
 Packaged desktop builds include learning support. Learning remains off until explicitly enabled. Viewing a session does not start an agent, request model access or authorize a command.
 
 To isolate a test launch, set `IEVOLVE_HOME` for the child process to a fresh, trusted absolute local directory outside any project. The terminal and desktop use that directory for iEvolve state in place of the usual `.ievolve` directory. Leave it unset for normal use. A separate directory starts without project grants or history. It does not change the system credential service. Relative paths, parent traversal and Windows network prefixes are rejected. Never take this setting from repository content.

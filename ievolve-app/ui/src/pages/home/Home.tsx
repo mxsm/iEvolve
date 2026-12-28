@@ -90,7 +90,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     const timer = setTimeout(() => setQuery(prompt), 150);
     return () => clearTimeout(timer);
   }, [live, prompt]);
-  const { snapshot, error } = useView('home', live ? { project, text: query, mode } : { project, text: draft?.trim() });
+  const { snapshot, error } = useView('home', live ? { project, text: query, mode, who } : { project, text: draft?.trim() });
   const data = live && query !== prompt ? undefined : snapshot?.data;
   const projectName = live ? projects.find(p => p.id === project)?.name : project;
   const choices = live ? { busy, omit, mode, toggle: (id: string) =>
@@ -100,7 +100,13 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const carried = data?.carried.filter(included) ?? [];
   const memories = carried.filter(item => item.kind === 'mem').length;
   const packs = carried.length - memories;
-  const executor = executors.find(item => item.key === who)?.name;
+  const names = { native: t('home.native'), dsh: 'DSH', codex: 'Codex', pi: 'Pi', all: t('home.multi') };
+  const executor = names[who];
+  const configured = snapshot?.data.executors;
+  const options = configured ?? [{ id: who, reason: undefined }];
+  const executorProblem = (id: ExecutorId, reason?: string) =>
+    reason ?? (id !== 'native' && mode !== 'each' ? 'executor_review' : undefined);
+  const unavailable = executorProblem(who, configured?.find(o => o.id === who)?.reason);
   const grant = modes.find(item => item.key === mode)?.name;
 
   function change(value: string) {
@@ -111,7 +117,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
 
   async function send() {
     if (!text.trim() || busy || composing.current || error) return;
-    if (live && !data?.revision) return;
+    if (live && (!data?.revision || unavailable)) return;
     setBusy(true);
     try {
       const selection = data?.revision ? { selection: {
@@ -148,22 +154,39 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
           {!live && <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>}
           {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
-          {live ? <span className="actions small"><Atom size={20}/>{executor}</span> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
+          {live ? <select className="executor-select" aria-label={t('home.executor', { name: executor })}
+            value={who} disabled={busy || !configured} onChange={event => {
+              const choice = configured?.find(o => o.id === event.target.value);
+              if (!choice || executorProblem(choice.id, choice.reason)) return;
+              setWho(choice.id);
+              setPlan(false);
+              setProblem(undefined);
+              exclude([]);
+            }}>
+            {options.map(({ id, reason }) => {
+              const issue = executorProblem(id, reason);
+              return <option key={id} value={id} disabled={!!issue}>
+                {names[id]}{issue && ' · ' + refusalText(t, { code: issue, details: {} })}
+              </option>;
+            })}
+          </select> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
             showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
               {executor}</>}/>}
-          <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode} onChange={setMode} placement={expanded ? 'down' : 'up'}
+          <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
+            onChange={next => { setMode(next); if (live && next === 'read') setWho('native'); }} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
           </>}
-          {live && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
+          {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
             onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
           <span className="grow"/>
           <IconButton icon="task" label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
-          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && !data?.revision)} onClick={send}>
+          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
             <Icon name="up" size={20} width={2}/>
           </button>
         </div>
       </div>
       <div className="home-meta small mute">
+        {live && unavailable && <span role="alert">{refusalText(t, { code: unavailable, details: {} })}</span>}
         <ChoiceMenu label={t('home.project', { name: projectName })} value={project} options={projects.map(({ name, id }) => ({ key: live && id ? id : name, name }))}
           showValue={<><Icon name="folder" size={16}/>{projectName}</>}
           onChange={name => { location.hash = href('/', { project: name }); }}
