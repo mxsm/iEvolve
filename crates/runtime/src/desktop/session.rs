@@ -114,6 +114,15 @@ pub struct FileSummary {
     #[serde(flatten)]
     pub data: FileData,
     pub count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub criterion: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub edited: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -140,7 +140,16 @@ pub enum Action {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
+        token: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
         scene: Option<String>,
+    },
+    MapChange {
+        id: String,
+        file: u32,
+        token: String,
+        criterion: Option<u32>,
     },
     Resolve {
         id: String,
@@ -245,6 +254,9 @@ pub struct DiffArgs {
     #[serde(flatten)]
     pub page: PageArgs,
     pub file: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub token: Option<String>,
 }
 
 /// Map each view to its request and response for the generic UI client.

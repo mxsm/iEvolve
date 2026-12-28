@@ -12,6 +12,7 @@ use ievolve_store::{
 use ievolve_supervisor::{Session, Transcript};
 use ievolve_workspace::{Snapshot, Workspace};
 use secrecy::SecretString;
+use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -225,6 +226,53 @@ impl SessionPages {
         )))
     }
 
+    pub(super) fn criteria(&self) -> Result<Vec<super::Criterion>, RunError> {
+        self.read(|key| {
+            Ok(self
+                .transcript
+                .checks
+                .iter()
+                .map(|check| super::Criterion {
+                    name: redact(&check.requirement, key),
+                    from: String::new(),
+                    how: Some(redact(&check.command, key)),
+                    state: super::CriterionState::Idle,
+                })
+                .collect())
+        })
+    }
+
+    pub(super) fn revision(&self, path: &str) -> Result<String, RunError> {
+        let bytes = serde_json::to_vec(&(
+            &self.id,
+            &self.transcript.snapshots,
+            &self.transcript.checks,
+            path,
+        ))
+        .map_err(diff_error)?;
+        Ok(hex::encode(Sha256::digest(bytes)))
+    }
+
+    pub(super) fn reviewed(
+        &self,
+        file: u32,
+        token: &str,
+    ) -> Result<Option<(u32, String)>, RunError> {
+        let Some((index, Some(summary))) = self
+            .files()?
+            .into_iter()
+            .enumerate()
+            .filter(|(_, item)| item.is_some())
+            .nth(file as usize)
+        else {
+            return Ok(None);
+        };
+        if summary.token.as_deref() != Some(token) {
+            return Ok(None);
+        }
+        Ok(Some((count(index)?, summary.data.dir + &summary.data.name)))
+    }
+
     /// Keep a slot for files whose contents or names cannot safely be shown.
     /// Omitting those slots would redirect later file indices.
     pub fn files(&self) -> Result<Vec<Option<FileSummary>>, RunError> {
@@ -232,6 +280,7 @@ impl SessionPages {
             let Some((workspace, a, b)) = self.comparison()? else {
                 return Ok(vec![]);
             };
+            let suggested = suggestions(&self.transcript);
             workspace
                 .diff(a, b)
                 .map_err(diff_error)?
@@ -251,12 +300,28 @@ impl SessionPages {
                         .ok_or_else(|| error("diff_unavailable"))?
                         .replace('\\', "/");
                     let (dir, name) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+                    let revision = self.revision(&path)?;
+                    let edited = self.transcript.mappings.get(&revision);
+                    let criterion = edited
+                        .copied()
+                        .unwrap_or_else(|| suggested.get(&path).copied());
+                    let why = criterion
+                        .and_then(|n| self.transcript.checks.get(n as usize))
+                        .map(|check| redact(&check.requirement, key))
+                        .unwrap_or_default();
+                    let token = hex::encode(Sha256::digest(format!(
+                        "{revision}:{criterion:?}:{}",
+                        edited.is_some()
+                    )));
                     Ok(Some(FileSummary {
                         count: count(page.total)?,
+                        token: Some(token),
+                        criterion,
+                        edited: Some(edited.is_some()),
                         data: FileData {
                             dir: dir.into(),
                             name: name.into(),
-                            why: String::new(),
+                            why,
                             add: count(page.added)?,
                             del: count(page.removed)?,
                         },
@@ -356,6 +421,45 @@ impl SessionPages {
             })
         })
     }
+}
+
+/// Accept annotations only from a completed attempt with the current checks.
+/// A path is matched to an already visible file. Never open a suggested path.
+fn suggestions(transcript: &Transcript) -> std::collections::HashMap<String, u32> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Annotation {
+        changed_file: String,
+        requirement: u32,
+    }
+    let mut items = std::collections::HashMap::new();
+    let mut reply = String::new();
+    let mut active = false;
+    for (_, event) in &transcript.events {
+        match event {
+            AgentEvent::Session { .. } | AgentEvent::Rewound { .. } | AgentEvent::Acceptance(_) => {
+                items.clear();
+                reply.clear();
+                active =
+                    matches!(event,AgentEvent::Acceptance(checks) if checks==&transcript.checks);
+            }
+            AgentEvent::Discarded | AgentEvent::ToolStarted { .. } => reply.clear(),
+            AgentEvent::Text(s) if active => reply.push_str(s),
+            AgentEvent::Summary { .. } if active => {
+                active = false;
+                for line in reply.lines() {
+                    if let Ok(note) = serde_json::from_str::<Annotation>(line)
+                        && let Some(index) = note.requirement.checked_sub(1)
+                        && (index as usize) < transcript.checks.len()
+                    {
+                        items.insert(note.changed_file, index);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    items
 }
 
 #[cfg(test)]

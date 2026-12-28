@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 struct OpenView {
     id: String,
     pages: SessionPages,
-    indices: Vec<u32>,
+    indices: Vec<(u32, String)>,
 }
 
 #[derive(Clone)]
@@ -56,7 +56,10 @@ impl Desktop {
         let mut files = Vec::new();
         for (index, file) in pages.files().map_err(reason)?.into_iter().enumerate() {
             if let Some(file) = file {
-                indices.push(u32::try_from(index).map_err(|_| refused("invalid_page"))?);
+                indices.push((
+                    u32::try_from(index).map_err(|_| refused("invalid_page"))?,
+                    file.token.clone().ok_or_else(|| refused("invalid_page"))?,
+                ));
                 files.push(file);
             }
         }
@@ -101,7 +104,7 @@ impl Desktop {
                 total: 0,
             },
             panel_open: false,
-            tabs: vec![],
+            tabs: vec![super::PanelTab::Diff],
             note: None,
             queued: pending.first().map(|s| s.text.clone()),
             queue_count: u32::try_from(pending.len()).ok(),
@@ -120,7 +123,7 @@ impl Desktop {
             diff_note: None,
             preview: None,
             commands: vec![],
-            criteria: vec![],
+            criteria: pages.criteria().map_err(reason)?,
             carried: vec![],
             scope: vec![],
         };
@@ -170,9 +173,10 @@ impl Desktop {
 
     pub fn diff(&self, args: DiffArgs) -> Result<Snapshot<Page<DiffLine>>, Refusal> {
         self.page(args.page, |view, start, size| {
-            let file = view
+            let (file, _) = view
                 .indices
                 .get(args.file as usize)
+                .filter(|(_, token)| args.token.as_ref() == Some(token))
                 .ok_or_else(|| RunError {
                     code: "invalid_page".into(),
                 })?;
@@ -296,6 +300,24 @@ impl Desktop {
                     },
                     queue,
                 )
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::Comment {
+                id,
+                file,
+                line,
+                token: Some(token),
+                text,
+                ..
+            } => self
+                .comment(&id, file, &token, line, text)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::MapChange {
+                id,
+                file,
+                token,
+                criterion,
+            } => self
+                .map_change(&id, file, &token, criterion)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Interrupt { id } => self
                 .interrupt(&id)

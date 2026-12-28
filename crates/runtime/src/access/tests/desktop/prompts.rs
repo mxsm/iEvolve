@@ -110,9 +110,37 @@ async fn question(path: &Path, live: Option<Provider>) -> Result {
     .await??;
     let sid = id.split_once('-').ok_or("route")?.1;
     let events = access.events(&project, sid, 0)?;
+    verify_requests(live, &server, &events, path).await?;
+    assert_eq!(answers, 1);
+    assert!(inbox.approval().is_none());
+    assert!(
+        !events
+            .iter()
+            .any(|u| matches!(u.event, ievolve_core::AgentEvent::ApprovalRequested { .. }))
+    );
+    let reopened = Desktop::new(access).session(&id)?;
+    assert!(
+        reopened
+            .data
+            .data
+            .items
+            .iter()
+            .any(|i| matches!(i,SessionItem::Text{text} if text.trim()=="quantity"))
+    );
+    assert_eq!(fs::read_to_string(project.join("cart.js"))?, source);
+    assert_eq!(fs::read_dir(&project)?.count(), 1);
+    Ok(())
+}
+
+async fn verify_requests(
+    live: Option<Provider>,
+    server: &MockServer,
+    events: &[crate::Update],
+    path: &Path,
+) -> Result {
     if live.is_some() {
         let (mut n, mut input, mut output, mut cost) = (0, 0, 0, 0);
-        for update in &events {
+        for update in events {
             if let ievolve_core::AgentEvent::Usage {
                 tokens,
                 usd_micros: Some(usd),
@@ -136,24 +164,140 @@ async fn question(path: &Path, live: Option<Provider>) -> Result {
             assert!(actual.body == response_body(&turn.request)?);
         }
     }
-    assert_eq!(answers, 1);
-    assert!(inbox.approval().is_none());
-    assert!(
-        !events
-            .iter()
-            .any(|u| matches!(u.event, ievolve_core::AgentEvent::ApprovalRequested { .. }))
-    );
-    let reopened = Desktop::new(access).session(&id)?;
-    assert!(
-        reopened
-            .data
-            .data
-            .items
-            .iter()
-            .any(|i| matches!(i,SessionItem::Text{text} if text.trim()=="quantity"))
-    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "runs the example cart check in the installed sandbox"]
+async fn replay_desktop_annotation() -> Result {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-annotation.json");
+    annotation(&path, None).await
+}
+
+#[cfg(all(feature = "learning", feature = "live"))]
+#[tokio::test]
+#[ignore = "One paid edit on the example cart"]
+async fn record_desktop_annotation() -> Result {
+    let path = std::env::var_os("IEVOLVE_TEST_DIALOG_RECORD").ok_or("missing destination")?;
+    assert!(!Path::new(&path).try_exists()?);
+    annotation(
+        Path::new(&path),
+        Some(super::super::practice::example_provider),
+    )
+    .await
+}
+
+async fn annotation(path: &Path, live: Option<Provider>) -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault)
+        .with_model(crate::select("gpt-6-luna", Some("none"))?);
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    let source =
+        include_str!("../../../../../../tests/fixtures/js-cart/cart.js").replace("\r\n", "\n");
+    fs::write(project.join("cart.js"), &source)?;
+    fs::write(
+        project.join("ievolve-checks.json"),
+        r#"[{"requirement":"Record the quantity field","command":"grep -x quantity field.txt"}]"#,
+    )?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let (access, record) = if let Some(provider) = live {
+        (
+            provider(access)?,
+            Some(crate::review::recording(&project.canonicalize()?, path)?),
+        )
+    } else {
+        super::super::interface::replay_responses(&server, &Recording::load(path)?).await;
+        (access, None)
+    };
+    let inbox = Prompts::default();
+    let mut desktop = Desktop::new(access.clone()).with_prompts(inbox.clone());
+    desktop.example(record);
+    let goal = "Use write once to create field.txt containing the single word quantity followed by a newline. Do not call any other tools. In your final answer include the requested JSON line linking this file to requirement 1.";
+    let revision = desktop
+        .home(HomeArgs {
+            text: Some(goal.into()),
+            mode: Some(GrantMode::Each),
+            ..home(&key)
+        })?
+        .data
+        .revision
+        .ok_or("revision")?;
+    let mut action = start(&key, &revision, vec![]);
+    if let Action::Start { mode, text, .. } = &mut action {
+        *mode = GrantMode::Each;
+        *text = goal.into();
+    }
+    let ActionResult::Done { session: Some(id) } = desktop.act(action) else {
+        return Err("start".into());
+    };
+    let mut approvals = 0;
+    tokio::time::timeout(Duration::from_secs(105), async {
+        loop {
+            if let Some(request) = inbox.approval() {
+                let has = |label: &str, value: &str| {
+                    request
+                        .facts
+                        .iter()
+                        .any(|fact| fact.label == label && fact.value == value)
+                };
+                let allow = match approvals {
+                    0 => {
+                        has("write", "field.txt")
+                            && has("after", r#""quantity\n""#)
+                            && request
+                                .facts
+                                .iter()
+                                .all(|f| matches!(f.label.as_str(), "write" | "after" | "request"))
+                    }
+                    1 => has(
+                        "request",
+                        r#"run_check {\"command\":\"grep -x quantity field.txt\"}"#,
+                    ),
+                    _ => false,
+                };
+                assert!(matches!(
+                    inbox.approve(&id, &request.id, &request.digest, allow),
+                    ActionResult::Done { .. }
+                ));
+                approvals += 1;
+            } else if desktop
+                .projects()?
+                .data
+                .iter()
+                .flat_map(|p| &p.sessions)
+                .any(|s| s.id == id && matches!(s.status, Status::Idle | Status::Bad))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok::<_, crate::Refusal>(())
+    })
+    .await??;
+    let sid = id.split_once('-').ok_or("route")?.1;
+    let events = access.events(&project, sid, 0)?;
+    verify_requests(live, &server, &events, path).await?;
+    assert_eq!(approvals, 2);
     assert_eq!(fs::read_to_string(project.join("cart.js"))?, source);
-    assert_eq!(fs::read_dir(&project)?.count(), 1);
+    assert_eq!(fs::read_to_string(project.join("field.txt"))?, "quantity\n");
+    assert_eq!(fs::read_dir(&project)?.count(), 3);
+    let session = Desktop::new(access).session(&id)?.data;
+    assert_eq!(session.files.len(), 1);
+    assert_eq!(session.files[0].data.why, "Record the quantity field");
+    assert_eq!(session.files[0].edited, Some(false));
+    assert!(events.iter().any(|update| matches!(
+        update.event,
+        ievolve_core::AgentEvent::Summary {
+            verdict: ievolve_core::Verdict::Passed,
+            ..
+        }
+    )));
     Ok(())
 }
 
@@ -207,7 +351,7 @@ async fn desktop_answer_and_edit_require_separate_live_decisions() -> Result {
           .up_to_n_times(1).mount(&server).await;
     }
     Mock::given(method("POST")).and(path("/v1/responses"))
-        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready\n{\"changed_file\":\"note\",\"requirement\":1}"}]}])))
         .up_to_n_times(1).mount(&server).await;
     let prompts = Prompts::default();
     let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
@@ -290,11 +434,74 @@ async fn desktop_answer_and_edit_require_separate_live_decisions() -> Result {
     assert_eq!(fs::read_to_string(project.join("note"))?, "ok\n");
     let sid = id.split_once('-').ok_or("route")?.1;
     assert!(access.events(&project,sid,0)?.iter().any(|event|matches!(&event.event,ievolve_core::AgentEvent::Checked(result) if result.verdict==ievolve_core::Verdict::Passed)));
-    let reopened = Desktop::new(access).session(&id)?;
+    let reopened = Desktop::new(access.clone()).session(&id)?;
     assert!(!reopened.data.data.items.iter().any(|i| matches!(
         i,
         SessionItem::Approval { .. } | SessionItem::Question { .. }
     )));
+    let file = reopened.data.files.first().ok_or("no diff")?;
+    assert_eq!(file.criterion, Some(0));
+    assert_eq!(file.data.why, "Save the note");
+    let token = file.token.clone().ok_or("missing token")?;
+    let assign = |criterion| Action::MapChange {
+        id: id.clone(),
+        file: 0,
+        token: token.clone(),
+        criterion,
+    };
+    assert!(matches!(desktop.act(assign(Some(1))), ActionResult::Stale));
+    assert!(matches!(
+        desktop.act(assign(None)),
+        ActionResult::Done { .. }
+    ));
+    assert!(matches!(desktop.act(assign(Some(0))), ActionResult::Stale));
+    let changed = Desktop::new(access.clone()).session(&id)?;
+    assert_eq!(changed.data.files[0].edited, Some(true));
+    assert!(changed.data.files[0].criterion.is_none());
+    assert_eq!(changed.data.data.criteria[0].name, "Save the note");
+    let comment = |token, line| Action::Comment {
+        id: id.clone(),
+        file: 0,
+        line,
+        token,
+        scene: None,
+        text: "Keep this line.".into(),
+    };
+    assert!(matches!(
+        desktop.act(comment(Some(token), 0)),
+        ActionResult::Stale
+    ));
+    let fresh = changed.data.files[0].token.clone();
+    assert!(matches!(
+        desktop.act(comment(fresh.clone(), 1)),
+        ActionResult::Stale
+    ));
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 3);
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}])))
+        .expect(1).mount(&server).await;
+    assert!(matches!(
+        desktop.act(comment(fresh, 0)),
+        ActionResult::Done { .. }
+    ));
+    // The reply made no edits. There must be no new check to authorize.
+    await_task(&desktop, &id).await?;
+    assert!(prompts.approval().is_none());
+    assert_eq!(fs::read_to_string(project.join("note"))?, "ok\n");
+    let note = "Review comment on \"note\", added line 1:\nKeep this line.";
+    assert!(
+        Desktop::new(access)
+            .session(&id)?
+            .data
+            .data
+            .items
+            .iter()
+            .any(|item| matches!(item, SessionItem::User { text,.. } if text==note))
+    );
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 4);
+    let body = String::from_utf8(requests[3].body.clone())?;
+    assert!(body.contains("Keep this line.") && body.contains("added line 1"));
     Ok(())
 }
 

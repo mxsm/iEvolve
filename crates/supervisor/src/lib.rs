@@ -49,6 +49,10 @@ enum Record {
     DisplayInput {
         text: String,
     },
+    ChangeMapping {
+        revision: String,
+        criterion: Option<u32>,
+    },
     Event {
         sequence: u64,
         event: AgentEvent,
@@ -430,7 +434,9 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
-            Record::DisplayInput { .. } | Record::DesktopScope(_) => {}
+            Record::DisplayInput { .. }
+            | Record::DesktopScope(_)
+            | Record::ChangeMapping { .. } => {}
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
                 self.progress.observe(&event);
@@ -616,6 +622,15 @@ impl Session {
 
     pub fn desktop_scope(&mut self, scope: TaskScope) -> Result<(), RunError> {
         self.append(Record::DesktopScope(scope))
+    }
+
+    /// A local display override keyed by the compared snapshots and requirements.
+    /// It cannot change a requirement, a model request or a verifier result.
+    pub fn map_change(&mut self, revision: String, criterion: Option<u32>) -> Result<(), RunError> {
+        self.append(Record::ChangeMapping {
+            revision,
+            criterion,
+        })
     }
 
     /// Persist a sanitized event before publishing it. Sequence numbers start

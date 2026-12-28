@@ -8,7 +8,7 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
@@ -52,7 +52,7 @@ export type DeliveryDecision = "keep" | "remove";
 
 export type DeliveryItem = { name: string, from: string, note: string, proof: Array<Proof>, files: Array<FileDiff>, };
 
-export type DiffArgs = { file: number, id: string, offset: number, limit: number, };
+export type DiffArgs = { file: number, token?: string, id: string, offset: number, limit: number, };
 
 export type DiffLine = { n?: number, sign: DiffSign, text: string, note?: string, };
 
@@ -82,7 +82,7 @@ export type ExecutorLevel = 1 | 2 | 3 | 4;
 
 export type FileDiff = { lines: Array<DiffLine>, dir: string, name: string, add: number, del: number, why: string, };
 
-export type FileSummary = { count: number, dir: string, name: string, add: number, del: number, why: string, };
+export type FileSummary = { count: number, token?: string, criterion?: number, edited?: boolean, dir: string, name: string, add: number, del: number, why: string, };
 
 export type GrantMode = "read" | "each" | "auto";
 

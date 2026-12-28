@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
+import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
@@ -11,14 +13,20 @@ import { usePreferences } from './preferences';
 import { href, useRoute, type Route } from './routes';
 import { useTheme } from './theme';
 
-function History({ id }: { id: string }) {
+function History({ id, toolbar }: { id: string; toolbar: HTMLElement | null }) {
   const t = useT();
+  const [panel, open] = useState('');
   const { snapshot, error } = useView('session', { id });
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
+  const session = snapshot.data;
   return <main className="with-aside" data-ready>
+    {toolbar && session.tabs.length > 0 && createPortal(
+      <IconButton icon="panel" label={t('session.panel')} aria-pressed={!!panel}
+        onClick={() => open(panel ? '' : session.tabs[0]!)}/>, toolbar)}
     <h1 className="sr">{snapshot.data.name}</h1>
-    <Conversation session={snapshot.data} readOnly={!snapshot.data.canControl} sequence={snapshot.seq}
+    <Conversation session={session} readOnly={!session.canControl} sequence={snapshot.seq} onOpen={open}
       notice={!snapshot.data.items.length && <p className="mute">{t('nav.noReplies')}</p>}/>
+    {panel && <Panel session={session} target={panel} onOpen={open} onClose={() => open('')}/>}
   </main>;
 }
 
@@ -31,6 +39,7 @@ export function RuntimeApp() {
   const requested = useRoute();
   const route: Route = requested.id ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
   const projects = snapshot?.data ?? [];
@@ -53,10 +62,11 @@ export function RuntimeApp() {
           {session && <><span>/</span><span className="clip" aria-current="page">{session.name}</span></>}
         </div>
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
+        {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {session ? <History key={session.id} id={session.id}/> :
+      {session ? <History key={session.id} id={session.id} toolbar={toolbar}/> :
         selected?.id ? <Home live key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>

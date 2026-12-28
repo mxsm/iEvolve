@@ -9,7 +9,7 @@ import { refusalText, useT } from '../../i18n';
 import { Changes } from './Changes';
 import './panel.css';
 
-const tabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
+const sampleTabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
 const pageSize = 100;
 
 type Props = {
@@ -24,7 +24,10 @@ export function Panel({ session, scene, target, onOpen, onClose }: Props) {
   const t = useT();
   const [wide, setWide] = useState(false);
   const id = useId();
-  const active = tabs.find(key => key === target.split(':')[0]) ?? (session.preview ? 'preview' : 'diff');
+  const tabs = session.canControl === undefined ? sampleTabs : session.tabs;
+  const active = tabs.find(key => key === target.split(':')[0]) ??
+    (session.preview && tabs.includes('preview') ? 'preview' : tabs[0]);
+  if (!active) return null;
   return <aside className="session-panel" data-wide={wide} aria-label={t('panel.details')}>
     <div className="panel-head">
       <div role="tablist" aria-label={t('panel.tabs')} className="grow" onKeyDown={event => {

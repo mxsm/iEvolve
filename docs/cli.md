@@ -9,7 +9,7 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
-The [desktop client](../ievolve-app/README.md) uses the same runtime for read-only tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Use the terminal for writable tasks.
+The [desktop client](../ievolve-app/README.md) uses the same runtime for tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Select **Ask every time** before starting a writable desktop task.
 
 ## Keep session evidence
 
@@ -951,6 +951,10 @@ A waiting approval shows the project, session, request ID and exact operation su
 A model question has its own answer field and optional choices. Send an answer or skip the question. Even an answer of `yes` grants no permissions. In an **Ask every time** session, choose **Review plan** to review a proposed plan before work starts. Approving the plan leaves individual operation checks in place.
 
 Send to open the conversation. Switch sessions while the reply streams, then return from the sidebar. The local encrypted journal keeps a redacted display copy of each desktop prompt separately from model requests. In a desktop conversation, press Enter to send a follow-up or steer a running task. Tab queues a separate instruction while the task runs. Esc interrupts the task and clears its queue. Reopening a conversation restores saved messages. Send or discard the first message using the buttons beside it.
+
+Open **Changes** in the desktop side panel. Expand a file to inspect its saved diff. Select an added or removed line and press Ctrl+Enter to send your comment. The conversation includes the relative path and new or old line number. No patch text is copied into the comment. If the diff has changed, review the new version before sending.
+
+For writable desktop turns with checks, the model can suggest one requirement per changed file. Unmatched files appear together. When the task stops, change a link or clear it using the file's list. Your choice stays with this comparison in the local session. Links have no effect on checks or approvals.
 
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 

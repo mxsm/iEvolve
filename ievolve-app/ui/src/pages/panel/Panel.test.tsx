@@ -11,10 +11,10 @@ afterEach(() => { cleanup(); setLanguage('system'); });
 
 const untrusted = '<form><button>确定</button></form><script>run()</script>';
 
-function setup(target: string) {
+function setup(target: string, override: Partial<SessionView> = {}) {
   const act = vi.fn<Backend['act']>().mockResolvedValue({ kind: 'done' });
   const load = vi.fn().mockResolvedValue({
-    seq: 1, data: { rows: [untrusted], total: 101, offset: 0 },
+    seq: 1, data: { rows: target === 'diff' ? [{ n: 79, sign: '+', text: untrusted }] : [untrusted], total: 101, offset: 0 },
   });
   const backend: Backend = { act, load, follow: () => vi.fn(), onChanged: () => vi.fn() };
   const session: SessionView = {
@@ -24,6 +24,7 @@ function setup(target: string) {
     criteria: [{ name: '可以编译', from: '项目要求', state: 'ok' }],
     carried: [], scope: [], checks: { passed: 1, running: 0, total: 1 },
     preview: { title: '对账单', action: '导出表格', columns: ['优惠'], rows: [[untrusted]] },
+    ...override,
   };
   const close = vi.fn();
   function Wrapper() {
@@ -35,6 +36,36 @@ function setup(target: string) {
   const { container } = render(<Wrapper/>);
   return { user: userEvent.setup(), container, close, act, load };
 }
+
+const diff: Partial<SessionView> = {
+  canControl: true, tabs: ['diff'],
+  files: [
+    { dir: 'a/', name: 'note', count: 0, add: 0, del: 0, why: '', token: 'unmatched' },
+    { dir: 'b/', name: 'note', count: 1, add: 1, del: 0, why: '可以编译', criterion: 0, token: 'matched' },
+  ],
+};
+
+test('runtime grouping retains original file and patch indices across comments and edits', async () => {
+  const { user, load, act } = setup('diff', diff);
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  expect(screen.getByText('未关联验收标准')).toBeTruthy();
+  expect(screen.getAllByRole('combobox').map(s => (s as HTMLSelectElement).value)).toEqual(['0', '']);
+  expect(load).toHaveBeenCalledWith('diff', expect.objectContaining({ file: 1, token: 'matched' }));
+  await user.click(await screen.findByText(untrusted));
+  await user.type(screen.getByRole('textbox'), '检查精度{Control>}{Enter}{/Control}');
+  expect(act).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'comment', id: 'demo', file: 1, line: 0, token: 'matched', text: '检查精度',
+  }));
+  await user.selectOptions(screen.getAllByRole('combobox')[1]!, '0');
+  expect(act).toHaveBeenLastCalledWith({ type: 'mapChange', id: 'demo', file: 0, token: 'unmatched', criterion: 0 });
+});
+
+test('a terminal-owned session has no editing controls', async () => {
+  setup('diff', { ...diff, canControl: false });
+  await screen.findByText(untrusted);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByTitle('添加行内意见')).toBeNull();
+});
 
 test('the terminal pages through plain read-only text and never runs a command', async () => {
   const { container, load, act, user } = setup('term');

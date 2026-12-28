@@ -43,6 +43,11 @@
   "send": "Send now",
   "cancel": "Cancel",
   "allChanges": "All changes in this session",
+  "link": "Link to a requirement",
+  "suggested": "Model suggestion",
+  "userMapping": "Your choice",
+  "none": "No link",
+  "unmatched": "Changes without a requirement",
   "files_one": "{{count, number}} file",
   "files_other": "{{count, number}} files",
   "emptyDiff": "No changes yet"

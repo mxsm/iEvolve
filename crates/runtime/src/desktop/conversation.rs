@@ -400,6 +400,97 @@ impl Desktop {
         Ok(done())
     }
 
+    pub(super) fn map_change(
+        &self,
+        id: &str,
+        file: u32,
+        token: &str,
+        criterion: Option<u32>,
+    ) -> Result<ActionResult> {
+        let task = self.resume(id)?;
+        let pages = task
+            .client
+            .session_pages(&task.path, &task.id)
+            .map_err(reason)?;
+        let Some((_, path)) = pages.reviewed(file, token).map_err(reason)? else {
+            return Ok(ActionResult::Stale);
+        };
+        if criterion.is_some_and(|n| n as usize >= pages.transcript.checks.len()) {
+            return Ok(ActionResult::Stale);
+        }
+        task.journal()?
+            .map_change(pages.revision(&path).map_err(reason)?, criterion)
+            .map_err(reason)?;
+        Ok(done())
+    }
+
+    pub(super) fn comment(
+        &self,
+        id: &str,
+        file: u32,
+        token: &str,
+        line: u32,
+        text: String,
+    ) -> Result<ActionResult> {
+        if text.trim().is_empty() || text.len() > 64 * 1024 {
+            return Err(refused("comment_required"));
+        }
+        let (project, session) = route(id)?;
+        let path = self.access.recent_project(project).map_err(reason)?;
+        let tasks = self
+            .tasks
+            .live
+            .lock()
+            .map_err(|_| refused("session_failed"))?;
+        let active = tasks.get(id);
+        if active.is_some_and(|live| live.control.cancelled() || self.tasks.prompts.waiting(id)) {
+            return Ok(ActionResult::Stale);
+        }
+        // Pin the same controller from validation through dispatch. Resolve
+        // both the path and source line from Rust's unfiltered patch index.
+        let task = if active.is_none() {
+            Some(self.resume(id)?)
+        } else {
+            None
+        };
+        let pages = self.access.session_pages(&path, session).map_err(reason)?;
+        let Some((index, name)) = pages.reviewed(file, token).map_err(reason)? else {
+            return Ok(ActionResult::Stale);
+        };
+        let rows = pages.diff(index, line, 1).map_err(reason)?.rows;
+        let Some(super::DiffLine {
+            n: Some(number),
+            sign,
+            ..
+        }) = rows.first()
+        else {
+            return Ok(ActionResult::Stale);
+        };
+        let side = match sign {
+            super::DiffSign::Added => "added",
+            super::DiffSign::Removed => "removed",
+            super::DiffSign::Context => return Ok(ActionResult::Stale),
+        };
+        let input = Submission {
+            text: format!(
+                "Review comment on {name:?}, {side} line {number}:\n{}",
+                text.trim()
+            ),
+            pasted: true,
+        };
+        if let Some(live) = active {
+            live.steer(&path, session, input)?;
+            Ok(done())
+        } else {
+            drop(tasks);
+            self.launch(
+                task.ok_or_else(|| refused("session_failed"))?,
+                input,
+                Turn::Continue,
+            )
+        }
+    }
+
     pub(super) fn message(
         &self,
         id: &str,

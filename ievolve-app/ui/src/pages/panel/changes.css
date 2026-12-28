@@ -1,6 +1,8 @@
 .changes { flex: 1; container-type: inline-size; }
 .change-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
 .change-file { border-top: 1px solid var(--line); }
+.mapping { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; flex-wrap: wrap; }
+.mapping select { flex: 1; min-width: 0; padding: 4px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
 .file-head code { min-width: 0; }
 .file-head .reason { margin-left: auto; }

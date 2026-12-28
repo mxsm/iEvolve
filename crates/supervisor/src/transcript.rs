@@ -5,6 +5,8 @@ use ievolve_store::{Store, StoreError, credentials::Credentials, redact::redact}
 use std::path::Path;
 
 pub struct Transcript {
+    pub checks: Vec<ievolve_core::Check>,
+    pub mappings: std::collections::HashMap<String, Option<u32>>,
     pub scope: Option<crate::TaskScope>,
     pub planning: bool,
     pub proposed: bool,
@@ -88,6 +90,7 @@ impl Session {
         let records = Store::observe(root, vault, id).map_err(storage_error)?;
         let mut events = Vec::new();
         let mut inputs = Vec::new();
+        let mut mappings = std::collections::HashMap::new();
         let mut scope = None;
         let mut output = Vec::new();
         let history = History::replay(
@@ -98,6 +101,13 @@ impl Session {
                 }
             },
             |state, record| {
+                if let Record::ChangeMapping {
+                    revision,
+                    criterion,
+                } = record
+                {
+                    mappings.insert(revision.clone(), *criterion);
+                }
                 if let Record::DesktopScope(value) = record {
                     scope = Some(value.clone());
                 }
@@ -119,6 +129,8 @@ impl Session {
             inputs,
             output,
             snapshots: history.current_snapshots(),
+            checks: history.checks.required,
+            mappings,
         })
     }
 }

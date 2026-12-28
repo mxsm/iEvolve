@@ -121,6 +121,44 @@ fn appended_terminal_lines_and_numbered_cli_events_keep_their_original_offsets()
 }
 
 #[test]
+fn a_reordered_diff_does_not_retarget_a_page() -> Test {
+    use crate::desktop::{Desktop, DiffArgs, PageArgs};
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("example");
+    fs::create_dir(&project)?;
+    let access = test_client(temp.path());
+    let key = access.remember_project(&project)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut writer = Session::open(&root, &*access.credentials, None)?;
+    let files = Files::open(&project, &root)?;
+    let mut workspace = files.workspace()?;
+    fs::write(project.join("note"), "1\n2\n3\n4\n5\n6\n7\n")?;
+    writer.checkpoint(&workspace.snapshot()?.to_string())?;
+    fs::write(project.join("note"), "1\n2\n3\n4\n5\n6\neight\n")?;
+    writer.snapshot_taken(&workspace.snapshot()?.to_string())?;
+    let desktop = Desktop::new(access);
+    let id = format!("{key}-{}", writer.id());
+    let token = desktop.session(&id)?.data.files[0].token.clone();
+    let page = || DiffArgs {
+        page: PageArgs {
+            id: id.clone(),
+            offset: 3,
+            limit: 1,
+        },
+        file: 0,
+        token: token.clone(),
+    };
+    let row = desktop.diff(page())?.data.rows.remove(0);
+    assert_eq!(row.n, Some(7));
+    assert!(matches!(row.sign, DiffSign::Removed));
+    fs::write(project.join("first"), "a\nb\nc\nd\n")?;
+    writer.snapshot_taken(&workspace.snapshot()?.to_string())?;
+    assert_eq!(desktop.session(&id)?.data.files.len(), 2);
+    assert!(desktop.diff(page()).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_new_credential_cannot_be_reassembled_across_log_pages() -> Test {
     let temp = tempfile::tempdir()?;
     let client = test_client(temp.path());

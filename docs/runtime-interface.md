@@ -315,7 +315,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `home` | Partial | The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |
 | `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. Missing fields include command history, preview and panel state. |
-| `diff` | Partial | `SessionPages::diff` supplies paged lines by file index. Line annotations are pending. |
+| `diff` | Covered | Pass the visible file index and its `token` from `session.files`. Rust translates the index and checks the token before paging the patch. A changed snapshot pair, check set or link invalidates old references. |
 | `output` | Available | `SessionPages::output` pages plain terminal output. |
 | `log` | Available | `SessionPages::log` pages numbered events and marks reported failures. |
 
@@ -334,7 +334,8 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 | `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |
 | `proceed` | Covered | Send the session ID and current sequence as `after` when `canProceed` is true. The runtime requests approval for the exact pending plan before continuing. Tool checks still apply. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
-| `comment` | Unavailable | No line comments or quoted diff references. |
+| `comment` | Covered | Send `id`, `file`, `token`, the zero-based patch row `line` and `text`. Rust resolves the visible file and original or new source line. Stale, out-of-range and context rows cannot send feedback. The controller routes valid comments through steering or an idle continuation. |
+| `mapChange` | Covered | Send `id`, `file`, `token` and a zero-based `criterion` or null to unlink. Only an idle desktop controller can save an override. The encrypted journal keeps display mappings separate from verifier results. The model can suggest an exact relative path and one-based requirement number in a JSON line in the final reply. No suggested path is opened. |
 | `skipMemory` | Unavailable | No recalled memory or linked criterion to skip. |
 | `extra` | Unavailable | No keep/remove decision for an extra delivery file. |
 | `choose` | Unavailable | No candidate selection. |

@@ -43,6 +43,11 @@
   "send": "现在发给它",
   "cancel": "取消",
   "allChanges": "这次的全部改动",
+  "link": "关联验收标准",
+  "suggested": "模型建议",
+  "userMapping": "由你指定",
+  "none": "不关联",
+  "unmatched": "未关联验收标准",
   "files_other": "{{count, number}} 个文件",
   "emptyDiff": "还没有改动"
 }
