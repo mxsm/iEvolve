@@ -1,8 +1,8 @@
 //! Trusted operations used by the desktop shell.
 use super::{
     Action, ActionResult, Activity, DiffArgs, DiffLine, ExecutorId, GrantMode, LogLine, Page,
-    PageArgs, Project, Sequence, SessionChecks, SessionData, SessionEvent, SessionPages,
-    SessionSummary, SessionView, Snapshot, Status,
+    PageArgs, PanelTab, Project, Sequence, SessionData, SessionEvent, SessionPages, SessionSummary,
+    SessionView, Snapshot, Status,
 };
 use crate::{CloudAccess, Refusal};
 use ievolve_core::RunError;
@@ -84,12 +84,14 @@ impl Desktop {
             .find(|s| s.id == id)
             .ok_or_else(|| refused("session_missing"))?;
         let (pending, token) = pages.pending().map_err(reason)?;
+        let running = matches!(summary.status, Status::Now | Status::Term | Status::Ask);
+        let panel = pages.panel(running).map_err(reason)?;
         let data = SessionData {
             id: id.into(),
             name: summary.name.clone(),
             project: row.name.clone(),
             items,
-            running: matches!(summary.status, Status::Now | Status::Term | Status::Ask),
+            running,
             who: ExecutorId::Native,
             mode: if pages.transcript.scope.as_ref().is_some_and(|s| s.ask) {
                 GrantMode::Each
@@ -98,18 +100,21 @@ impl Desktop {
             },
             usage: String::new(),
             hint: String::new(),
-            checks: SessionChecks {
-                passed: 0,
-                running: 0,
-                total: 0,
-            },
+            checks: panel.checks,
             panel_open: false,
-            tabs: vec![super::PanelTab::Diff],
+            tabs: vec![
+                PanelTab::Diff,
+                PanelTab::Term,
+                PanelTab::Check,
+                PanelTab::Plan,
+            ],
             note: None,
             queued: pending.first().map(|s| s.text.clone()),
             queue_count: u32::try_from(pending.len()).ok(),
             queue_token: token,
             planning: Some(pages.transcript.planning),
+            plan: Some(panel.plan),
+            verdict: panel.verdict,
             can_proceed: Some(
                 pages.transcript.proposed && pages.transcript.scope.as_ref().is_some_and(|s| s.ask),
             ),
@@ -122,8 +127,8 @@ impl Desktop {
             ),
             diff_note: None,
             preview: None,
-            commands: vec![],
-            criteria: pages.criteria().map_err(reason)?,
+            commands: panel.commands,
+            criteria: panel.criteria,
             carried: vec![],
             scope: vec![],
         };

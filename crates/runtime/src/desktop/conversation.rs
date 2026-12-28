@@ -129,6 +129,7 @@ impl Desktop {
                     mark: super::PreflightMark::You,
                 });
                 if !omit.contains(&choice) {
+                    context.hook_checks.push(check.clone());
                     optional.push(check);
                 }
             }

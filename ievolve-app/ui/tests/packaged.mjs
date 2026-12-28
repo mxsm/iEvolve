@@ -101,7 +101,7 @@ async function checkLiteral(page, selector, expected) {
   assert.equal(await target.locator('form, button, script').count(), 0, selector + ' created active elements');
 }
 
-// Supply only the two read replies in this renderer test. Neither the fixture
+// Supply read replies in this renderer test. Neither the fixture
 // nor a test transport is present in the installed program. Permission checks
 // and project removal use the real shell before and after this test.
 async function checkReply(page) {
@@ -116,7 +116,20 @@ async function checkReply(page) {
         const reply = data => Response.json({ seq: 0, data }, { headers: { 'Tauri-Response': 'ok' } });
         if (request.view === 'projects') return reply([{ id: 'fixture', name, sessions: [session] }]);
         if (request.view === 'session' && request.args.id === id) {
-          return reply({ id, name, running: false, items: [{ kind: 'text', text }], files: [], tabs: [] });
+          return reply({
+            id, name, running: false, canControl: false, items: [{ kind: 'text', text }],
+            tabs: ['diff', 'term', 'check', 'plan'], plan: [text],
+            files: [{ dir: '', name: 'note', token: 'saved', add: 1, del: 0, count: 1, why: '' }],
+            commands: [{ cmd: 'echo sample', state: 'ok', result: '0' }],
+            checks: { total: 1, passed: 1, running: 0 }, verdict: 'notVerified',
+            criteria: [{ name: 'Suite', state: 'ok', from: 'ievolve-checks.json' }], carried: [], scope: [],
+          });
+        }
+        if (request.view === 'diff' && request.args.id === id && request.args.token === 'saved') {
+          return reply({ offset: 0, total: 1, rows: [{ sign: '+', n: 1, text }] });
+        }
+        if (request.view === 'output' && request.args.id === id) {
+          return reply({ offset: 0, total: 1, rows: [text] });
         }
       }
       return original.call(this, url, init);
@@ -128,6 +141,21 @@ async function checkReply(page) {
     await checkLiteral(page, '.reply', hostile);
     assert.equal(await page.locator('main form, main script, main .reply button').count(), 0);
     assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
+    await page.getByRole('button', { name: /^(Session panel|会话面板)$/ }).click();
+    const panel = page.locator('.session-panel');
+    assert.equal(await panel.getByRole('tab').count(), 4);
+    await checkLiteral(page, '.session-panel .diff-line', hostile);
+    assert.equal(await panel.locator('textarea,select,button.diff-line').count(), 0);
+    await panel.getByRole('tab', { name: /^(Terminal|终端)$/ }).click();
+    await panel.getByText('echo sample').waitFor();
+    await checkLiteral(page, '.terminal-output', hostile);
+    assert.equal(await panel.locator('input,textarea,[contenteditable]').count(), 0);
+    await panel.getByRole('tab', { name: /^(Checks|验收)$/ }).click();
+    await panel.getByText(/^(Task not verified|任务未验证)$/).waitFor();
+    await panel.getByText('Suite', { exact: true }).waitFor();
+    await panel.getByRole('tab', { name: /^(Plan|计划)$/ }).click();
+    await checkLiteral(page, '.plan-steps li', hostile);
+    console.log('Verified all four read-only tabs, a separate task verdict and inert untrusted content');
   } finally {
     await page.evaluate(() => { window.restoreReader(); location.hash = '/'; });
   }

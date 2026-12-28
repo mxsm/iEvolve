@@ -30,9 +30,11 @@ export type CarriedItem = { choice?: string, kind: CarriedKind, text: string, no
 
 export type CarriedKind = "mem" | "pack";
 
+export type CheckOutcome = "passed" | "failed" | "notVerified";
+
 export type CommandRun = { cmd: string, result: string, state: CommandState, };
 
-export type CommandState = "ok" | "bad" | "now";
+export type CommandState = "ok" | "bad" | "now" | "idle";
 
 export type Comparison = { name: string, question: string, limitSeconds: number, limitGb: number, candidates: Array<Candidate>, same: Array<string>, selected?: string, };
 
@@ -124,7 +126,7 @@ export type Page<T> = { rows: Array<T>, offset: number, total: number, };
 
 export type PageArgs = { id: string, offset: number, limit: number, };
 
-export type PanelTab = "diff" | "term" | "check" | "preview" | "log";
+export type PanelTab = "diff" | "term" | "check" | "plan" | "preview" | "log";
 
 export type Policy = "local" | "listed" | "any";
 
@@ -174,7 +176,7 @@ export type Selection = { revision: string, omit: Array<string>, };
 
 export type Sequence = number;
 
-export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SessionArgs = { id: string, };
 
@@ -192,7 +194,7 @@ export type SessionScope = { icon: ScopeIcon, text: string, };
 
 export type SessionSummary = { id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
 
-export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SettingsData = { project: string, version: string, models: Array<ModelProfile>, current: string, preferences: Preferences, };
 

@@ -67,6 +67,19 @@ test('a terminal-owned session has no editing controls', async () => {
   expect(screen.queryByTitle('添加行内意见')).toBeNull();
 });
 
+test('a live plan stays inert and a passed check cannot mask an unverified task', async () => {
+  const { user, act, container } = setup('plan', {
+    tabs: ['diff','term','check','plan'], plan: [untrusted], canControl: false, verdict: 'notVerified',
+  });
+  expect(screen.getByRole('tab', { name: '计划', selected:true })).toBeTruthy();
+  expect(screen.getByText(untrusted)).toBeTruthy();
+  expect(container.querySelector('script,form')).toBeNull();
+  await user.click(screen.getByRole('tab', { name: '验收' }));
+  expect(screen.getByText('任务未验证')).toBeTruthy();
+  expect(screen.getByText('可以编译')).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+});
+
 test('the terminal pages through plain read-only text and never runs a command', async () => {
   const { container, load, act, user } = setup('term');
   const output = await screen.findByRole('region', { name: '终端输出' });

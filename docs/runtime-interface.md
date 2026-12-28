@@ -314,12 +314,16 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |
-| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. Missing fields include command history, preview and panel state. |
+| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. The runtime advertises `diff`, `term`, `check` and `plan`. Preview and saved panel state are unavailable. |
 | `diff` | Covered | Pass the visible file index and its `token` from `session.files`. Rust translates the index and checks the token before paging the patch. A changed snapshot pair, check set or link invalidates old references. |
 | `output` | Available | `SessionPages::output` pages plain terminal output. |
 | `log` | Available | `SessionPages::log` pages numbered events and marks reported failures. |
 
 In a session, append `Text` deltas to the provisional answer and clear that attempt on `Discarded`. Pair `ToolStarted` and `ToolFinished` by call ID. Keep questions separate from approvals. A model's final sentence and a successful tool call cannot establish that a changed task passed. Use the independent `Summary.verdict` and preserve `not_verified` as a distinct outcome.
+
+The side panel uses the same authenticated prefix as the conversation. A completed shell or check intent supplies a command, status and an exit code when recorded. The `idle` command state means that completion is uncertain. A live verifier intent can show an in-progress check. No standard input or command controls cross this interface. The output view refreshes its current page as the session advances.
+
+A criterion matches both its name and command. The latest summary replaces provisional results from `Checked`. A new acceptance set, a new turn or an undo clears the old result. `verdict` is absent until a summary and can be `passed`, `failed` or `notVerified`. Recorded sources identify project and selected personal checks. A check without a recorded source is labeled as a saved session requirement. `plan` holds the pending proposal or current branch's remaining steps as plain text.
 
 ### Session and review actions
 

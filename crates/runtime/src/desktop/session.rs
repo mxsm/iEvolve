@@ -371,6 +371,7 @@ pub enum PanelTab {
     Diff,
     Term,
     Check,
+    Plan,
     Preview,
     Log,
 }
@@ -382,6 +383,16 @@ pub enum CommandState {
     Ok,
     Bad,
     Now,
+    Idle,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum CheckOutcome {
+    Passed,
+    Failed,
+    NotVerified,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -473,6 +484,12 @@ pub struct SessionData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub can_proceed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub plan: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub verdict: Option<CheckOutcome>,
     pub tabs: Vec<PanelTab>,
     pub panel_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -19,6 +19,7 @@ use std::{
 };
 
 const PAGE_LIMIT: u32 = 512;
+mod panel;
 
 fn error(code: &str) -> RunError {
     RunError { code: code.into() }
@@ -154,12 +155,16 @@ impl SessionPages {
                     }
                     AgentEvent::ToolStarted { name, .. } => items.push(SessionItem::Step {
                         icon: StepIcon::Eye,
+                        open: match name.as_str() {
+                            "shell" | "process" | "run_check" => Some("term".into()),
+                            "edit" | "write" => Some("diff".into()),
+                            _ => None,
+                        },
                         text: name,
                         add: None,
                         del: None,
                         tail: None,
                         detail: None,
-                        open: None,
                     }),
                     AgentEvent::Notice(text) => items.push(SessionItem::Earlier { text }),
                     AgentEvent::Question { question, .. } => {
@@ -224,22 +229,6 @@ impl SessionPages {
             a.parse().map_err(diff_error)?,
             b.parse().map_err(diff_error)?,
         )))
-    }
-
-    pub(super) fn criteria(&self) -> Result<Vec<super::Criterion>, RunError> {
-        self.read(|key| {
-            Ok(self
-                .transcript
-                .checks
-                .iter()
-                .map(|check| super::Criterion {
-                    name: redact(&check.requirement, key),
-                    from: String::new(),
-                    how: Some(redact(&check.command, key)),
-                    state: super::CriterionState::Idle,
-                })
-                .collect())
-        })
     }
 
     pub(super) fn revision(&self, path: &str) -> Result<String, RunError> {

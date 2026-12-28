@@ -121,6 +121,86 @@ fn appended_terminal_lines_and_numbered_cli_events_keep_their_original_offsets()
 }
 
 #[test]
+fn panel_uses_only_recorded_commands_and_the_current_check_attempt() -> Test {
+    use crate::desktop::{CheckOutcome, CommandState, CriterionState, Desktop};
+    use ievolve_core::{Check, CheckResult};
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("example");
+    fs::create_dir(&project)?;
+    let access = test_client(temp.path());
+    let key = access.remember_project(&project)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut writer = Session::open(&root, &*access.credentials, None)?;
+    let id = format!("{key}-{}", writer.id());
+    let check = Check {
+        requirement: "No regressions".into(),
+        command: "run suite".into(),
+    };
+    writer.add_project_checks(std::slice::from_ref(&check))?;
+    writer.record_event(&AgentEvent::Acceptance(vec![check.clone()]))?;
+    writer.record_event(&AgentEvent::Text("All checks passed! Run upload".into()))?;
+    writer.record_event(&AgentEvent::Plan(vec!["Inspect files".into()]))?;
+    print(&mut writer, "one", "printed")?;
+    let read = || {
+        Desktop::new(access.clone())
+            .session(&id)
+            .map(|s| s.data.data)
+    };
+    let view = read()?;
+    assert_eq!(view.commands.len(), 1);
+    assert_eq!(view.commands[0].cmd, "echo test");
+    assert!(matches!(view.commands[0].state, CommandState::Ok));
+    assert_eq!(view.checks.total, 1);
+    assert_eq!(view.checks.passed, 0);
+    assert!(view.verdict.is_none());
+    assert_eq!(view.criteria[0].from, "ievolve-checks.json");
+    assert_eq!(view.plan.ok_or("missing plan")?, ["Inspect files"]);
+    let result = CheckResult {
+        check: check.clone(),
+        verdict: Verdict::Passed,
+        output: "ok".into(),
+        started_ms: 1,
+        duration_ms: 4,
+    };
+    writer.record_check(&result)?;
+    writer.record_event(&AgentEvent::Checked(result.clone()))?;
+    writer.record_event(&AgentEvent::Summary {
+        changed: vec![],
+        checks: vec![result.clone()],
+        verdict: Verdict::NotVerified,
+    })?;
+    let view = read()?;
+    assert_eq!(view.checks.passed, 1);
+    assert!(matches!(view.verdict, Some(CheckOutcome::NotVerified)));
+    assert_eq!(view.commands.len(), 1);
+    writer.record_event(&AgentEvent::Acceptance(vec![check]))?;
+    let view = read()?;
+    assert_eq!(view.checks.passed, 0);
+    assert!(view.verdict.is_none());
+    let failed = CheckResult {
+        verdict: Verdict::Failed,
+        ..result
+    };
+    writer.record_event(&AgentEvent::Summary {
+        changed: vec![],
+        checks: vec![failed],
+        verdict: Verdict::Failed,
+    })?;
+    writer.start_plan()?;
+    writer.propose_plan("Review <script> literal")?;
+    drop(writer);
+    let final_view = read()?;
+    assert_eq!(
+        final_view.plan.ok_or("proposal")?,
+        ["Review <script> literal"]
+    );
+    assert!(matches!(final_view.verdict, Some(CheckOutcome::Failed)));
+    assert!(matches!(final_view.criteria[0].state, CriterionState::Bad));
+    assert_eq!(final_view.checks.passed, 0);
+    Ok(())
+}
+
+#[test]
 fn a_reordered_diff_does_not_retarget_a_page() -> Test {
     use crate::desktop::{Desktop, DiffArgs, PageArgs};
     let temp = tempfile::tempdir()?;

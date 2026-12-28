@@ -1,0 +1,127 @@
+//! A read-only projection of one authenticated journal prefix.
+use super::{SessionPages, count};
+use crate::desktop::{
+    CheckOutcome, CommandRun, CommandState, Criterion, CriterionState, SessionChecks,
+};
+use ievolve_core::{AgentEvent, CheckResult, RunError, Verdict};
+use ievolve_store::redact::redact;
+use ievolve_supervisor::CommandStatus;
+
+pub(in crate::desktop) struct Panel {
+    pub checks: SessionChecks,
+    pub criteria: Vec<Criterion>,
+    pub verdict: Option<CheckOutcome>,
+    pub commands: Vec<CommandRun>,
+    pub plan: Vec<String>,
+}
+
+fn outcome(verdict: Verdict) -> CheckOutcome {
+    match verdict {
+        Verdict::Passed => CheckOutcome::Passed,
+        Verdict::Failed => CheckOutcome::Failed,
+        Verdict::NotVerified => CheckOutcome::NotVerified,
+    }
+}
+
+// A Summary supersedes the per-check updates for its attempt. The task
+// verdict can include other evidence, including a failed pack check.
+fn attempt(events: &[(u64, AgentEvent)]) -> (Vec<&CheckResult>, Option<CheckOutcome>) {
+    let mut results = vec![];
+    for (_, event) in events.iter().rev() {
+        match event {
+            AgentEvent::Acceptance(_) | AgentEvent::Rewound { .. } | AgentEvent::Session { .. } => {
+                break;
+            }
+            AgentEvent::Summary {
+                checks, verdict, ..
+            } => {
+                if results.is_empty() {
+                    return (checks.iter().rev().collect(), Some(outcome(*verdict)));
+                }
+                break;
+            }
+            AgentEvent::Checked(receipt) => results.push(receipt),
+            _ => {}
+        }
+    }
+    (results, None)
+}
+
+impl SessionPages {
+    pub(in crate::desktop) fn panel(&self, running: bool) -> Result<Panel, RunError> {
+        self.read(|key| {
+            let t = &self.transcript;
+            let (results, verdict) = attempt(&t.events);
+            let checking = t
+                .commands
+                .last()
+                .filter(|c| running && c.verification && c.status == CommandStatus::Running);
+            let mut checks = SessionChecks {
+                passed: 0,
+                running: 0,
+                total: count(t.checks.len())?,
+            };
+            let criteria = t
+                .checks
+                .iter()
+                .map(|check| {
+                    let state = if checking.is_some_and(|c| c.text == check.command) {
+                        checks.running += 1;
+                        CriterionState::Now
+                    } else {
+                        match results
+                            .iter()
+                            .find(|r| r.check == *check)
+                            .map(|r| r.verdict)
+                        {
+                            Some(Verdict::Passed) => {
+                                checks.passed += 1;
+                                CriterionState::Ok
+                            }
+                            Some(Verdict::Failed) => CriterionState::Bad,
+                            _ => CriterionState::Idle,
+                        }
+                    };
+                    Criterion {
+                        name: redact(&check.requirement, key),
+                        from: if t.project_checks.contains(&check.requirement) {
+                            crate::verification::CONFIG.into()
+                        } else if t
+                            .scope
+                            .as_ref()
+                            .is_some_and(|s| s.hook_checks.contains(check))
+                        {
+                            "hooks.json".into()
+                        } else {
+                            "session".into()
+                        },
+                        how: Some(redact(&check.command, key)),
+                        state,
+                    }
+                })
+                .collect();
+            let commands = t
+                .commands
+                .iter()
+                .map(|entry| CommandRun {
+                    cmd: redact(&entry.text, key),
+                    state: match entry.status {
+                        CommandStatus::Running if running => CommandState::Now,
+                        CommandStatus::Running | CommandStatus::Uncertain => CommandState::Idle,
+                        CommandStatus::Failed => CommandState::Bad,
+                        CommandStatus::Succeeded => CommandState::Ok,
+                    },
+                    result: entry.exit.map(|n| n.to_string()).unwrap_or_default(),
+                })
+                .collect();
+            let plan = t.plan.iter().map(|step| redact(step, key)).collect();
+            Ok(Panel {
+                checks,
+                criteria,
+                verdict,
+                commands,
+                plan,
+            })
+        })
+    }
+}

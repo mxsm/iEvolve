@@ -291,6 +291,15 @@ async fn annotation(path: &Path, live: Option<Provider>) -> Result {
     assert_eq!(session.files.len(), 1);
     assert_eq!(session.files[0].data.why, "Record the quantity field");
     assert_eq!(session.files[0].edited, Some(false));
+    let session = session.data;
+    assert_eq!(session.commands.len(), 1);
+    assert_eq!(session.commands[0].cmd, "grep -x quantity field.txt");
+    assert_eq!(session.checks.passed, 1);
+    assert_eq!(session.checks.total, 1);
+    assert!(matches!(
+        session.verdict,
+        Some(crate::desktop::CheckOutcome::Passed)
+    ));
     assert!(events.iter().any(|update| matches!(
         update.event,
         ievolve_core::AgentEvent::Summary {

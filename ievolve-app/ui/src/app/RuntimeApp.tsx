@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
-import { Atom, Icon, IconButton } from '../components/ui';
+import { Atom, CheckBars, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
 import { Panel } from '../pages/panel/Panel';
@@ -21,12 +21,18 @@ function History({ id, toolbar }: { id: string; toolbar: HTMLElement | null }) {
   const session = snapshot.data;
   return <main className="with-aside" data-ready>
     {toolbar && session.tabs.length > 0 && createPortal(
-      <IconButton icon="panel" label={t('session.panel')} aria-pressed={!!panel}
-        onClick={() => open(panel ? '' : session.tabs[0]!)}/>, toolbar)}
+      <>
+        <span className="grow"/>
+        {session.checks.total > 0 && <button className="tool-btn small" onClick={() => open('check')}>
+          <CheckBars {...session.checks}/>{t('session.passed', session.checks)}
+        </button>}
+        <IconButton icon="panel" label={t('session.panel')} aria-pressed={!!panel}
+          onClick={() => open(panel ? '' : session.tabs[0]!)}/>
+      </>, toolbar)}
     <h1 className="sr">{snapshot.data.name}</h1>
     <Conversation session={session} readOnly={!session.canControl} sequence={snapshot.seq} onOpen={open}
       notice={!snapshot.data.items.length && <p className="mute">{t('nav.noReplies')}</p>}/>
-    {panel && <Panel session={session} target={panel} onOpen={open} onClose={() => open('')}/>}
+    {panel && <Panel session={session} sequence={snapshot.seq} target={panel} onOpen={open} onClose={() => open('')}/>}
   </main>;
 }
 

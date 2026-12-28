@@ -132,7 +132,7 @@ impl Session {
         {
             return Err(invalid());
         }
-        let additions = project
+        let additions: Vec<_> = project
             .iter()
             .filter(|c| {
                 !self.history.checks.removed.contains(&c.requirement)
@@ -142,6 +142,7 @@ impl Session {
             .cloned()
             .collect();
         self.append(Record::ChecksUpdated {
+            project_count: Some(additions.len() - add.len()),
             add: additions,
             remove: remove.to_vec(),
         })

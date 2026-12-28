@@ -4,8 +4,26 @@ use ievolve_core::{AgentEvent, RunError};
 use ievolve_store::{Store, StoreError, credentials::Credentials, redact::redact};
 use std::path::Path;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandStatus {
+    Running,
+    Succeeded,
+    Failed,
+    Uncertain,
+}
+
+pub struct RecordedCommand {
+    pub text: String,
+    pub status: CommandStatus,
+    pub exit: Option<i32>,
+    pub verification: bool,
+}
+
 pub struct Transcript {
     pub checks: Vec<ievolve_core::Check>,
+    pub project_checks: std::collections::HashSet<String>,
+    pub commands: Vec<RecordedCommand>,
+    pub plan: Vec<String>,
     pub mappings: std::collections::HashMap<String, Option<u32>>,
     pub scope: Option<crate::TaskScope>,
     pub planning: bool,
@@ -54,6 +72,41 @@ fn terminal_output(text: &str) -> String {
     redact(text, &"".into())
 }
 
+// Read a command only from an execution intent. An approval request can
+// be denied, and neither process input nor a tool's reply is a command.
+fn command(
+    state: &History,
+    result: Option<(&ievolve_core::ToolOutput, bool)>,
+) -> Option<RecordedCommand> {
+    let call = &state.pending.as_ref()?.call;
+    if !matches!(call.name.as_str(), "shell" | "run_check") {
+        return None;
+    }
+    let args: serde_json::Value = serde_json::from_str(call.arguments.get()).ok()?;
+    if args.get("hook").is_some() || args.get("pack").is_some() {
+        return None;
+    }
+    let text = redact(args.get("command")?.as_str()?, &"".into());
+    let exit = result.and_then(|(output, _)| {
+        let envelope: serde_json::Value = serde_json::from_str(&output.output).ok()?;
+        i32::try_from(envelope.get("exit")?.as_i64()?).ok()
+    });
+    let status = match result {
+        None => CommandStatus::Running,
+        Some((_, true)) => CommandStatus::Uncertain,
+        Some((out, false)) if out.ok && exit.is_none_or(|code| code == 0) => {
+            CommandStatus::Succeeded
+        }
+        _ => CommandStatus::Failed,
+    };
+    Some(RecordedCommand {
+        text,
+        status,
+        exit,
+        verification: call.name == "run_check" && call.call_id.starts_with("accept-"),
+    })
+}
+
 fn recorded_output(state: &History, record: &Record) -> Option<String> {
     match record {
         // Checked and Summary are display copies of this verifier receipt.
@@ -91,6 +144,8 @@ impl Session {
         let mut events = Vec::new();
         let mut inputs = Vec::new();
         let mut mappings = std::collections::HashMap::new();
+        let mut commands = Vec::new();
+        let mut project_checks = std::collections::HashSet::new();
         let mut scope = None;
         let mut output = Vec::new();
         let history = History::replay(
@@ -101,6 +156,28 @@ impl Session {
                 }
             },
             |state, record| {
+                if let Record::ChecksUpdated {
+                    add,
+                    remove,
+                    project_count,
+                } = record
+                {
+                    for name in remove {
+                        project_checks.remove(name);
+                    }
+                    for check in add.iter().take(project_count.unwrap_or_default()) {
+                        project_checks.insert(check.requirement.clone());
+                    }
+                }
+                if let Record::CommandFinished { result, .. }
+                | Record::CommandUncertain { result, .. } = record
+                    && let Some(entry) = command(
+                        state,
+                        Some((result, matches!(record, Record::CommandUncertain { .. }))),
+                    )
+                {
+                    commands.push(entry);
+                }
                 if let Record::ChangeMapping {
                     revision,
                     criterion,
@@ -119,8 +196,19 @@ impl Session {
                 }
             },
         )?;
+        if let Some(entry) = command(&history, None) {
+            commands.push(entry);
+        }
+        let plan = history
+            .plan
+            .pending()
+            .map(|content| vec![content.to_owned()])
+            .unwrap_or_else(|| history.progress.steps.clone());
         visible(root, id)?;
         Ok(Transcript {
+            commands,
+            project_checks,
+            plan,
             scope,
             planning: !matches!(history.plan, crate::Plan::Inactive),
             proposed: history.plan.pending().is_some(),
@@ -231,6 +319,8 @@ mod tests {
         let transcript = Session::transcript(dir.path(), &vault, session.id())?;
         assert_eq!(transcript.events, vec![(1, event)]);
         assert_eq!(transcript.output, ["printed [REDACTED]", "interrupted"]);
+        assert_eq!(transcript.commands.len(), 1);
+        assert_eq!(transcript.commands[0].text, "echo sample");
         assert_eq!(session.last_sequence(), 1);
         Ok(())
     }
@@ -284,6 +374,16 @@ mod tests {
         })?;
         let transcript = Session::transcript(dir.path(), &vault, session.id())?;
         assert_eq!(
+            transcript
+                .commands
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<Vec<_>>(),
+            ["make test", "make test", "echo end"]
+        );
+        assert!(transcript.commands[1].verification);
+        assert_eq!(transcript.commands[1].exit, Some(0));
+        assert_eq!(
             transcript.output,
             ["tool result", check_output, "end", check_output]
         );
@@ -291,6 +391,27 @@ mod tests {
             transcript.events,
             Session::events(dir.path(), &vault, session.id(), 0)?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_command_is_never_a_success_and_input_is_not_command_text() -> Test {
+        let dir = tempfile::tempdir()?;
+        let vault = Vault::default();
+        let mut session = Session::open(dir.path(), &vault, None)?;
+        let command = call(
+            "run",
+            "shell",
+            json!({"command":"echo test","input":"hidden"}),
+        )?;
+        session.command_started(&command)?;
+        let current = Session::transcript(dir.path(), &vault, session.id())?;
+        assert_eq!(current.commands[0].status, CommandStatus::Running);
+        session.accept_unknown("run", &output("uncertain"))?;
+        let last = Session::transcript(dir.path(), &vault, session.id())?;
+        assert_eq!(last.commands.len(), 1);
+        assert_eq!(last.commands[0].text, "echo test");
+        assert_eq!(last.commands[0].status, CommandStatus::Uncertain);
         Ok(())
     }
 

@@ -15,12 +15,13 @@ const pageSize = 100;
 type Props = {
   session: SessionView;
   scene?: string;
+  sequence?: number;
   target: string;
   onOpen: (target: string) => void;
   onClose: () => void;
 };
 
-export function Panel({ session, scene, target, onOpen, onClose }: Props) {
+export function Panel({ session, scene, sequence, target, onOpen, onClose }: Props) {
   const t = useT();
   const [wide, setWide] = useState(false);
   const id = useId();
@@ -50,8 +51,9 @@ export function Panel({ session, scene, target, onOpen, onClose }: Props) {
     </div>
     <div className="panel-body" role="tabpanel" id={id} aria-labelledby={id + active}>
       {active === 'diff' && <Changes session={session} scene={scene} target={target}/>}
-      {active === 'term' && <Terminal session={session} scene={scene}/>}
+      {active === 'term' && <Terminal session={session} scene={scene} sequence={sequence}/>}
       {active === 'check' && <Checks session={session}/>}
+      {active === 'plan' && <Plan session={session}/>}
       {active === 'preview' && (scene === 'preview' ? <div className="panel-content scroll"><ErrorCard id="preview"/></div> : <Preview session={session}/>)}
       {active === 'log' && <Log session={session} scene={scene}/>}
     </div>
@@ -68,18 +70,32 @@ function Pager({ offset, total, move }: { offset: number; total: number; move: (
   </div>;
 }
 
-type ContentProps = Pick<Props, 'session' | 'scene'>;
+type ContentProps = Pick<Props, 'session' | 'scene' | 'sequence'>;
 
-function Terminal({ session, scene }: ContentProps) {
+function Plan({ session }: ContentProps) {
+  const t = useT();
+  return <div className="panel-content scroll" tabIndex={0}>
+    <h2 className="panel-line h2">{t('panel.plan')}</h2>
+    {session.plan?.length ? <ol className="plan-steps">
+      {session.plan.map((step, i) => <li key={i}>{step}</li>)}
+    </ol> : <p className="mute">{t(session.planning ? 'panel.drafting' : 'panel.emptyPlan')}</p>}
+  </div>;
+}
+
+function Terminal({ session, scene, sequence }: ContentProps) {
   const t = useT();
   const [offset, move] = useState(0);
-  const { snapshot, error } = useView('output', { id: session.id, offset, limit: pageSize, scene });
+  const revision = sequence === undefined ? undefined : [sequence, session.commands.length, session.running].join('/');
+  const { snapshot, error } = useView('output', { id: session.id, offset, limit: pageSize, scene }, revision);
   const output = snapshot?.data;
   return <div className="panel-content scroll" tabIndex={0}>
     <h2 className="panel-line h2"><Icon name="term"/>{t('panel.history')}</h2>
+    {!session.commands.length && <p className="mute">{t('panel.emptyCommands')}</p>}
     {session.commands.map(({ cmd, state, result }, i) =>
       <div key={i} className="panel-line panel-record">
-        <Mark kind={state} label/><code className="grow">{cmd}</code><span className="small mute">{result}</span>
+        {state === 'idle' ? <span className="small mute">{t('panel.unknownResult')}</span> : <Mark kind={state} label/>}
+        <code className="grow">{cmd}</code>
+        <span className="small mute">{sequence !== undefined && result ? t('panel.exit', { code: result }) : result}</span>
       </div>)}
     <h3 className="panel-line"><Icon name="lock" size={16}/>{t('panel.output')}<span className="chip small mute">{t('panel.readOnly')}</span></h3>
     {output?.rows.length
@@ -115,11 +131,16 @@ function Checks({ session }: ContentProps) {
     <h2 className="panel-line h2">
       <span className="grow">{t('panel.criteria')}</span><CheckBars {...checks}/>{t('panel.passed', { passed: checks.passed, total: checks.total })}
     </h2>
+    {session.verdict && <p role="status" className="panel-line">
+      <Mark kind={session.verdict === 'passed' ? 'ok' : session.verdict === 'failed' ? 'bad' : 'idle'}/>
+      {t(`panel.task.${session.verdict}`)}
+    </p>}
     {!criteria.length && <p className="mute">{t('panel.emptyCriteria')}</p>}
-    {criteria.map(({ state, name, from, how }) =>
-      <div key={name} className="panel-line panel-record">
-        <Mark kind={state} label/>
-        <div><p>{name}</p><p className="small mute">{from}{how && ' · ' + how}</p></div>
+    {criteria.map(({ state, name, from, how }, i) =>
+      <div key={i} className="panel-line panel-record">
+        {session.canControl !== undefined && state === 'idle'
+          ? <span className="small mute">{t('panel.noEvidence')}</span> : <Mark kind={state} label/>}
+        <div><p>{name}</p><p className="small mute">{from === 'session' ? t('panel.savedCheck') : from}{how && ' · ' + how}</p></div>
       </div>)}
     {carried.length > 0 && <h3 className="panel-line">{t('panel.carried')}</h3>}
     {carried.map(({ kind, text, note }) =>

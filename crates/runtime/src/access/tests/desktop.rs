@@ -222,6 +222,23 @@ async fn desktop_checks_cannot_be_replaced_by_an_omission_or_a_new_command() -> 
     )?;
     assert_eq!(journal.checks().len(), 1);
     assert_eq!(journal.checks()[0].command, "python3 other.py");
+    drop(journal);
+    let ActionResult::Done {
+        session: Some(second),
+    } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("second session".into());
+    };
+    await_task(&desktop, &second).await?;
+    let criteria = Desktop::new(access.clone())
+        .session(&second)?
+        .data
+        .data
+        .criteria;
+    assert_eq!(criteria.len(), 2);
+    assert_eq!(criteria[0].from, "ievolve-checks.json");
+    assert_eq!(criteria[1].from, "hooks.json");
+    assert_eq!(desktop.session(&id)?.data.data.criteria.len(), 1);
     assert!(
         !desktop
             .session(&id)?

@@ -12,6 +12,8 @@
 }
 .session-panel[data-wide="true"] { flex-basis: min(72%, 100% - 342px); }
 .panel-body { flex: 1; }
+.plan-steps { margin: 0; padding-inline-start: 1.6em; }
+.plan-steps li { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 10px; }
 .panel-head {
   flex: none;
   display: flex;

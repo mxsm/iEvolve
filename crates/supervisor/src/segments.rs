@@ -10,7 +10,7 @@ use crate::{Record, Session};
 #[serde(deny_unknown_fields)]
 pub(super) struct Progress {
     changed: BTreeSet<String>,
-    steps: Vec<String>,
+    pub(super) steps: Vec<String>,
     pending_checks: BTreeMap<String, String>,
     pub(super) last_input: u64,
     #[serde(default)]

@@ -956,6 +956,8 @@ Open **Changes** in the desktop side panel. Expand a file to inspect its saved d
 
 For writable desktop turns with checks, the model can suggest one requirement per changed file. Unmatched files appear together. When the task stops, change a link or clear it using the file's list. Your choice stays with this comparison in the local session. Links have no effect on checks or approvals.
 
+The **Terminal** tab lists recorded commands. Inspect output one page at a time. Open a system terminal to type your own commands. A refused request has no execution record. **Checks** lists the source and command of each requirement. A task can still be unverified after individual checks passed. The overall result comes from the recorded verification summary. A missing summary leaves the task without a verdict. **Plan** shows the pending proposal or saved steps. Review and approve proposals in the conversation.
+
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
 Packaged desktop builds include learning support. Learning remains off until explicitly enabled. Viewing a session does not start an agent, request model access or authorize a command.

@@ -14,7 +14,7 @@ pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_che
 pub use packs::PackFailure;
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
-pub use transcript::Transcript;
+pub use transcript::{CommandStatus, RecordedCommand, Transcript};
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -35,6 +35,9 @@ use serde::{Deserialize, Serialize};
 pub struct TaskScope {
     #[serde(default)]
     pub ask: bool,
+    /// Exact local sources for the desktop view. This list grants no execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hook_checks: Vec<Check>,
     pub memory: Vec<i64>,
     pub packs: Vec<(String, u32, String, String)>,
 }
@@ -121,6 +124,8 @@ enum Record {
     ChecksUpdated {
         add: Vec<Check>,
         remove: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_count: Option<usize>,
     },
     CheckRecorded {
         result: CheckResult,
@@ -398,7 +403,7 @@ impl History {
                     .map_err(|_| failed())?;
                 false
             }
-            Record::ChecksUpdated { add, remove } => {
+            Record::ChecksUpdated { add, remove, .. } => {
                 let next = self.checks.updated(add, remove)?;
                 if next == self.checks {
                     return Ok(None);
