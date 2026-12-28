@@ -75,6 +75,15 @@ pub(crate) fn clipped(s: &str, width: usize) -> String {
     }
 }
 
+/// The start of a text, with an ellipsis if the rest does not fit.
+pub(crate) fn start(s: &str, width: usize) -> String {
+    if s.width() <= width {
+        return s.to_owned();
+    }
+    let rows = wrap(s, width.saturating_sub(1).max(1));
+    format!("{}…", rows.first().unwrap_or(&""))
+}
+
 pub(crate) fn labeled(
     rows: &mut Vec<Line<'static>>,
     width: usize,

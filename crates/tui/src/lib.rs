@@ -1,5 +1,6 @@
 //! Interactive terminal client of the runtime.
 mod app;
+mod changes;
 mod checks;
 mod command;
 mod composer;

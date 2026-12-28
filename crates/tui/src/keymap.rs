@@ -46,6 +46,16 @@ const BINDINGS: &[(KeyCode, Held, Action)] = &[
         Held::With(KeyModifiers::CONTROL),
         Action::PasteImage,
     ),
+    (
+        KeyCode::Char('t'),
+        Held::With(KeyModifiers::CONTROL),
+        Action::Details,
+    ),
+    (
+        KeyCode::Char('o'),
+        Held::With(KeyModifiers::CONTROL),
+        Action::Details,
+    ),
     (KeyCode::F(2), Held::Any, Action::Original),
     (KeyCode::F(3), Held::Any, Action::Details),
     (

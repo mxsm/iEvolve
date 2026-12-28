@@ -40,6 +40,9 @@ pub struct Transcript {
     pub output: Vec<String>,
     /// The current task's authenticated endpoints, when safe to compare.
     pub snapshots: Option<(String, String)>,
+    /// The endpoints of all messages, and whether earlier ones are left out
+    /// because something else changed the files.
+    pub session: (Option<(String, String)>, bool),
 }
 
 /// What a list of sessions says about one conversation.
@@ -313,6 +316,7 @@ impl Session {
             inputs,
             output,
             snapshots: history.current_snapshots(),
+            session: history.session_snapshots(),
             checks: history.checks.required,
             mappings,
         })
@@ -518,7 +522,7 @@ mod tests {
         let mut session = Session::open(dir.path(), &vault, None)?;
         let id = session.id().to_owned();
         let read = || Session::transcript(dir.path(), &vault, &id);
-        let (a, b, c) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|s| s.repeat(40));
         assert!(read()?.snapshots.is_none());
         session.checkpoint(&a)?;
         session.snapshot_taken(&b)?;
@@ -526,6 +530,7 @@ mod tests {
         session.record_event(&AgentEvent::Text("second task".into()))?;
         session.snapshot_taken(&c)?;
         assert_eq!(read()?.snapshots, Some((b.clone(), c.clone())));
+        assert_eq!(read()?.session, (Some((a.clone(), c.clone())), false));
         session.rewind(2)?;
         session.record_event(&AgentEvent::Rewound { message: 2 })?;
         let rewound = read()?;
@@ -534,6 +539,11 @@ mod tests {
         session.diverged()?;
         session.snapshot_taken(&c)?;
         assert!(read()?.snapshots.is_none());
+        // Changes from elsewhere never count as changes of the session.
+        assert_eq!(read()?.session, (None, true));
+        session.checkpoint(&c)?;
+        session.snapshot_taken(&d)?;
+        assert_eq!(read()?.session, (Some((c, d)), true));
         Ok(())
     }
 

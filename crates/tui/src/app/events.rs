@@ -4,7 +4,7 @@ use super::App;
 use crate::packs;
 use crate::{
     Motion, Status,
-    app::Sandbox,
+    app::{Page, Sandbox},
     command::Intent,
     history,
     keymap::{self, Action},
@@ -44,6 +44,9 @@ impl App {
         loop {
             dirty |= self.drain(size.width);
             dirty |= self.sandbox_checked();
+            if let Some(Page::Changes(changes)) = &mut self.page {
+                dirty |= changes.poll();
+            }
             let now = Instant::now();
             let status = self.status();
             #[cfg(feature = "learning")]
@@ -118,6 +121,7 @@ impl App {
                         format!("{} · {} · {target}", s.model, s.effort)
                     })
                     .unwrap_or_default();
+                surface.cover(self.page.is_some())?;
                 let inline = surface.inline();
                 let (finished, live) = if inline {
                     let width = surface.columns()?;
@@ -159,7 +163,11 @@ impl App {
                             .is_some_and(|p| p.images),
                         attached: self.pictures.len(),
                         scroll: self.scroll,
-                        audit: self.audit,
+                        audit: self.detailed(),
+                        changes: match &self.page {
+                            Some(Page::Changes(changes)) => Some(changes),
+                            _ => None,
+                        },
                         inline,
                     },
                     finished,
@@ -167,7 +175,10 @@ impl App {
                 )?;
                 displayed_language = self.options.display.language;
             }
-            let delay = if self.worker.is_some() || matches!(self.sandbox, Sandbox::Checking(_)) {
+            let delay = if self.worker.is_some()
+                || matches!(self.sandbox, Sandbox::Checking(_))
+                || matches!(&self.page, Some(Page::Changes(c)) if c.loading())
+            {
                 Duration::from_millis(25)
             } else {
                 Duration::from_secs(30)
@@ -207,11 +218,17 @@ impl App {
                         && key.kind == event::KeyEventKind::Press
                         && self.prompt.is_none()
                         && !self.reviewing()
-                        && !self.chat.lines.is_empty()
+                        && (self.page.is_some() || !self.chat.lines.is_empty())
                     {
-                        self.audit = !self.audit;
+                        self.page = match self.page {
+                            None => Some(Page::Transcript),
+                            Some(_) => None,
+                        };
                         self.scroll = 0;
-                        surface.cover(self.audit)?;
+                        dirty = true;
+                        continue;
+                    }
+                    if self.prompt.is_none() && self.page_key(key) {
                         dirty = true;
                         continue;
                     }
@@ -244,7 +261,12 @@ impl App {
                     }
                 }
                 // Pasted text can never submit, approve or dismiss a prompt.
-                Event::Paste(s) if self.prompt.is_none() && !self.watch && !self.reviewing() => {
+                Event::Paste(s)
+                    if self.prompt.is_none()
+                        && !self.watch
+                        && !self.reviewing()
+                        && !matches!(self.page, Some(Page::Changes(_))) =>
+                {
                     let text = s
                         .replace(['\n', '\r', '\t'], " ")
                         .replace(char::is_control, "");
@@ -255,6 +277,37 @@ impl App {
                 _ => {}
             }
         }
+    }
+
+    /// Handle a key that belongs to an open page. The list of changes takes
+    /// every key except quitting. The transcript only takes Esc.
+    pub(super) fn page_key(&mut self, key: event::KeyEvent) -> bool {
+        let action = keymap::action(key);
+        if key.kind == event::KeyEventKind::Release || action == Some(Action::Quit) {
+            return false;
+        }
+        let close = match &self.page {
+            None => return false,
+            Some(Page::Transcript) if action != Some(Action::Escape) => return false,
+            Some(Page::Transcript) => true,
+            Some(Page::Changes(changes)) => {
+                match action {
+                    Some(Action::Up) => changes.scroll(-1),
+                    Some(Action::Down) => changes.scroll(1),
+                    Some(Action::PageUp) => changes.scroll(-10),
+                    Some(Action::PageDown) => changes.scroll(10),
+                    Some(Action::Home) => changes.top.set(0),
+                    Some(Action::End) => changes.top.set(usize::MAX),
+                    _ => {}
+                }
+                matches!(action, Some(Action::Escape | Action::Type('q')))
+            }
+        };
+        if close {
+            self.page = None;
+            self.scroll = 0;
+        }
+        true
     }
 }
 

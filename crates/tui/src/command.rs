@@ -21,6 +21,8 @@ pub(crate) enum Intent {
     Quit,
     Stop,
     Compact,
+    /// Show what the session changed.
+    Changes,
     Models,
     Language(Option<Language>),
     Model(String, Option<String>),
@@ -86,6 +88,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         about: ("Review Git changes read-only", "只读审查 Git 变更"),
         argument: false,
         parse: review,
+    },
+    Command {
+        name: "diff",
+        about: ("Show the changes of this session", "查看本次会话的改动"),
+        argument: false,
+        parse: |text| alone(text, Intent::Changes),
     },
     Command {
         name: "skills",

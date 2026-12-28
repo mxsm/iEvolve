@@ -63,7 +63,14 @@ pub(crate) struct App {
     queue: VecDeque<Submission>,
     deletion: Option<ievolve_runtime::Deletion>,
     scroll: usize,
-    audit: bool,
+    page: Option<Page>,
+}
+
+/// What covers the conversation until the user closes it.
+enum Page {
+    /// Every item with all details.
+    Transcript,
+    Changes(crate::changes::Changes),
 }
 
 impl App {
@@ -108,7 +115,7 @@ impl App {
             queue: Default::default(),
             deletion: None,
             scroll: 0,
-            audit: false,
+            page: None,
         };
         if let Some(id) = app.options.id.as_deref() {
             let project = &app.options.project;
@@ -236,6 +243,10 @@ impl App {
     }
 
     /// Submit the prompt from the command line as if the user had typed it.
+    fn detailed(&self) -> bool {
+        matches!(self.page, Some(Page::Transcript))
+    }
+
     pub(crate) fn screen_choice(&self) -> Screen {
         self.options.display.screen
     }
@@ -453,14 +464,14 @@ impl App {
                         &self.chat.lines,
                         width,
                         self.options.display,
-                        self.audit,
+                        self.detailed(),
                     ));
                 }
                 changed = true;
             }
             match notice {
                 Ok(Notice::LineStats(message, stats)) => self.chat.line_stats(message, stats),
-                Ok(Notice::Command(update)) => self.chat.command(update),
+                Ok(Notice::Tool(update)) => self.chat.tool(update),
                 Ok(Notice::Waited(delay)) => self.chat.waited(delay),
                 Ok(Notice::Phase(phase)) => {
                     if phase == ievolve_runtime::Phase::Verifying {
@@ -525,8 +536,12 @@ impl App {
         if self.scroll > 0
             && let Some(old) = old_height
         {
-            let height =
-                view::history_rows(&self.chat.lines, width, self.options.display, self.audit);
+            let height = view::history_rows(
+                &self.chat.lines,
+                width,
+                self.options.display,
+                self.detailed(),
+            );
             self.scroll = self
                 .scroll
                 .saturating_add(height)

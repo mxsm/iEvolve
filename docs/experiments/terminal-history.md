@@ -2,7 +2,7 @@
 
 On 2026-12-28, `--no-alt-screen` ran in three terminals on Windows 11 build 26300. A script typed the answers and changed the size of the window. It then compared the whole history of the terminal with the expected 2,000 numbered lines.
 
-| Terminal | After each size change | Size changes during output | F3 and back | After Ctrl+C |
+| Terminal | After each size change | Size changes during output | Transcript page and back | After Ctrl+C |
 | --- | --- | --- | --- | --- |
 | Windows Terminal | 5 changes from 520 to 1,300 pixels, 2 of them dragged in 20 steps. Every line once, one input area. | 3 drags within 2 seconds. Every line once. | Every line once, also after a drag on the page. | Every line, no input area |
 | Legacy console (`conhost`) | 3 changes from 66 to 108 columns. Every line once, one input area. | 2 changes. Every line once. | Every line once. A size change on the page left one copy of the old input area. | Every line, no input area |
@@ -10,7 +10,7 @@ On 2026-12-28, `--no-alt-screen` ran in three terminals on Windows 11 build 2630
 
 An earlier version lost rows in tmux on the second narrower size. tmux joins two rows if the first once continued on the second, and it forgets this only when the whole row is erased. The input area now erases each row before writing it. A unit test repeats this case.
 
-tmux tells programs about a new size with a delay. Output that is drawn in between can land on the wrong row. The transcript on F3 keeps every line.
+tmux tells programs about a new size with a delay. Output that is drawn in between can land on the wrong row. The transcript page keeps every line.
 
 After a panic, the legacy console and tmux showed every line and the message without the input area. The cursor was visible and the shell accepted input again.
 
@@ -31,7 +31,7 @@ cargo test -p ievolve-tui --lib a_long_task -- --ignored --nocapture
 ```
 
 1. Type `yes` to allow the edit. The lines from 1 to 2000 follow, then a step that takes three seconds.
-2. Change the size of the window during the output and afterwards. Press F3 twice.
+2. Change the size of the window during the output and afterwards. Open and close the transcript with F3.
 3. Scroll back. Each number appears once, and only one input area is at the end.
 4. Press Ctrl+C. The input area disappears and the lines stay. Set `IEVOLVE_TRIAL_PANIC=1` before the test to make it panic at this point.
 

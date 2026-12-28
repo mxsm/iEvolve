@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    CommandUpdate, LaunchOptions, PermissionMode, PlanState, SessionMode, SessionOptions, User,
+    LaunchOptions, PermissionMode, PlanState, SessionMode, SessionOptions, ToolUpdate, User,
 };
 use ievolve_core::AgentEvent;
 use serde_json::json;
@@ -94,10 +94,10 @@ async fn only_a_saved_mode_replaces_the_default_of_the_interface() -> Result {
 }
 
 #[derive(Default)]
-struct Watcher(Mutex<Vec<CommandUpdate>>);
+struct Watcher(Mutex<Vec<ToolUpdate>>);
 
 impl User for Watcher {
-    fn command(&self, update: CommandUpdate) {
+    fn tool(&self, update: ToolUpdate) {
         if let Ok(mut updates) = self.0.lock() {
             updates.push(update);
         }
@@ -142,8 +142,8 @@ async fn command_details_reach_only_the_active_client_and_are_masked() -> Result
         .await?;
     let updates = watcher.0.lock().map_err(|_| "lock")?;
     let [
-        CommandUpdate::Started { id, command: shown },
-        CommandUpdate::Finished {
+        ToolUpdate::Started { id, command: shown },
+        ToolUpdate::Finished {
             id: finished,
             output,
             exit,
@@ -182,8 +182,8 @@ fn a_long_result_keeps_its_end_and_counts_the_rest() {
     };
     let body = json!({"output":lines.join("\n"),"exit":0}).to_string();
     for text in [body.clone(), format!("Nothing was saved.\n{body}")] {
-        let update = CommandUpdate::finished("a", &result(text), Duration::ZERO);
-        let CommandUpdate::Finished {
+        let update = ToolUpdate::finished("a", &result(text), Duration::ZERO, &FAKE.into());
+        let ToolUpdate::Finished {
             output,
             hidden,
             exit,
@@ -199,10 +199,22 @@ fn a_long_result_keeps_its_end_and_counts_the_rest() {
         assert_eq!(exit, Some(0));
     }
     let wide = json!({"output":"文".repeat(40_000),"exit":0}).to_string();
-    let update = CommandUpdate::finished("a", &result(wide), Duration::ZERO);
-    assert!(matches!(update, CommandUpdate::Finished { output, .. } if output.len() <= 32 * 1024));
-    let plain = CommandUpdate::finished("a", &result("Not run.".into()), Duration::ZERO);
+    let update = ToolUpdate::finished("a", &result(wide), Duration::ZERO, &FAKE.into());
+    assert!(matches!(update, ToolUpdate::Finished { output, .. } if output.len() <= 32 * 1024));
+    // A terminal hides control codes, so they must not hide part of a key.
+    let (start, end) = FAKE.split_at(FAKE.len() / 2);
+    let split = format!("\u{1b}[32mok\u{1b}[0m {start}\u{1b}[0m{end}\n50%\r100%\n");
+    let update = ToolUpdate::finished("a", &result(split), Duration::ZERO, &FAKE.into());
     assert!(
-        matches!(plain, CommandUpdate::Finished { output, exit: None, .. } if output == "Not run.")
+        matches!(update, ToolUpdate::Finished { output, .. } if output == "ok [REDACTED]\n100%")
+    );
+    let plain = ToolUpdate::finished(
+        "a",
+        &result("Not run.".into()),
+        Duration::ZERO,
+        &FAKE.into(),
+    );
+    assert!(
+        matches!(plain, ToolUpdate::Finished { output, exit: None, .. } if output == "Not run.")
     );
 }

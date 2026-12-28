@@ -1,5 +1,5 @@
 //! What each key or command does.
-use super::{App, START_PLAN};
+use super::{App, Page, START_PLAN};
 use crate::{Language, command::Intent, history::Transcript, packs, worker::Worker};
 use ievolve_core::AgentEvent;
 use ievolve_runtime::{PROFILES, Picture, PlanState, SessionMode, Submission, select};
@@ -116,6 +116,13 @@ impl App {
                 let data=arboard::Clipboard::new().and_then(|mut c|c.get_image()).map_err(|_|"clipboard_image_unavailable")?;
                 Picture::rgba(data.width,data.height,data.bytes.into_owned()).map_err(|e|e.code)
             })?,
+            Intent::Changes => {
+                self.page = Some(Page::Changes(crate::changes::Changes::open(
+                    &self.client,
+                    self.options.project.clone(),
+                    self.options.id.clone(),
+                )));
+            }
             Intent::Skills=>{
                 for line in self.client.skills(&self.options.project){
                     self.chat.push(line);

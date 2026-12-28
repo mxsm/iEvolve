@@ -30,10 +30,10 @@ pub struct LineStats {
     pub removed: usize,
 }
 
-/// What a sandboxed command did, for the active controller only. It is masked
-/// and never enters the journal, `AgentEvent` or an observer's view.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CommandUpdate {
+/// What a tool did, for the active controller only. It is masked and never
+/// enters the journal, `AgentEvent` or an observer's view.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ToolUpdate {
     Started {
         /// The same ID as in the tool events.
         id: String,
@@ -49,9 +49,14 @@ pub enum CommandUpdate {
         ok: bool,
         elapsed: std::time::Duration,
     },
+    /// Files that an edit or a command has written.
+    Edited {
+        id: String,
+        files: Vec<ReplacementPreview>,
+    },
 }
 
-impl CommandUpdate {
+impl ToolUpdate {
     const LINES: usize = 400;
     const BYTES: usize = 32 * 1024;
 
@@ -60,6 +65,7 @@ impl CommandUpdate {
         id: &str,
         result: &ievolve_core::ToolOutput,
         elapsed: std::time::Duration,
+        key: &secrecy::SecretString,
     ) -> Self {
         // Some results start with a note for the model.
         let body = result.output.find('{').map(|at| &result.output[at..]);
@@ -68,8 +74,9 @@ impl CommandUpdate {
         let text = parsed
             .as_ref()
             .and_then(|v| v["output"].as_str())
-            .unwrap_or(&result.output)
-            .trim_end();
+            .unwrap_or(&result.output);
+        let text = ievolve_store::redact::redact(&crate::desktop::displayed(text), key);
+        let text = text.trim_end();
         let mut start = text.ceil_char_boundary(text.len().saturating_sub(Self::BYTES));
         if start > 0 {
             start += text[start..].find('\n').map_or(0, |n| n + 1);
@@ -103,8 +110,8 @@ pub trait User: Send + Sync {
     }
     /// Report progress without waiting for input or granting permission.
     fn phase(&self, _phase: Phase) {}
-    /// Report a command without waiting for input or granting permission.
-    fn command(&self, _update: CommandUpdate) {}
+    /// Report what a tool did without waiting for input or granting permission.
+    fn tool(&self, _update: ToolUpdate) {}
     /// Opt into a bounded comparison of the two private snapshots.
     fn wants_line_stats(&self) -> bool {
         false

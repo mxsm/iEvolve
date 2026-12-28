@@ -12,7 +12,7 @@ use std::{
 
 pub enum Notice {
     LineStats(usize, Vec<ievolve_runtime::LineStats>),
-    Command(ievolve_runtime::CommandUpdate),
+    Tool(ievolve_runtime::ToolUpdate),
     Phase(ievolve_runtime::Phase),
     Output(Update, Instant),
     Waited(Duration),
@@ -70,8 +70,8 @@ impl User for Dialog {
     fn phase(&self, phase: ievolve_runtime::Phase) {
         let _ = self.tx.send(Notice::Phase(phase));
     }
-    fn command(&self, update: ievolve_runtime::CommandUpdate) {
-        let _ = self.tx.send(Notice::Command(update));
+    fn tool(&self, update: ievolve_runtime::ToolUpdate) {
+        let _ = self.tx.send(Notice::Tool(update));
     }
     fn pictures(&self) -> &[ievolve_runtime::Picture] {
         &self.pictures

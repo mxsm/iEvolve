@@ -330,9 +330,9 @@ impl User for Collector<'_> {
         }
     }
 
-    fn command(&self, update: crate::CommandUpdate) {
+    fn tool(&self, update: crate::ToolUpdate) {
         if let Some(user) = self.user {
-            user.command(update);
+            user.tool(update);
         }
     }
 

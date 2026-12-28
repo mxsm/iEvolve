@@ -1,7 +1,7 @@
 //! Everything that happened in the session, in order.
 mod rows;
 use ievolve_core::{AgentEvent, Check, CheckResult, Effect, Verdict};
-use ievolve_runtime::CommandUpdate;
+use ievolve_runtime::ToolUpdate;
 #[cfg(test)]
 pub(crate) use rows::timing;
 pub(crate) use rows::{entry_rows, report_lines};
@@ -22,7 +22,10 @@ pub struct Tool {
     pub wait: Duration,
     /// Only the active controller receives this. It is empty after a restart.
     pub command: Option<Command>,
+    /// Files that this call has written. Also only for the active controller.
+    pub edits: Vec<crate::changes::FileChange>,
     started: Option<Instant>,
+    finished: Option<Instant>,
 }
 
 /// A masked command and what came of it.
@@ -44,6 +47,16 @@ pub struct CommandResult {
 impl Tool {
     pub fn active_since(&self) -> Option<Instant> {
         self.started
+    }
+
+    /// The changed lines take another route than the end of the call. They can
+    /// also be missing, for example if they cannot be shown safely.
+    fn expects_edits(&self) -> bool {
+        const LATE: Duration = Duration::from_millis(500);
+        self.ok == Some(true)
+            && self.edits.is_empty()
+            && self.effects.iter().any(|e| matches!(e, Effect::Write(_)))
+            && self.finished.is_some_and(|at| at.elapsed() < LATE)
     }
 }
 
@@ -256,7 +269,7 @@ pub struct Transcript {
     pack_notices: HashMap<(String, u32, String), usize>,
     active: HashMap<String, usize>,
     /// Commands whose tool has not appeared yet.
-    commands: HashMap<String, Command>,
+    early: HashMap<String, (Option<Command>, Vec<crate::changes::FileChange>)>,
     pending_writes: Vec<usize>,
     check_wait: Option<Duration>,
     partial: Option<usize>,
@@ -303,6 +316,7 @@ impl Transcript {
                     Entry::Tool(tool) => {
                         self.active.values().any(|i| *i == self.written.entries)
                             || tool.command.as_ref().is_some_and(|c| c.result.is_none())
+                            || tool.expects_edits()
                     }
                     Entry::Text(_) | Entry::Thinking(_) => last && self.partial.is_some(),
                     // The added and removed lines arrive separately.
@@ -377,9 +391,11 @@ impl Transcript {
         }
     }
 
-    /// Events and command reports take different routes, so either can come first.
-    pub fn command(&mut self, update: CommandUpdate) {
-        let (CommandUpdate::Started { id, .. } | CommandUpdate::Finished { id, .. }) = &update;
+    /// Events and tool reports take different routes, so either can come first.
+    pub fn tool(&mut self, update: ToolUpdate) {
+        let (ToolUpdate::Started { id, .. }
+        | ToolUpdate::Finished { id, .. }
+        | ToolUpdate::Edited { id, .. }) = &update;
         // Checks report their command and result in the receipt.
         if id.starts_with("accept-") {
             return;
@@ -394,13 +410,18 @@ impl Transcript {
                 Entry::Tool(tool) if tool.id == *id => Some(tool),
                 _ => None,
             });
-        let command = match tool {
-            Some(tool) => tool.command.get_or_insert_default(),
-            None => self.commands.entry(id.clone()).or_default(),
+        let (command, edits) = match tool {
+            Some(tool) => (&mut tool.command, &mut tool.edits),
+            None => {
+                let early = self.early.entry(id.clone()).or_default();
+                (&mut early.0, &mut early.1)
+            }
         };
         match update {
-            CommandUpdate::Started { command: text, .. } => command.text = text,
-            CommandUpdate::Finished {
+            ToolUpdate::Started { command: text, .. } => {
+                command.get_or_insert_default().text = text;
+            }
+            ToolUpdate::Finished {
                 output,
                 hidden,
                 exit,
@@ -408,13 +429,16 @@ impl Transcript {
                 elapsed,
                 ..
             } => {
-                command.result = Some(CommandResult {
+                command.get_or_insert_default().result = Some(CommandResult {
                     output,
                     hidden,
                     exit,
                     ok,
                     elapsed,
                 });
+            }
+            ToolUpdate::Edited { files, .. } => {
+                edits.extend(files.iter().map(crate::changes::FileChange::new));
             }
         }
     }
@@ -450,7 +474,7 @@ impl Transcript {
         self.clear_pending_writes();
         self.check_wait = None;
         self.partial = None;
-        self.commands.clear();
+        self.early.clear();
         for (_, index) in self.active.drain() {
             if let Entry::Tool(tool) = &mut self.lines[index] {
                 tool.started = None;
@@ -619,12 +643,15 @@ impl Transcript {
                     return;
                 }
                 self.active.insert(id.clone(), self.lines.len());
+                let (command, edits) = self.early.remove(&id).unwrap_or_default();
                 self.lines.push(Entry::Tool(Tool {
-                    command: self.commands.remove(&id),
+                    command,
+                    edits,
                     id,
                     name,
                     effects,
                     started: now,
+                    finished: None,
                     ok: None,
                     pending_check: false,
                     elapsed: None,
@@ -636,6 +663,7 @@ impl Transcript {
                     && let Entry::Tool(tool) = &mut self.lines[index]
                 {
                     tool.ok = Some(ok);
+                    tool.finished = now;
                     if ok && tool.effects.iter().any(|e| matches!(e, Effect::Write(_))) {
                         tool.pending_check = true;
                         self.pending_writes.push(index);
@@ -759,11 +787,11 @@ mod tests {
 
     #[test]
     fn a_command_joins_its_tool_whichever_comes_first() {
-        let begun = |id: &str| CommandUpdate::Started {
+        let begun = |id: &str| ToolUpdate::Started {
             id: id.into(),
             command: "npm test".into(),
         };
-        let done = |id: &str| CommandUpdate::Finished {
+        let done = |id: &str| ToolUpdate::Finished {
             id: id.into(),
             output: "3 passed".into(),
             hidden: 2,
@@ -774,22 +802,51 @@ mod tests {
         for early in [true, false] {
             let mut chat = Transcript::default();
             if early {
-                chat.command(begun("a"));
+                chat.tool(begun("a"));
                 assert!(chat.lines.is_empty());
             }
             chat.apply(start("a", vec![]));
             if !early {
-                chat.command(begun("a"));
+                chat.tool(begun("a"));
             }
             chat.apply(end("a", true));
-            chat.command(done("a"));
-            chat.command(begun("accept-1"));
+            chat.tool(done("a"));
+            chat.tool(begun("accept-1"));
             let [Entry::Tool(tool)] = chat.lines.as_slice() else {
                 panic!("expected one tool");
             };
             let command = tool.command.as_ref();
             assert_eq!(command.map(|c| c.text.as_str()), Some("npm test"));
             assert!(command.is_some_and(|c| c.result.as_ref().is_some_and(|r| r.hidden == 2)));
+        }
+    }
+
+    /// Printed rows cannot change, so an edit waits a moment for its lines.
+    #[test]
+    fn an_edit_is_printed_together_with_its_changed_lines() {
+        let display = crate::DisplayOptions::default();
+        for sent in [true, false] {
+            let mut chat = Transcript::default();
+            let now = Instant::now();
+            let effects = vec![Effect::Write("a.js".into())];
+            chat.apply_live(start("a", effects), now);
+            chat.apply_live(end("a", true), now);
+            assert!(chat.settle(80, display, true).is_empty());
+            assert!(!chat.unsettled(80, display).is_empty());
+            if sent {
+                chat.tool(ToolUpdate::Edited {
+                    id: "a".into(),
+                    files: vec![ievolve_runtime::ReplacementPreview {
+                        path: "a.js".into(),
+                        before: None,
+                        after: "one\n".into(),
+                    }],
+                });
+            } else {
+                std::thread::sleep(Duration::from_millis(510));
+            }
+            let rows = plain(chat.settle(80, display, true));
+            assert_eq!(rows.len(), if sent { 2 } else { 1 }, "{rows:?}");
         }
     }
 

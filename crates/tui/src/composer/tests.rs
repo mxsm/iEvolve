@@ -113,6 +113,7 @@ fn slash_filters_builtins_and_fills_the_draft_without_submitting() {
                 "memory",
                 "remember",
                 "review",
+                "diff",
                 "skills",
                 #[cfg(feature = "learning")]
                 "packs",
@@ -127,7 +128,7 @@ fn slash_filters_builtins_and_fills_the_draft_without_submitting() {
     idle(&mut input, Up);
     assert_eq!(
         input.menu().map(|m| m.selected),
-        Some(10 + usize::from(cfg!(feature = "learning")))
+        Some(11 + usize::from(cfg!(feature = "learning")))
     );
     idle(&mut input, Char('m'));
     idle(&mut input, Down);

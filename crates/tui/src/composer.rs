@@ -153,11 +153,15 @@ impl Editor {
     ) -> Intent {
         let trimmed = self.text.trim();
         if trimmed.starts_with('/') {
-            // A mode change waits for the next message, so a running
-            // task does not have to stop for it.
+            // These do not disturb a running task. A new mode waits for
+            // the next message.
             let waits = running && !attached && !self.pasted && action == Action::Enter;
             let mut intent = match command::parse(trimmed) {
-                intent @ (Intent::Mode(_) | Intent::Plan(_)) if eligible || waits => intent,
+                intent @ (Intent::Mode(_) | Intent::Plan(_) | Intent::Changes)
+                    if eligible || waits =>
+                {
+                    intent
+                }
                 _ if !eligible || action == Action::Tab => return Intent::Invalid,
                 intent => intent,
             };

@@ -265,7 +265,7 @@ pub(crate) struct Replacement {
     after: Vec<u8>,
 }
 impl Replacement {
-    fn preview(&self, key: &SecretString) -> Result<Option<crate::ReplacementPreview>> {
+    pub(crate) fn preview(&self, key: &SecretString) -> Result<Option<crate::ReplacementPreview>> {
         let Ok(before) = self.before.as_deref().map(std::str::from_utf8).transpose() else {
             return Ok(None);
         };
@@ -649,6 +649,12 @@ impl Changes {
         applied: &[Replacement],
     ) -> Result<ToolOutput> {
         self.snapshot(applied)?;
+        let commands = &self.gate.commands;
+        if !applied.is_empty()
+            && let Ok(key) = commands.checked_key(call)
+        {
+            commands.files_written(&call.call_id, applied, &key);
+        }
         if call.name == "delegate_edit" {
             self.session()?
                 .proposal_finished(&call.call_id, &output, applied.len())?;
@@ -752,7 +758,7 @@ impl Changes {
         self.session()?.command_started(call)?;
         let started = commands.command_begins(&call.call_id, command, &key);
         let done = |output: ToolOutput, applied: &[Replacement]| {
-            commands.command_ends(&call.call_id, &output, started);
+            commands.command_ends(&call.call_id, &output, started, &key);
             self.finish(call, output, applied)
         };
         let remaining = self.deadline.saturating_duration_since(Instant::now());

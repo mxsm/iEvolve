@@ -219,7 +219,7 @@ pub(crate) struct Commands {
     pub(crate) policy: Policy,
     pub(crate) log: RunLog,
     /// Tells the active controller what a command does.
-    pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::CommandUpdate>>,
+    pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::ToolUpdate>>,
     /// Linux folders with toolchains, chosen by the user outside the project.
     pub(crate) tools: Vec<String>,
     jobs: Mutex<BTreeMap<String, Background>>,
@@ -319,7 +319,7 @@ impl Commands {
     }
 
     pub(crate) fn command_begins(&self, id: &str, command: &str, key: &SecretString) -> Instant {
-        self.report(crate::CommandUpdate::Started {
+        self.report(crate::ToolUpdate::Started {
             id: id.into(),
             command: redact(command, key),
         });
@@ -327,16 +327,43 @@ impl Commands {
     }
 
     /// The output must already be masked.
-    pub(crate) fn command_ends(&self, id: &str, output: &ToolOutput, started: Instant) {
-        self.report(crate::CommandUpdate::finished(
+    pub(crate) fn command_ends(
+        &self,
+        id: &str,
+        output: &ToolOutput,
+        started: Instant,
+        key: &SecretString,
+    ) {
+        self.report(crate::ToolUpdate::finished(
             id,
             output,
             started.elapsed(),
+            key,
         ));
     }
 
+    /// Leave out files that cannot be shown safely.
+    pub(crate) fn files_written(
+        &self,
+        id: &str,
+        applied: &[crate::changes::Replacement],
+        key: &SecretString,
+    ) {
+        let files: Vec<_> = applied
+            .iter()
+            .filter_map(|file| file.preview(key).ok().flatten())
+            .filter(|file| file.before.as_deref() != Some(&file.after))
+            .collect();
+        if !files.is_empty() {
+            self.report(crate::ToolUpdate::Edited {
+                id: id.into(),
+                files,
+            });
+        }
+    }
+
     // Nobody has to be present, and a slow reader must not delay a command.
-    fn report(&self, update: crate::CommandUpdate) {
+    fn report(&self, update: crate::ToolUpdate) {
         if let Some(updates) = &self.updates {
             let _ = updates.send(update);
         }
@@ -525,7 +552,7 @@ impl Terminal for Commands {
         };
         output.output = redact(&output.output, &key);
         if let Some(started) = started {
-            self.command_ends(&call.call_id, &output, started);
+            self.command_ends(&call.call_id, &output, started, &key);
         }
         session()?.command_finished(&call.call_id, &output)?;
         result.map(|_| output)

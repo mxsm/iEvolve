@@ -262,6 +262,28 @@ fn unreadable_approval_never_grants_permission() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 #[test]
+fn a_page_takes_its_keys_and_leaves_the_task_alone() -> Result<(), Box<dyn std::error::Error>> {
+    use event::{KeyCode, KeyModifiers};
+    let mut app = app()?;
+    app.input.text = "draft".into();
+    let esc = KeyCode::Esc.into();
+    assert!(!app.page_key(esc));
+    app.page = Some(Page::Transcript);
+    // The draft stays usable below the transcript.
+    assert!(!app.page_key(KeyCode::Char('x').into()));
+    assert!(app.page_key(esc) && app.page.is_none());
+    app.handle(Intent::Changes)?;
+    assert!(app.page_key(KeyCode::Char('x').into()) && app.page_key(KeyCode::Enter.into()));
+    assert!(app.page.is_some());
+    let quit = event::KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(!app.page_key(quit));
+    assert!(app.page_key(KeyCode::Char('q').into()) && app.page.is_none());
+    assert_eq!(app.input.text, "draft");
+    assert!(app.chat.lines.is_empty());
+    Ok(())
+}
+
+#[test]
 fn restored_queue_never_steals_drafts_or_answers_a_prompt() -> Result<(), Box<dyn std::error::Error>>
 {
     use event::KeyCode;

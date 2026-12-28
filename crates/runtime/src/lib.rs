@@ -53,7 +53,7 @@ mod verification;
 mod web;
 pub use ievolve_authz::PermissionMode;
 pub use ievolve_sandbox::{Assessment, Fault, assess, self_check};
-pub use interaction::{CommandUpdate, LineStats, Phase, ReplacementPreview, User};
+pub use interaction::{LineStats, Phase, ReplacementPreview, ToolUpdate, User};
 pub use interface::{Action, Follow, Refusal, Update};
 pub use question::{DEFAULT_LIMITS, Limits, SessionOptions};
 pub use skills::BUILTIN_COMMANDS;

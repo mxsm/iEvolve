@@ -265,6 +265,14 @@ impl SessionPages {
         Ok(Some((count(index)?, summary.data.dir + &summary.data.name)))
     }
 
+    /// Compare all messages of the session instead of the last one. Also return
+    /// whether changes from elsewhere hide the earlier messages.
+    pub fn whole_session(mut self) -> (Self, bool) {
+        let (snapshots, partial) = self.transcript.session.clone();
+        self.transcript.snapshots = snapshots;
+        (self, partial)
+    }
+
     /// Keep a slot for files whose contents or names cannot safely be shown.
     /// Omitting those slots would redirect later file indices.
     pub fn files(&self) -> Result<Vec<Option<FileSummary>>, RunError> {
