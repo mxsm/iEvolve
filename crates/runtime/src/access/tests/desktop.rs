@@ -448,10 +448,11 @@ async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() ->
         }),
         ActionResult::Stale
     ));
-    assert!(matches!(
-        desktop.act(Action::Interrupt { id: id.clone() }),
-        ActionResult::Done { .. }
-    ));
+    let interrupted = desktop.act(Action::Interrupt { id: id.clone() });
+    assert!(
+        matches!(interrupted, ActionResult::Done { .. }),
+        "{interrupted:?}"
+    );
     await_task(&desktop, &id).await?;
     assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
     assert!(

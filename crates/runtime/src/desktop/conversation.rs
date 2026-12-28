@@ -1,6 +1,8 @@
 //! Local context selection and desktop tasks. The shell supplies a
 //! registered project ID and exclusions, never a path, grant or command.
 mod external;
+#[cfg(test)]
+mod stopped;
 mod takeover;
 use super::{
     ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, Preflight,
@@ -416,7 +418,18 @@ impl Desktop {
         std::thread::Builder::new()
             .name("desktop-session".into())
             .spawn(move || {
-                if let Err(error) = task.run(running, control, message, turn) {
+                // Keep the desktop owner visible through runtime shutdown and
+                // failure recording, including errors before the first turn.
+                let mut running = running;
+                if let Err(error) = task.run(&mut running, control, message, turn) {
+                    // Finish an in-flight interrupt or queue write before
+                    // opening the journal. Refuse new inputs during shutdown
+                    // without blocking other sessions on this one's writer.
+                    if let Ok(mut tasks) = running.tasks.live.lock()
+                        && let Some(live) = tasks.get_mut(&running.id)
+                    {
+                        live.exclusive = true;
+                    }
                     task.failure(error);
                 }
             })
@@ -744,14 +757,29 @@ impl Conversation {
     }
 
     fn failure(&self, error: Refusal) {
-        if let Ok(mut journal) = self.journal() {
-            let _ = journal.desktop_failure(super::problems::public_code(&error.code));
+        // A retiring turn or a short catalog reader can still hold the lock.
+        // Retry only acquisition. Never replay the turn or repeat an append.
+        let start = std::time::Instant::now();
+        loop {
+            match self.journal() {
+                Ok(mut journal) => {
+                    let _ = journal.desktop_failure(super::problems::public_code(&error.code));
+                    break;
+                }
+                Err(e)
+                    if e.code == "session_busy"
+                        && start.elapsed() < std::time::Duration::from_secs(1) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
         }
     }
 
     fn run(
         &self,
-        mut running: Running,
+        running: &mut Running,
         mut control: Control,
         mut message: Submission,
         mut turn: Turn,
@@ -827,12 +855,12 @@ impl Conversation {
                     user: Some(&dialog),
                 },
             };
-            let result = runtime.block_on(self.client.act_controlled(
+            runtime.block_on(self.client.act_controlled(
                 &self.path,
                 task,
                 control.clone(),
                 |_| Ok(()),
-            ));
+            ))?;
             // Serialize the idle transition with Enter/Tab. A late Enter is
             // delivered before the FIFO even if the last reply just finished.
             let mut list = running
@@ -840,12 +868,6 @@ impl Conversation {
                 .live
                 .lock()
                 .map_err(|_| refused("session_failed"))?;
-            if let Err(error) = result {
-                self.failure(error);
-                list.remove(&running.id);
-                running.finished = true;
-                return Ok(());
-            }
             let mut entries = self.client.pending(&self.path, &self.id).map_err(reason)?;
             for text in control.take_pending().into_iter().rev() {
                 entries.insert(0, Submission { text, pasted: true });

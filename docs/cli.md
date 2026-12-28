@@ -990,6 +990,8 @@ Review the launch, selected references, checks and each requested operation. Wor
 
 ### Recover a stopped desktop task
 
+After a turn stops, its session can remain busy briefly while the runtime saves the reason. Waiting for the journal lock does not send the task again.
+
 The card in the conversation explains the current state. A rate limit calls for a pause. An exhausted OpenAI quota needs a billing or usage limit change. An invalid key needs a fresh import. Check access before retrying. The desktop keeps provider messages out of the card. A local model failure keeps the task local.
 
 **Retry this turn** sends the last visible instruction again as a new turn with the saved model, context restrictions and permissions. It can use more tokens. Check earlier edits and command results first. A timeout leaves the last results available for review. A command whose outcome is uncertain needs separate recovery.
