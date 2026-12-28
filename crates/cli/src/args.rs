@@ -8,7 +8,7 @@ use clap::{
     parser::ValueSource,
 };
 use ievolve_core::Check;
-use ievolve_tui::{Language, Motion, Theme};
+use ievolve_tui::{Language, Motion, Screen, Theme};
 use std::{ffi::OsString, path::PathBuf};
 
 const MAX_CHECKS: usize = 64;
@@ -211,6 +211,22 @@ pub(super) struct Open {
     /// Turn animation on or off
     #[arg(long, value_name = "MOTION", value_parser = motion())]
     pub motion: Option<Motion>,
+    /// Keep the conversation in the history of the terminal
+    #[arg(long, conflicts_with = "fullscreen")]
+    pub no_alt_screen: bool,
+    /// Use the whole terminal and restore it on exit
+    #[arg(long)]
+    pub fullscreen: bool,
+}
+
+impl Open {
+    pub(super) fn screen(&self) -> Screen {
+        if self.no_alt_screen {
+            Screen::Scrollback
+        } else {
+            Screen::Full
+        }
+    }
 }
 
 #[derive(Debug, Default, Args)]

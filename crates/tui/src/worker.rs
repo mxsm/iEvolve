@@ -269,6 +269,66 @@ impl Drop for Worker {
 }
 
 #[cfg(test)]
+impl Worker {
+    /// A task that follows a script. It starts no model and no tool.
+    pub(crate) fn scripted() -> Self {
+        Self::spawn(Kind::Conversation, Control::default(), |dialog| {
+            script(&dialog).map_err(|e| e.code)
+        })
+    }
+}
+
+#[cfg(test)]
+fn script(dialog: &Dialog) -> Result<(), RunError> {
+    let send = |event| {
+        dialog
+            .tx
+            .send(Notice::Output(
+                Update { sequence: 0, event },
+                Instant::now(),
+            ))
+            .map_err(|_| disconnected())
+    };
+    let tool = |id: &str, name: &str, target: &str| {
+        send(AgentEvent::ToolStarted {
+            id: id.into(),
+            name: name.into(),
+            effects: vec![ievolve_core::Effect::Write(target.into())],
+        })
+    };
+    send(AgentEvent::Checkpoint { message: 1 })?;
+    tool("1", "edit", "购物车.js")?;
+    let preview = ievolve_runtime::ReplacementPreview {
+        path: "购物车.js".into(),
+        before: Some("total(cart)\n".into()),
+        after: "total(cart = [])\n".into(),
+    };
+    let offer = Offer {
+        preview: Some(&preview),
+        session: false,
+    };
+    let event = AgentEvent::ApprovalRequested {
+        request: "write".into(),
+        effects: vec![],
+    };
+    let ok = matches!(dialog.approve(&event, offer)?, Some(ApprovalReply::Once));
+    send(AgentEvent::ToolFinished { id: "1".into(), ok })?;
+    for i in 1..=2000 {
+        // Models send parts of lines.
+        send(AgentEvent::Text(format!("line {i}")))?;
+        send(AgentEvent::Text(format!(" 第 {i} 行\n")))?;
+        thread::sleep(Duration::from_micros(300));
+    }
+    tool("2", "shell", "slow")?;
+    thread::sleep(Duration::from_secs(3));
+    send(AgentEvent::ToolFinished {
+        id: "2".into(),
+        ok: true,
+    })?;
+    send(AgentEvent::Text("Done. 完成。".into()))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

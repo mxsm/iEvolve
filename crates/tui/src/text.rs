@@ -1,7 +1,10 @@
 //! Text that is safe to show and fits in terminal cells.
 use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
     style::{Color, Style, Stylize},
     text::{Line, Span},
+    widgets::Widget,
 };
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
@@ -105,4 +108,20 @@ pub(crate) fn labeled(
             ]));
         }
     }
+}
+
+/// Rows for text that continues below rows that are already written.
+pub(crate) fn continued(width: usize, title: &str, text: &str) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    labeled(&mut rows, width, title, text, MUTED);
+    if width < safe(title).width() + 5 {
+        rows.remove(0);
+    } else if let Some(label) = rows.first_mut().and_then(|row| row.spans.first_mut()) {
+        label.content = " ".repeat(label.content.width()).into();
+    }
+    rows
+}
+
+pub(crate) fn put(buf: &mut Buffer, widget: impl Widget, area: Rect) {
+    widget.render(area, buf);
 }

@@ -369,3 +369,26 @@ fn model_listing_and_invalid_changes_never_replace_the_selected_model()
     assert_eq!(app.options.selection, Some(select("qwen3:1.7b", None)?));
     Ok(())
 }
+
+/// Shows a long scripted task in the terminal that runs this test. Allow the
+/// edit, change the window size, open F3 and scroll back. Ctrl+C ends it, or
+/// makes it panic if `IEVOLVE_TRIAL_PANIC` is set.
+/// `docs/experiments/terminal-history.md` lists what to look for.
+#[test]
+#[ignore = "needs a person or a script at the terminal"]
+fn a_long_task_in_the_history_of_this_terminal() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::terminal::Surface;
+    let mut app = app()?;
+    app.options.display.screen = crate::Screen::Scrollback;
+    let mut surface = Surface::open(app.screen_choice())?;
+    assert!(surface.inline(), "this terminal needs full screen");
+    app.chat.pending_goal = Some("Count to 2000 数到两千".into());
+    app.worker = Some(Worker::scripted());
+    let result = app.screen(&mut surface);
+    // The panic handler has to clean up while the pane is still visible.
+    assert!(std::env::var_os("IEVOLVE_TRIAL_PANIC").is_none(), "stopped");
+    surface.close()?;
+    result?;
+    println!("closed");
+    Ok(())
+}

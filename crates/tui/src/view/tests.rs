@@ -31,6 +31,7 @@ fn sample<'a>() -> View<'a> {
         display: Default::default(),
         scroll: 0,
         audit: false,
+        inline: false,
     }
 }
 #[test]
@@ -1505,4 +1506,104 @@ fn narrow_window_keeps_unicode_input_and_cursor_visible() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn text(buf: &Buffer) -> Vec<String> {
+    buf.content
+        .chunks(usize::from(buf.area.width))
+        .map(|row| {
+            let mut skip = 0;
+            row.iter()
+                .filter_map(|cell| {
+                    if skip > 0 {
+                        skip -= 1;
+                        return None;
+                    }
+                    skip = cell.symbol().width().saturating_sub(1);
+                    Some(cell.symbol())
+                })
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn a_pane_is_only_as_tall_as_its_content() {
+    let live = vec![Line::from("├─ ● shell · npm test"); 30];
+    for (w, h) in [(20, 8), (40, 12), (80, 24), (120, 50)] {
+        for status in [Status::Ready, Status::Running, Status::Watch] {
+            let view = View {
+                status,
+                inline: true,
+                mode: "ask → auto",
+                input: "草稿",
+                cursor: 6,
+                ..sample()
+            };
+            let (buf, cursor) = pane(&view, &[], w, h);
+            let rows = text(&buf);
+            assert!(rows.iter().all(|row| !row.is_empty()), "{rows:?}");
+            assert!(rows.len() <= 9, "{rows:?}");
+            let mode = if status == Status::Watch {
+                "read-only"
+            } else {
+                "ask"
+            };
+            assert!(rows.last().is_some_and(|row| row.starts_with(mode)));
+            let Some(cursor) = cursor else {
+                assert_eq!(status, Status::Watch);
+                continue;
+            };
+            assert!(rows[usize::from(cursor.y)].contains("草稿"));
+            // Rows that still change take a third of the screen at most.
+            let (more, moved) = pane(&view, &live, w, h);
+            let added = more.area.height - buf.area.height;
+            assert!(added > 0 && added <= (h / 3).max(3) && more.area.height <= h);
+            assert_eq!(moved.map(|c| c.y), Some(cursor.y + added));
+        }
+    }
+}
+
+#[test]
+fn an_approval_in_the_pane_shows_the_request_and_the_question() {
+    use crate::decision::{Command, Decision, Details};
+    for (lines, w, h) in [(1, 80, 24), (1, 120, 60), (40, 80, 60), (40, 100, 20)] {
+        let mut decision = Decision::new(None, Details::new("raw", &[]));
+        let body: Vec<_> = (0..lines).map(|n| format!("echo step{n}.")).collect();
+        decision.command = Some(Command {
+            check: false,
+            background: false,
+            proxy: false,
+            text: body.join("\n"),
+        });
+        let view = View {
+            status: Status::Approval,
+            decision: Some(&decision),
+            inline: true,
+            input: "",
+            cursor: 0,
+            ..sample()
+        };
+        let (buf, cursor) = pane(&view, &[], w, h);
+        let rows = text(&buf);
+        assert!(cursor.is_some() && decision.readable.get());
+        assert!(rows.iter().any(|row| row.contains("Run this command?")));
+        assert!(rows.iter().any(|row| row.contains("echo step0.")));
+        // Every line is visible, or the position in the request is.
+        let all = body.iter().all(|line| rows.contains(line));
+        assert_eq!(all, h == 60 || lines == 1, "{rows:#?}");
+        assert!(all || rows.iter().any(|row| row.contains("/")));
+        assert!(rows.len() <= usize::from(h) && (lines > 1 || rows.len() <= 18));
+    }
+    let decision = Decision::new(None, Details::new("raw", &[]));
+    let view = View {
+        status: Status::Approval,
+        decision: Some(&decision),
+        inline: true,
+        ..sample()
+    };
+    let (_, cursor) = pane(&view, &[], 30, 9);
+    assert!(cursor.is_none() && !decision.readable.get());
 }

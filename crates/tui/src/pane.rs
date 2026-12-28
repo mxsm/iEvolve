@@ -4,14 +4,14 @@ use crate::{
     DisplayOptions, Status, Theme, command,
     composer::Menu,
     motion::AMBER,
-    text::{AQUA, MUTED, RULE, safe, tail},
+    text::{AQUA, MUTED, RULE, put, safe, tail},
     view::View,
 };
 pub(crate) use approval::approval;
 #[cfg(test)]
 pub(crate) use approval::{retry_context, retry_rows};
 use ratatui::{
-    Frame,
+    buffer::Buffer,
     layout::{Position, Rect},
     style::{Color, Stylize},
     text::{Line, Span},
@@ -28,7 +28,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         return vec![Line::from(vec![
             "Enter ".fg(AQUA),
             l.text("send", "发送").fg(MUTED),
-            "   PgUp   ".fg(MUTED),
+            if view.inline { "   " } else { "   PgUp   " }.fg(MUTED),
             format!("/undo {message}").bold(),
         ])];
     }
@@ -75,10 +75,10 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             },
         ));
     }
-    keys.extend([
-        ("PgUp/PgDn", ("scroll", "滚动")),
-        ("Ctrl+C", ("quit", "退出")),
-    ]);
+    if !view.inline {
+        keys.push(("PgUp/PgDn", ("scroll", "滚动")));
+    }
+    keys.push(("Ctrl+C", ("quit", "退出")));
     // Use the wider translation for wrapping so F4 never moves the editor.
     let cells = |key: &str, en: &str, zh: &str| {
         let label = en.width().max(zh.width());
@@ -129,7 +129,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     rows
 }
 
-pub(crate) fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Color) -> Position {
+pub(crate) fn editor(buf: &mut Buffer, view: &View<'_>, row: Rect, tint: Color) -> Position {
     let width = usize::from(row.width);
     let margin = if width > 3 { 2 } else { 0 };
     let (left, right) = view.input.split_at(view.cursor);
@@ -142,7 +142,8 @@ pub(crate) fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Co
     } else {
         "❯ "
     };
-    frame.render_widget(
+    put(
+        buf,
         Line::from(vec![
             prefix.fg(tint).bold(),
             Span::raw(visible),
@@ -164,7 +165,7 @@ pub(crate) fn editor(frame: &mut Frame<'_>, view: &View<'_>, row: Rect, tint: Co
     Position::new(row.x + (margin + cells) as u16, row.y)
 }
 
-pub(crate) fn commands(frame: &mut Frame<'_>, area: Rect, menu: &Menu, display: DisplayOptions) {
+pub(crate) fn commands(buf: &mut Buffer, area: Rect, menu: &Menu, display: DisplayOptions) {
     let l = display.language;
     let width = usize::from(area.width);
     let rows = usize::from(area.height.saturating_sub(2));
@@ -220,5 +221,5 @@ pub(crate) fn commands(frame: &mut Frame<'_>, area: Rect, menu: &Menu, display: 
         " ".repeat(gap).into(),
         count.fg(MUTED),
     ]));
-    frame.render_widget(Paragraph::new(lines), area);
+    put(buf, Paragraph::new(lines), area);
 }

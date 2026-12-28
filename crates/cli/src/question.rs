@@ -173,6 +173,7 @@ fn interface(
             language: open.lang.unwrap_or_default(),
             theme: open.theme.unwrap_or(theme),
             motion: open.motion.unwrap_or(motion),
+            screen: open.screen(),
         },
         project,
         id: id.map(Into::into),
@@ -497,7 +498,7 @@ mod tests {
 
     #[test]
     fn display_flags_are_local_to_the_terminal() -> Result {
-        use ievolve_tui::{Language, Motion, Theme};
+        use ievolve_tui::{Language, Motion, Screen, Theme};
         let prefs = UserPreferences::default();
         let defaults = opened(&[], &prefs)?;
         assert_eq!(defaults.display, Default::default());
@@ -524,6 +525,14 @@ mod tests {
             assert!(cli(&[pair[0], "bogus"]).is_err());
             assert!(requested(false, &pair, |_, _| ()).is_err());
         }
+        for (flag, screen) in [
+            ("--no-alt-screen", Screen::Scrollback),
+            ("--fullscreen", Screen::Full),
+        ] {
+            assert_eq!(opened(&[flag], &prefs)?.display.screen, screen);
+            assert!(requested(false, &[flag], |_, _| ()).is_err());
+        }
+        assert!(cli(&["--fullscreen", "--no-alt-screen"]).is_err());
         Ok(())
     }
 

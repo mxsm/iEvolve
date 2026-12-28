@@ -3,7 +3,7 @@ use super::Entry;
 use crate::{
     DisplayOptions, Theme,
     motion::AMBER,
-    text::{AQUA, FAILURE, MUTED, labeled, safe},
+    text::{AQUA, FAILURE, MUTED, continued, labeled, safe},
 };
 use ratatui::{
     style::{Color, Stylize},
@@ -168,6 +168,38 @@ pub(crate) fn timing(
     )
 }
 
+fn reply_title(entry: &Entry, l: crate::Language) -> &'static str {
+    if matches!(entry, Entry::Thinking(_)) {
+        l.text("Thinking", "思考")
+    } else {
+        l.text("● Model note", "● 模型说明")
+    }
+}
+
+/// The rows of an entry whose text is partly written already. Only a reply can
+/// be split, and only at the end of a line.
+pub(super) fn part(
+    entry: &Entry,
+    bytes: std::ops::Range<usize>,
+    width: usize,
+    display: DisplayOptions,
+) -> Vec<Line<'static>> {
+    let Some(text) = entry.text() else {
+        return entry_rows(entry, width, display, false);
+    };
+    let part = &text[bytes.start..bytes.end.min(text.len())];
+    let title = reply_title(entry, display.language);
+    if bytes.start > 0 {
+        if part.is_empty() {
+            return vec![];
+        }
+        return continued(width, title, part);
+    }
+    let mut rows = Vec::new();
+    labeled(&mut rows, width, title, part, MUTED);
+    rows
+}
+
 pub(crate) fn entry_rows(
     entry: &Entry,
     width: usize,
@@ -229,14 +261,9 @@ pub(crate) fn entry_rows(
                 }
             }
         }
-        Entry::Text(text) => labeled(
-            &mut rows,
-            width,
-            l.text("● Model note", "● 模型说明"),
-            text,
-            MUTED,
-        ),
-        Entry::Thinking(text) => labeled(&mut rows, width, l.text("Thinking", "思考"), text, MUTED),
+        Entry::Text(text) | Entry::Thinking(text) => {
+            labeled(&mut rows, width, reply_title(entry, l), text, MUTED)
+        }
         Entry::Acceptance(checks) => {
             for check in checks {
                 labeled(

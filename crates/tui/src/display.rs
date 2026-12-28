@@ -3,6 +3,17 @@ pub struct DisplayOptions {
     pub language: Language,
     pub theme: Theme,
     pub motion: Motion,
+    pub screen: Screen,
+}
+
+/// Where the conversation goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Screen {
+    /// The whole terminal, which returns to its earlier content on exit.
+    #[default]
+    Full,
+    /// The history of the terminal, where it stays after exit.
+    Scrollback,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
