@@ -1,15 +1,24 @@
 //! Trusted operations used by the desktop shell.
 use super::{
-    Action, ActionResult, Activity, Project, Sequence, SessionEvent, SessionSummary, Snapshot,
-    Status,
+    Action, ActionResult, Activity, DiffArgs, DiffLine, ExecutorId, GrantMode, LogLine, Page,
+    PageArgs, Project, Sequence, SessionChecks, SessionData, SessionEvent, SessionPages,
+    SessionSummary, SessionView, Snapshot, Status,
 };
 use crate::{CloudAccess, Refusal};
 use ievolve_core::RunError;
 use ievolve_store::redact::redact;
+use std::sync::{Arc, Mutex};
+
+struct OpenView {
+    id: String,
+    pages: SessionPages,
+    indices: Vec<u32>,
+}
 
 #[derive(Clone)]
 pub struct Desktop {
     access: CloudAccess,
+    view: Arc<Mutex<Option<Arc<OpenView>>>>,
 }
 
 fn refused(code: &str) -> Refusal {
@@ -37,8 +46,118 @@ fn route(id: &str) -> Result<(&str, &str), Refusal> {
 }
 
 impl Desktop {
+    pub fn session(&self, id: &str) -> Result<Snapshot<SessionView>, Refusal> {
+        let (project, session) = route(id)?;
+        let path = self.access.recent_project(project).map_err(reason)?;
+        let pages = self.access.session_pages(&path, session).map_err(reason)?;
+        let seq = pages.sequence();
+        let mut indices = Vec::new();
+        let mut files = Vec::new();
+        for (index, file) in pages.files().map_err(reason)?.into_iter().enumerate() {
+            if let Some(file) = file {
+                indices.push(u32::try_from(index).map_err(|_| refused("invalid_page"))?);
+                files.push(file);
+            }
+        }
+        let items = pages.conversation().map_err(reason)?;
+        let projects = self.projects()?;
+        let row = projects
+            .data
+            .iter()
+            .find(|p| p.id.as_deref() == Some(project))
+            .ok_or_else(|| refused("project_missing"))?;
+        let summary = row
+            .sessions
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| refused("session_missing"))?;
+        let data = SessionData {
+            id: id.into(),
+            name: summary.name.clone(),
+            project: row.name.clone(),
+            items,
+            running: matches!(summary.status, Status::Now | Status::Term),
+            who: ExecutorId::Native,
+            mode: GrantMode::Read,
+            usage: String::new(),
+            hint: String::new(),
+            checks: SessionChecks {
+                passed: 0,
+                running: 0,
+                total: 0,
+            },
+            panel_open: false,
+            tabs: vec![],
+            note: None,
+            queued: None,
+            diff_note: None,
+            preview: None,
+            commands: vec![],
+            criteria: vec![],
+            carried: vec![],
+            scope: vec![],
+        };
+        *self.view.lock().map_err(|_| refused("session_failed"))? = Some(Arc::new(OpenView {
+            id: id.into(),
+            pages,
+            indices,
+        }));
+        Ok(Snapshot {
+            seq,
+            data: SessionView { data, files },
+        })
+    }
+
+    fn page<T>(
+        &self,
+        args: PageArgs,
+        read: impl FnOnce(&OpenView, u32, u32) -> Result<Page<T>, RunError>,
+    ) -> Result<Snapshot<Page<T>>, Refusal> {
+        if !(1..=500).contains(&args.limit) {
+            return Err(refused("invalid_page"));
+        }
+        let (project, _) = route(&args.id)?;
+        self.access.recent_project(project).map_err(reason)?;
+        let view = self
+            .view
+            .lock()
+            .map_err(|_| refused("session_failed"))?
+            .clone()
+            .filter(|v| v.id == args.id)
+            .ok_or_else(|| refused("session_missing"))?;
+        let data = read(&view, args.offset, args.limit).map_err(reason)?;
+        self.access.recent_project(project).map_err(reason)?;
+        Ok(Snapshot {
+            seq: view.pages.sequence(),
+            data,
+        })
+    }
+
+    pub fn log(&self, args: PageArgs) -> Result<Snapshot<Page<LogLine>>, Refusal> {
+        self.page(args, |view, start, size| view.pages.log(start, size))
+    }
+
+    pub fn output(&self, args: PageArgs) -> Result<Snapshot<Page<String>>, Refusal> {
+        self.page(args, |view, start, size| view.pages.output(start, size))
+    }
+
+    pub fn diff(&self, args: DiffArgs) -> Result<Snapshot<Page<DiffLine>>, Refusal> {
+        self.page(args.page, |view, start, size| {
+            let file = view
+                .indices
+                .get(args.file as usize)
+                .ok_or_else(|| RunError {
+                    code: "invalid_page".into(),
+                })?;
+            view.pages.diff(*file, start, size)
+        })
+    }
+
     pub fn new(access: CloudAccess) -> Self {
-        Self { access }
+        Self {
+            access,
+            view: Default::default(),
+        }
     }
 
     pub fn projects(&self) -> Result<Snapshot<Vec<Project>>, Refusal> {
@@ -94,7 +213,14 @@ impl Desktop {
         match action {
             Action::ForgetProject { id } if valid(&id, 64) => match self.access.forget_project(&id)
             {
-                Ok(true) => ActionResult::Done { session: None },
+                Ok(true) => {
+                    if let Ok(mut current) = self.view.lock()
+                        && current.as_ref().is_some_and(|v| v.id.starts_with(&id))
+                    {
+                        *current = None;
+                    }
+                    ActionResult::Done { session: None }
+                }
                 Ok(false) => ActionResult::Stale,
                 Err(error) => ActionResult::Refused {
                     reason: reason(error),
@@ -116,6 +242,51 @@ mod tests {
     use std::fs;
 
     type Test = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn an_open_view_has_immutable_pages_and_cannot_survive_project_removal() -> Test {
+        use crate::desktop::{PageArgs, SessionItem};
+        let temp = tempfile::tempdir()?;
+        let access = test_client(temp.path());
+        let project = temp.path().join("shop");
+        fs::create_dir(&project)?;
+        let key = access.remember_project(&project)?;
+        let root = access.consent.state_root(&project, true)?;
+        let mut writer = Session::open(&root, &*access.credentials, None)?;
+        let id = format!("{key}-{}", writer.id());
+        let desktop = Desktop::new(access.clone());
+        writer.record_event(&AgentEvent::Text("discard me".into()))?;
+        writer.record_event(&AgentEvent::Discarded)?;
+        writer.record_event(&AgentEvent::Text("<script>".into()))?;
+        writer.record_event(&AgentEvent::Text("alert(1)</script>".into()))?;
+        let before = desktop.session(&id)?;
+        assert_eq!(u64::from(before.seq), 4);
+        assert!(
+            matches!(before.data.data.items.as_slice(), [SessionItem::Text {text}] if text == "<script>alert(1)</script>")
+        );
+        assert!(
+            !serde_json::to_value(&before.data)?
+                .as_object()
+                .ok_or("not an object")?
+                .contains_key("log")
+        );
+        writer.record_event(&AgentEvent::Text("next".into()))?;
+        let page = |limit| {
+            desktop.log(PageArgs {
+                id: id.clone(),
+                offset: 0,
+                limit,
+            })
+        };
+        assert_eq!(page(1)?.data.total, 4);
+        assert!(page(501).is_err());
+        assert_eq!(u64::from(desktop.session(&id)?.seq), 5);
+        assert_eq!(page(1)?.data.total, 5);
+        access.forget_project(&key)?;
+        assert!(page(1).is_err());
+        assert!(desktop.session(&id).is_err());
+        Ok(())
+    }
 
     #[test]
     fn shell_routes_are_project_scoped_and_invalidation_never_contains_event_data() -> Test {

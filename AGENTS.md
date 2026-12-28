@@ -10,7 +10,7 @@ The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenA
 
 Project memory supports confirmed requirements, recall and user review. Optional background learning can propose memory changes and practice a proposed pack on disposable copies. Learning starts off. Pack activation requires independent evaluation and interactive user approval. The runtime monitors active packs and can suspend them. Claude Code is deferred. `docs/experiments` holds the trial results.
 
-The desktop app in `ievolve-app` still uses sample data (#5). The runtime defines its data types in `crates/runtime/src/desktop`. Follow `ievolve-app/README.md` for setup and TypeScript generation.
+The desktop app in `ievolve-app` uses the runtime for recent projects and read-only session history. Examples are available during development only. Production builds reject sample modules. The runtime defines the data types in `crates/runtime/src/desktop`. Follow `ievolve-app/README.md` for setup and TypeScript generation.
 
 ## Commands
 
@@ -31,10 +31,12 @@ cargo test -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --sk
 npm ci --prefix ievolve-app/ui
 npm --prefix ievolve-app/ui run typecheck
 npm --prefix ievolve-app/ui test
+npm --prefix ievolve-app/ui run test:desktop
 npm --prefix ievolve-app/ui test -- src/app/TitleBar.test.tsx -t "keyboard"   # single test
 
 npm --prefix ievolve-app/ui exec -- tauri dev
 npm --prefix ievolve-app/ui exec -- tauri build
+npm --prefix ievolve-app/ui run test:packaged
 ```
 
 - The Rust commands do not need the UI to be built first.

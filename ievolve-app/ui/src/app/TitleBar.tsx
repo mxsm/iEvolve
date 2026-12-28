@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { close, isMaximized, minimize, toggleMaximize } from '../platform/shell';
 
 /** The window has no system frame, so this bar moves, maximizes and closes it. */
-export function TitleBar({ children }: { children?: ReactNode }) {
+export function TitleBar({ children, live }: { children?: ReactNode; live?: boolean }) {
   const t = useT();
   const maximized = useMaximized();
   return (
@@ -15,7 +15,7 @@ export function TitleBar({ children }: { children?: ReactNode }) {
         <img src={atom} alt="" width={26} height={26} draggable={false} data-tauri-drag-region />
         iEvolve
       </span>}
-      <span className="chip small mute" data-tauri-drag-region>{t('nav.sample')}</span>
+      {!live && <span className="chip small mute" data-tauri-drag-region>{t('nav.sample')}</span>}
       <div className="win-controls">
         <button type="button" aria-label={t('nav.minimize')} onClick={minimize}><Icon name="min" size={16} /></button>
         <button type="button" aria-label={t(maximized ? 'nav.restore' : 'nav.maximize')} onClick={toggleMaximize}><Icon name={maximized ? 'restore' : 'max'} size={15} /></button>

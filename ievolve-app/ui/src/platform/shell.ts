@@ -3,6 +3,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Locale } from '../i18n/language';
+import type { Invoke } from '../backend/runtime';
+
+export const invokeRuntime: Invoke = (command, args) => invoke(command, args);
 
 export const inShell = isTauri;
 

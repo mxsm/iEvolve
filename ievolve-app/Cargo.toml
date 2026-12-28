@@ -11,6 +11,9 @@ repository.workspace = true
 name = "ievolve-app"
 path = "src/main.rs"
 
+[features]
+learning = ["ievolve-runtime/learning"]
+
 [build-dependencies]
 tauri-build.workspace = true
 

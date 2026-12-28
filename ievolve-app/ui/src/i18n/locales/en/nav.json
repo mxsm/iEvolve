@@ -1,5 +1,10 @@
 {
   "develop": "Develop",
+  "forget": "Remove {{project}} from recent projects",
+  "unavailable": "Project unavailable",
+  "chooseSession": "Select a session in the sidebar to read its saved replies.",
+  "openTerminal": "Projects you open in the iEvolve terminal appear here.",
+  "noReplies": "No saved replies yet",
   "monitor": "Monitor",
   "manage": "Manage",
   "settings": "Settings",

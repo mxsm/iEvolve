@@ -13,7 +13,8 @@ type Panel = ReturnType<typeof connectPanel>;
 type Destination = Parameters<Panel['navigate']>[0];
 type Notice = 'windows.hideFailed' | 'windows.openFailed' | 'windows.approvalFailed' | 'windows.quitFailed';
 
-function TrayTasks({ state, open, approve }: {
+function TrayTasks({ state, open, approve, live }: {
+  live?: boolean;
   state: PanelState;
   open: (route: Destination) => void;
   approve: () => void;
@@ -25,7 +26,7 @@ function TrayTasks({ state, open, approve }: {
     { name: 'nav.bad', rows: state.tasks.filter(task => task.status === 'bad' || task.status === 'term') },
   ] as const;
   if (groups.every(group => !group.rows.length)) {
-    return <div className="state-page" role="status"><Mark kind="ok" size={28}/>{t('windows.noTasks')}</div>;
+    return <div className="state-page" role="status"><Mark kind="ok" size={28}/>{t(live ? 'windows.noRequests' : 'windows.noTasks')}</div>;
   }
   return <div className="tray-list scroll">
     <h1 className="sr">{t('windows.progress')}</h1>
@@ -46,7 +47,7 @@ function TrayTasks({ state, open, approve }: {
   </div>;
 }
 
-export function PanelWindow({ kind, panel }: { kind: 'tray' | 'approval'; panel: Panel }) {
+export function PanelWindow({ kind, panel, live }: { kind: 'tray' | 'approval'; panel: Panel; live?: boolean }) {
   const t = useT();
   useTheme();
   usePreferences();
@@ -102,7 +103,7 @@ export function PanelWindow({ kind, panel }: { kind: 'tray' | 'approval'; panel:
     <div className={'panel-window ' + kind + '-window'}>
       <header data-tauri-drag-region={approval ? '' : undefined}>
         <Logo/>
-        <span className="chip small mute">{t('nav.sample')}</span>
+        {!live && <span className="chip small mute">{t('nav.sample')}</span>}
         {state?.readOnly && <span className="small c-sun">{t('nav.readOnly')}</span>}
         <span className="grow" data-tauri-drag-region={approval ? '' : undefined}/>
         <IconButton label={t(approval ? 'windows.closeApproval' : 'windows.hideTray')} icon="close" onClick={hide}/>
@@ -119,19 +120,19 @@ export function PanelWindow({ kind, panel }: { kind: 'tray' | 'approval'; panel:
             <ApprovalCard key={request.id} request={request} onAnswered={hide}/>
           </> : <div className="state-page"><Mark kind="ok" size={32}/><h1 className="h2">{t('windows.noRequests')}</h1></div>}
         </main> : <main className="tray-body">
-          <TrayTasks state={state} open={open} approve={approve}/>
+          <TrayTasks state={state} open={open} approve={approve} live={live}/>
         </main>}
       {notice && <p role="alert" className="window-alert small c-bad">{t(notice)}</p>}
       <footer>
         {approval ? <>
-          <Button onClick={() => open(request ? `/session/${request.session}` : undefined)}>
-            <Icon name="out" size={16}/>{t(request ? 'windows.session' : 'windows.open')}
+          <Button onClick={() => open(request && !live ? `/session/${request.session}` : undefined)}>
+            <Icon name="out" size={16}/>{t(request && !live ? 'windows.session' : 'windows.open')}
           </Button>
           <span className="grow"/>
           <Button onClick={hide}>{t(request ? 'windows.later' : 'nav.close')}</Button>
         </> : <>
           <Button variant="primary" onClick={() => open()}>{t('windows.open')}</Button>
-          <Button onClick={() => open('/monitor')}><Icon name="pulse" size={16}/>{t('windows.monitor')}</Button>
+          {!live && <Button onClick={() => open('/monitor')}><Icon name="pulse" size={16}/>{t('windows.monitor')}</Button>}
           <span className="grow"/>
           <button className="tool-btn" onClick={() => {
             if (inShell()) void quit().catch(() => report('windows.quitFailed'));

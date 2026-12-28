@@ -73,6 +73,63 @@ impl CloudAccess {
 }
 
 impl SessionPages {
+    /// Replay only public display events. Reapply masking with the current
+    /// credential before combining deltas from the stored journal.
+    pub(super) fn conversation(&self) -> Result<Vec<super::SessionItem>, RunError> {
+        use super::{SessionItem, StepIcon};
+        self.read(|key| {
+            let mut feed = crate::interface::Feed::new(key.clone());
+            let mut items = Vec::new();
+            let mut writing = false;
+            for (_, event) in &self.transcript.events {
+                match event {
+                    AgentEvent::Text(_)
+                    | AgentEvent::Notice(_)
+                    | AgentEvent::ToolStarted { .. }
+                    | AgentEvent::Discarded
+                    | AgentEvent::Question { .. } => {}
+                    AgentEvent::Thinking(_) => continue,
+                    _ => {
+                        writing = false;
+                        continue;
+                    }
+                }
+                match feed.mask(event.clone())? {
+                    AgentEvent::Text(text) => {
+                        if writing
+                            && let Some(SessionItem::Text { text: current }) = items.last_mut()
+                        {
+                            current.push_str(&text);
+                        } else {
+                            items.push(SessionItem::Text { text });
+                        }
+                        writing = true;
+                        continue;
+                    }
+                    AgentEvent::Discarded if writing => {
+                        items.pop();
+                    }
+                    AgentEvent::ToolStarted { name, .. } => items.push(SessionItem::Step {
+                        icon: StepIcon::Eye,
+                        text: name,
+                        add: None,
+                        del: None,
+                        tail: None,
+                        detail: None,
+                        open: None,
+                    }),
+                    AgentEvent::Notice(text) => items.push(SessionItem::Earlier { text }),
+                    AgentEvent::Question { question, .. } => {
+                        items.push(SessionItem::Text { text: question })
+                    }
+                    _ => {}
+                }
+                writing = false;
+            }
+            Ok(items)
+        })
+    }
+
     pub fn sequence(&self) -> Sequence {
         self.sequence
     }

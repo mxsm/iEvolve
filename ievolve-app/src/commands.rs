@@ -3,7 +3,8 @@
 use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
-        Action, ActionResult, ApprovalRequest, Desktop, Project, Sequence, SessionEvent, Snapshot,
+        Action, ActionResult, ApprovalRequest, Desktop, DiffArgs, DiffLine, LogLine, Page,
+        PageArgs, Project, Sequence, SessionArgs, SessionEvent, SessionView, Snapshot,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -76,8 +77,17 @@ async fn worker<T: Send + 'static>(
     task: impl FnOnce(Desktop) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     tauri::async_runtime::spawn_blocking(move || {
-        let access = CloudAccess::system().map_err(|_| refused("runtime_unavailable"))?;
-        task(Desktop::new(access))
+        static CLIENT: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
+        if CLIENT.get().is_none() {
+            let access = CloudAccess::system().map_err(|_| refused("runtime_unavailable"))?;
+            let _ = CLIENT.set(Desktop::new(access));
+        }
+        task(
+            CLIENT
+                .get()
+                .ok_or_else(|| refused("runtime_unavailable"))?
+                .clone(),
+        )
     })
     .await
     .map_err(|_| refused("runtime_unavailable"))?
@@ -92,6 +102,10 @@ async fn worker<T: Send + 'static>(
 )]
 pub enum Request {
     Projects,
+    Session(SessionArgs),
+    Log(PageArgs),
+    Output(PageArgs),
+    Diff(DiffArgs),
     Approval,
 }
 
@@ -99,6 +113,10 @@ pub enum Request {
 #[serde(untagged)]
 pub enum View {
     Projects(Snapshot<Vec<Project>>),
+    Session(Box<Snapshot<SessionView>>),
+    Diff(Snapshot<Page<DiffLine>>),
+    Output(Snapshot<Page<String>>),
+    Log(Snapshot<Page<LogLine>>),
     Approval(Box<Snapshot<Option<ApprovalRequest>>>),
 }
 
@@ -142,6 +160,14 @@ pub async fn load_view<R: Runtime>(
         }
         _ if window.label() != MAIN => Err(refused("main_window_required")),
         Request::Projects => worker(|desktop| desktop.projects().map(View::Projects)).await,
+        Request::Session(args) => {
+            worker(move |desktop| desktop.session(&args.id).map(Box::new).map(View::Session)).await
+        }
+        Request::Diff(args) => worker(move |desktop| desktop.diff(args).map(View::Diff)).await,
+        Request::Output(args) => {
+            worker(move |desktop| desktop.output(args).map(View::Output)).await
+        }
+        Request::Log(args) => worker(move |desktop| desktop.log(args).map(View::Log)).await,
     }
 }
 

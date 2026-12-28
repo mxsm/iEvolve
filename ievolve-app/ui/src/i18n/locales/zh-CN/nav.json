@@ -1,5 +1,10 @@
 {
   "develop": "开发",
+  "forget": "从最近项目中移除 {{project}}",
+  "unavailable": "项目暂时不可用",
+  "chooseSession": "从侧栏选择一个会话，查看已保存的回复。",
+  "openTerminal": "在 iEvolve 终端中打开项目后，就能在这里看到它。",
+  "noReplies": "还没有保存的回复",
   "monitor": "监控",
   "manage": "管理",
   "settings": "设置",

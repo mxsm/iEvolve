@@ -37,10 +37,38 @@ pub enum AccessError {
 }
 
 impl CloudAccess {
+    fn state_directory(
+        base: Option<PathBuf>,
+        profile: Option<PathBuf>,
+    ) -> Result<PathBuf, AccessError> {
+        let Some(path) = base else {
+            return profile
+                .map(|path| path.join(".ievolve"))
+                .ok_or(AccessError::Consent);
+        };
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Err(AccessError::Consent);
+        }
+        #[cfg(windows)]
+        if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
+            if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+        {
+            return Err(AccessError::Consent);
+        }
+        Ok(path)
+    }
+
     pub fn system() -> Result<Self, AccessError> {
-        let home = std::env::home_dir()
-            .ok_or(AccessError::Consent)?
-            .join(".ievolve");
+        // Only the launching process can select a separate data directory.
+        // An invalid selection must never select another profile implicitly.
+        let home = Self::state_directory(
+            std::env::var_os("IEVOLVE_HOME").map(PathBuf::from),
+            std::env::home_dir(),
+        )?;
         Ok(Self {
             bundled_skills: crate::skills::BUNDLED,
             selection: None,
@@ -133,6 +161,28 @@ impl CloudAccess {
             report,
         )?
         .with_audit(audit))
+    }
+}
+
+#[cfg(test)]
+mod directories {
+    use super::*;
+
+    #[test]
+    fn a_separate_data_directory_must_never_fall_back_to_the_regular_profile()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("regular");
+        let isolated = temp.path().join("isolated");
+        let select = |base| CloudAccess::state_directory(base, Some(profile.clone()));
+        assert_eq!(select(None)?, profile.join(".ievolve"));
+        assert_eq!(select(Some(isolated.clone()))?, isolated);
+        assert!(select(Some(PathBuf::from("relative"))).is_err());
+        assert!(select(Some(PathBuf::new())).is_err());
+        assert!(select(Some(isolated.join("../other"))).is_err());
+        assert!(!profile.exists());
+        assert!(!isolated.exists());
+        Ok(())
     }
 }
 

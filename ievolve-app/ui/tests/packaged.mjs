@@ -2,16 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { checkLanguage, checkView } from './language.mjs';
-import { measure } from './performance.mjs';
-import { errors } from './scenes.mjs';
-
 const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
 const exe = fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
 const grants = {
@@ -28,48 +25,6 @@ const grants = {
 const commands = [...new Set(Object.values(grants).flat()),
   'plugin:window|set_title', 'plugin:window|show', 'plugin:webview|create_webview_window'];
 const hostile = '<script>alert(1)</script><form><button>测试按钮</button></form>';
-
-// Each route must display its own content. Hash changes alone do not prove the
-// page or its dynamically loaded modules and data reached the screen.
-const screens = [
-  ['/', '今天想做什么？', 'What would you like to do today?'],
-  ['/?scene=confirm', '发送前确认', 'Review before sending'],
-  ['/session/order', /正在跑/, /Running/],
-  ['/session/order?scene=long', /条消息，核对订单字段和兼容性测试/, /Check order fields and compatibility tests/],
-  ['/session/order?scene=large', /validate_discount/, /validate_discount/],
-  ['/session/tokio', '程序核对的事实', 'Verified facts'],
-  ['/session/export', /静态预览/, /Static preview/],
-  ['/session/pay', 'DSH 断了，手上的改动还在', 'DSH disconnected. Edits are safe.'],
-  ['/session/flag', '断在一条命令上，要你看一眼', 'Check one interrupted command'],
-  ['/session/cent', /已经做完/, /Completed · All 3 checks passed/],
-  ['/session/login', /已经做完/, /Completed · All 3 checks passed/],
-  ['/monitor', /件等你决定/, /awaiting a decision/],
-  ['/monitor/delivery', '未对应完成标准的改动', 'Change outside the acceptance criteria'],
-  ['/monitor/compare', '对账提速到 1 分钟内', 'Reconcile orders in under a minute'],
-  ['/manage/memory', /昨晚整理出/, /suggestions from last night/],
-  ['/manage/packs', '能力包', 'Capability packs'],
-  ['/manage/executors', /家能用/, /ready, .* to connect/],
-  ['/manage/mcp', /仓库带了/, 'One repository service needs approval'],
-  ['/manage/skills', /个技能，开工时只带目录/, /skills · Index only at startup/],
-  ['/manage/access', /代码会发给/, /providers can receive code/],
-  ['/manage/memory?scene=empty', '这个项目还没有记忆', 'No memories for this project yet'],
-  ['/manage/packs?scene=empty', '还没有能力包', 'No capability packs yet'],
-  ['/manage/executors?scene=empty', '还没有执行器', 'No executors yet'],
-  ['/manage/mcp?scene=empty', '还没有 MCP 服务', 'No MCP services yet'],
-  ['/manage/skills?scene=empty', '还没有技能', 'No skills yet'],
-  ['/manage/access?scene=empty', '还没有外发记录', 'No outbound requests yet'],
-  ['/settings/general', '常用', 'General'],
-  ['/settings/model', /现在用/, /Using /],
-  ['/settings/project', '这个项目', 'Project'],
-  ['/settings/learning', '学习和记忆', 'Learning & memory'],
-  ['/settings/appearance', '外观和通知', 'Appearance & alerts'],
-  ['/settings/data', '数据和更新', 'Data & updates'],
-  ['/setup', '该拦的都拦住了', 'All sandbox checks passed'],
-  ['/setup?scene=sandbox', '沙箱还用不了，先别让它跑命令', 'Sandbox unavailable. Do not run commands.'],
-  ['/?scene=failed', /加载失败/, /Couldn’t load projects/],
-  ['/?scene=empty', '还没有项目', 'No projects yet'],
-  ['/?scene=slow', '今天想做什么？', 'What would you like to do today?'],
-];
 
 function powershell(script, extra = {}) {
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -146,46 +101,82 @@ async function checkLiteral(page, selector, expected) {
   assert.equal(await target.locator('form, button, script').count(), 0, selector + ' created active elements');
 }
 
-async function checkPages(page, locale) {
-  const english = locale === 'en';
-  const go = async hash => {
-    await page.evaluate(hash => { location.hash = hash; }, hash);
-    if (hash.startsWith('/session/')) {
-      const path = hash.split('?')[0];
-      await page.locator('.sidebar a[aria-current="page"][href="#' + path + '"]').waitFor();
-      await page.locator('.session-tools .bars').waitFor();
-    }
-  };
-  for (const [route, zh, en] of screens) {
-    const expected = english ? en : zh;
-    await go(route);
-    await page.locator('main').getByText(expected, { exact: true }).first().waitFor();
-    if (route === '/') {
-      await page.locator('.home').getByRole('heading', { name: expected }).waitFor();
-      await page.locator('.home textarea').and(page.getByRole('textbox', { name: english ? 'Task description' : '任务描述' })).waitFor();
-    }
-    await page.locator('.titlebar').getByText(english ? 'Sample data' : '示例数据', { exact: true }).waitFor();
+// Supply only the two read replies in this renderer test. Neither the fixture
+// nor a test transport is present in the installed program. Permission checks
+// and project removal use the real shell before and after this test.
+async function checkReply(page) {
+  await page.evaluate(text => {
+    const original = window.fetch;
+    const id = 'render-only';
+    const name = 'Markup regression';
+    const session = { id, name, status: 'idle' };
+    window.fetch = async function (url, init) {
+      if (String(url) === 'http://ipc.localhost/load_view') {
+        const { request } = JSON.parse(init.body);
+        const reply = data => Response.json({ seq: 0, data }, { headers: { 'Tauri-Response': 'ok' } });
+        if (request.view === 'projects') return reply([{ id: 'fixture', name, sessions: [session] }]);
+        if (request.view === 'session' && request.args.id === id) {
+          return reply({ id, name, running: false, items: [{ kind: 'text', text }], files: [], tabs: [] });
+        }
+      }
+      return original.call(this, url, init);
+    };
+    window.restoreReader = () => { window.fetch = original; delete window.restoreReader; };
+    location.hash = '/session/' + id;
+  }, hostile);
+  try {
+    await checkLiteral(page, '.reply', hostile);
+    assert.equal(await page.locator('main form, main script, main .reply button').count(), 0);
+    assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
+  } finally {
+    await page.evaluate(() => { window.restoreReader(); location.hash = '/'; });
   }
-  for (const [scene, path] of Object.entries(errors)) {
-    await go(path + '?scene=' + scene);
-    await page.locator('[data-error="' + scene + '"]').waitFor();
-  }
-  console.log('Rendered', screens.length, 'page states and', Object.keys(errors).length, 'error cards');
+  await page.locator('.language-compact').waitFor();
+  console.log('Packaged reply rendered hostile IPC text without creating active content');
+}
 
-  await go('/session/order?scene=unsafe');
-  await checkLiteral(page, '.reply', hostile);
-  await checkLiteral(page, '.file-head code', hostile + '.rs');
-  const tab = name => page.getByRole('tab', { name, exact: true }).click();
-  await tab(english ? 'Terminal' : '终端');
-  await checkLiteral(page, '.terminal-output', hostile);
-  const log = english ? 'Raw log' : '原始记录';
-  await tab(log);
-  await checkLiteral(page, 'ol[aria-label="' + log + '"] li', hostile);
-  await tab(english ? 'Checks' : '验收');
-  await page.getByText(english ? 'Memories and capability packs in use' : '带入的记忆和能力包', { exact: true }).waitFor();
-  assert.equal(await page.locator('main form, main script').count(), 0);
-  assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
-  console.log('Literal scripts, forms and buttons in message, file name, terminal and raw log');
+async function checkPolicy(page) {
+  const blocked = await page.evaluate(async () => {
+    let violation = false;
+    const note = event => { if (event.effectiveDirective.startsWith('script-src')) violation = true; };
+    document.addEventListener('securitypolicyviolation', note);
+    const script = document.createElement('script');
+    script.textContent = 'window.unexpectedInlineScript = true';
+    document.head.append(script);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    script.remove();
+    document.removeEventListener('securitypolicyviolation', note);
+    return violation && !window.unexpectedInlineScript;
+  });
+  assert.ok(blocked, 'The package must block inline scripts through CSP');
+}
+
+async function checkLocale(page, locale) {
+  const english = locale === 'en';
+  await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
+  await page.getByRole('radio', { name: english ? 'English' : '简体中文', checked: true }).waitFor();
+  await page.getByRole('navigation', { name: english ? 'Sidebar' : '侧栏' }).waitFor();
+  await page.locator('.titlebar').getByRole('button', { name: english ? 'Close' : '关闭', exact: true }).waitFor();
+  assert.equal(await page.getByText(/^(Sample data|示例数据)$/).count(), 0);
+}
+
+async function checkCatalog(page, profile, locale) {
+  const project = join(profile, 'recent-folder');
+  await mkdir(project, { recursive: true });
+  const path = toNamespacedPath(await realpath(project));
+  const id = createHash('sha256').update(path, 'utf16le').digest('hex');
+  const file = join(profile, 'home', '.ievolve', 'recent-projects.json');
+  await writeFile(file, JSON.stringify([{ id, path }]));
+  const item = page.locator('.side-project').getByText('recent-folder', { exact: true });
+  await item.waitFor();
+  const projects = await page.evaluate(() =>
+    window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
+  assert.deepEqual(projects.data, [{ id, name: 'recent-folder', available: true, sessions: [] }]);
+  await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
+  await item.waitFor({ state: 'detached' });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);
+  await access(project);
+  console.log('Read and removed a real recent project in a temporary profile');
 }
 
 function checkRequest(raw) {
@@ -291,21 +282,20 @@ public class PanelState {
 
 async function checkPanels(pid, approval, tray, locale, visible) {
   const english = locale === 'en';
-  const task = english ? 'Upgrade tokio' : '升级 tokio 到新版本';
-  const heading = english ? 'Verified facts' : '程序核对的事实';
+  const empty = english ? 'No pending approvals' : '没有待审批的请求';
   const approvalTitle = 'iEvolve · ' + (english ? 'Approval request' : '请求审批');
   const trayTitle = 'iEvolve · ' + (english ? 'Task progress' : '任务进度');
   for (const page of [approval, tray]) {
     await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
   }
-  await approval.getByRole('heading', { name: task, exact: true }).waitFor();
-  await approval.getByText(heading, { exact: true }).waitFor();
-  await tray.locator('.tray-task').getByText(task, { exact: true }).waitFor();
+  await approval.getByRole('heading', { name: empty, exact: true }).waitFor();
+  await tray.getByText(empty, { exact: true }).waitFor();
+  assert.equal(await tray.locator('.tray-task').count(), 0);
   await tray.getByRole('button', { name: english ? 'Quit' : '退出', exact: true }).waitFor();
   assert.equal(await approval.title(), approvalTitle);
   assert.equal(await tray.title(), trayTitle);
   nativePanelState(pid, approvalTitle, trayTitle, visible);
-  console.log(locale, 'approval visible:', visible, 'tray hidden, panel labels and sample task synchronized');
+  console.log(locale, 'approval visible:', visible, 'tray hidden, panel labels and pending requests synchronized');
 }
 
 async function maximize(page, locale) {
@@ -320,7 +310,7 @@ async function maximize(page, locale) {
   await controls.getByRole('button', { name: english ? 'Restore' : '还原' }).waitFor();
   assert.equal(await maximized(), true);
   console.log(locale, 'maximized', before, 'to', await dimensions());
-  await checkPages(page, locale);
+  await checkLocale(page, locale);
   await toggle(english ? 'Restore' : '还原');
   await controls.getByRole('button', { name: english ? 'Maximize' : '最大化' }).waitFor();
   assert.equal(await maximized(), false);
@@ -338,6 +328,7 @@ async function run(profile, locale) {
     windowsHide: true,
     env: {
       ...process.env,
+      IEVOLVE_HOME: join(profile, 'home', '.ievolve'),
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
         '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --log-net-log="' + netlog + '"',
@@ -363,7 +354,7 @@ async function run(profile, locale) {
     await checkPermissions(splash, 'splash');
     await checkSplash(splash, relaunch);
     const main = await findWindow(context, 'main');
-    await main.locator('.home-shortcuts').waitFor();
+    await main.locator('main[data-ready] .language-compact').waitFor();
     const status = await main.evaluate(async () => (await document.fonts.ready).status);
     const readyMs = Math.round(performance.now() - started);
     assert.equal(status, 'loaded', 'Initial home fonts were not ready');
@@ -372,30 +363,30 @@ async function run(profile, locale) {
     await checkPermissions(main, 'main');
     await checkPermissions(approval, 'approval');
     await checkPermissions(tray, 'tray');
-    await main.locator('.home textarea').waitFor();
-    console.log('Startup rendered the home composer and finished loading bundled fonts');
+    console.log('Startup rendered the real project view with bundled fonts in', readyMs, 'ms');
     if (!splash.isClosed()) await splash.waitForEvent('close');
     if (relaunch) {
       assert.equal(await main.evaluate(() => localStorage.getItem('language')), 'en');
-      await main.getByRole('heading', { name: 'What would you like to do today?' }).waitFor();
       console.log('English persisted across process relaunch');
     } else {
-      await checkLanguage(main);
-      await main.evaluate(() => { location.hash = '/'; });
-      await main.locator('.home-shortcuts').waitFor();
+      await main.getByRole('radio', { name: '简体中文', exact: true }).check();
     }
+    await checkLocale(main, locale);
     await checkPanels(child.pid, approval, tray, locale, false);
-    await measure(main, readyMs);
+    await checkPolicy(main);
     await maximize(main, locale);
-    await main.evaluate(() => { location.hash = '/settings/general'; });
-    await checkView(main, locale, locale);
+    await checkCatalog(main, profile, locale);
+    await main.evaluate(() => { location.hash = '/session/order?scene=unsafe'; });
+    await main.getByRole('heading', { name: relaunch ? 'No projects yet' : '还没有项目' }).waitFor();
+    assert.equal(await main.locator('.reply,.approval-card,.home-shortcuts').count(), 0);
+    await checkReply(main);
     await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_approval'));
     await checkPanels(child.pid, approval, tray, locale, true);
     const next = relaunch ? 'zh-CN' : 'en';
     await main.getByRole('radio', { name: relaunch ? '简体中文' : 'English', exact: true }).check();
-    await checkView(main, next, next);
+    await checkLocale(main, next);
     await checkPanels(child.pid, approval, tray, next, true);
-    await approval.getByRole('button', { name: relaunch ? '稍后处理' : 'Decide later' }).click();
+    await approval.getByRole('button', { name: relaunch ? '关闭' : 'Close', exact: true }).click();
     await checkPanels(child.pid, approval, tray, next, false);
     await tray.evaluate(() => { void window.__TAURI_INTERNALS__.invoke('quit'); });
     await checkShutdown(child, exit, profile);
@@ -415,6 +406,7 @@ assert.equal(process.platform, 'win32', 'Requires Windows and WebView2');
 await access(exe);
 const profile = await mkdtemp(join(tmpdir(), 'ievolve-check-'));
 try {
+  await mkdir(join(profile, 'home', '.ievolve'), { recursive: true });
   await run(profile, 'zh-CN');
   await run(profile, 'en');
 } finally {

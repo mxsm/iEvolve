@@ -1,9 +1,30 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { createServer } from 'vite';
+import { build, createServer } from 'vite';
+import { checkSamples } from './samples.mjs';
 import { keyboard } from './keyboard.mjs';
 import { checkLanguage } from './language.mjs';
 import { screenshots } from './screens.mjs';
+
+// Check the production build itself and deliberately introduce a sample import.
+const options = { build: { write: false }, logLevel: 'silent' };
+const initialEnv = process.env.NODE_ENV;
+await build(options);
+await assert.rejects(build({
+  ...options,
+  plugins: [{
+    name: 'test-sample-import',
+    transform(code, id) {
+      if (id.replaceAll('\\', '/').endsWith('/src/main.tsx')) {
+        return code + "\nimport('./backend/mock/sample').then(m => console.log(m.SampleBackend));";
+      }
+    },
+  }],
+}), /Sample (module|data) in production output/);
+console.log('Production build excluded samples and refused an injected sample import');
+if (initialEnv === undefined) delete process.env.NODE_ENV;
+else process.env.NODE_ENV = initialEnv;
+process.env.VITE_IEVOLVE_DATA = 'sample';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } });
 try {
@@ -25,6 +46,7 @@ try {
     }
     await screenshots(browser, origin);
     await keyboard(browser, origin);
+    await checkSamples(browser, origin);
   } finally {
     await browser.close();
   }

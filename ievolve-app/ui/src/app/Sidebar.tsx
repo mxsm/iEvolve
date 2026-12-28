@@ -18,7 +18,9 @@ function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
   </a>;
 }
 
-function ProjectList({ project, route }: { project: Project; route: Route }) {
+type Forget = (id: string) => void;
+
+function ProjectList({ project, route, forget }: { project: Project; route: Route; forget?: Forget }) {
   const t = useT();
   const [open, setOpen] = useState(project.sessions.length > 0);
   return <>
@@ -26,17 +28,19 @@ function ProjectList({ project, route }: { project: Project; route: Route }) {
       <button aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="right" size={14}/><Icon name="folder" size={17}/>{project.name}
       </button>
-      <a className="icon-btn s" href={href('/', { project: project.name })} aria-label={t('nav.newSessionIn', { project: project.name })}><Icon name="plus"/></a>
+      {forget ? <IconButton small icon="close" label={t('nav.forget', { project: project.name })}
+        onClick={() => { if (project.id) forget(project.id); }}/> :
+        <a className="icon-btn s" href={href('/', { project: project.name })} aria-label={t('nav.newSessionIn', { project: project.name })}><Icon name="plus"/></a>}
     </div>
     {open && (project.sessions.length
       ? project.sessions.map(item => <SessionLink key={item.id} item={item} route={route}/>)
-      : <p className="mute small side-row">{t('nav.noSessions')}</p>)}
+      : <p className="mute small side-row">{t(project.available === false ? 'nav.unavailable' : 'nav.noSessions')}</p>)}
   </>;
 }
 
-type Props = { readOnly?: boolean; projects: Project[]; route: Route; theme: Theme; collapse: () => void };
+type Props = { readOnly?: boolean; projects: Project[]; route: Route; theme: Theme; collapse: () => void; forget?: Forget };
 
-export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
+export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: Props) {
   const t = useT();
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
@@ -70,6 +74,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
     </div>
     <div className="side-tabs">
       {([['develop', '/', 'develop'], ['monitor', '/monitor', 'pulse'], ['manage', '/manage/memory', 'boxes']] as const)
+        .filter(([key]) => !forget || key === 'develop')
         .map(([key, to, icon]) => <a key={key} href={href(to)} aria-current={section === key || undefined}>
           <Icon name={icon} size={15}/>{t(titles[key])}
           {key === 'monitor' && waiting > 0 && <span className="badge" aria-label={t('nav.waiting', { count: waiting })}>{formatNumber(waiting)}</span>}
@@ -85,10 +90,10 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
         {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}
         {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
       </> : section === 'develop' ? <>
-        <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">{t('nav.newSession')}</span><span className="count">Ctrl N</span></a>
+        {!forget && <a className="side-box" href={href('/')}><Icon name="compose"/><span className="grow">{t('nav.newSession')}</span><span className="count">Ctrl N</span></a>}
         <button className="side-row" onClick={() => setSearch(true)}><Icon name="search"/><span className="grow">{t('nav.search')}</span><span className="count">Ctrl K</span></button>
         <h2 className="side-title">{t('nav.projects')}</h2>
-        {projects.map(project => <ProjectList key={project.name} project={project} route={route}/>)}
+        {projects.map(project => <ProjectList key={project.id ?? project.name} project={project} route={route} forget={forget}/>)}
         <button className="side-row small mute" onClick={() => setSearch(true)}><Icon name="clock" size={16}/>{t('nav.sessions', { count: sessions.length })}<Icon name="right" size={14}/></button>
       </> : <>
         <h2 className="side-title">{t(titles[section])}</h2>
@@ -104,9 +109,9 @@ export function Sidebar({ readOnly, projects, route, theme, collapse }: Props) {
       </>}
     </div>
     <div className="side-foot">
-      <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">{t('nav.sandbox')}</span>{readOnly ? <span className="c-sun">{t('nav.viewOnly')}</span> : <span className="c-ok">{t('nav.enabled')}</span>}</a>
+      {!forget && <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">{t('nav.sandbox')}</span>{readOnly ? <span className="c-sun">{t('nav.viewOnly')}</span> : <span className="c-ok">{t('nav.enabled')}</span>}</a>}
       <div className="bottom">
-        <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>{t('nav.settings')}</a>
+        {!forget && <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>{t('nav.settings')}</a>}
         <ChoiceMenu className="icon-btn" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
           onChange={setTheme} showValue={<Icon name={theme === 'light' ? 'moon' : 'sun'}/>}/>
       </div>

@@ -1,6 +1,6 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). The pages still use in-memory examples (#5). Display language, appearance and startup preferences are stored locally.
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). Open a project in the terminal, then select its session in the sidebar to read saved replies. Removing a recent entry leaves the project and history intact. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 
@@ -23,9 +23,11 @@ npm --prefix ievolve-app/ui exec -- tauri dev
 
 The first start compiles all Rust dependencies and takes a few minutes. UI changes appear without a restart. Rust changes restart the app.
 
+Development uses examples by default. Set `VITE_IEVOLVE_DATA=runtime` for the local development process to use real projects. The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
+
 ## Display language
 
-Use the language switch on the first-run screen or go to Settings > General to choose the system language, Simplified Chinese or English. The switch is also available when sandbox checks fail. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt, tray and built-in examples use the selected language. User messages, edited content, code and logs keep their original text.
+Use the language switch on the project list to choose the system language, Simplified Chinese or English. In the example app, use first run or Settings > General. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt and tray use the selected language. User messages, edited content, code and logs keep their original text.
 
 Add related translation keys to both catalogs in `ui/src/i18n/locales/`. Use `useT()` in React components and keep stable IDs for routes and actions. Supply complete phrases with named placeholders and use `count` for plurals. The app bundles both catalogs and never fetches translations.
 
@@ -64,7 +66,7 @@ Close any running iEvolve instance, including the tray, and run this local Windo
 npm --prefix ievolve-app/ui run test:packaged
 ```
 
-The checker uses a temporary WebView2 profile and a loopback debugging port scoped to the test processes. It relaunches the app with the same profile to verify language persistence. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
+The checker uses a temporary WebView2 profile, a separate `IEVOLVE_HOME` for the child process and a loopback debugging port. It relaunches the app with the same profile to verify language persistence. It quits through the tray command, checks for leftover processes and cleans up its profile. CI builds the executable without an installer and skips this interactive check.
 
 For a side-by-side test while another instance is open, first archive the regular executable. Build a separate copy with a distinct Tauri identifier, for example by passing `--no-bundle --config <json-file>` with `{"identifier":"io.github.mxsm.ievolve.verification"}` to `tauri build`. Copy that separate executable to `target/release/ievolve-verification.exe` and set `IEVOLVE_ISOLATED_BUILD=1` for the test process only. Renaming the regular executable alone does not isolate the instance.
 

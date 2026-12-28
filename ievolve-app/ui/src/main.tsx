@@ -2,24 +2,23 @@ import '@fontsource-variable/outfit';
 import '@fontsource-variable/jetbrains-mono';
 import './styles/tokens.css';
 import './styles/base.css';
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BackendContext } from './backend/context';
-import { SampleBackend } from './backend/mock/sample';
-import { serveWindows } from './backend/windows';
-import { App } from './app/App';
-import { inShell, uiReady } from './platform/shell';
+import { RuntimeBackend } from './backend/runtime';
+import { RuntimeApp } from './app/RuntimeApp';
+import { inShell, invokeRuntime, uiReady } from './platform/shell';
 import { getLocale, subscribeLanguage } from './i18n/language';
 
 /** Reports to the shell after the first page has been painted. */
-function Root() {
+function Root({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Hidden WebViews can suspend animation frames. Wait for real content and fonts instead.
     const observer = new MutationObserver(report);
     let active = true;
     let unsubscribe: (() => void) | undefined;
     function report() {
-      if (!document.querySelector('main:not(.state-page)')) return;
+      if (!document.querySelector('main:not(.state-page), main[data-ready]')) return;
       observer.disconnect();
       void document.fonts.ready.then(() => {
         if (!active || !inShell()) return;
@@ -32,16 +31,26 @@ function Root() {
     report();
     return () => { active = false; observer.disconnect(); unsubscribe?.(); };
   }, []);
-  return <App />;
+  return children;
 }
 
 // The browser's own menu offers reload, print and "save as".
 if (import.meta.env.PROD) window.addEventListener('contextmenu', (event) => event.preventDefault());
 
-const backend = new SampleBackend();
-if (inShell()) {
-  const disconnect = serveWindows(backend, path => { location.hash = path; });
-  import.meta.hot?.dispose(disconnect);
+async function client() {
+  if (import.meta.env.DEV && import.meta.env.VITE_IEVOLVE_DATA !== 'runtime') {
+    const [{ SampleBackend }, { serveWindows }, { App }] = await Promise.all([
+      import('./backend/mock/sample'), import('./backend/windows'), import('./app/App'),
+    ]);
+    const backend = new SampleBackend();
+    if (inShell()) {
+      const disconnect = serveWindows(backend, path => { location.hash = path; });
+      import.meta.hot?.dispose(disconnect);
+    }
+    return { backend, page: <App/> };
+  }
+  return { backend: new RuntimeBackend(invokeRuntime), page: <RuntimeApp/> };
 }
+const { backend, page } = await client();
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<StrictMode><BackendContext value={backend}><Root /></BackendContext></StrictMode>);
+if (root) createRoot(root).render(<StrictMode><BackendContext value={backend}><Root>{page}</Root></BackendContext></StrictMode>);

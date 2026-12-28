@@ -241,17 +241,22 @@ The tables cover all 16 keys in `Views` and the actions in `Action`. **Partial**
 
 ### Desktop commands
 
+`CloudAccess::system()` supports a process-scoped [isolated state directory](cli.md#inspect-and-resume-a-session) for verification. The launcher chooses the directory. No command accepts it from the UI.
+
 The shell embeds the runtime. Only local application pages with explicit capabilities can invoke commands. The handler checks the caller's webview label and moves project work to a blocking worker.
 
 | Command | Callers | Result |
 | --- | --- | --- |
 | `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
+| `load_view` | Main | Send `view: "session"` with `args.id` to load the read-only conversation and pin its file list. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
 | `load_view` | Main, approval and tray | A request with `view: "approval"` returns only the first pending Rust prompt or null. |
 | `follow_session` | Main | Pass the route as `id` and the last applied sequence as `after`. A single poll returns null or a `changed` event with the newest committed sequence. Reload the snapshot on change. A future cursor is invalid. |
 | `act` | Main | Send `action` with `type: "forgetProject"` and the project `id`. A missing entry is stale. Unsupported operations and approvals are refused. |
 | `approve` | Main, approval and tray | The only accepted `answer` fields are the session `id`, `request` ID, `digest` and boolean `allow`. A match consumes a pending prompt exactly once. Unknown, changed or expired requests are stale. |
 
-The splash and unregistered windows have none of these grants. Project paths, commands and approval text are never accepted as approval parameters. The sample pages still run independently. Live prompt production and the UI adapter are pending.
+The splash and unregistered windows have none of these grants. Project paths, commands and approval text are never accepted as approval parameters. Only a live Rust request can authorize a reply. Replaying a journal cannot create one.
+
+The production adapter polls the project list once per second and the active session every 400 ms. Polls for a given subscription are serialized. Cancelling a subscription drops late replies. The shell keeps one opened session view and rechecks project registration before returning each page. The desktop transport uses limits of 1 to 500 rows to match the client contract. Each row page carries the sequence of the opened view. The file index addresses visible files only. Rust maps it back to the pinned slot.
 
 ### Backend methods
 
@@ -260,7 +265,7 @@ The splash and unregistered windows have none of these grants. Project paths, co
 | `load(view, args)` | Partial | Build a session snapshot from ordered runtime updates for the selected project and session. Return the last sequence actually applied as `Snapshot.seq`. Other views need the data listed below. The optional `scene` selector belongs to the demo. |
 | `act(action)` | Partial | Dispatch supported requests through the runtime. A successful start supplies the session ID. For `kind: "refused"`, pass the runtime `Refusal` as `reason`, including its `code` and string-valued `details`. The UI translates recognized codes and parameters at render time. Unknown codes appear with a generic explanation and no details. Stale choices return `kind: "stale"`. |
 | `follow(id, after, listener)` | Partial | Use `follow` after the last applied sequence to catch up, including events between the initial load and subscription. Apply each update once and emit a session-scoped `changed` notification. The adapter must provide the listener, unsubscribe and reconnect behavior. |
-| `onChanged(listener)` | Partial | Await `desktop::Catalog::changed` for project membership, availability, session activity and journal changes. The shell still needs to deliver invalidations to the UI. |
+| `onChanged(listener)` | Partial | The production client compares project snapshots and reloads on membership, availability or activity changes. Other page notifications are pending. |
 
 Keep the project and session together when saving a cursor. Construct a `desktop::Sequence` with `try_from` before returning a snapshot or a change event. Construction and deserialization reject integers above 9,007,199,254,740,991 with `sequence_out_of_range`. A `Page.offset` addresses rows within one view and cannot serve as an event cursor. The sample backend's paging and subscription behavior is exercised in [contract.test.ts](../ievolve-app/ui/src/backend/contract.test.ts).
 

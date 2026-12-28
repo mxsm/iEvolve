@@ -938,7 +938,13 @@ Findings appear in descending severity with a relative path and line number. Del
 
 Opening the interactive terminal adds the project to the local recent list. A JSON run, resume or review adds it after the first committed update. The list keeps the last 64 distinct canonical project paths under the user configuration directory. It includes no task text. Recording a path grants no permissions. A catalog failure leaves the terminal operation available.
 
-Removing a recent project drops its name and path from the list and preserves its sessions, memory and grants. Opening it again registers it again. Read-only observers, evaluation and background practice do not register projects. The [desktop shell](runtime-interface.md#desktop-commands) uses this same list. Forgetting a project invalidates its desktop session links. The desktop pages still use samples while the interface is being connected.
+Removing a recent project drops its name and path from the list and preserves its sessions, memory and grants. Opening it again registers it again. Read-only observers, evaluation and background practice do not register projects.
+
+The [desktop app](../ievolve-app/README.md) lists those projects and sessions. Select a session to read saved replies while the terminal keeps control. The terminal indicator means a different process owns the session. A stopped session makes no claim about whether its checks passed. Use the remove button beside a project to forget it. This also invalidates its desktop session links. With an empty list, open the terminal in your project first.
+
+Packaged desktop builds include learning support. Learning remains off until explicitly enabled. Viewing a session does not start an agent, request model access or authorize a command.
+
+To isolate a test launch, set `IEVOLVE_HOME` for the child process to a fresh, trusted absolute local directory outside any project. The terminal and desktop use that directory for iEvolve state in place of the usual `.ievolve` directory. Leave it unset for normal use. A separate directory starts without project grants or history. It does not change the system credential service. Relative paths, parent traversal and Windows network prefixes are rejected. Never take this setting from repository content.
 
 The first event of an authorized run gives the session ID. Keep that ID to continue in the same project.
 

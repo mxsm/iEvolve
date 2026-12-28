@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Action, Backend } from './contract';
 import { SampleBackend } from './mock/sample';
+import { RuntimeBackend } from './runtime';
 
 function contract(create: () => Backend) {
   test('forgetting a project removes only that entry and cannot be applied twice', async () => {
@@ -28,7 +29,7 @@ function contract(create: () => Backend) {
     expect(await backend.act(action)).toEqual({ kind: 'done' });
     const receive = vi.fn();
     const off = backend.follow(action.id, before.seq, receive);
-    expect(receive).toHaveBeenCalledExactlyOnceWith({ id: 'tokio', seq: before.seq + 1, kind: 'changed' });
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledExactlyOnceWith({ id: 'tokio', seq: before.seq + 1, kind: 'changed' }));
     expect(before.data.items.at(-1)?.kind).toBe('approval');
     const after = await backend.load('session', { id: action.id });
     expect(after.seq).toBe(before.seq + 1);
@@ -44,15 +45,16 @@ function contract(create: () => Backend) {
     const receive = vi.fn();
     const stop = backend.follow(action.id, 0, receive);
     const other = vi.fn();
-    backend.follow('order', 0, other);
+    const stopOther = backend.follow('order', 0, other);
     expect((await backend.act({ ...action, id: 'missing' })).kind).toBe('refused');
     expect((await backend.act({ ...action, request: 'old' })).kind).toBe('stale');
     expect((await backend.act({ ...action, digest: 'different' })).kind).toBe('stale');
     expect(receive).not.toHaveBeenCalled();
     await backend.act({ ...action, allow: false });
     expect((await backend.act(action)).kind).toBe('stale');
-    expect(receive).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledOnce());
     expect(other).not.toHaveBeenCalled();
+    stopOther();
     stop();
     expect((await create().load('session', { id: 'tokio' })).seq).toBe(0);
   });
@@ -74,6 +76,33 @@ function contract(create: () => Backend) {
   });
 }
 contract(() => new SampleBackend());
+
+// Exercise the same client contract over a deterministic IPC peer. Real
+// command routing, storage and window grants are tested in Rust and WebView2.
+contract(() => {
+  const peer = new SampleBackend();
+  return new RuntimeBackend(async (command, args) => {
+    if (command === 'load_view') {
+      const request = args.request as { view: 'projects' | 'session' | 'diff' | 'output' | 'log'; args?: { id: string } };
+      if (request.view === 'projects') return peer.load('projects', {});
+      if (!request.args) throw new Error('Expected session arguments');
+      return peer.load(request.view, request.args);
+    }
+    if (command === 'approve') {
+      const answer = args.answer as Extract<Action, { type: 'approve' }>;
+      return peer.act({ ...answer, type: 'approve' });
+    }
+    if (command === 'act') {
+      const action = args.action as Action;
+      expect(action.type).not.toBe('approve');
+      return peer.act(action);
+    }
+    if (command !== 'follow_session') throw new Error('unknown command');
+    const id = String(args.id);
+    const { seq } = await peer.load('session', { id });
+    return seq > Number(args.after) ? { id, kind: 'changed', seq } : null;
+  });
+});
 
 afterEach(() => { vi.useRealTimers(); });
 

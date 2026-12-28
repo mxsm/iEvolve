@@ -39,7 +39,7 @@ Axe runs its default rules without exclusions on 38 states per language, theme a
 
 After building, run `npm --prefix ievolve-app/ui run test:packaged`. The checks use a fresh WebView2 profile and temporary loopback debugging for the test processes. The released app has no test switch or additional permissions. For a running instance, use the separate verification build described in [the setup guide](README.md).
 
-Check both languages on the main window, the approval window and the tray. Confirm that a pending request keeps its identity and that choosing English survives an application restart. Maximize and restore the window. Open the native menu in each language and check both items. User-entered messages, edits, code, commands and raw logs must keep their original text. In read-only mode a language change must leave the sandbox restrictions in effect.
+The packaged checks create an isolated recent project and verify its removal through real IPC. They exercise native window visibility, command grants, language persistence, maximize and restore, content security policy, network logs and shutdown. A separate renderer test supplies hostile reply text through two synthetic read responses in the test process. This exercises the packaged message renderer without contacting a model. The example pages, stress cases, error cards and sample approvals run in `test:desktop`, which also verifies that a deliberately injected sample import fails the production build.
 
 ### Original desktop verification record
 
@@ -57,7 +57,7 @@ These observations refer to the initial Windows sample build in #14. The bilingu
 
 ### Original timing measurements
 
-The measurements below are from the initial release build. The packaged test prints local measurements against the same targets. Compare first and repeat passes separately. Record overruns, including intermittent ones. Rendering speed depends on hardware and load.
+The measurements below are from the initial sample build. The release check reports launch time. The Edge example suite reports the page and scroll measurements. Compare first and repeat passes separately. Record overruns, including intermittent ones. Rendering speed depends on hardware and load.
 
 | Scenario | Target | Observed |
 | --- | ---: | ---: |
@@ -68,4 +68,4 @@ The measurements below are from the initial release build. The packaged test pri
 
 Each scroll ran 161 steps through the last row with no recorded long tasks. First visits to deferred pages originally took 313–342 ms. Including the local page modules with the main view removed that delay.
 
-Still outstanding are the first maintainer review, physical mixed-DPI and taskbar interaction, system snap and drag gestures, a physical IME candidate selection, dedicated screen reader testing and installation on a clean machine. These checks do not exercise a real execution kernel.
+Still outstanding are the first maintainer review, physical mixed-DPI and taskbar interaction, system snap and drag gestures, a physical IME candidate selection, dedicated screen reader testing and installation on a clean machine.
