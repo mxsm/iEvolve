@@ -225,6 +225,12 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
         undo SESSION 1
         undo abcd 1
         fork abcd
+        login
+        login --with-api-key
+        auth openai
+        logout
+        doctor
+        completion bash
         fork abcd ../copy --before 2
         exec resume --last hi
         remember Keep old readers working
@@ -399,9 +405,10 @@ fn usage_errors_name_the_bad_argument() -> Result<(), Box<dyn Error>> {
         ("tui undo SESSION 1", "PROMPT"),
         ("tui --lang en undo SESSION 1", "--lang"),
         ("tui --session SESSION --session SESSION", "--session"),
-        ("auth", "--from-file"),
-        ("auth other --from-file key", "other"),
-        ("login secret", "secret"),
+        ("auth other --from-file key", "Do not write the key"),
+        ("login secret", "Do not write the key"),
+        ("login --from-file key --with-api-key", "--with-api-key"),
+        ("completion cmd", "powershell"),
         ("watch SESSION", "--json"),
         ("events --json SESSION", "--after"),
         ("events --json SESSION --after -1", "Invalid event sequence"),
@@ -503,6 +510,38 @@ fn documented(markdown: &str) -> Vec<String> {
             text.replace(['<', '>'], "").replace(" version", " 1")
         })
         .collect()
+}
+
+#[test]
+fn completion_covers_every_command() -> Result<(), Box<dyn Error>> {
+    use clap::ValueEnum;
+    for shell in clap_complete::Shell::value_variants() {
+        let mut script = Vec::new();
+        completion(*shell, &mut script)?;
+        let script = String::from_utf8(script)?;
+        for command in Cli::command().get_subcommands() {
+            assert!(script.contains(command.get_name()), "{shell}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn help_lists_each_command_once() -> Result<(), Box<dyn Error>> {
+    let Err(help) = read("--help") else {
+        return Err("expected help".into());
+    };
+    let help = help.to_string();
+    let (common, advanced) = help
+        .split_once("Advanced commands:")
+        .ok_or("missing advanced commands")?;
+    for command in Cli::command().get_subcommands() {
+        let line = format!("\n  {} ", command.get_name());
+        let group = ADVANCED.contains(&command.get_name());
+        assert_eq!(advanced.contains(&line), group, "{line}");
+        assert_eq!(common.contains(&line), !group, "{line}");
+    }
+    Ok(())
 }
 
 #[test]

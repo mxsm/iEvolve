@@ -79,7 +79,7 @@ impl Controller for Console {
     }
     fn approve(&mut self, request: &Value) -> bool {
         let prompt = format!("Requested action\n{}", display_request(request));
-        let ask = move || super::egress::confirm(&prompt, "this isolated run only").is_ok();
+        let ask = move || super::confirm::confirm(&prompt, "this isolated run only").is_ok();
         if !self.pi {
             return ask();
         }
@@ -135,7 +135,7 @@ fn recover(
     let record = saved.record.path();
     if let Some(path) = record {
         super::question::validate_record(path, project)?;
-        super::egress::confirm(
+        super::confirm::confirm(
             &format!(
                 "Save private model input and output to {path:?}? Use only an example repository."
             ),
@@ -150,7 +150,7 @@ fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
     let access = CloudAccess::system()?;
     let (kind, given, task_mcp) = match command {
         Agent::Delete { run } => {
-            super::egress::confirm(
+            super::confirm::confirm(
                 &format!(
                     "Delete the receipt and any saved edits for run {run:?}? Its temporary session has already been removed."
                 ),
@@ -175,7 +175,7 @@ fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
     owner.task_mcp = task_mcp;
     if let Some(output) = record {
         super::question::validate_record(output, project)?;
-        super::egress::confirm(
+        super::confirm::confirm(
             &format!(
                 "Write a private agent trace with project text to {output:?}? Use only an example repository."
             ),
@@ -289,7 +289,7 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         );
     }
     if run.depends_on_changed_tests() {
-        super::egress::confirm(
+        super::confirm::confirm(
             "The checks fail with the original tests. They pass only with the tests changed by the agent. Apply the changes shown above, including those tests?",
             &format!("project {project:?}"),
         )?;
@@ -304,7 +304,7 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         return Err("The project is unchanged. The proposal did not pass verification.".into());
     }
     if !outcome.changes.is_empty() {
-        super::egress::confirm(
+        super::confirm::confirm(
             "Apply exactly the changes shown above?",
             &format!("project {project:?}"),
         )?;

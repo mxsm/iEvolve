@@ -1,9 +1,9 @@
 # Ask a question about a project
 
-Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. For cloud models, import an OpenAI credential once, then authorize each project from an interactive terminal.
+Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. For cloud models, [save an OpenAI key](#sign-in-and-check-the-setup) once, then authorize each project from an interactive terminal.
 
 ```sh
-ievolve login --from-file <key-file>
+ievolve login
 ievolve egress allow openai
 ievolve exec --json --max-turns 8 --max-usd 0.25 "Where does the parser reject empty input?"
 ievolve egress revoke openai
@@ -25,6 +25,9 @@ Run `ievolve --help` for the list of commands and `ievolve <command> --help` for
 | `ievolve exec "Explain the cart"` | [Run one task](#run-one-task-from-a-script) and print the answer. `ievolve -p` and `ievolve e` do the same. |
 | `ievolve exec resume <session-id> "Continue"` | Send a follow-up without the interface. |
 | `ievolve review` | [Review changes](#review-git-changes) in an isolated session. |
+| `ievolve login` | [Save an OpenAI key](#sign-in-and-check-the-setup). `ievolve logout` removes it. |
+| `ievolve doctor` | [Find out why something does not work](#sign-in-and-check-the-setup) on this computer. |
+| `ievolve completion bash` | Print a completion script. `elvish`, `fish`, `powershell` and `zsh` work too. |
 
 A single word that is close to a command stops with a suggestion, because `reviw` is more likely a typo than a prompt. Put `--` before a prompt to send it as it is, for example `ievolve -- review`. A prompt that starts with a dash also needs `--`.
 
@@ -36,6 +39,20 @@ A single word that is close to a command stops with a suggestion, because `reviw
 | 1 | The command failed, or a change was not verified. |
 | 2 | An argument is wrong. The message names it and nothing started. |
 | 130 | You stopped the task. |
+
+### Sign in and check the setup
+
+`ievolve login` asks for the OpenAI key and hides what you paste. It checks the key with OpenAI, then stores it in the system credential store. If the check fails, the previous key stays. `--from-file <key-file>` reads the key from a file and leaves the file in place. Scripts can pipe the key in:
+
+```sh
+cat key.txt | ievolve login --with-api-key
+```
+
+Never write the key in the command itself, because shells keep a history. iEvolve refuses such a command without repeating the key. `ievolve logout` removes the saved key after you confirm. Projects keep their permissions, and [external agents](#external-agents) keep their own sign-in.
+
+`ievolve doctor` checks the terminal, the saved key, the access of this project and the sandbox. Each problem comes with a suggested fix, and the exit code is then 1. It contacts no provider and writes no file, so it cannot tell whether OpenAI still accepts the key. The sandbox check runs the same four probes as [`ievolve sandbox check`](#run-commands-in-a-read-only-sandbox).
+
+Commands that change permissions or delete something show what will happen and ask `[y/N]`. Enter means no. [Unrestricted network access](#control-project-connections) and [activating a capability pack](#check-a-capability-pack) need a typed `yes`. Without a terminal, all of them refuse.
 
 ### Find a session
 
@@ -628,7 +645,7 @@ Use `ievolve eval run <pack>` in an interactive terminal at the project root wit
 | `ievolve eval run external-message-compat --resume 7` | Continue run 7 with its original version, tasks, model, effort, arms and budget. |
 | `ievolve eval run external-message-compat --resume latest` | Continue the most recent run for the newest version. Use this if the process stopped before printing the run ID. |
 
-**Review the preview before typing `yes`.** It identifies the pack, model, requested attempts, spending limits and holdout use. The selected model can receive task goals, working files, command output, selected memory and pack instructions. OpenAI requires an existing project grant and can incur charges. For local inference use [Ollama](#choose-a-model) with `--model qwen3:1.7b`. The sandbox can run candidate checks and the independent tests. Piping `yes` cannot authorize a comparison.
+**Review the preview before you agree.** It identifies the pack, model, requested attempts, spending limits and holdout use. The selected model can receive task goals, working files, command output, selected memory and pack instructions. OpenAI requires an existing project grant and can incur charges. For local inference use [Ollama](#choose-a-model) with `--model qwen3:1.7b`. The sandbox can run candidate checks and the independent tests. Piping `yes` cannot authorize a comparison.
 
 **Each pack ID can use a holdout at most three times across all versions.** Starting a comparison consumes one use per task before the first request, covering all arms. The use is permanent even if the comparison stops early. Equivalent tasks share the limit. Removing and reimporting a task cannot reset it.
 

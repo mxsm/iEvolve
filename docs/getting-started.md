@@ -44,7 +44,7 @@ ievolve --version
 ievolve sandbox check
 ```
 
-Look for `Sandbox checks passed.` The check uses temporary files. It verifies that a private file, a write outside the project and a direct network connection are blocked while a project edit succeeds. If it fails, check the helper location and Linux prerequisites before trying to run commands.
+Look for `Sandbox checks passed.` The check uses temporary files. It verifies that a private file, a write outside the project and a direct network connection are blocked while a project edit succeeds. If it fails, run `ievolve doctor` for a suggested fix, and check the helper location before trying to run commands.
 
 ## 3. Choose one way to ask the first question
 
@@ -54,15 +54,15 @@ Stay in this folder for all remaining commands. iEvolve treats it as the project
 
 ### OpenAI
 
-Put a single API key on one line in a private text file outside the project. Replace `KEY_FILE` below with its path. Keep the key itself out of shell commands and prompts.
+Paste the API key when `ievolve login` asks for it. The terminal does not show it. Keep the key itself out of shell commands and prompts.
 
 ```sh
-ievolve login --from-file "KEY_FILE"
+ievolve login
 ievolve egress status
 ievolve egress allow openai
 ```
 
-Import verifies the key with OpenAI and stores it in the system credential store. It leaves the source file in place. Project permission is separate. Review the directory and disclosure, then type `yes` only if you agree to send the conversation, project instructions, files the model reads and command output to OpenAI. This grant leaves command downloads disabled on a new project.
+iEvolve verifies the key with OpenAI and stores it in the system credential store. Project permission is separate. Review the directory and disclosure, then answer `y` only if you agree to send the conversation, project instructions, files the model reads and command output to OpenAI. This grant leaves command downloads disabled on a new project.
 
 The default model is `gpt-6.1-terra` at medium effort. This request can incur API charges. The dollar limit applies to this run and may stop it before the next request.
 

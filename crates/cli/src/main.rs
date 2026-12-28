@@ -1,5 +1,4 @@
 use args::{Cli, Command, Exec, Sandbox};
-use ievolve_runtime::CloudAccess;
 use project::Project;
 use std::{
     env,
@@ -10,6 +9,8 @@ use std::{
 
 mod agent;
 mod args;
+mod confirm;
+mod doctor;
 mod egress;
 #[cfg(feature = "learning")]
 mod eval;
@@ -17,6 +18,7 @@ mod evidence;
 mod input;
 mod interactive;
 mod legacy;
+mod login;
 mod mcp;
 mod memory;
 mod output;
@@ -57,11 +59,11 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Some(Command::Watch(watch)) => question::watch(root, &watch.session)?,
         Some(Command::Events(events)) => question::events(root, &events)?,
         Some(Command::Login(login)) => {
-            CloudAccess::system()?.import(&login.from_file).await?;
-            println!(
-                "OpenAI key saved in the system credential store. Delete the original file when ready."
-            );
+            login::login(&login).await?;
         }
+        Some(Command::Logout) => login::logout()?,
+        Some(Command::Doctor) => doctor::run(root)?,
+        Some(Command::Completion(shell)) => args::completion(shell.name, &mut io::stdout())?,
         Some(Command::Remember(entry)) => memory::remember(root, &entry)?,
         Some(Command::Memory(memory)) => memory::run(root, memory.command.as_ref())?,
         Some(Command::Evidence(evidence)) => evidence::run(root, &evidence)?,
@@ -88,7 +90,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
 /// Print help to stdout and usage errors to stderr. Arguments can hold control
 /// characters, so escape them before they reach the terminal.
 fn explain(error: &clap::Error) -> ExitCode {
-    let text = output::clean(&error.render().to_string());
+    let text = output::clean(&ievolve_runtime::mask_tokens(&error.render().to_string()));
     // The reader may have closed the pipe, for example `ievolve --help | head`.
     let _ = if error.use_stderr() {
         io::stderr().write_all(text.as_bytes())

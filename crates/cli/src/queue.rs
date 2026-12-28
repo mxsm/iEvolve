@@ -85,7 +85,7 @@ pub(super) async fn run(project: &Path, command: Queue) -> Result<(), Box<dyn Er
         QueueAction::RevokeCloud => (Some(Control::RevokeCloud), None),
     };
     if let Some(notice) = notice {
-        super::egress::confirm(&format!("Project {project:?}\n{notice}"), "this project")?;
+        super::confirm::confirm(&format!("Project {project:?}\n{notice}"), "this project")?;
     }
     let access = CloudAccess::system()?;
     let queue = access.background(project)?;

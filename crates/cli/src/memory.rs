@@ -53,12 +53,12 @@ fn apply(project: &Path, line: &str) -> Result<(), Box<dyn Error>> {
     let access = CloudAccess::system()?;
     let view = access.memory_command(project, line)?;
     if let Some(plan) = view.deletion {
-        super::egress::confirm(
+        super::confirm::confirm(
             &view.lines.join("\n"),
             "permanent deletion of these entries, evidence and conversations",
         )?;
         let notes = !plan.notes.is_empty()
-            && super::egress::ask(
+            && super::confirm::ask(
                 "The unconfirmed notes listed above can be deleted too.",
                 "these notes",
             )?;
@@ -74,7 +74,7 @@ fn apply(project: &Path, line: &str) -> Result<(), Box<dyn Error>> {
                 "Run this command in the sandbox, on a copy of the project and without network access?\n{}",
                 check.command
             );
-            if super::egress::ask(&notice, "this check")? {
+            if super::confirm::ask(&notice, "this check")? {
                 for line in access.run_memory_check(project, &check)?.lines {
                     println!("{line}");
                 }

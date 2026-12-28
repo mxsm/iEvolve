@@ -14,7 +14,7 @@ pub(super) fn run(project: &Path, command: &Tools) -> Result<(), Box<dyn Error>>
             println!("Commands can no longer read extra folders.");
         }
         Tools::Set { folders } => {
-            super::egress::confirm(
+            super::confirm::confirm(
                 &format!(
                     "Replace the folders that sandboxed commands can read.\n{folders:?}\nCommands in every project get read-only access to everything inside. Their output can contain it and is sent to the selected model."
                 ),

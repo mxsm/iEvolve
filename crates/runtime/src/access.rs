@@ -2,7 +2,7 @@ use ievolve_core::{ModelError, ModelRequest};
 use ievolve_model::openai::{Authorized, OpenAi, PriceTable, Report};
 use ievolve_store::{
     consent::ConsentStore,
-    credentials::{CredentialError, Credentials, SystemCredentials, read_key},
+    credentials::{CredentialError, Credentials, SystemCredentials, read_key, read_key_from},
     redact::sanitize_request,
 };
 use std::{
@@ -24,6 +24,11 @@ pub struct CloudAccess {
     pub(crate) credentials: Arc<dyn Credentials>,
     pub(crate) web_download: Download,
     pub(crate) endpoint: String,
+}
+
+/// Mask anything in a message that looks like an access token.
+pub fn mask_tokens(text: &str) -> String {
+    ievolve_store::redact::redact(text, &"".into())
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -92,12 +97,38 @@ impl CloudAccess {
         self.validate_import(path, None).await
     }
 
+    /// Check a key from memory in the same way as one from a file.
+    pub async fn import_from(&self, input: impl std::io::Read) -> Result<(), AccessError> {
+        self.check_and_save(read_key_from(input)?, None).await
+    }
+
+    /// Forget the saved key. Project permissions stay as they are.
+    pub fn remove_key(&self) -> Result<(), AccessError> {
+        Ok(self.credentials.remove(NAME)?)
+    }
+
+    /// Say whether a key is saved without returning it.
+    pub fn has_key(&self) -> Result<bool, AccessError> {
+        match self.credentials.get(NAME) {
+            Ok(_) => Ok(true),
+            Err(CredentialError::Missing) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(crate) async fn validate_import(
         &self,
         path: &Path,
         project: Option<PathBuf>,
     ) -> Result<(), AccessError> {
-        let key = read_key(path)?;
+        self.check_and_save(read_key(path)?, project).await
+    }
+
+    async fn check_and_save(
+        &self,
+        key: secrecy::SecretString,
+        project: Option<PathBuf>,
+    ) -> Result<(), AccessError> {
         let candidate = key.clone();
         let validator = OpenAi::new(
             &self.endpoint,

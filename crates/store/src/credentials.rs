@@ -21,6 +21,9 @@ pub enum CredentialError {
 pub trait Credentials: Send + Sync {
     fn save(&self, name: &str, secret: &SecretString) -> Result<(), CredentialError>;
     fn get(&self, name: &str) -> Result<SecretString, CredentialError>;
+    fn remove(&self, _name: &str) -> Result<(), CredentialError> {
+        Err(CredentialError::Unavailable)
+    }
 
     /// A restricted vault may veto a model request even after project consent.
     #[cfg(feature = "learning")]
@@ -83,20 +86,28 @@ impl Credentials for SystemCredentials {
             .map(SecretString::from)
             .map_err(store_error)
     }
+
+    fn remove(&self, name: &str) -> Result<(), CredentialError> {
+        entry(name)?.delete_credential().map_err(store_error)
+    }
 }
 
-/// Accept one visible ASCII token with an optional UTF-8 BOM and line ending.
-/// The provider verifies the token itself before the caller stores it.
 pub fn read_key(path: &Path) -> Result<SecretString, CredentialError> {
     if !path.is_file() {
         return Err(CredentialError::Read);
     }
-    let file = File::open(path).map_err(|_| CredentialError::Read)?;
+    read_key_from(File::open(path).map_err(|_| CredentialError::Read)?)
+}
+
+/// Accept one visible ASCII token with an optional UTF-8 BOM and line ending.
+/// The provider verifies the token itself before the caller stores it.
+pub fn read_key_from(input: impl Read) -> Result<SecretString, CredentialError> {
     // Leave room for a BOM, CRLF and one byte to detect truncation. The
     // preallocated buffer is wiped even when reading or validation fails.
     const LIMIT: usize = MAX_KEY_BYTES + 3 + 2 + 1;
     let mut bytes = SecretBox::new(Box::new(Vec::with_capacity(LIMIT)));
-    file.take(LIMIT as u64)
+    input
+        .take(LIMIT as u64)
         .read_to_end(bytes.expose_secret_mut())
         .map_err(|_| CredentialError::Read)?;
     let text = std::str::from_utf8(bytes.expose_secret()).map_err(|_| CredentialError::Invalid)?;

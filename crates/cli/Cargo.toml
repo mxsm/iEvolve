@@ -13,9 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+clap_complete.workspace = true
 ievolve-core.workspace = true
 ievolve-runtime.workspace = true
 ievolve-tui.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true

@@ -92,6 +92,15 @@ impl Credentials for FakeStore {
             .clone()
             .ok_or(CredentialError::Missing)
     }
+    fn remove(&self, name: &str) -> std::result::Result<(), CredentialError> {
+        assert_eq!(name, NAME);
+        self.value
+            .lock()
+            .map_err(|_| CredentialError::Unavailable)?
+            .take()
+            .map(drop)
+            .ok_or(CredentialError::Missing)
+    }
 }
 pub(crate) fn temporary(
     root: &Path,
@@ -135,6 +144,45 @@ async fn validation_precedes_storage_and_leaves_source_untouched() -> Result {
         assert_eq!(fs::read_to_string(&file)?, FAKE);
     }
     assert_eq!(vault.get(NAME)?.expose_secret(), FAKE);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_key_from_memory_replaces_the_saved_one_only_after_a_check() -> Result {
+    const PREVIOUS: &str = "synthetic-previous";
+    let dir = tempfile::tempdir()?;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &PREVIOUS.into())?;
+    let server = MockServer::start().await;
+    let access = temporary(dir.path(), &server, vault.clone());
+    for invalid in ["", "two words", "line\nline", "\u{202e}"] {
+        assert!(access.import_from(invalid.as_bytes()).await.is_err());
+    }
+    // Text that cannot be a key never reaches the provider.
+    assert!(
+        server
+            .received_requests()
+            .await
+            .is_some_and(|r| r.is_empty())
+    );
+    for (status, saved) in [(401, PREVIOUS), (500, PREVIOUS), (200, FAKE)] {
+        server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_json(serde_json::json!({"data":[],"error":{"message":FAKE}})),
+            )
+            .mount(&server)
+            .await;
+        let result = access.import_from(format!("{FAKE}\r\n").as_bytes()).await;
+        assert!(!format!("{result:?}").contains(FAKE));
+        assert_eq!(result.is_ok(), status == 200);
+        assert_eq!(vault.get(NAME)?.expose_secret(), saved);
+    }
+    assert!(access.has_key()?);
+    access.remove_key()?;
+    assert!(!access.has_key()? && access.remove_key().is_err());
     Ok(())
 }
 

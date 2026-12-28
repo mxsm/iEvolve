@@ -1,33 +1,11 @@
-use crate::args::{Egress, usage};
-use ievolve_runtime::{CloudAccess, Level, OPENAI_NOTICE, Settings, domain};
-use std::{
-    error::Error,
-    io::{self, IsTerminal, Write},
-    path::Path,
+use crate::{
+    args::{Egress, usage},
+    confirm::{ask, confirm, confirm_typed},
 };
+use ievolve_runtime::{CloudAccess, Level, OPENAI_NOTICE, Settings, domain};
+use std::{error::Error, path::Path};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
-
-/// Show what the user is about to allow and require a typed yes.
-pub(super) fn confirm(notice: &str, scope: &str) -> Result {
-    if ask(notice, scope)? {
-        Ok(())
-    } else {
-        Err("Permission unchanged.".into())
-    }
-}
-/// Ask a question where no is an ordinary answer.
-pub(super) fn ask(notice: &str, scope: &str) -> Result<bool> {
-    eprintln!("{notice}");
-    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
-        return Err("An interactive terminal is required to grant permission.".into());
-    }
-    eprint!("Allow this for {scope}? Type yes to confirm [no] ");
-    io::stderr().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    Ok(answer.trim_end_matches(['\r', '\n']) == "yes")
-}
 
 fn selected(names: &[String]) -> Result<Settings> {
     let mut settings = Settings {
@@ -98,6 +76,10 @@ pub(super) fn run(project: &Path, command: &Egress) -> Result {
                     level: Level::Unrestricted,
                     ..Default::default()
                 },
+            };
+            let confirm = match settings.level {
+                Level::Unrestricted => confirm_typed,
+                _ => confirm,
             };
             confirm(
                 &format!("Project {label}\n{}", disclosure(&settings)),

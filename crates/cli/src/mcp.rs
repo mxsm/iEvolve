@@ -12,7 +12,7 @@ pub(super) async fn run(project: &Path, command: &Mcp) -> Result<(), Box<dyn Err
         }
         Mcp::Approve { server, env } => {
             let plan = access.mcp_plan(project, server, env)?;
-            super::egress::confirm(plan.notice(), &format!("project {project:?}"))?;
+            super::confirm::confirm(plan.notice(), &format!("project {project:?}"))?;
             access.mcp_approve(project, &plan)?;
             println!("MCP configuration approved. Tool rules start empty.");
         }
@@ -27,7 +27,7 @@ pub(super) async fn run(project: &Path, command: &Mcp) -> Result<(), Box<dyn Err
             seconds,
         } => {
             if effect == "read" {
-                super::egress::confirm(
+                super::confirm::confirm(
                     &format!(
                         "Register {server:?} / {tool:?} as read-only for {seconds} seconds per call. In automatic mode, local calls can run without a prompt."
                     ),

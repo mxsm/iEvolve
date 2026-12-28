@@ -78,7 +78,7 @@ pub(super) async fn output(project: &Path, command: &Eval) -> Result<String, Box
                 .run_evaluation(plan, |preview| {
                     notice == run::notice(preview)
                         && matches!(
-                            crate::egress::ask(
+                            crate::confirm::ask(
                                 "Approval covers these model requests, sandbox commands and holdout uses.",
                                 "the current project"
                             ),

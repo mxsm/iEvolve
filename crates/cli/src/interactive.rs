@@ -1,7 +1,8 @@
+use crate::confirm::{self, attended};
 use ievolve_core::{AgentEvent, RunError};
 use ievolve_runtime::{Control, User};
 use std::{
-    io::{self, BufRead, IsTerminal, Write},
+    io::{self, BufRead, Write},
     process,
     sync::atomic::{AtomicBool, Ordering},
     thread,
@@ -61,10 +62,6 @@ pub(super) fn user(piped: bool) -> Option<&'static dyn User> {
     }
 }
 
-pub(super) fn attended() -> bool {
-    io::stdin().is_terminal() && io::stderr().is_terminal()
-}
-
 impl User for Terminal {
     fn interactive(&self) -> bool {
         attended()
@@ -84,7 +81,7 @@ impl User for Terminal {
 
 fn prompt(
     event: &AgentEvent,
-    mut input: impl BufRead,
+    input: impl BufRead,
     mut out: impl Write,
 ) -> io::Result<Option<String>> {
     // Quote untrusted content, including controls, before writing it to the terminal.
@@ -109,13 +106,9 @@ fn prompt(
         _ => return Ok(None),
     };
     out.flush()?;
-    let mut line = String::new();
-    if input.read_line(&mut line)? == 0 {
+    let Some(line) = confirm::line(input)? else {
         return Ok(None);
-    }
-    if let Some(body) = line.strip_suffix('\n') {
-        line.truncate(body.strip_suffix('\r').unwrap_or(body).len());
-    }
+    };
     if approval && line != "yes" && !line.starts_with("no ") {
         return Ok(Some("no".into()));
     }
@@ -126,7 +119,10 @@ fn prompt(
 mod tests {
     use super::*;
     use ievolve_core::Effect;
-    use std::process::{Command, Stdio};
+    use std::{
+        io::IsTerminal,
+        process::{Command, Stdio},
+    };
 
     fn approval() -> AgentEvent {
         AgentEvent::ApprovalRequested {

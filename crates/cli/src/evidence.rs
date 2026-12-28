@@ -14,7 +14,7 @@ pub(super) fn run(root: &Path, command: &Evidence) -> Result<(), Box<dyn Error>>
             }
         ),
         Evidence::On => {
-            super::egress::confirm(
+            super::confirm::confirm(
                 &format!("Project {root:?}\n{EVIDENCE_NOTICE}"),
                 "this project",
             )?;

@@ -1,5 +1,6 @@
 use crate::{
     args::{Events, Model, Open, Review, SessionId, Target, Task, TaskMode, Undo, usage},
+    confirm,
     input::{self, Prompt},
     interactive,
     output::{Printer, write_line},
@@ -278,7 +279,7 @@ pub(super) async fn run(
         .transpose()?;
     let id = id.as_deref();
     let mut options = task_options(id, task, approve_plan, &prompt)?;
-    let printer = Printer::new(&task.output, interactive::attended() && !prompt.piped)?;
+    let printer = Printer::new(&task.output, confirm::attended() && !prompt.piped)?;
     let client = project.client()?;
     let prefs = client.preferences()?;
     options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
@@ -296,7 +297,7 @@ pub(super) async fn run(
 
 pub(super) async fn review(project: &Project, review: &Review) -> Result<(), Box<dyn Error>> {
     let target = review_target(review)?;
-    let printer = Printer::new(&review.output, interactive::attended())?;
+    let printer = Printer::new(&review.output, confirm::attended())?;
     let client = project.client()?;
     let prefs = client.preferences()?;
     let mut limits = review.limits.resolve();

@@ -147,3 +147,74 @@ fn only_interactive_users_can_add_sandbox_folders() -> Result<(), Box<dyn std::e
     assert!(!temp.path().join(".ievolve").exists());
     Ok(())
 }
+
+#[test]
+fn a_key_never_appears_in_a_message() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    // The provider would reject this key, but these commands stop before asking it.
+    let key = format!("sk-{}", "example0".repeat(4));
+    let run = |args: &[&str], input: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(temp.path())
+            .env("IEVOLVE_HOME", temp.path().join("home"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(input);
+        }
+        child.wait_with_output()
+    };
+    let spaced = format!("{key} {key}");
+    let assigned = format!("--with-api-key={key}");
+    for (args, input, code, message) in [
+        (&["login", key.as_str()][..], "", 2, "Do not write the key"),
+        (&["login", &assigned], "", 2, "--with-api-key"),
+        (&["auth", "openai", &key], "", 2, "Do not write the key"),
+        (&["logout", &key], "", 2, "unexpected"),
+        (&["login"], key.as_str(), 2, "--with-api-key"),
+        (
+            &["login", "--with-api-key"],
+            &spaced,
+            1,
+            "without whitespace",
+        ),
+        (&["login", "--with-api-key"], "", 1, "without whitespace"),
+        (&["login", "--from-file", "missing"], "", 1, "key file"),
+    ] {
+        let output = run(args, input.as_bytes())?;
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{error}");
+        assert!(
+            output.stdout.is_empty() && error.contains(message),
+            "{error}"
+        );
+        assert!(!error.contains("example0"), "{message}");
+    }
+    assert_eq!(temp.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn doctor_names_each_problem_and_writes_no_file() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+        .current_dir(&project)
+        .env("IEVOLVE_HOME", temp.path().join("home"))
+        .arg("doctor")
+        .output()?;
+    // This project has no permission yet, so there is always a problem.
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stdout);
+    for name in ["Terminal", "OpenAI key", "Project access", "Sandbox"] {
+        assert!(text.contains(name), "{text}");
+    }
+    assert!(text.contains("ievolve egress allow openai"), "{text}");
+    assert!(!temp.path().join("home").exists());
+    assert_eq!(project.read_dir()?.count(), 0);
+    Ok(())
+}

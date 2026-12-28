@@ -98,6 +98,12 @@ pub(super) enum Command {
     Undo(Undo),
     /// Save an OpenAI key in the system credential store
     Login(Login),
+    /// Remove the saved OpenAI key
+    Logout,
+    /// Check the key, project access, sandbox and terminal
+    Doctor,
+    /// Print a completion script for a shell
+    Completion(Completion),
     /// Add an entry to project memory
     Remember(Remember),
     /// Inspect and change project memory
@@ -510,10 +516,37 @@ pub(super) struct Undo {
 }
 
 #[derive(Debug, Args)]
+#[command(after_help = "Without an option, paste the key at the prompt. It stays hidden.")]
 pub(super) struct Login {
+    /// Read the key from standard input
+    #[arg(long, conflicts_with = "from_file")]
+    pub with_api_key: bool,
     /// Read the key from this file
     #[arg(long, value_name = "FILE")]
-    pub from_file: PathBuf,
+    pub from_file: Option<PathBuf>,
+    // Accepted only to explain the mistake without repeating the key.
+    #[arg(hide = true)]
+    given: Vec<OsString>,
+}
+
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Load it from the startup file of your shell, for example:
+  ievolve completion bash > ~/.local/share/bash-completion/completions/ievolve
+  ievolve completion powershell | Out-String | Invoke-Expression")]
+pub(super) struct Completion {
+    #[arg(value_name = "SHELL", value_enum)]
+    pub name: clap_complete::Shell,
+}
+
+pub(super) fn completion(
+    shell: clap_complete::Shell,
+    out: &mut dyn std::io::Write,
+) -> std::io::Result<()> {
+    // Generating straight into a closed pipe would panic.
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "ievolve", &mut script);
+    out.write_all(&script)
 }
 
 #[derive(Debug, Args)]
@@ -1299,7 +1332,7 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
             format!("'{first}' is not part of this build. Build ievolve with the learning feature to use it."),
         ));
     }
-    let mut command = Cli::command();
+    let mut command = grouped(Cli::command());
     let matches = command
         .try_get_matches_from_mut(std::iter::once("ievolve".into()).chain(args.iter().cloned()))
         .map_err(|error| {
@@ -1315,6 +1348,12 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
     match &mut cli.command {
         Some(Command::Resume(resume)) => {
             settle(resume.last, &mut resume.session, &mut resume.open.prompt)?;
+        }
+        Some(Command::Login(login)) if !login.given.is_empty() => {
+            return Err(usage(
+                "Do not write the key in the command, because shells keep a history. \
+                 Run ievolve login and paste it there",
+            ));
         }
         Some(Command::Exec(exec)) => {
             if let Exec::Resume(resume) = &mut **exec {
@@ -1341,6 +1380,37 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
         }
     }
     Ok(cli)
+}
+
+const ADVANCED: [&str; 7] = [
+    "agent", "evidence", "watch", "events", "queue", "pack", "eval",
+];
+
+/// List the commands that most people never need after the others.
+fn grouped(command: clap::Command) -> clap::Command {
+    let mut list = String::from("Advanced commands:\n");
+    for next in command.get_subcommands() {
+        if ADVANCED.contains(&next.get_name()) {
+            let about = next
+                .get_about()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            list.push_str(&format!("  {:<10}  {about}\n", next.get_name()));
+        }
+    }
+    let notes = command
+        .get_after_help()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    ADVANCED
+        .into_iter()
+        .fold(command, |command, name| {
+            match command.find_subcommand(name) {
+                Some(_) => command.mut_subcommand(name, |next| next.hide(true)),
+                None => command,
+            }
+        })
+        .after_help(format!("{list}\n{notes}"))
 }
 
 /// `ievolve -p` takes the options of `exec`, so parse it as that command.
