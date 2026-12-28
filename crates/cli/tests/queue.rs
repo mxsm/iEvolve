@@ -17,7 +17,7 @@ fn background_permissions_and_clear_need_an_interactive_user() -> std::io::Resul
         if cfg!(feature = "learning") {
             assert!(error.contains("interactive terminal"));
         } else {
-            assert!(!error.contains("queue"));
+            assert!(error.contains("not part of this build"));
         }
         assert!(!temp.path().join(".ievolve").exists());
     }

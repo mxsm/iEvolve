@@ -35,6 +35,8 @@ pub struct Options {
     pub display: DisplayOptions,
     pub project: PathBuf,
     pub id: Option<String>,
+    /// A message from the command line to send when the interface opens.
+    pub prompt: Option<String>,
     pub selection: Option<Selection>,
     pub mode: PermissionMode,
     pub limits: Limits,
@@ -100,7 +102,7 @@ impl App {
                 app.chat.apply_shared(update.event);
             }
             if app.watch {
-                if app.options.selection.is_some() {
+                if app.options.selection.is_some() || app.options.prompt.is_some() {
                     return Err("session_busy".into());
                 }
                 app.worker = Some(Worker::watch(app.client.follow(project, id, after)));
@@ -203,6 +205,28 @@ impl App {
         Ok(true)
     }
 
+    /// Submit the prompt from the command line as if the user had typed it.
+    fn submit_prompt(&mut self) {
+        let Some(text) = self.options.prompt.take() else {
+            return;
+        };
+        self.clock.skip_intro();
+        self.input = Editor::default();
+        self.input.cursor = text.len();
+        self.input.text = text;
+        let intent = self.input.key_with_skills(
+            event::KeyEvent::from(event::KeyCode::Enter),
+            false,
+            false,
+            false,
+            false,
+            |name| self.client.is_skill(&self.options.project, name),
+        );
+        if let Err(code) = self.handle(intent) {
+            self.show_error(&code);
+        }
+    }
+
     fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
         let project = self.options.project.clone();
         if self.options.id.is_none() {
@@ -239,8 +263,8 @@ impl App {
             ),
             "credential_unavailable" => (
                 "Error",
-                "Import a credential with ievolve auth openai --from-file <path>.",
-                "请用 ievolve auth openai --from-file <path> 导入凭据。",
+                "Import a credential with ievolve login --from-file <path>.",
+                "请用 ievolve login --from-file <path> 导入凭据。",
             ),
             "interrupted" => ("Stopped", "Completed work was kept.", "已保留完成的工作。"),
             "image_attached" => (
@@ -987,8 +1011,10 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
     // Register at the interactive entry point, outside worker and replay paths.
     let _ = app.client.remember_project(&app.options.project);
     let mut terminal = ratatui::try_init()?;
-    let result =
-        execute!(io::stdout(), EnableBracketedPaste).and_then(|_| app.screen(&mut terminal));
+    let result = execute!(io::stdout(), EnableBracketedPaste).and_then(|_| {
+        app.submit_prompt();
+        app.screen(&mut terminal)
+    });
     let disable = execute!(io::stdout(), DisableBracketedPaste);
     let restore = ratatui::try_restore();
     result?;
@@ -1019,12 +1045,42 @@ mod tests {
                 display: DisplayOptions::default(),
                 project: "project".into(),
                 id: None,
+                prompt: None,
                 selection: None,
                 mode: PermissionMode::ReadOnly,
                 limits: ievolve_runtime::DEFAULT_LIMITS,
                 record: None,
             },
         )?)
+    }
+
+    #[test]
+    fn a_startup_prompt_is_submitted_once_like_typed_text() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let temp = tempfile::tempdir()?;
+        let start = |text: &str| -> Result<App, Box<dyn std::error::Error>> {
+            let mut app = app()?;
+            app.options.project = temp.path().join("missing");
+            app.options.prompt = Some(text.into());
+            app.submit_prompt();
+            assert!(app.options.prompt.is_none());
+            Ok(app)
+        };
+        let app = start("/lang zh-CN")?;
+        assert_eq!(app.options.display.language, Language::Chinese);
+        assert!(app.input.text.is_empty() && app.chat.lines.is_empty());
+        // An unknown command stays in the draft and never reaches the model.
+        let app = start("/unknown")?;
+        assert_eq!(app.input.text, "/unknown");
+        assert!(app.worker.is_none() && !app.chat.lines.is_empty());
+        // A message is sent at once. This project does not exist.
+        let app = start("修复空购物车")?;
+        assert!(app.input.text.is_empty() && app.worker.is_none());
+        assert!(!app.chat.lines.is_empty());
+        let mut app = self::app()?;
+        app.submit_prompt();
+        assert!(app.chat.lines.is_empty() && app.worker.is_none());
+        Ok(())
     }
 
     #[test]

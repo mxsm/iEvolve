@@ -1,33 +1,32 @@
+use crate::args::Mcp;
 use ievolve_runtime::CloudAccess;
-use std::{env, error::Error, ffi::OsString};
+use std::{error::Error, path::Path};
 
-pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
-    let args = args
-        .iter()
-        .map(|s| s.to_str().ok_or(super::USAGE))
-        .collect::<Result<Vec<_>, _>>()?;
-    let project = env::current_dir()?.canonicalize()?;
+pub(super) async fn run(project: &Path, command: &Mcp) -> Result<(), Box<dyn Error>> {
     let access = CloudAccess::system()?;
-    match args.as_slice() {
-        ["status"] => {
-            for line in access.mcp_status(&project)? {
+    match command {
+        Mcp::Status => {
+            for line in access.mcp_status(project)? {
                 println!("{line}");
             }
         }
-        ["approve", name, variables @ ..] => {
-            let env = variables.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-            let plan = access.mcp_plan(&project, name, &env)?;
+        Mcp::Approve { server, env } => {
+            let plan = access.mcp_plan(project, server, env)?;
             super::egress::confirm(plan.notice(), &format!("project {project:?}"))?;
-            access.mcp_approve(&project, &plan)?;
+            access.mcp_approve(project, &plan)?;
             println!("MCP configuration approved. Tool rules start empty.");
         }
-        ["revoke", name] => {
-            access.mcp_revoke(&project, name)?;
+        Mcp::Revoke { server } => {
+            access.mcp_revoke(project, server)?;
             println!("MCP approval revoked.");
         }
-        ["rule", server, tool, effect, seconds] => {
-            let seconds = seconds.parse()?;
-            if *effect == "read" {
+        Mcp::Rule {
+            server,
+            tool,
+            effect,
+            seconds,
+        } => {
+            if effect == "read" {
                 super::egress::confirm(
                     &format!(
                         "Register {server:?} / {tool:?} as read-only for {seconds} seconds per call. In automatic mode, local calls can run without a prompt."
@@ -35,15 +34,14 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                     &format!("project {project:?}"),
                 )?;
             }
-            access.mcp_rule(&project, server, tool, effect, seconds)?;
+            access.mcp_rule(project, server, tool, effect, *seconds)?;
             println!("MCP tool rule saved.");
         }
-        ["tools", server] => {
-            for line in access.mcp_tools(&project, server).await? {
+        Mcp::Tools { server } => {
+            for line in access.mcp_tools(project, server).await? {
                 println!("{line:?}");
             }
         }
-        _ => return Err(super::USAGE.into()),
     }
     Ok(())
 }

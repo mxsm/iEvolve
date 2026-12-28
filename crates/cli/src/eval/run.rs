@@ -1,58 +1,31 @@
-use super::{RunRequest, USAGE, number, value};
-use crate::question::{ModelFlags, micros};
+use crate::{
+    args::{EvalRun, ResumedRun, usage},
+    question::explicit_model,
+};
 use ievolve_runtime::{
     LOCAL_MODEL, Selection,
-    eval::{Arm, RunPreview},
+    eval::{Arm, RunPreview, RunRequest},
 };
-use std::ffi::OsString;
 
 const USD: u64 = 1_000_000;
 
-pub(super) fn request(mut args: &[OsString]) -> Result<RunRequest, &'static str> {
-    if let [flag, id] = args
-        && flag == "--resume"
-    {
-        return if id == "latest" {
-            Ok(RunRequest::Latest)
-        } else {
-            Ok(RunRequest::Resume(number(id)?))
-        };
+pub(super) fn request(run: &EvalRun) -> Result<RunRequest, clap::Error> {
+    match run.resume {
+        Some(ResumedRun::Latest) => return Ok(RunRequest::Latest),
+        Some(ResumedRun::Id(id)) => return Ok(RunRequest::Resume(id)),
+        None => {}
     }
-    let mut model = ModelFlags::default();
-    let mut arms = None;
-    let mut budget = None;
-    while let [flag, arg, rest @ ..] = args {
-        match flag.to_str() {
-            Some(name @ ("--model" | "--effort")) => model.set(name, arg).map_err(|_| USAGE)?,
-            Some("--arms") if arms.is_none() => {
-                arms = Some(match value(arg)? {
-                    "B,D" => vec![Arm::B, Arm::D],
-                    "A,B,C,D" => vec![Arm::A, Arm::B, Arm::C, Arm::D],
-                    _ => return Err(USAGE),
-                });
-            }
-            Some("--max-usd") if budget.is_none() => {
-                budget = Some(
-                    micros(value(arg)?)
-                        .filter(|n| *n <= 1000 * USD)
-                        .ok_or(USAGE)?,
-                );
-            }
-            _ => return Err(USAGE),
-        }
-        args = rest;
+    let budget = run.max_usd.unwrap_or(USD);
+    if budget > 1000 * USD {
+        return Err(usage("--max-usd cannot exceed 1000"));
     }
-    if !args.is_empty() {
-        return Err(USAGE);
-    }
-    let selection = model
-        .resolve(|| Ok(Selection::default()))
-        .map_err(|_| USAGE)?
-        .unwrap_or_default();
     Ok(RunRequest::New {
-        arms: arms.unwrap_or_else(|| vec![Arm::B, Arm::D]),
-        selection,
-        budget: budget.unwrap_or(USD),
+        arms: match run.arms.as_deref() {
+            Some("A,B,C,D") => vec![Arm::A, Arm::B, Arm::C, Arm::D],
+            _ => vec![Arm::B, Arm::D],
+        },
+        selection: explicit_model(&run.model, &Selection::default().model)?.unwrap_or_default(),
+        budget,
     })
 }
 
@@ -106,8 +79,15 @@ pub(super) fn notice(preview: &RunPreview) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eval::{Command, parse};
+    use crate::{args::Eval, eval::parsed};
     use ievolve_runtime::select;
+
+    fn requested(args: &[&str]) -> Result<RunRequest, Box<dyn std::error::Error>> {
+        match parsed(args)? {
+            Eval::Run(run) if run.pack == "cart" => Ok(request(&run)?),
+            _ => Err("expected a comparison of cart".into()),
+        }
+    }
 
     #[test]
     fn default_and_explicit_comparisons_use_exact_total_limits()
@@ -150,21 +130,13 @@ mod tests {
                 1_000_000_000,
             ),
         ] {
-            let args = ["run", "cart"]
-                .into_iter()
-                .chain(flags.iter().copied())
-                .map(OsString::from)
-                .collect::<Vec<_>>();
             assert_eq!(
-                parse(&args)?,
-                Command::Run(
-                    "cart",
-                    RunRequest::New {
-                        arms,
-                        selection,
-                        budget
-                    }
-                )
+                requested(&[&["run", "cart"], flags].concat())?,
+                RunRequest::New {
+                    arms,
+                    selection,
+                    budget
+                }
             );
         }
         Ok(())
@@ -172,14 +144,15 @@ mod tests {
 
     #[test]
     fn resume_accepts_only_latest_or_a_positive_run_number_without_overrides()
-    -> Result<(), &'static str> {
-        let args = ["run", "cart", "--resume", "9223372036854775807"].map(OsString::from);
+    -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(
-            parse(&args)?,
-            Command::Run("cart", RunRequest::Resume(i64::MAX))
+            requested(&["run", "cart", "--resume", "9223372036854775807"])?,
+            RunRequest::Resume(i64::MAX)
         );
-        let latest = ["run", "cart", "--resume", "latest"].map(OsString::from);
-        assert_eq!(parse(&latest)?, Command::Run("cart", RunRequest::Latest));
+        assert_eq!(
+            requested(&["run", "cart", "--resume", "latest"])?,
+            RunRequest::Latest
+        );
         for id in [
             "0",
             "-1",
@@ -192,8 +165,10 @@ mod tests {
             "LATEST",
             "last",
         ] {
-            let args = ["run", "cart", "--resume", id].map(OsString::from);
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(
+                requested(&["run", "cart", "--resume", id]).is_err(),
+                "{id:?}"
+            );
         }
         for (flag, value) in [
             ("--arms", "B,D"),
@@ -208,7 +183,7 @@ mod tests {
                 ["run", "cart", "--resume", "latest", flag, value],
                 ["run", "cart", flag, value, "--resume", "latest"],
             ] {
-                assert_eq!(parse(&args.map(OsString::from)), Err(USAGE));
+                assert!(requested(&args).is_err(), "{args:?}");
             }
         }
         Ok(())
@@ -227,14 +202,12 @@ mod tests {
             "1000.000001",
             "18446744073709551616",
         ] {
-            let args = ["run", "cart", "--max-usd", amount].map(OsString::from);
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(requested(&["run", "cart", "--max-usd", amount]).is_err());
         }
         for arms in [
             "", "D", "A,D", "D,B", "B,D,D", "B, D", "b,d", "A,B,C", "A,B,C,D,",
         ] {
-            let args = ["run", "cart", "--arms", arms].map(OsString::from);
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(requested(&["run", "cart", "--arms", arms]).is_err());
         }
         for args in [
             &["run"][..],
@@ -258,8 +231,7 @@ mod tests {
             ],
             &["run", "cart", "--effort", "low", "--effort", "high"],
         ] {
-            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(requested(args).is_err(), "{args:?}");
         }
     }
 

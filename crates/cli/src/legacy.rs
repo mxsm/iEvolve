@@ -1,0 +1,96 @@
+//! Rewrites earlier command lines to the current form before parsing.
+//! Support for the earlier forms ends when this module is removed.
+
+use std::ffi::{OsStr, OsString};
+
+/// Count the leading options that can come before any command.
+pub(super) fn globals(args: &[OsString]) -> usize {
+    args.as_chunks::<2>()
+        .0
+        .iter()
+        .take_while(|[flag, _]| flag == "--project" || flag == "--cd" || flag == "-C")
+        .count()
+        * 2
+}
+
+pub(super) fn rewrite(args: Vec<OsString>) -> Vec<OsString> {
+    let (leading, rest) = args.split_at(globals(&args));
+    let [command, rest @ ..] = rest else {
+        return args;
+    };
+    let json = rest.first().is_some_and(|arg| arg == "--json");
+    let rewritten = match command.to_str() {
+        // Leave other uses of the word to the parser, which rejects them.
+        Some("tui") if rest.first().is_none_or(|arg| dashed(arg)) => interface(rest),
+        Some("run") if json => review(rest).unwrap_or_else(|| words(&["exec"], guarded(rest))),
+        Some("run") => words(&["exec"], rest.to_vec()),
+        Some("resume") if json => words(&["exec", "resume"], guarded(rest)),
+        Some("auth") => {
+            let rest = match rest {
+                [provider, rest @ ..] if provider == "openai" => rest,
+                rest => rest,
+            };
+            words(&["login"], rest.to_vec())
+        }
+        Some("agent") if rest.len() > 2 => words(&["agent"], guarded(rest)),
+        _ => return args,
+    };
+    [leading.to_vec(), rewritten].concat()
+}
+
+fn dashed(arg: &OsStr) -> bool {
+    arg.as_encoded_bytes().starts_with(b"-")
+}
+
+fn words(command: &[&str], rest: Vec<OsString>) -> Vec<OsString> {
+    command.iter().map(OsString::from).chain(rest).collect()
+}
+
+/// `tui --session ID` becomes `resume ID`. Other options stay the same.
+fn interface(options: &[OsString]) -> Vec<OsString> {
+    let (pairs, _) = options.as_chunks::<2>();
+    let Some(at) = pairs.iter().position(|[flag, _]| flag == "--session") else {
+        return options.to_vec();
+    };
+    let mut rest = options.to_vec();
+    let session = rest.drain(at * 2..at * 2 + 2).skip(1).collect::<Vec<_>>();
+    words(&["resume"], [session, rest].concat())
+}
+
+/// The goal always came last and could start with a dash or match a command.
+fn guarded(args: &[OsString]) -> Vec<OsString> {
+    let mut args = args.to_vec();
+    let Some(goal) = args.last().and_then(|goal| goal.to_str()) else {
+        return args;
+    };
+    let option = goal.starts_with("--") || matches!(goal, "-h" | "-V");
+    if (goal.starts_with('-') && !option) || matches!(goal, "resume" | "help") {
+        args.insert(args.len() - 1, "--".into());
+    }
+    args
+}
+
+/// `run --json "/review …"` becomes `review --json …`. An invalid target stays
+/// with `exec`, which refuses to send it to an agent.
+fn review(args: &[OsString]) -> Option<Vec<OsString>> {
+    let (goal, options) = args.split_last()?;
+    let goal = goal.to_str().filter(|s| !s.contains(char::is_control))?;
+    let target = match goal.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["/review"] => vec![],
+        ["/review", "branch", branch, base] => vec!["--branch", *branch, "--base", *base],
+        ["/review", "commit", id] => vec!["--commit", *id],
+        _ => return None,
+    };
+    let mut options = options.to_vec();
+    // A review is always read-only, so the new command has no mode option.
+    if let Some(at) = options
+        .windows(2)
+        .position(|pair| pair[0] == "--mode" && pair[1] == "read-only")
+    {
+        options.drain(at..at + 2);
+    }
+    Some(words(
+        &["review"],
+        [options, target.into_iter().map(OsString::from).collect()].concat(),
+    ))
+}

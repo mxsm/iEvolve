@@ -117,12 +117,12 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
             .env("USERPROFILE", home.path())
             .args(args)
             .output()?;
-        assert!(
-            !output.status.success() && output.stdout.is_empty(),
-            "{args:?}"
-        );
+        assert!(output.stdout.is_empty(), "{args:?}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains(message), "{args:?} {error}");
+        // Only an argument mistake exits with 2.
+        let expected = if error.starts_with("error: ") { 2 } else { 1 };
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {error}");
         Ok(())
     };
     for invalid in [
@@ -139,46 +139,63 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
             "Invalid session ID",
         )?;
     }
-    for args in [
-        &["resume", "--json", SESSION][..],
-        &["resume", "--json", SESSION, "one", "two"],
-        &["watch", "--json"],
-        &["watch", "--json", SESSION, "follow up"],
-        &["watch", SESSION],
-        &["run", "--json", "--check", "Tests", "goal"],
-        &["run", "--json", "--check", "=command", "goal"],
-        &["run", "--json", "--check", "Tests= ", "goal"],
-        &["run", "--json", "--check", "--mode", "goal"],
-        &["run", "--json", "--remove-check", "", "goal"],
-        &[
-            "resume",
-            "--json",
-            SESSION,
+    for (args, named) in [
+        (&["resume", "--json", SESSION][..], "<PROMPT>"),
+        (&["resume", "--json", SESSION, "one", "two"], "'two'"),
+        (&["watch", "--json"], "<SESSION>"),
+        (&["watch", "--json", SESSION, "follow up"], "'follow up'"),
+        (&["watch", SESSION], "--json"),
+        (&["run", "--json", "--check", "Tests", "goal"], "--check"),
+        (&["run", "--json", "--check", "=command", "goal"], "--check"),
+        (&["run", "--json", "--check", "Tests= ", "goal"], "--check"),
+        (&["run", "--json", "--check", "--mode", "goal"], "--check"),
+        (
+            &["run", "--json", "--remove-check", "", "goal"],
             "--remove-check",
-            "--plan",
-            "goal",
-        ],
-        &[
-            "run",
-            "--json",
+        ),
+        (
+            &[
+                "resume",
+                "--json",
+                SESSION,
+                "--remove-check",
+                "--plan",
+                "goal",
+            ],
+            "--remove-check",
+        ),
+        (
+            &[
+                "run",
+                "--json",
+                "--max-seconds",
+                "1",
+                "--max-seconds",
+                "2",
+                "goal",
+            ],
             "--max-seconds",
-            "1",
-            "--max-seconds",
-            "2",
-            "goal",
-        ],
-        &[
-            "resume",
-            "--json",
-            SESSION,
+        ),
+        (
+            &[
+                "resume",
+                "--json",
+                SESSION,
+                "--max-tokens",
+                "1",
+                "--max-tokens",
+                "2",
+                "goal",
+            ],
             "--max-tokens",
-            "1",
-            "--max-tokens",
-            "2",
-            "goal",
-        ],
+        ),
+        (&["reviw"], "'review'"),
+        (&["exec", "--json", "/review"], "ievolve review"),
+        (&["-C", "missing", "egress", "status"], "--cd"),
+        (&["--project", "missing", "egress", "status"], "--project"),
     ] {
-        rejected(args, "Usage:")?;
+        rejected(args, named)?;
+        rejected(args, "error: ")?;
     }
     rejected(
         &["resume", "--json", SESSION, "--max-usd", "0", "question"],
@@ -210,7 +227,7 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
     #[cfg(not(feature = "live"))]
     rejected(
         &["resume", "--json", SESSION, "--record", "out", "question"],
-        "Usage:",
+        "--record",
     )?;
     #[cfg(feature = "live")]
     {
@@ -250,9 +267,70 @@ fn invalid_limits_fail_before_consent() -> std::io::Result<()> {
             .current_dir(project.path())
             .args(["run", "--json", option, bad, "read me"])
             .output()?;
-        assert!(!output.status.success());
+        assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("Invalid limit"));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("Invalid limit") && error.contains(option));
     }
+    Ok(())
+}
+
+#[test]
+fn a_directory_option_selects_the_project_before_anything_starts() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let project = home.path().join("project");
+    std::fs::create_dir_all(project.join("child"))?;
+    for (args, code, message) in [
+        (&["-C", "project", "egress", "status"][..], 0, ""),
+        (&["egress", "status", "--cd", "project/child"], 0, ""),
+        (
+            &["-C", "project/child", "--project", "..", "egress", "status"],
+            0,
+            "",
+        ),
+        (
+            &[
+                "-C",
+                "project/child",
+                "--project",
+                "../..",
+                "exec",
+                "--json",
+                "hi",
+            ],
+            1,
+            "project_consent_required",
+        ),
+        (
+            &["-C", "project", "--project", "child", "egress", "status"],
+            2,
+            "invalid_project_folder",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .args(args)
+            .output()?;
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{args:?} {error}");
+        assert!(error.contains(message), "{args:?} {error}");
+        assert_eq!(output.stdout.is_empty(), code != 0, "{args:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn usage_errors_escape_control_characters() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_ievolve"))
+        .args(["exec", "--json", "goal", "\x1b[2Jextra"])
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("[2Jextra") && !error.contains('\x1b'),
+        "{error}"
+    );
     Ok(())
 }

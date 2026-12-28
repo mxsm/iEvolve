@@ -1,125 +1,122 @@
+use args::{Cli, Command, Exec, Sandbox};
 use ievolve_runtime::CloudAccess;
+use project::Project;
+use std::{
+    env,
+    error::Error,
+    io::{self, Write},
+    process::ExitCode,
+};
+
 mod agent;
+mod args;
 mod egress;
 #[cfg(feature = "learning")]
 mod eval;
 mod evidence;
 mod interactive;
+mod legacy;
 mod mcp;
 mod memory;
 #[cfg(feature = "learning")]
 mod pack;
+mod project;
 mod question;
 #[cfg(feature = "learning")]
 mod queue;
 mod toolchains;
-use std::{env, error::Error, path::Path, process::ExitCode};
 
-const USAGE: &str = "Usage: ievolve
-       ievolve --project <ancestor> run|resume|tui ...
-       ievolve tui [--session <session-id>] [--mode read-only|ask|auto] [--max-usd <amount>] [--model <name>] [--effort <level>]
-                   [--lang en|zh-CN|zh] [--theme terminal|dark|mono] [--motion full|off]
-       ievolve --version
-       ievolve auth openai --from-file <path>
-       ievolve evidence status|on|off|export|search <query>
-       ievolve remember <entry>
-       ievolve memory [list|status|export|on|off|show|source|used|pin|unpin|local|candidate|confirm|keep|correct|delete] ...
-       ievolve memory set ID kind|except|until|when|check <value>|none
-       ievolve memory check|done ID
-       ievolve mcp status|tools SERVER|approve SERVER [ENV ...]|revoke SERVER
-       ievolve mcp rule SERVER TOOL read|write|send|unknown SECONDS
-       ievolve agent dsh <linux-program-folder> [--task-mcp] [--dsh-home PATH --max-requests N] [--max-seconds N] [--check requirement=command] <goal>
-       ievolve agent codex <linux-program-folder> [--task-mcp] --max-requests N [--max-seconds N] [--check requirement=command] <goal>
-       ievolve agent pi <linux-program-folder> [--max-seconds N] [--check requirement=command] <goal>
-       ievolve agent continue|restart <run-id>
-       ievolve agent delete <run-id>
-       ievolve egress allow openai
-       ievolve egress revoke openai
-       ievolve egress local|unrestricted|status|log
-       ievolve egress selected <openai|search|domain> ...
-       ievolve sandbox check
-       ievolve sandbox tools status|clear
-       ievolve sandbox tools set <linux-folder> ...
-       ievolve run --json [options] [--plan] <goal>
-       ievolve run --json [model and limit options] \"/review [branch <name> <base> | commit <id>]\"
-       ievolve resume --json <session-id> [options] [--plan | --approve-plan] <follow-up>
-       ievolve watch --json <session-id>
-       ievolve events --json <session-id> --after <sequence>
-       ievolve undo <session-id> <message-number>
-Options for run and resume
-       [--model <name>] [--effort <level>]
-       [--mode read-only|ask|auto | --sandbox] [--deny-write <relative-path>]
-       [--check <requirement=command>] [--remove-check <requirement>] [--without-packs]
-       [--max-seconds <count>] [--max-turns <count>] [--max-tokens <count>] [--max-usd <amount>]
-       Use --deny-write <relative-path> with --mode ask or auto to keep a path read-only.";
-
-async fn run() -> Result<(), Box<dyn Error>> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    let (root, args) = match args.as_slice() {
-        [flag, path, rest @ ..] if flag == "--project" => {
-            if !rest
-                .first()
-                .is_some_and(|s| s == "run" || s == "resume" || s == "tui")
-            {
-                return Err(USAGE.into());
-            }
-            (Some(Path::new(path)), rest)
+async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
+    if let Some(path) = &cli.location.directory {
+        env::set_current_dir(path)
+            .map_err(|error| args::usage(format!("Cannot open --cd {path:?}: {error}")))?;
+    }
+    let project = Project::find(cli.location.project.as_deref())?;
+    let root = &project.root;
+    match cli.command {
+        None => question::open(&project, None, &cli.open)?,
+        Some(Command::Resume(resume)) => {
+            question::open(&project, Some(&resume.session), &resume.open)?
         }
-        args => (None, args),
-    };
-    match args {
-        [] => question::tui(root, &[])?,
-        [cmd, rest @ ..] if cmd == "tui" => question::tui(root, rest)?,
-        [cmd, check] if cmd == "sandbox" && check == "check" => {
+        Some(Command::Exec(exec)) => match *exec {
+            Exec::New(task) => question::run(&project, None, &task, false).await?,
+            Exec::Resume(resume) => {
+                question::run(
+                    &project,
+                    Some(&resume.session),
+                    &resume.task,
+                    resume.approve_plan,
+                )
+                .await?
+            }
+        },
+        Some(Command::Review(review)) => question::review(&project, &review).await?,
+        Some(Command::Undo(undo)) => question::undo(root, &undo).await?,
+        Some(Command::Watch(watch)) => question::watch(root, &watch.session)?,
+        Some(Command::Events(events)) => question::events(root, &events)?,
+        Some(Command::Login(login)) => {
+            CloudAccess::system()?.import(&login.from_file).await?;
+            println!(
+                "OpenAI key saved in the system credential store. Delete the original file when ready."
+            );
+        }
+        Some(Command::Remember(entry)) => memory::remember(root, &entry)?,
+        Some(Command::Memory(memory)) => memory::run(root, memory.command.as_ref())?,
+        Some(Command::Evidence(evidence)) => evidence::run(root, &evidence)?,
+        Some(Command::Egress(egress)) => egress::run(root, &egress)?,
+        Some(Command::Mcp(mcp)) => mcp::run(root, &mcp).await?,
+        Some(Command::Sandbox(Sandbox::Check)) => {
             ievolve_runtime::self_check()?;
             println!(
                 "Sandbox checks passed. Desktop writes, private reads and network access were blocked. A temporary project edit succeeded."
             );
         }
-        [cmd, tools, rest @ ..] if cmd == "sandbox" && tools == "tools" => toolchains::run(rest)?,
-        [cmd, json, rest @ ..] if cmd == "run" && json == "--json" => {
-            question::run(root, None, rest).await?
-        }
-        [cmd, json, id, rest @ ..] if cmd == "resume" && json == "--json" => {
-            question::run(root, Some(question::SessionId::parse(id)?), rest).await?
-        }
-        [cmd, json, id] if cmd == "watch" && json == "--json" => {
-            question::watch(question::SessionId::parse(id)?)?
-        }
-        [cmd, rest @ ..] if cmd == "events" => question::events(rest)?,
-        [cmd, id, message] if cmd == "undo" => {
-            question::undo(question::SessionId::parse(id)?, message).await?
-        }
-        [version] if version == "--version" => println!("ievolve {}", env!("CARGO_PKG_VERSION")),
-        [auth, name, flag, path] if auth == "auth" && name == "openai" && flag == "--from-file" => {
-            CloudAccess::system()?.import(Path::new(path)).await?;
-            println!(
-                "OpenAI key saved in the system credential store. Delete the original file when ready."
-            );
-        }
-        [cmd, ..] if cmd == "remember" || cmd == "memory" => memory::run(args)?,
-        [cmd, rest @ ..] if cmd == "evidence" => evidence::run(rest)?,
-        [cmd, rest @ ..] if cmd == "egress" => egress::run(rest)?,
-        [cmd, rest @ ..] if cmd == "mcp" => mcp::run(rest).await?,
-        [cmd, rest @ ..] if cmd == "agent" => agent::run(rest.to_vec()).await?,
+        Some(Command::Sandbox(Sandbox::Tools(tools))) => toolchains::run(root, &tools)?,
+        Some(Command::Agent(agent)) => agent::run(project.root, agent).await?,
         #[cfg(feature = "learning")]
-        [cmd, rest @ ..] if cmd == "queue" => queue::run(rest).await?,
+        Some(Command::Queue(queue)) => queue::run(root, queue).await?,
         #[cfg(feature = "learning")]
-        [cmd, rest @ ..] if cmd == "pack" => println!("{}", pack::output(rest)?),
+        Some(Command::Pack(pack)) => println!("{}", pack::output(root, &pack)?),
         #[cfg(feature = "learning")]
-        [cmd, rest @ ..] if cmd == "eval" => println!("{}", eval::output(rest).await?),
-        _ => return Err(USAGE.into()),
+        Some(Command::Eval(eval)) => println!("{}", eval::output(root, &eval).await?),
     }
     Ok(())
 }
 
+/// Print help to stdout and usage errors to stderr. Arguments can hold control
+/// characters, so escape them before they reach the terminal.
+fn explain(error: &clap::Error) -> ExitCode {
+    let mut text = String::new();
+    for ch in error.render().to_string().chars() {
+        if ch.is_control() && ch != '\n' {
+            text.extend(ch.escape_debug());
+        } else {
+            text.push(ch);
+        }
+    }
+    // The reader may have closed the pipe, for example `ievolve --help | head`.
+    let _ = if error.use_stderr() {
+        io::stderr().write_all(text.as_bytes())
+    } else {
+        io::stdout().write_all(text.as_bytes())
+    };
+    u8::try_from(error.exit_code()).map_or(ExitCode::FAILURE, ExitCode::from)
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match run().await {
+    let cli = match args::parse(env::args_os().skip(1)) {
+        Ok(cli) => cli,
+        Err(error) => return explain(&error),
+    };
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => match error.downcast_ref::<clap::Error>() {
+            Some(error) => explain(error),
+            None => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }

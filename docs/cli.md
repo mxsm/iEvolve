@@ -3,13 +3,51 @@
 Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. For cloud models, import an OpenAI credential once, then authorize each project from an interactive terminal.
 
 ```sh
-ievolve auth openai --from-file <key-file>
+ievolve login --from-file <key-file>
 ievolve egress allow openai
-ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject empty input?"
+ievolve exec --json --max-turns 8 --max-usd 0.25 "Where does the parser reject empty input?"
 ievolve egress revoke openai
 ```
 
 The [desktop client](../ievolve-app/README.md) uses the same runtime for tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Select **Ask every time** before starting a writable desktop task.
+
+## Commands and options
+
+Run `ievolve --help` for the list of commands and `ievolve <command> --help` for the options of one command. Options can come before or after a prompt. Add `=` between an option and a value that starts with a dash.
+
+| Command | Result |
+| --- | --- |
+| `ievolve` | Open the interactive interface. |
+| `ievolve "Fix the empty cart"` | Open the interface and send the prompt. A prompt that starts with `/` runs as a [slash command](#interactive-terminal). |
+| `ievolve resume <session-id>` | Open the interface on an earlier session. |
+| `ievolve exec --json "Fix the empty cart"` | Run one task without the interface and print its events. `exec` requires `--json` for now. |
+| `ievolve exec resume --json <session-id> "Continue"` | Send a follow-up without the interface. |
+| `ievolve review --json` | [Review changes](#review-git-changes) in an isolated session. |
+
+A single word that is close to a command stops with a suggestion, because `reviw` is more likely a typo than a prompt. Put `--` before a prompt to send it as it is, for example `ievolve -- review`. A prompt that starts with a dash also needs `--`.
+
+`-C <folder>` changes to another directory first. Other relative paths on the command line start from there. `--project <ancestor>` stays in the current directory and [treats an ancestor as the project](#project-instructions-and-long-sessions).
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The command finished. |
+| 1 | The command failed, or a change was not verified. |
+| 2 | An argument is wrong. The message names it and nothing started. |
+
+### Earlier forms
+
+Existing scripts keep working. iEvolve rewrites these forms before it reads the options:
+
+| Earlier | Now |
+| --- | --- |
+| `ievolve tui [options]` | `ievolve [options]` |
+| `ievolve tui --session <session-id>` | `ievolve resume <session-id>` |
+| `ievolve run --json "goal"` | `ievolve exec --json "goal"` |
+| `ievolve resume --json <session-id> "goal"` | `ievolve exec resume --json <session-id> "goal"` |
+| `ievolve run --json "/review"` | `ievolve review --json` |
+| `ievolve auth openai --from-file <key-file>` | `ievolve login --from-file <key-file>` |
+
+`--mode` remains another name for `--permission-mode`. Scripts that checked for exit code 1 after a wrong argument need to accept 2.
 
 ## Use the installed Windows command
 
@@ -160,7 +198,7 @@ With `ievolve egress unrestricted`, both tools are available without a list. The
 
 ### Download through the sandbox proxy
 
-Use `--mode ask` or `--mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
+Use `--permission-mode ask` or `--permission-mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
 
 For example, with `registry.npmjs.org` allowed, the following **sandbox command** asks the private HTTP adapter for a public archive. Run this only inside the sandbox. The host downloads the archive over HTTPS.
 
@@ -174,7 +212,7 @@ Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command`, `mcp`, 
 
 ## Attach a picture
 
-Type a project-relative image reference as a separate word, for example `ievolve run "What color is @screens/button.png ?"`. Use forward slashes and paths without spaces for this shorthand. In the terminal UI, press **F6** or **Ctrl+V** while idle to attach a clipboard image. Some terminals intercept Ctrl+V. Check for **image attached**, type a question and press Enter to send. Esc clears the draft. Pasting another picture replaces the first. Text received as bracketed paste cannot attach files or answer a prompt.
+Type a project-relative image reference as a separate word, for example `ievolve exec --json "What color is @screens/button.png ?"`. Use forward slashes and paths without spaces for this shorthand. In the terminal UI, press **F6** or **Ctrl+V** while idle to attach a clipboard image. Some terminals intercept Ctrl+V. Check for **image attached**, type a question and press Enter to send. Esc clears the draft. Pasting another picture replaces the first. Text received as bracketed paste cannot attach files or answer a prompt.
 
 The model can request a PNG or JPEG with `read`. Each such request needs approval, including in auto mode. The same project file checks apply to direct references and tool reads. Ignored files, links and paths outside the project are blocked. Files are capped at 4 MiB. Pixel dimensions are limited to 4096 per side and 8 million pixels total. A message can attach up to two images. The runtime composites transparency on white and creates a new JPEG of at most 1280 pixels per side and 64 KiB. Small details may be lost.
 
@@ -186,8 +224,8 @@ For local work, install [Ollama](https://docs.ollama.com/api/openai-compatibilit
 
 ```sh
 ollama pull qwen3:1.7b
-ievolve run --json --model qwen3:1.7b "Where is the parser defined?"
-ievolve tui --model qwen3:1.7b
+ievolve exec --json --model qwen3:1.7b "Where is the parser defined?"
+ievolve --model qwen3:1.7b
 ```
 
 Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and redirects disabled. The local adapter sends developer guidance with the system role so that Ollama includes project guidance and skill references. The original journal keeps the developer role. Local requests require no cloud permission or API key. The local encrypted journal still uses the system credential store. The [local trial](experiments/local.md) describes the model's limitations.
@@ -200,7 +238,7 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
-All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal accepts a single clipboard image with text for profiles that support images. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with `run`, `resume` or `tui`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
+All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal accepts a single clipboard image with text for profiles that support images. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.
 
@@ -220,19 +258,19 @@ A file approval opens at the first changed row with nearby context. The path and
 
 Model notes identify assistant replies. A completed file write shows `pending verification` until a check result arrives or the run ends. Only independent checks determine the project verdict.
 
-For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve tui --lang zh-CN --theme dark --mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
+For the [interactive walkthrough](assets/terminal/README.md), open a terminal in the project and run `ievolve --lang zh-CN --theme dark --permission-mode ask`. Type `/` for the [command menu](assets/terminal/commands-96.png). Browse a [pending replacement](assets/terminal/approval-96.png) and compare the [final report](assets/terminal/verified-96.png) with the [compact report](assets/terminal/verified-40.png). On short screens, scroll up a row at a time to recover earlier output.
 
-Use `ievolve tui --lang en` for English or `ievolve tui --lang zh-CN` for Simplified Chinese. The shorter `zh` also selects Simplified Chinese. Language tags are case-insensitive. Press F4 to switch languages without leaving the session, even during a run or approval. The draft, cursor, pending decision and original request stay intact. The switch only affects this terminal. Restarting without a language flag returns to English.
+Use `ievolve --lang en` for English or `ievolve --lang zh-CN` for Simplified Chinese. The shorter `zh` also selects Simplified Chinese. Language tags are case-insensitive. Press F4 to switch languages without leaving the session, even during a run or approval. The draft, cursor, pending decision and original request stay intact. The switch only affects this terminal. Restarting without a language flag returns to English.
 
 When the language changes, the CLI requests a synchronized redraw of the header, transcript, prompt, shortcuts and cursor. Terminals without synchronized updates can still display intermediate changes.
 
 The interface translates built-in controls and local status messages. Paths, code, model replies, command output, skill descriptions, error codes and the literal approval word `yes` keep their original spelling. Switching languages sends no message to the model and grants no permission.
 
-Use `ievolve tui --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Each option accepts one value and can appear once.
+Use `ievolve --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Each option accepts one value and can appear once.
 
 A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. The compact mark uses a single text cell with a gap before the name. Monochrome layouts and headers under 40 cells omit the mark. Watchers have no input cursor.
 
-After granting access, run `ievolve` to start in read-only mode. Use `ievolve tui --mode ask --max-usd 0.25` for interactive changes. The optional `--mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
+After granting access, run `ievolve` to start in read-only mode, or `ievolve "Where is the parser defined?"` to send the first message right away. Use `ievolve --permission-mode ask --max-usd 0.25` for interactive changes. The optional `--permission-mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
 
 Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
 
@@ -284,7 +322,7 @@ A file approval can include the pending replacement path and a private preview f
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
 
-Open `ievolve tui --session <session-id>` from the same directory to resume. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
+Run `ievolve resume <session-id>` from the same directory to continue. Add a prompt after the ID to send it as soon as the interface opens. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
 
@@ -713,7 +751,7 @@ A project can select up to 20 packs across trial and active versions. A replacem
 
 The misfire window follows trigger order under one approval. Skips do not fill it. A trial can stop after two triggers. You do not need to wait for ten. Automatic decisions can only suspend. They clear the selection without switching to another version.
 
-The next terminal session and `run --json` show outstanding notices. A `PackNotice` includes `pack`, `version`, `effect_claim`, `reason` and `recovery`. The suspension reasons are `misfires`, `pack_failure` and `evidence_removed`. The advisory reasons are `inactive` and `no_findings`. Inspect `pack history` for automatic decisions by `rule`. To recover, evaluate a new version and [approve it interactively](#approve-and-confirm-a-pack). A withdrawn source requires fresh evidence. Reading a notice does not dismiss it on another surface.
+The next terminal session and `exec --json` show outstanding notices. A `PackNotice` includes `pack`, `version`, `effect_claim`, `reason` and `recovery`. The suspension reasons are `misfires`, `pack_failure` and `evidence_removed`. The advisory reasons are `inactive` and `no_findings`. Inspect `pack history` for automatic decisions by `rule`. To recover, evaluate a new version and [approve it interactively](#approve-and-confirm-a-pack). A withdrawn source requires fresh evidence. Reading a notice does not dismiss it on another surface.
 
 Use `pack list` or `pack show` to compare the current default model (`current_model`) with the latest available report for that version (`evaluation_model`). When these differ, `model_mismatch` is true. If the latest comparison is unavailable, both `evaluation_model` and `model_mismatch` are null. The terminal's `/packs` view also flags a difference. Inspection never starts another evaluation.
 
@@ -729,11 +767,11 @@ In ordinary sessions, projects with only drafts or practiced versions send no ma
 
 ### Skip packs for one task
 
-Use `--without-packs` once before the goal on a native `run` or `resume`. For example, start a task without packs or continue an interrupted one without its pinned versions.
+Use `--without-packs` with `exec` or `exec resume`. For example, start a task without packs or continue an interrupted one without its pinned versions.
 
 ```sh
-ievolve run --json --without-packs "Which readers use messages/order.proto?"
-ievolve resume --json <session-id> --without-packs "Continue checking the readers"
+ievolve exec --json --without-packs "Which readers use messages/order.proto?"
+ievolve exec resume --json <session-id> --without-packs "Continue checking the readers"
 ```
 
 The task skips pack matching, questions and actions. It emits no new `Pack` events and the model has no `record_evidence` tool. Your permissions and acceptance checks still apply. After an interruption the task continues without packs even if you omit the flag. Once it finishes, the next task selects approved versions as usual. Opting out alone leaves approval unchanged. See [automatic suspension](#automatic-suspension-and-retirement) for the case where an independent recheck attributes a failure. The flag is unavailable for `tui`, `/review` and [external agents](#how-packs-apply-to-external-agents).
@@ -757,13 +795,13 @@ The model gets `record_evidence` only if a pinned pack declares `require_evidenc
 
 For example, the [sample pack](../examples/packs/external-message-compat/policy.toml) asks for supported client versions before the first matching write. If a shell command changes a message file without naming it, iEvolve can still ask for the citation before finishing.
 
-On native tasks, extra checks require `--mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
+On native tasks, extra checks require `--permission-mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
 
 The optional `[budget]` sets `extra_tokens` for guidance and match questions and `extra_seconds` for match questions and checks. Omitting the table gives the pack zero of each. If the pack runs out before required work completes, the task stays unverified. The task's own limits still apply.
 
 ### Read pack events
 
-`run --json` and `resume --json` emit a `Pack` event for each match decision and action result. Use [`ievolve events --json <session-id> --after 0`](#inspect-and-resume-a-session) to read the same events with sequence numbers.
+`exec --json` emits a `Pack` event for each match decision and action result. Use [`ievolve events --json <session-id> --after 0`](#inspect-and-resume-a-session) to read the same events with sequence numbers.
 
 | Fields | What to look for |
 | --- | --- |
@@ -788,7 +826,7 @@ Headers are limited to 16 KiB, files to 1 MiB and each skills directory to 1,024
 
 ## Project instructions and long sessions
 
-Start in the project directory or name an ancestor explicitly. For example, after granting access at the project root, run `ievolve --project .. tui` from a direct child. The same prefix works with `run` and `resume`. The root defines the project boundary and consent scope. The client never searches above it for instructions.
+Start in the project directory or name an ancestor explicitly. For example, after granting access at the project root, run `ievolve --project ..` from a direct child. The option works with every command. The root defines the project boundary and consent scope. The client never searches above it for instructions.
 
 On the first request iEvolve reads `AGENTS.md` at each level from the root through the current directory. Only a missing file enables the `CLAUDE.md` fallback at that level. Ignored files, links, unreadable or non-text content and more than 1 MiB of combined instructions block loading. Project instructions cannot grant permissions. They stay fixed during the session.
 
@@ -798,7 +836,7 @@ Automatic boundaries and `/compact` start a new segment with a readable summary.
 
 ## Limits
 
-The current directory is the project boundary. Each `run` or `resume` has four limits. Specify each at most once, before the goal.
+The current directory is the project boundary. Each run has four limits. Specify each at most once.
 
 | Option | Default | Unit |
 | --- | ---: | --- |
@@ -821,7 +859,7 @@ Each read-only subagent gets a separate conversation with the task, project inst
 
 Up to four independent reads can run together. All children share at most three quarters of the time, turns, tokens and spending limit left at first delegation. Each request reserves its worst-case usage against the task before dispatch. Canceling the task stops the children. Only the parent receives messages you send while it is running. A read-only investigation interrupted before its conclusion reached the parent may run again after resume.
 
-For edits, start a writable task with a check, for example `ievolve run --mode ask --check "Default cart=grep -F 'cart = []' cart.js" "Delegate the change to give totalCents an empty cart by default."`
+For edits, start a writable task with a check, for example `ievolve exec --json --permission-mode ask --check "Default cart=grep -F 'cart = []' cart.js" "Delegate the change to give totalCents an empty cart by default."`
 
 The `delegate_edit` tool requires workspace writes and a working sandbox. It gives each child an isolated copy of permitted text and only the read, search, edit and write tools. The child cannot run a command or set acceptance criteria. The parent receives a short conclusion and bounded change details. The normal project rules, write approvals, independent checks and undo apply. Read-only and plan modes block writable delegation.
 
@@ -930,7 +968,7 @@ Try these settings in a sample project with `notes.txt` and a nonempty `sample.t
 }
 ```
 
-Run `ievolve run "Use read on notes.txt"`. The guard blocks that tool call. It does not protect the file from other tools. Then run `ievolve run --mode ask "Use edit to append a word to the first line of sample.txt"`. The formatter trims trailing blanks and `lint` checks that the file is nonempty.
+Run `ievolve exec --json "Use read on notes.txt"`. The guard blocks that tool call. It does not protect the file from other tools. Then run `ievolve exec --json --permission-mode ask "Use edit to append a word to the first line of sample.txt"`. The formatter trims trailing blanks and `lint` checks that the file is nonempty.
 
 Only an `after_tool` hook following a successful top-level write-capable call can propose edits. The usual write authorization, checks and undo apply, so ask mode shows such an edit before it is written. Other hook writes are discarded. A veto after a call withholds its result. It cannot roll back a call that already ran. Inspect the diff and use undo when necessary.
 
@@ -946,12 +984,12 @@ Type a command in the idle terminal and press Enter. Clear any attached image fi
 | `/review branch fix/cart main` | Changes on the local branch `fix/cart` since its common ancestor with `main`. |
 | `/review commit HEAD` | A commit against its first parent, or the empty tree for a root commit. You can also use a unique hexadecimal commit ID of 7 to 40 characters. |
 
-From a shell, quote the entire command as one argument. Model and limit options apply. Use `run` in read-only mode. Reviews reject `resume`, `--without-packs`, plan options, write permissions and changes to acceptance checks.
+From a shell, use `ievolve review`. Model and limit options apply. A review is always read-only, so it has no permission, plan, pack or check options. `ievolve exec` refuses a prompt that starts with `/review`.
 
 ```sh
-ievolve run --json "/review"
-ievolve run --json "/review branch fix/cart main"
-ievolve run --json "/review commit HEAD"
+ievolve review --json
+ievolve review --json --branch fix/cart --base main
+ievolve review --json --commit HEAD
 ```
 
 Use a project with a local `.git` directory and its own objects. Linked worktrees and alternate object stores are unsupported. iEvolve reads raw files and Git objects on the host. It leaves the working tree, index and history untouched and runs no repository hooks or filters. Ignore rules from the working tree, the compared revisions and `.git/info/exclude` apply even to tracked files. Recognized credentials and protected files are excluded. Check for sensitive project text before allowing cloud access, especially in deleted lines and untracked files.
@@ -1004,7 +1042,7 @@ Open **Settings** in the desktop sidebar or edit `~/.ievolve/preferences.json` (
 
 Reopen a page after an external edit. A stale save reloads the current settings. Omit a field for its default. Use a supported model and effort pair, including `qwen3:1.7b` with `none` for local inference. Invalid settings block new tasks. This file accepts no credentials, provider addresses, commands or permission grants.
 
-- **General** sets the desktop executor (`executor` defaults to `native`), `mode` (`read` or `each`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task. Workers require `each`. The terminal UI uses the new-session mode unless you pass `--mode`. Noninteractive commands keep their explicit write requirements.
+- **General** sets the desktop executor (`executor` defaults to `native`), `mode` (`read` or `each`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task. Workers require `each`. The terminal UI uses the new-session mode unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements.
 - **Model** selects defaults for new native desktop, terminal UI and command-line tasks. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
 - **Project** shows required checks and the presence of `AGENTS.md`. Changes to read-only sandbox tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
 - **Appearance & alerts** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
@@ -1114,18 +1152,18 @@ The first event of an authorized run gives the session ID. Keep that ID to conti
 ```sh
 ievolve watch --json <session-id>
 ievolve events --json <session-id> --after 0
-ievolve resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
+ievolve exec resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 ```
 
 `watch` prints a point-in-time snapshot of the saved JSON request bodies in order. It can run while another terminal controls the session. Run it again to see newer requests. It does not require cloud access. Keep this output private. The bodies contain the conversation and any project data sent to the model, with recognized credentials masked. No HTTP headers are included.
 
-`events` reads a snapshot of saved events from the local encrypted journal, even while another terminal controls the session. Each line includes the event and its sequence number. For example, a text update can look like `{"sequence":12,"event":{"Text":"Parser found."}}`. Live `run --json` and `resume --json` output continues to contain just the event on each line.
+`events` reads a snapshot of saved events from the local encrypted journal, even while another terminal controls the session. Each line includes the event and its sequence number. For example, a text update can look like `{"sequence":12,"event":{"Text":"Parser found."}}`. Live `exec --json` output continues to contain just the event on each line.
 
 Use `--after 0` to read all recorded events. To catch up, run the command again with the last sequence number you processed. For example, `--after 12` starts at 13 and prints nothing if 12 is the latest event. A cursor past the end returns `invalid_cursor`. Sequence numbers start at one in each session and continue across resume and undo. Keep event output private because it can include conversation text and command results.
 
 The [desktop reader](runtime-interface.md#session-pages) uses these numbered events for its log. It reads terminal output as plain lines from saved commands and checks. File changes come from the task's saved snapshots. A page stays fixed while the terminal appends new records. Refresh the view to include them. The reader omits private model requests and refuses erased or held-out sessions.
 
-Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and resolves interrupted work before sending the follow-up. If the previous reply was interrupted, the last saved input is available.
+Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, iEvolve checks project consent, takes the session lock and resolves interrupted work before sending the follow-up. If the previous reply was interrupted, the last saved input is available.
 
 Only one controller can write to a session. A competing controller exits with `session_busy`. The operating system releases the lock when the owner exits, including on forced termination.
 
@@ -1133,7 +1171,7 @@ The observer metadata is authenticated against the session and the location of i
 
 ## Recover interrupted work
 
-Use `ievolve resume --json <session-id> "Continue the task"` in the same project. Recovery looks for operations with a saved start and no result.
+Use `ievolve exec resume --json <session-id> "Continue the task"` in the same project. Recovery looks for operations with a saved start and no result.
 
 | Interrupted operation | What happens on resume |
 | --- | --- |
@@ -1147,14 +1185,14 @@ Background jobs stop when iEvolve exits. On resume the model learns that those j
 
 ## Permissions and plans
 
-`run` and `resume` accept `--mode read-only` (default), `--mode ask` or `--mode auto`. All three expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection. Refusing a command blocks further commands in the session because arbitrary shell actions cannot be reliably distinguished.
+`exec` and `exec resume` accept `--permission-mode read-only` (default), `ask`, `auto` or `plan`. The first three expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection. Refusing a command blocks further commands in the session because arbitrary shell actions cannot be reliably distinguished.
 
 ```sh
-ievolve run --json --plan "Plan how to verify the parser"
-ievolve resume --json <session-id> --approve-plan "Start with the first step"
+ievolve exec --json --permission-mode plan "Plan how to verify the parser"
+ievolve exec resume --json <session-id> --approve-plan "Start with the first step"
 ```
 
-Plan mode defaults to automatic inspection in a read-only sandbox. To require confirmation for commands as well, add `--mode ask`. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
+Plan mode defaults to automatic inspection in a read-only sandbox. To require confirmation for commands as well, use `--plan --permission-mode ask`. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
 
 `Plan`, `Question` and `ApprovalRequested` are JSON events. The CLI prompts on standard error when both it and standard input are terminals. Only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
 
@@ -1164,7 +1202,7 @@ Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ie
 
 ```sh
 ievolve sandbox check
-ievolve run --json --sandbox "Use wc to count the lines in cart.js"
+ievolve exec --json --sandbox "Use wc to count the lines in cart.js"
 ```
 
 The self-check uses synthetic files. It tries to write outside the project, read a private file, connect to an external address and edit a dedicated writable test project. The first three probes must be blocked. The last must succeed.
@@ -1192,11 +1230,11 @@ For local verification build the process helper first and run `cargo test -p iev
 ## Edit files, run checks and undo
 
 ```sh
-ievolve run --json --mode ask --deny-write deploy "Fix the parser and check the result"
+ievolve exec --json --permission-mode ask --deny-write deploy "Fix the parser and check the result"
 ievolve undo <session-id> 1
 ```
 
-Choose `--mode ask` to review commands and the complete before and after text of each write. Use `--mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
+Choose `--permission-mode ask` to review commands and the complete before and after text of each write. Use `--permission-mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
 
 Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. If a command makes such a change, none of its changes are saved and the agent still receives its output and exit status. New build and cache folders such as `target`, `node_modules` and `__pycache__` are treated as scratch output and discarded. Background processes stay read-only. The writable copy and temporary directory each have a 64 MiB limit. Checks and plan-mode commands always discard their temporary writes, so each of their two directories can hold up to 1 GiB in memory. Git metadata and direct network access remain unavailable. Approved downloads use the project proxy described above.
 
@@ -1215,8 +1253,8 @@ Define required checks in `ievolve-checks.json` at the project root. This file m
 Use `--check` to require a specific command for a user request. Repeat it to add more checks. The first `=` separates the requirement from the command, so later equals signs are part of the command.
 
 ```sh
-ievolve run --json --mode ask --max-seconds 300 --max-tokens 100000 --check 'Parser regression=python3 tests/test_parser.py' "Fix parsing of empty input"
-ievolve resume --json <session-id> --mode ask --remove-check 'Parser regression' --check 'Parser regression=python3 -m unittest tests.test_parser' "Fix the remaining failures"
+ievolve exec --json --permission-mode ask --max-seconds 300 --max-tokens 100000 --check 'Parser regression=python3 tests/test_parser.py' "Fix parsing of empty input"
+ievolve exec resume --json <session-id> --permission-mode ask --remove-check 'Parser regression' --check 'Parser regression=python3 -m unittest tests.test_parser' "Fix the remaining failures"
 ```
 
 A session keeps up to 64 checks. Give each a distinct name. Names and commands must contain nonblank text without control characters. The limits are 512 UTF-8 bytes per name and 4,096 per command. Use `--remove-check` with the exact name to remove a check from the session. Repeat the option to remove more. A project file cannot silently remove checks or reinstate a removed name. To replace a command, remove its name and add it back in the same invocation.

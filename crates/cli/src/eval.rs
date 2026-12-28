@@ -1,233 +1,77 @@
+use crate::args::{ClassArg, Eval, EvalSource, SplitArg, usage};
 use ievolve_runtime::{
     CloudAccess,
-    eval::{Class, Import, RunRequest, Split},
+    eval::{Class, Import, Split},
 };
-use std::{env, ffi::OsString, path::Path};
+use std::{error::Error, path::Path};
 
 mod report;
 mod run;
 
-const USAGE: &str = "Usage: ievolve eval list | show <id> | remove <id>
-       ievolve eval run <pack> [--arms B,D|A,B,C,D] [--model NAME] [--effort EFFORT] [--max-usd AMOUNT]
-       ievolve eval run <pack> --resume <run-id|latest>
-       The comparison budget defaults to USD 1. Use a positive amount up to USD 1000 with at most six decimal places.
-       ievolve eval report <pack> [--run <positive-id>] [--json]
-       ievolve eval add <practice|holdout> <positive|negative|regression> <source>
-       folder <directory>
-       commit <id> --goal <text> --command <command> [--hide <test> ...]
-       task <session> <message> [--requirement <name>] [--hide <test> ...]";
 const UNAVAILABLE: &str = "Cannot open the project's evaluation catalog.";
 
-#[derive(Debug, PartialEq)]
-enum Command<'a> {
-    Add(Addition<'a>),
-    List,
-    Show(i64),
-    Remove(i64),
-    Run(&'a str, RunRequest),
-    Report {
-        pack: &'a str,
-        run: Option<i64>,
-        json: bool,
-    },
-}
-
-#[derive(Debug, PartialEq)]
-struct Addition<'a> {
-    split: Split,
-    class: Class,
-    source: Source<'a>,
-    hidden: Vec<String>,
-}
-
-#[derive(Debug, PartialEq)]
-enum Source<'a> {
-    Folder(&'a Path),
-    Commit {
-        commit: &'a str,
-        goal: &'a str,
-        command: &'a str,
-    },
-    Task {
-        session: &'a str,
-        message: usize,
-        requirement: Option<&'a str>,
-    },
-}
-
-fn value(arg: &OsString) -> Result<&str, &'static str> {
-    arg.to_str()
-        .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
-        .ok_or(USAGE)
-}
-
-fn number(arg: &OsString) -> Result<i64, &'static str> {
-    arg.to_str()
-        .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|text| text.parse::<i64>().ok())
-        .filter(|n| *n > 0)
-        .ok_or(USAGE)
-}
-
-impl<'a> Addition<'a> {
-    fn parse(args: &'a [OsString]) -> Result<Self, &'static str> {
-        let [split, class, rest @ ..] = args else {
-            return Err(USAGE);
-        };
-        let split = match value(split)? {
-            "practice" => Split::Practice,
-            "holdout" => Split::Holdout,
-            _ => return Err(USAGE),
-        };
-        let class = match value(class)? {
-            "positive" => Class::Positive,
-            "negative" => Class::Negative,
-            "regression" => Class::Regression,
-            _ => return Err(USAGE),
-        };
-        let (source, mut flags) = match rest {
-            [kind, dir] if kind == "folder" => {
-                value(dir)?;
-                return Ok(Self {
-                    source: Source::Folder(Path::new(dir)),
-                    hidden: vec![],
-                    split,
-                    class,
-                });
-            }
-            [kind, commit, g, goal, c, command, rest @ ..]
-                if kind == "commit" && g == "--goal" && c == "--command" =>
-            {
-                (
-                    Source::Commit {
-                        commit: value(commit)?,
-                        goal: value(goal)?,
-                        command: value(command)?,
-                    },
-                    rest,
-                )
-            }
-            [kind, session, n, rest @ ..] if kind == "task" => {
-                let message = value(n)?
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .ok_or(USAGE)?;
-                let (requirement, rest) = match rest {
-                    [r, name, rest @ ..] if r == "--requirement" => (Some(value(name)?), rest),
-                    _ => (None, rest),
-                };
-                (
-                    Source::Task {
-                        session: value(session)?,
-                        message,
-                        requirement,
-                    },
-                    rest,
-                )
-            }
-            _ => return Err(USAGE),
-        };
-        let mut hidden = vec![];
-        while let [flag, path, rest @ ..] = flags {
-            if flag != "--hide" {
-                return Err(USAGE);
-            }
-            hidden.push(value(path)?.to_string());
-            flags = rest;
-        }
-        if !flags.is_empty() || hidden.is_empty() != (class == Class::Negative) {
-            return Err(USAGE);
-        }
-        Ok(Self {
-            split,
-            class,
-            source,
+/// Only a negative task has nothing to hide from the agent.
+fn import(class: ClassArg, source: &EvalSource) -> Result<Import<'_>, clap::Error> {
+    let (import, hidden) = match source {
+        EvalSource::Folder { folder } => return Ok(Import::Folder(folder)),
+        EvalSource::Commit {
+            commit,
+            goal,
+            command,
             hidden,
-        })
-    }
-
-    fn import(&self) -> Import<'_> {
-        let hidden = self.hidden.as_slice();
-        match self.source {
-            Source::Folder(folder) => Import::Folder(folder),
-            Source::Commit {
+        } => (
+            Import::Commit {
                 commit,
                 goal,
                 command,
-            } => Import::Commit {
-                commit,
-                goal,
-                command,
-                hidden,
+                hidden: &hidden.files,
             },
-            Source::Task {
+            hidden,
+        ),
+        EvalSource::Task {
+            session,
+            message,
+            requirement,
+            hidden,
+        } => (
+            Import::Task {
                 session,
-                message,
-                requirement,
-            } => Import::Task {
-                session,
-                message,
-                requirement,
-                hidden,
+                message: *message,
+                requirement: requirement.as_deref(),
+                hidden: &hidden.files,
             },
+            hidden,
+        ),
+    };
+    match (class, hidden.files.is_empty()) {
+        (ClassArg::Negative, false) => Err(usage("A negative task cannot use --hide")),
+        (ClassArg::Positive | ClassArg::Regression, true) => {
+            Err(usage("Name each test that shows the answer with --hide"))
         }
+        _ => Ok(import),
     }
 }
 
-fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
-    match args {
-        [cmd, rest @ ..] if cmd == "add" => Ok(Command::Add(Addition::parse(rest)?)),
-        [cmd, pack, rest @ ..] if cmd == "run" => {
-            Ok(Command::Run(value(pack)?, run::request(rest)?))
-        }
-        [cmd, pack, rest @ ..] if cmd == "report" => {
-            let (run, json) = match rest {
-                [] => (None, false),
-                [flag] if flag == "--json" => (None, true),
-                [flag, id] if flag == "--run" => (Some(number(id)?), false),
-                [flag, id, json] if flag == "--run" && json == "--json" => {
-                    (Some(number(id)?), true)
-                }
-                [json, flag, id] if flag == "--run" && json == "--json" => {
-                    (Some(number(id)?), true)
-                }
-                _ => return Err(USAGE),
-            };
-            Ok(Command::Report {
-                pack: value(pack)?,
-                run,
-                json,
-            })
-        }
-        [cmd] if cmd == "list" => Ok(Command::List),
-        [cmd, id] if cmd == "show" || cmd == "remove" => {
-            let id = number(id)?;
-            if cmd == "show" {
-                Ok(Command::Show(id))
-            } else {
-                Ok(Command::Remove(id))
-            }
-        }
-        _ => Err(USAGE),
-    }
-}
-
-pub(super) async fn output(args: &[OsString]) -> Result<String, String> {
-    let command = parse(args)?;
-    if matches!(command, Command::Run(..)) && crate::interactive::user().is_none() {
+pub(super) async fn output(project: &Path, command: &Eval) -> Result<String, Box<dyn Error>> {
+    // Reject inconsistent arguments before opening the catalog.
+    let import = match command {
+        Eval::Add { class, source, .. } => Some(import(*class, source)?),
+        _ => None,
+    };
+    let request = match command {
+        Eval::Run(run) => Some(run::request(run)?),
+        _ => None,
+    };
+    if request.is_some() && crate::interactive::user().is_none() {
         return Err("An interactive terminal is required to start or resume an evaluation.".into());
     }
-    let project = env::current_dir()
-        .and_then(|dir| dir.canonicalize())
-        .map_err(|_| UNAVAILABLE)?;
     let access = CloudAccess::system().map_err(|_| UNAVAILABLE)?;
-    let result = match command {
-        Command::Report { pack, run, json } => {
-            report::display(&access.evaluation_report(&project, pack, run)?, json)
+    let result = match (command, import, request) {
+        (Eval::Report { pack, run, json }, ..) => {
+            report::display(&access.evaluation_report(project, pack, *run)?, *json)
         }
-        Command::Run(pack, request) => {
-            let plan = access.plan_evaluation(&project, pack, request)?;
+        (Eval::Run(run), _, Some(request)) => {
+            let plan = access.plan_evaluation(project, &run.pack, request)?;
             let notice = run::notice(plan.preview());
             eprintln!("{notice}");
             let summary = access
@@ -244,69 +88,90 @@ pub(super) async fn output(args: &[OsString]) -> Result<String, String> {
                 .await?;
             serde_json::to_string(&summary)
         }
-        Command::Add(add) => serde_json::to_string(&access.add_evaluation(
-            &project,
-            add.split,
-            add.class,
-            add.import(),
-        )?),
-        Command::List => {
-            serde_json::to_string(&access.evaluations(&project).map_err(|_| UNAVAILABLE)?)
+        (Eval::Add { split, class, .. }, Some(import), _) => {
+            serde_json::to_string(&access.add_evaluation(
+                project,
+                match split {
+                    SplitArg::Practice => Split::Practice,
+                    SplitArg::Holdout => Split::Holdout,
+                },
+                match class {
+                    ClassArg::Positive => Class::Positive,
+                    ClassArg::Negative => Class::Negative,
+                    ClassArg::Regression => Class::Regression,
+                },
+                import,
+            )?)
         }
-        Command::Show(id) => {
+        (Eval::List, ..) => {
+            serde_json::to_string(&access.evaluations(project).map_err(|_| UNAVAILABLE)?)
+        }
+        (Eval::Show(entry), ..) => {
             let details = access
-                .show_evaluation(&project, id)
+                .show_evaluation(project, entry.id)
                 .map_err(|_| "Cannot read this evaluation in the current project.")?;
             serde_json::to_string(&details)
         }
-        Command::Remove(id) => {
+        (Eval::Remove(entry), ..) => {
             access
-                .remove_evaluation(&project, id)
+                .remove_evaluation(project, entry.id)
                 .map_err(|_| "Cannot remove this evaluation in the current project.")?;
-            serde_json::to_string(&serde_json::json!({ "removed": id }))
+            serde_json::to_string(&serde_json::json!({ "removed": entry.id }))
         }
+        // `import` and `request` always match their commands.
+        (Eval::Add { .. } | Eval::Run(_), ..) => return Err(UNAVAILABLE.into()),
     };
     result.map_err(|_| "Cannot display evaluation metadata.".into())
 }
 
 #[cfg(test)]
+fn parsed(args: &[&str]) -> Result<Eval, clap::Error> {
+    let args = ["eval"].iter().chain(args).map(Into::into);
+    let command = match crate::args::parse(args)?.command {
+        Some(crate::args::Command::Eval(eval)) => eval,
+        _ => return Err(usage("expected an eval command")),
+    };
+    if let Eval::Add { class, source, .. } = &command {
+        import(*class, source)?;
+    }
+    Ok(command)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn add_requires_an_explicit_split_class_and_a_single_source() -> Result<(), &'static str> {
-        let args = ["add", "holdout", "positive", "folder", "private path"].map(OsString::from);
+    fn add_requires_an_explicit_split_class_and_a_single_source() -> Result<(), clap::Error> {
         assert!(matches!(
-            parse(&args)?,
-            Command::Add(Addition {
-                split: Split::Holdout,
-                class: Class::Positive,
-                source: Source::Folder(_),
-                ..
-            })
+            parsed(&["add", "holdout", "positive", "folder", "private path"])?,
+            Eval::Add {
+                split: SplitArg::Holdout,
+                class: ClassArg::Positive,
+                source: EvalSource::Folder { folder },
+            } if folder == Path::new("private path")
         ));
-        let args = [
-            "add",
-            "practice",
-            "negative",
-            "task",
-            "s",
-            "3",
-            "--requirement",
-            "old checks",
-        ]
-        .map(OsString::from);
         assert!(matches!(
-            parse(&args)?,
-            Command::Add(Addition {
-                source: Source::Task {
+            parsed(&[
+                "add",
+                "practice",
+                "negative",
+                "task",
+                "s",
+                "3",
+                "--requirement",
+                "old checks",
+            ])?,
+            Eval::Add {
+                source: EvalSource::Task {
                     message: 3,
-                    requirement: Some("old checks"),
+                    requirement: Some(name),
                     ..
                 },
                 ..
-            })
+            } if name == "old checks"
         ));
-        let args = [
+        let commit = [
             "add",
             "holdout",
             "regression",
@@ -320,12 +185,11 @@ mod tests {
             "a",
             "--hide",
             "b",
-        ]
-        .map(OsString::from);
-        let Command::Add(add) = parse(&args)? else {
-            return Err("expected add");
-        };
-        assert_eq!(add.hidden, ["a", "b"]);
+        ];
+        assert!(matches!(
+            parsed(&commit)?,
+            Eval::Add { source: EvalSource::Commit { hidden, .. }, .. } if hidden.files == ["a", "b"]
+        ));
         for args in [
             &["add", "positive", "folder", "p"][..],
             &["add", "both", "negative", "folder", "p"],
@@ -358,51 +222,42 @@ mod tests {
                 "true",
             ],
         ] {
-            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(parsed(args).is_err(), "{args:?}");
         }
         Ok(())
     }
 
     #[test]
-    fn accepts_listing_and_a_single_positive_task_number() -> Result<(), &'static str> {
-        assert_eq!(parse(&["list".into()])?, Command::List);
-        assert_eq!(parse(&["show".into(), "1".into()])?, Command::Show(1));
-        assert_eq!(
-            parse(&["remove".into(), i64::MAX.to_string().into()])?,
-            Command::Remove(i64::MAX)
-        );
+    fn accepts_listing_and_a_single_positive_task_number() -> Result<(), clap::Error> {
+        assert!(matches!(parsed(&["list"])?, Eval::List));
+        assert!(matches!(parsed(&["show", "1"])?, Eval::Show(entry) if entry.id == 1));
+        assert!(matches!(
+            parsed(&["remove", "9223372036854775807"])?,
+            Eval::Remove(entry) if entry.id == i64::MAX
+        ));
         Ok(())
     }
 
     #[test]
-    fn report_selects_latest_or_one_run_and_optional_json() -> Result<(), &'static str> {
-        for (options, run, json) in [
-            (&[][..], None, false),
-            (&["--json"], None, true),
-            (&["--run", "9223372036854775807"], Some(i64::MAX), false),
-            (&["--run", "7", "--json"], Some(7), true),
-            (&["--json", "--run", "7"], Some(7), true),
+    fn report_selects_latest_or_one_run_and_optional_json() -> Result<(), clap::Error> {
+        for (options, expected) in [
+            (&[][..], (None, false)),
+            (&["--json"], (None, true)),
+            (&["--run", "9223372036854775807"], (Some(i64::MAX), false)),
+            (&["--run", "7", "--json"], (Some(7), true)),
+            (&["--json", "--run", "7"], (Some(7), true)),
         ] {
-            let args = ["report", "cart"]
-                .into_iter()
-                .chain(options.iter().copied())
-                .map(OsString::from)
-                .collect::<Vec<_>>();
-            assert_eq!(
-                parse(&args)?,
-                Command::Report {
-                    pack: "cart",
-                    run,
-                    json
-                }
-            );
+            let args = [&["report", "cart"], options].concat();
+            assert!(matches!(
+                parsed(&args)?,
+                Eval::Report { pack, run, json } if pack == "cart" && (run, json) == expected
+            ));
         }
         Ok(())
     }
 
     #[test]
-    fn report_rejects_ambiguous_requests_and_overrides_without_echoing_input() {
+    fn report_rejects_ambiguous_requests_and_overrides() {
         for args in [
             &["report"][..],
             &["report", ""],
@@ -423,13 +278,12 @@ mod tests {
             &["report", "cart", "--max-usd", "1"],
             &["report", "cart", "--approve"],
         ] {
-            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(parsed(args).is_err(), "{args:?}");
         }
     }
 
     #[test]
-    fn rejects_unknown_actions_and_extra_arguments_without_echoing_input() {
+    fn rejects_unknown_actions_and_extra_arguments() {
         for args in [
             &[][..],
             &["add", "private/path"],
@@ -440,8 +294,7 @@ mod tests {
             &["remove", "1", "2"],
             &["unknown", "1"],
         ] {
-            let args = args.iter().map(OsString::from).collect::<Vec<_>>();
-            assert_eq!(parse(&args), Err(USAGE));
+            assert!(parsed(args).is_err(), "{args:?}");
         }
     }
 
@@ -461,7 +314,7 @@ mod tests {
                 "1;ls",
                 "9223372036854775808",
             ] {
-                assert_eq!(parse(&[cmd.into(), id.into()]), Err(USAGE));
+                assert!(parsed(&[cmd, id]).is_err(), "{cmd} {id:?}");
             }
         }
     }

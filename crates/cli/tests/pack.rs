@@ -66,14 +66,10 @@ fn pack_help_lists_decision_commands_only_with_learning() -> std::io::Result<()>
         .output()?;
     assert_eq!(output.status.success(), cfg!(feature = "learning"));
     let help = String::from_utf8_lossy(&output.stdout);
-    for command in [
-        "pack reject <id> <version> <reason>",
-        "pack disable <id>",
-        "pack rollback <id>",
-        "pack history <id>",
-    ] {
+    for command in ["reject", "disable", "rollback", "history"] {
         assert_eq!(
-            help.contains(command),
+            help.lines()
+                .any(|line| line.trim_start().starts_with(command)),
             cfg!(feature = "learning"),
             "{command}"
         );

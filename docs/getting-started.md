@@ -57,7 +57,7 @@ Stay in this folder for all remaining commands. iEvolve treats it as the project
 Put a single API key on one line in a private text file outside the project. Replace `KEY_FILE` below with its path. Keep the key itself out of shell commands and prompts.
 
 ```sh
-ievolve auth openai --from-file "KEY_FILE"
+ievolve login --from-file "KEY_FILE"
 ievolve egress status
 ievolve egress allow openai
 ```
@@ -67,7 +67,7 @@ Import verifies the key with OpenAI and stores it in the system credential store
 The default model is `gpt-6.1-terra` at medium effort. This request can incur API charges. The dollar limit applies to this run and may stop it before the next request.
 
 ```sh
-ievolve run --json --max-usd 0.25 "What function is exported in cart.js? Check the file first."
+ievolve exec --json --max-usd 0.25 "What function is exported in cart.js? Check the file first."
 ```
 
 ### Local Ollama
@@ -76,7 +76,7 @@ You can skip key import and project authorization. Download [Qwen3 1.7B](https:/
 
 ```sh
 ollama pull qwen3:1.7b
-ievolve run --json --model qwen3:1.7b "What function is exported in cart.js? Check the file first."
+ievolve exec --json --model qwen3:1.7b "What function is exported in cart.js? Check the file first."
 ```
 
 ## 4. Check the answer and continue
@@ -95,7 +95,7 @@ Copy `id` from the `Session` event in your own output. IDs in tool-call events i
 To continue in the terminal interface, replace `SESSION_ID` with that ID.
 
 ```sh
-ievolve tui --session SESSION_ID --max-usd 0.25
+ievolve resume SESSION_ID --max-usd 0.25
 ```
 
 Ask how the function handles an empty cart. The session keeps its model. Each new run has its own [limits](cli.md#limits). Press Ctrl+C to exit.

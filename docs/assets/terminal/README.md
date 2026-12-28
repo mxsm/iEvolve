@@ -1,6 +1,6 @@
 # Interactive terminal walkthrough
 
-Run `ievolve tui --lang zh-CN --theme dark --mode ask` in a project that has a configured model. Opening the command menu does not send a request. To explore it offline, type `/m`, move down to `/memory`, fill it with Tab and clear it with Esc. Use `--lang en` for English labels and `--theme mono` for terminals without color.
+Run `ievolve --lang zh-CN --theme dark --permission-mode ask` in a project that has a configured model. Opening the command menu does not send a request. To explore it offline, type `/m`, move down to `/memory`, fill it with Tab and clear it with Esc. Use `--lang en` for English labels and `--theme mono` for terminals without color.
 
 | State | What to inspect |
 | --- | --- |

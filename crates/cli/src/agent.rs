@@ -1,4 +1,5 @@
-use ievolve_core::{Check, CheckResult, Verdict};
+use crate::args::{Agent, Codex, Delegate, Dsh, Recover};
+use ievolve_core::{CheckResult, Verdict};
 use ievolve_runtime::{
     CloudAccess,
     agents::{
@@ -7,102 +8,12 @@ use ievolve_runtime::{
     },
 };
 use serde_json::Value;
-use std::{env, error::Error, ffi::OsString, path::Path, time::Duration};
+use std::{
+    error::Error,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
-
-struct Options<'a> {
-    task: Task<'a>,
-    record: Option<&'a Path>,
-    task_mcp: bool,
-    account: Option<Login<'a>>,
-    codex: Option<u32>,
-}
-fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
-    parse_for(args, false)
-}
-fn parse_pi<'a>(args: &[&'a str]) -> Result<Options<'a>> {
-    let parsed = parse(args)?;
-    if parsed.account.is_some() || parsed.task_mcp || parsed.task.goal.starts_with("--") {
-        return Err(super::USAGE.into());
-    }
-    Ok(parsed)
-}
-fn parse_codex<'a>(args: &[&'a str]) -> Result<Options<'a>> {
-    parse_for(args, true)
-}
-fn parse_for<'a>(args: &[&'a str], codex: bool) -> Result<Options<'a>> {
-    let [installation, options @ .., goal] = args else {
-        return Err(super::USAGE.into());
-    };
-    let mut home = None;
-    let mut requests = None;
-    let mut seconds = None;
-    let mut checks = Vec::new();
-    let mut record = None;
-    let mut task_mcp = false;
-    let mut flags = options.iter().copied();
-    while let Some(flag) = flags.next() {
-        if flag == "--task-mcp" && !task_mcp {
-            task_mcp = true;
-            continue;
-        }
-        let value = flags.next().ok_or(super::USAGE)?;
-        match flag {
-            "--dsh-home" if home.is_none() && !value.is_empty() => home = Some(Path::new(value)),
-            "--max-requests" if requests.is_none() => {
-                requests = Some(
-                    value
-                        .parse::<u32>()
-                        .ok()
-                        .filter(|n| (1..=8).contains(n))
-                        .ok_or(super::USAGE)?,
-                );
-            }
-            "--check" if checks.len() < 64 => {
-                let (label, command) = value.split_once('=').ok_or(super::USAGE)?;
-                checks.push(Check {
-                    requirement: label.to_owned(),
-                    command: command.to_owned(),
-                });
-            }
-            "--max-seconds" if seconds.is_none() => {
-                seconds = Some(
-                    value
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|n| (1..=3600).contains(n))
-                        .ok_or(super::USAGE)?,
-                );
-            }
-            "--record" if cfg!(feature = "live") && record.is_none() => {
-                record = Some(Path::new(value))
-            }
-            _ => return Err(super::USAGE.into()),
-        }
-    }
-    Ok(Options {
-        task_mcp,
-        codex: if codex {
-            Some(requests.ok_or(super::USAGE)?)
-        } else {
-            None
-        },
-        account: match (home, requests) {
-            (None, Some(_)) if codex => None,
-            (Some(_), _) if codex => return Err(super::USAGE.into()),
-            (None, None) => None,
-            (Some(home), Some(requests)) => Some(Login { home, requests }),
-            _ => return Err(super::USAGE.into()),
-        },
-        task: Task {
-            installation,
-            goal,
-            checks,
-            limit: Duration::from_secs(seconds.unwrap_or(300)),
-        },
-        record,
-    })
-}
 
 fn display_request(request: &Value) -> String {
     let mut display = String::new();
@@ -182,16 +93,17 @@ impl Controller for Console {
     }
 }
 
-pub(super) async fn run(args: Vec<OsString>) -> Result {
+pub(super) async fn run(project: PathBuf, command: Agent) -> Result {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let pi = args.first().is_some_and(|s| s == "pi");
+    let pi = matches!(command, Agent::Pi(_));
     let mut owner = Console {
         cancelled: Arc::clone(&cancelled),
         task_mcp: false,
         pi,
     };
-    let mut job =
-        tokio::task::spawn_blocking(move || blocking(args, &mut owner).map_err(|e| e.to_string()));
+    let mut job = tokio::task::spawn_blocking(move || {
+        blocking(&project, &command, &mut owner).map_err(|e| e.to_string())
+    });
     tokio::select! {
         result=&mut job=>result??,
         _=tokio::signal::ctrl_c()=>{
@@ -213,67 +125,56 @@ fn show(results: &[CheckResult]) {
     }
 }
 
-fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
-    let args = args
-        .iter()
-        .map(|s| s.to_str().ok_or(super::USAGE))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let project = env::current_dir()?.canonicalize()?;
-    let access = CloudAccess::system()?;
-    if let ["delete", id] = args.as_slice() {
+fn recover(
+    project: &Path,
+    saved: &Recover,
+    mode: Recovery,
+    access: &CloudAccess,
+    owner: &mut Console,
+) -> Result {
+    let record = saved.record.path();
+    if let Some(path) = record {
+        super::question::validate_record(path, project)?;
         super::egress::confirm(
             &format!(
-                "Delete the receipt and any saved edits for run {id:?}? Its temporary session has already been removed."
+                "Save private model input and output to {path:?}? Use only an example repository."
             ),
-            &format!("project {project:?}"),
+            "this recording",
         )?;
-        access.delete_agent_run(&project, id)?;
-        println!("Agent receipt deleted.");
-        return Ok(());
     }
-    if let [choice @ ("continue" | "restart"), id, option @ ..] = args.as_slice() {
-        let record = match option {
-            [] => None,
-            ["--record", file] if cfg!(feature = "live") => {
-                let path = Path::new(file);
-                super::question::validate_record(path, &project)?;
-                super::egress::confirm(
-                    &format!(
-                        "Save private model input and output to {path:?}? Use only an example repository."
-                    ),
-                    "this recording",
-                )?;
-                Some(path)
-            }
-            _ => return Err(super::USAGE.into()),
-        };
-        let mode = if *choice == "continue" {
-            Recovery::Continue
-        } else {
-            Recovery::Restart
-        };
-        let run = access.recover_agent(&project, id, mode, record, owner)?;
-        return review(run, &access, &project, owner);
-    }
-    let [kind @ ("dsh" | "codex" | "pi"), rest @ ..] = args.as_slice() else {
-        return Err(super::USAGE.into());
+    let run = access.recover_agent(project, &saved.run, mode, record, owner)?;
+    review(run, access, project, owner)
+}
+
+fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
+    let access = CloudAccess::system()?;
+    let (kind, given, task_mcp) = match command {
+        Agent::Delete { run } => {
+            super::egress::confirm(
+                &format!(
+                    "Delete the receipt and any saved edits for run {run:?}? Its temporary session has already been removed."
+                ),
+                &format!("project {project:?}"),
+            )?;
+            access.delete_agent_run(project, run)?;
+            println!("Agent receipt deleted.");
+            return Ok(());
+        }
+        Agent::Continue(saved) => {
+            return recover(project, saved, Recovery::Continue, &access, owner);
+        }
+        Agent::Restart(saved) => {
+            return recover(project, saved, Recovery::Restart, &access, owner);
+        }
+        Agent::Dsh(Dsh { task, task_mcp, .. }) => ("dsh", task, *task_mcp),
+        Agent::Codex(Codex { task, task_mcp, .. }) => ("codex", task, *task_mcp),
+        Agent::Pi(task) => ("pi", task, false),
     };
-    let Options {
-        task_mcp,
-        task,
-        record,
-        account,
-        codex,
-    } = if *kind == "pi" {
-        parse_pi(rest)?
-    } else if *kind == "codex" {
-        parse_codex(rest)?
-    } else {
-        parse(rest)?
-    };
+    let task = task(given);
+    let record = given.record.path();
     owner.task_mcp = task_mcp;
     if let Some(output) = record {
-        super::question::validate_record(output, &project)?;
+        super::question::validate_record(output, project)?;
         super::egress::confirm(
             &format!(
                 "Write a private agent trace with project text to {output:?}? Use only an example repository."
@@ -281,27 +182,25 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
             "recording this run",
         )?;
     }
-    let version = if *kind == "pi" {
-        ievolve_runtime::agents::pi::VERSION
-    } else if codex.is_some() {
-        ievolve_runtime::agents::codex::VERSION
-    } else {
-        DSH_VERSION
+    let version = match command {
+        Agent::Pi(_) => ievolve_runtime::agents::pi::VERSION,
+        Agent::Codex(_) => ievolve_runtime::agents::codex::VERSION,
+        _ => DSH_VERSION,
     };
     eprintln!("Project {project:?}\n{kind} {version}. Use a program folder without credentials.");
-    let run = if let Some(requests) = codex {
+    let run = if let Agent::Codex(Codex { max_requests, .. }) = command {
         eprintln!(
-            "OpenAI API key. Time {}s and {requests} model requests enforced. Turns and tokens observed. Cost unknown. Up to 96 KiB input and 2048 output tokens per request.",
+            "OpenAI API key. Time {}s and {max_requests} model requests enforced. Turns and tokens observed. Cost unknown. Up to 96 KiB input and 2048 output tokens per request.",
             task.limit.as_secs()
         );
-        access.codex(&project, task, owner, requests)?
-    } else if let Some(login) = account {
+        access.codex(project, task, owner, *max_requests)?
+    } else if let Some(login) = account(command) {
         eprintln!(
             "DeepSeek account. Time {}s and {} model requests enforced. Turns and tokens observed. Cost unknown. Up to 64 KiB input per request and 2048 output tokens per request.",
             task.limit.as_secs(),
             login.requests
         );
-        access.signed_dsh(&project, task, owner, login)?
+        access.signed_dsh(project, task, owner, login)?
     } else {
         eprintln!(
             "Local Ollama. Time {}s {:?}, turns {:?}, tokens {:?}, zero cloud cost {:?}.",
@@ -311,14 +210,14 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
             LOCAL_LIMITS.tokens,
             LOCAL_LIMITS.cost
         );
-        if *kind == "pi" {
+        if kind == "pi" {
             eprintln!(
                 "Pi requires a Linux x64 sandbox and uses {}. Approve each read and edit separately.",
                 ievolve_runtime::LOCAL_MODEL
             );
-            access.local_pi(&project, task, owner)?
+            access.local_pi(project, task, owner)?
         } else {
-            access.local_dsh(&project, task, owner)?
+            access.local_dsh(project, task, owner)?
         }
     };
     if let Some(path) = record {
@@ -327,7 +226,27 @@ fn blocking(args: Vec<OsString>, owner: &mut Console) -> Result {
     if owner.cancelled() && run.verdict() == Verdict::Passed {
         return Err("Cancelled before publication.".into());
     }
-    review(run, &access, &project, owner)
+    review(run, &access, project, owner)
+}
+
+fn task(given: &Delegate) -> Task<'_> {
+    Task {
+        installation: &given.folder,
+        goal: &given.goal,
+        checks: given.check.clone(),
+        limit: Duration::from_secs(given.max_seconds.unwrap_or(300)),
+    }
+}
+
+/// A paid DSH run needs both the private profile and a request limit.
+fn account(command: &Agent) -> Option<Login<'_>> {
+    let Agent::Dsh(dsh) = command else {
+        return None;
+    };
+    Some(Login {
+        home: dsh.dsh_home.as_deref()?,
+        requests: dsh.max_requests?,
+    })
 }
 
 fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) -> Result {
@@ -416,9 +335,18 @@ mod tests {
         assert!(delayed.join().is_ok());
         assert!(!approved);
     }
+    fn parsed(args: &[&str]) -> Result<Agent> {
+        let args = ["agent"].iter().chain(args).map(Into::into);
+        match crate::args::parse(args)?.command {
+            Some(crate::args::Command::Agent(agent)) => Ok(agent),
+            _ => Err("expected an agent command".into()),
+        }
+    }
+
     #[test]
     fn pi_only_accepts_local_sandbox_options() -> Result {
-        let options = parse_pi(&[
+        let Agent::Pi(pi) = parsed(&[
+            "pi",
             "/opt/pi",
             "--max-seconds",
             "180",
@@ -427,39 +355,43 @@ mod tests {
             "--check",
             "lint=true",
             "fix the example",
-        ])?;
-        assert_eq!(options.task.installation, "/opt/pi");
-        assert_eq!(options.task.limit, Duration::from_secs(180));
-        assert_eq!(options.task.goal, "fix the example");
-        assert_eq!(options.task.checks.len(), 2);
-        assert_eq!(options.task.checks[0].command, "test x = x");
-        assert_eq!(options.task.checks[1].requirement, "lint");
-        assert!(!options.task_mcp && options.account.is_none() && options.codex.is_none());
-        assert_eq!(
-            parse_pi(&["/opt/pi", "task"])?.task.limit,
-            Duration::from_secs(300)
-        );
+        ])?
+        else {
+            return Err("expected Pi".into());
+        };
+        let options = task(&pi);
+        assert_eq!(options.installation, "/opt/pi");
+        assert_eq!(options.limit, Duration::from_secs(180));
+        assert_eq!(options.goal, "fix the example");
+        assert_eq!(options.checks.len(), 2);
+        assert_eq!(options.checks[0].command, "test x = x");
+        assert_eq!(options.checks[1].requirement, "lint");
+        let Agent::Pi(pi) = parsed(&["pi", "/opt/pi", "task"])? else {
+            return Err("expected Pi".into());
+        };
+        assert_eq!(task(&pi).limit, Duration::from_secs(300));
         for flags in [
-            vec!["--task-mcp"],
-            vec!["--dsh-home", "profile", "--max-requests", "2"],
-            vec!["--max-requests", "2"],
-            vec!["--no-sandbox"],
-            vec!["--mode", "auto"],
-            vec!["--model", "other"],
-            vec!["--max-seconds", "0"],
-            vec!["--max-seconds", "3601"],
-            vec!["--max-seconds", "60", "--max-seconds", "30"],
-            vec!["--check", "unpaired"],
+            &["--task-mcp"][..],
+            &["--dsh-home", "profile", "--max-requests", "2"],
+            &["--max-requests", "2"],
+            &["--no-sandbox"],
+            &["--mode", "auto"],
+            &["--model", "other"],
+            &["--max-seconds", "0"],
+            &["--max-seconds", "3601"],
+            &["--max-seconds", "60", "--max-seconds", "30"],
+            &["--check", "unpaired"],
         ] {
-            let mut args = vec!["/opt/pi"];
-            args.extend(flags);
-            args.push("task");
-            assert!(parse_pi(&args).is_err(), "{args:?}");
+            let args = [&["pi", "/opt/pi"], flags, &["task"]].concat();
+            assert!(parsed(&args).is_err(), "{args:?}");
         }
-        assert!(parse_pi(&["/opt/pi", "--no-sandbox"]).is_err());
-        let trace = parse_pi(&["/opt/pi", "--record", "sample.json", "task"]);
+        assert!(parsed(&["pi", "/opt/pi", "--no-sandbox"]).is_err());
+        let trace = parsed(&["pi", "/opt/pi", "--record", "sample.json", "task"]);
         if cfg!(feature = "live") {
-            assert_eq!(trace?.record, Some(Path::new("sample.json")));
+            assert!(matches!(
+                trace?,
+                Agent::Pi(pi) if pi.record.path() == Some(Path::new("sample.json"))
+            ));
         } else {
             assert!(trace.is_err());
         }
@@ -469,38 +401,38 @@ mod tests {
     #[test]
     fn cloud_requires_an_explicit_profile_and_request_cap() -> Result {
         for flags in [
-            vec!["--dsh-home", "dedicated"],
-            vec!["--max-requests", "3"],
-            vec!["--dsh-home", "dedicated", "--max-requests", "0"],
-            vec!["--dsh-home", "dedicated", "--max-requests", "9"],
+            &["--dsh-home", "dedicated"][..],
+            &["--max-requests", "3"],
+            &["--dsh-home", "dedicated", "--max-requests", "0"],
+            &["--dsh-home", "dedicated", "--max-requests", "9"],
         ] {
-            let mut args = vec!["program"];
-            args.extend(flags);
-            args.push("task");
-            assert!(parse(&args).is_err());
+            assert!(parsed(&[&["dsh", "program"], flags, &["task"]].concat()).is_err());
         }
-        let args = [
+        let command = parsed(&[
+            "dsh",
             "program",
             "--max-requests",
             "3",
             "--dsh-home",
             "dedicated",
             "task",
-        ];
-        let parsed = parse(&args)?;
-        let account = parsed.account.ok_or("missing account")?;
+        ])?;
+        let account = account(&command).ok_or("missing account")?;
         assert_eq!(account.home, Path::new("dedicated"));
         assert_eq!(account.requests, 3);
+        assert!(super::account(&parsed(&["dsh", "program", "task"])?).is_none());
         Ok(())
     }
+
     #[test]
     fn codex_requires_its_own_explicit_limit() -> Result {
-        let options = parse_codex(&["program", "--max-requests", "3", "goal"])?;
-        assert_eq!(options.codex, Some(3));
-        assert!(options.account.is_none());
+        let command = parsed(&["codex", "program", "--max-requests", "3", "goal"])?;
+        assert!(account(&command).is_none());
+        assert!(matches!(command, Agent::Codex(codex) if codex.max_requests == 3));
         for invalid in [
-            vec!["program", "task"],
-            vec![
+            &["codex", "program", "task"][..],
+            &[
+                "codex",
                 "program",
                 "--dsh-home",
                 "profile",
@@ -508,29 +440,51 @@ mod tests {
                 "3",
                 "task",
             ],
-            vec!["program", "--max-requests", "9", "task"],
+            &["codex", "program", "--max-requests", "9", "task"],
         ] {
-            assert!(parse_codex(&invalid).is_err());
+            assert!(parsed(invalid).is_err());
         }
         Ok(())
     }
+
     #[test]
     fn mcp_requires_a_single_opt_in_flag() -> Result {
-        assert!(!parse(&["program", "task"])?.task_mcp);
-        assert!(parse(&["program", "--task-mcp", "task"])?.task_mcp);
-        assert!(parse_codex(&["program", "--task-mcp", "--max-requests", "2", "task"])?.task_mcp);
-        assert!(parse(&["program", "--task-mcp", "--task-mcp", "task"]).is_err());
+        let offered = |args: &[&str]| -> Result<bool> {
+            match parsed(args)? {
+                Agent::Dsh(dsh) => Ok(dsh.task_mcp),
+                Agent::Codex(codex) => Ok(codex.task_mcp),
+                _ => Err("expected DSH or Codex".into()),
+            }
+        };
+        assert!(!offered(&["dsh", "program", "task"])?);
+        assert!(offered(&["dsh", "program", "--task-mcp", "task"])?);
+        assert!(offered(&[
+            "codex",
+            "program",
+            "--task-mcp",
+            "--max-requests",
+            "2",
+            "task"
+        ])?);
+        assert!(offered(&["dsh", "program", "--task-mcp", "--task-mcp", "task"]).is_err());
         Ok(())
     }
+
     #[test]
     fn only_explicit_local_runs_and_bounded_limits() -> Result {
-        assert!(parse(&["dir", "--max-seconds", "0", "test"]).is_err());
-        assert!(parse(&["dir", "--max-seconds", "3601", "test"]).is_err());
-        assert!(parse(&["dir", "--model", "other", "test"]).is_err());
-        assert!(parse(&["dir", "--check", "unpaired", "test"]).is_err());
-        let Options { task, .. } = parse(&["dir", "--check", "result=a=b", "goal"])?;
-        assert_eq!(task.checks[0].command, "a=b");
-        assert_eq!(task.goal, "goal");
+        for flags in [
+            ["--max-seconds", "0"],
+            ["--max-seconds", "3601"],
+            ["--model", "other"],
+            ["--check", "unpaired"],
+        ] {
+            assert!(parsed(&[&["dsh", "dir"], &flags[..], &["test"]].concat()).is_err());
+        }
+        let Agent::Dsh(dsh) = parsed(&["dsh", "dir", "--check", "result=a=b", "goal"])? else {
+            return Err("expected DSH".into());
+        };
+        assert_eq!(task(&dsh.task).checks[0].command, "a=b");
+        assert_eq!(task(&dsh.task).goal, "goal");
         Ok(())
     }
 }

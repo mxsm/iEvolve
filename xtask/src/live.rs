@@ -208,7 +208,7 @@ fn session(
         fs::write(root.join(name), body.replace("\r\n", "\n"))?;
     }
     let mut args = vec![
-        "run".into(),
+        "exec".into(),
         "--json".into(),
         "--max-usd".into(),
         options.limit.clone().into(),
@@ -281,7 +281,7 @@ pub(super) fn run(args: &[OsString]) -> Result<()> {
     session(&options, |dir, args| {
         let mut command = Command::new(&cli);
         command.current_dir(dir).args(args);
-        if args[0] == "run" {
+        if args[0] == "exec" {
             let output = command
                 .stdin(Stdio::null())
                 .stderr(Stdio::inherit())
@@ -414,7 +414,7 @@ mod tests {
             }
             assert_eq!(project, dir);
             commands.push(args.to_vec());
-            if args[0] == "run" {
+            if args[0] == "exec" {
                 let path = Path::new(&args[5]);
                 assert!(path.is_absolute() && !path.starts_with(dir));
                 std::fs::write(path, b"synthetic record")?;
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(commands[0], ["egress", "allow", "openai"]);
         assert_eq!(
             &commands[1][..5],
-            ["run", "--json", "--max-usd", "0.75", "--record"]
+            ["exec", "--json", "--max-usd", "0.75", "--record"]
         );
         assert_eq!(commands[1][6], QUESTION);
         assert_eq!(commands[2], ["egress", "revoke", "openai"]);
@@ -441,7 +441,7 @@ mod tests {
         for failure in ["allow", "run", "verify", "revoke"] {
             let mut actions = Vec::new();
             let result = session(&options("1")?, |_, args| {
-                let action = if args[0] == "run" {
+                let action = if args[0] == "exec" {
                     "run"
                 } else if args[1] == "allow" {
                     "allow"

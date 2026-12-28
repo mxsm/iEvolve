@@ -1,93 +1,6 @@
+use crate::args::{Pack, PackVersion};
 use ievolve_runtime::CloudAccess;
-use std::{
-    env,
-    error::Error,
-    ffi::{OsStr, OsString},
-    path::Path,
-};
-
-const USAGE: &str = "Usage: ievolve pack check <folder> | add <folder> | list | show <id> [version]
-       ievolve pack approve <id> [version]
-       ievolve pack confirm <id> [version]
-       ievolve pack reject <id> <version> <reason>
-       ievolve pack disable <id>
-       ievolve pack rollback <id>
-       ievolve pack history <id>
-Approve starts a trial for a behavior-verified version (latest by default).
-Confirm activates the trial version after it triggers on three distinct tasks.
-Both require an interactive terminal and separate decisions for each check and the pack.
-Reject an unapproved draft or practiced version. Quote a multiword reason (up to 500 characters).
-For a queue proposal, rejection covers all its draft and practiced versions.
-Disable suspends the selected version. Rollback restores the previous valid user
-approval or clears the selection if none remains. Both need a current selection.
-History lists project decisions. List and show compare the latest evaluation
-model with the default model without starting another evaluation.";
-
-#[derive(Debug, PartialEq)]
-enum Command<'a> {
-    Add(&'a Path),
-    List,
-    Show(&'a str, Option<u32>),
-    Approve(&'a str, Option<u32>),
-    Confirm(&'a str, Option<u32>),
-    Reject(&'a str, u32, &'a str),
-    Disable(&'a str),
-    Rollback(&'a str),
-    History(&'a str),
-}
-
-fn version(value: &OsStr) -> Result<u32, &'static str> {
-    value
-        .to_str()
-        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|s| s.parse::<u32>().ok())
-        .filter(|n| *n > 0)
-        .ok_or("Pack version must be a positive integer.")
-}
-
-fn parse(args: &[OsString]) -> Result<Command<'_>, &'static str> {
-    match args {
-        [cmd, folder] if cmd == "add" && !folder.is_empty() => {
-            if folder.as_encoded_bytes().starts_with(b"--") {
-                return Err(USAGE);
-            }
-            Ok(Command::Add(Path::new(folder)))
-        }
-        [cmd] if cmd == "list" => Ok(Command::List),
-        [cmd, id, rest @ ..] => {
-            let id = id
-                .to_str()
-                .filter(|s| {
-                    !s.trim().is_empty() && !s.starts_with(if cmd == "show" { "--" } else { "-" })
-                })
-                .ok_or(USAGE)?;
-            match (cmd.to_str().ok_or(USAGE)?, rest) {
-                ("show", []) => Ok(Command::Show(id, None)),
-                ("show", [n]) => Ok(Command::Show(id, Some(version(n)?))),
-                ("approve", []) => Ok(Command::Approve(id, None)),
-                ("approve", [n]) => Ok(Command::Approve(id, Some(version(n)?))),
-                ("confirm", []) => Ok(Command::Confirm(id, None)),
-                ("confirm", [n]) => Ok(Command::Confirm(id, Some(version(n)?))),
-                ("reject", [n, reason]) => {
-                    let reason = reason
-                        .to_str()
-                        .filter(|s| {
-                            !s.trim().is_empty()
-                                && !s.starts_with('-')
-                                && !s.contains(char::is_control)
-                        })
-                        .ok_or(USAGE)?;
-                    Ok(Command::Reject(id, version(n)?, reason))
-                }
-                ("disable", []) => Ok(Command::Disable(id)),
-                ("rollback", []) => Ok(Command::Rollback(id)),
-                ("history", []) => Ok(Command::History(id)),
-                _ => Err(USAGE),
-            }
-        }
-        _ => Err(USAGE),
-    }
-}
+use std::{error::Error, path::Path};
 
 // serde_json already quotes shell-independent JSON syntax and C0 controls.
 // Escape invisible Unicode in titles and reasons without changing their values.
@@ -105,54 +18,54 @@ fn terminal_json(text: String) -> String {
     safe
 }
 
-pub(super) fn output(args: &[OsString]) -> Result<String, Box<dyn Error>> {
-    if matches!(args, [arg] if arg == "--help") {
-        return Ok(USAGE.to_owned());
-    }
-    if let [cmd, folder] = args
-        && cmd == "check"
-    {
-        let pack = ievolve_runtime::pack::check_pack(Path::new(folder))?;
-        return Ok(format!(
-            "{} v{} passed static checks (cases={}, unapproved commands={}). Nothing ran. Benefit unproven.",
-            pack.id(),
-            pack.version(),
-            pack.cases().len(),
-            pack.check_count()
-        ));
-    }
-    let command = parse(args)?;
-    if matches!(command, Command::Approve(..) | Command::Confirm(..))
+pub(super) fn output(project: &Path, command: &Pack) -> Result<String, Box<dyn Error>> {
+    if matches!(command, Pack::Approve(_) | Pack::Confirm(_))
         && super::interactive::user().is_none()
     {
         return Err("An interactive terminal is required for pack approval.".into());
     }
-    let project = env::current_dir()?.canonicalize()?;
     let access = CloudAccess::system()?;
     let json = match command {
-        Command::Add(folder) => serde_json::to_string(&access.add_pack(&project, folder)?),
-        Command::List => serde_json::to_string(&access.inspect_packs(&project)?).map(terminal_json),
-        Command::Show(id, version) => {
-            serde_json::to_string(&access.inspect_pack(&project, id, version)?).map(terminal_json)
+        Pack::Check { folder } => {
+            let pack = ievolve_runtime::pack::check_pack(folder)?;
+            return Ok(format!(
+                "{} v{} passed static checks (cases={}, unapproved commands={}). Nothing ran. Benefit unproven.",
+                pack.id(),
+                pack.version(),
+                pack.cases().len(),
+                pack.check_count()
+            ));
         }
-        Command::Approve(id, version) => {
-            serde_json::to_string(&access.approve_pack(&project, id, version)?).map(terminal_json)
-        }
-        Command::Confirm(id, version) => {
-            serde_json::to_string(&access.confirm_pack(&project, id, version)?).map(terminal_json)
-        }
-        Command::Reject(id, version, reason) => {
-            serde_json::to_string(&access.reject_pack_version(&project, id, version, reason)?)
+        Pack::Add { folder } => serde_json::to_string(&access.add_pack(project, folder)?),
+        Pack::List => serde_json::to_string(&access.inspect_packs(project)?).map(terminal_json),
+        Pack::Show(PackVersion { pack, version }) => {
+            serde_json::to_string(&access.inspect_pack(project, &pack.id, *version)?)
                 .map(terminal_json)
         }
-        Command::Disable(id) => {
-            serde_json::to_string(&access.disable_pack(&project, id)?).map(terminal_json)
+        Pack::Approve(PackVersion { pack, version }) => {
+            serde_json::to_string(&access.approve_pack(project, &pack.id, *version)?)
+                .map(terminal_json)
         }
-        Command::Rollback(id) => {
-            serde_json::to_string(&access.rollback_pack(&project, id)?).map(terminal_json)
+        Pack::Confirm(PackVersion { pack, version }) => {
+            serde_json::to_string(&access.confirm_pack(project, &pack.id, *version)?)
+                .map(terminal_json)
         }
-        Command::History(id) => {
-            serde_json::to_string(&access.pack_decisions(&project, id)?).map(terminal_json)
+        Pack::Reject {
+            pack,
+            version,
+            reason,
+        } => {
+            serde_json::to_string(&access.reject_pack_version(project, &pack.id, *version, reason)?)
+                .map(terminal_json)
+        }
+        Pack::Disable(pack) => {
+            serde_json::to_string(&access.disable_pack(project, &pack.id)?).map(terminal_json)
+        }
+        Pack::Rollback(pack) => {
+            serde_json::to_string(&access.rollback_pack(project, &pack.id)?).map(terminal_json)
+        }
+        Pack::History(pack) => {
+            serde_json::to_string(&access.pack_decisions(project, &pack.id)?).map(terminal_json)
         }
     };
     Ok(json?)
@@ -161,6 +74,7 @@ pub(super) fn output(args: &[OsString]) -> Result<String, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::args::{Command, PackId, parse};
 
     #[test]
     fn approval_json_preserves_the_title_and_escapes_terminal_controls() -> serde_json::Result<()> {
@@ -171,37 +85,62 @@ mod tests {
         Ok(())
     }
 
+    fn parsed(args: &[&str]) -> Result<Pack, clap::Error> {
+        let args = ["pack"].iter().chain(args).map(Into::into);
+        match parse(args)?.command {
+            Some(Command::Pack(pack)) => Ok(pack),
+            _ => Err(crate::args::usage("expected a pack command")),
+        }
+    }
+
+    fn chosen(version: Option<u32>) -> PackVersion {
+        PackVersion {
+            pack: compat(),
+            version,
+        }
+    }
+
+    fn compat() -> PackId {
+        PackId {
+            id: "compat".into(),
+        }
+    }
+
     #[test]
-    fn accepts_drafts_and_selects_latest_or_exact_versions() -> Result<(), &'static str> {
-        let add = ["add", "my pack"].map(OsString::from);
-        assert_eq!(parse(&add)?, Command::Add(Path::new("my pack")));
-        assert_eq!(parse(&["list".into()])?, Command::List);
-        let show = ["show", "compat", "4294967295"].map(OsString::from);
-        assert_eq!(parse(&show[..2])?, Command::Show("compat", None));
-        assert_eq!(parse(&show)?, Command::Show("compat", Some(u32::MAX)));
-        let approve = ["approve", "compat", "8"].map(OsString::from);
-        assert_eq!(parse(&approve[..2])?, Command::Approve("compat", None));
-        assert_eq!(parse(&approve)?, Command::Approve("compat", Some(8)));
-        let confirm = ["confirm", "compat", "4"].map(OsString::from);
-        assert_eq!(parse(&confirm[..2])?, Command::Confirm("compat", None));
-        assert_eq!(parse(&confirm)?, Command::Confirm("compat", Some(4)));
+    fn accepts_drafts_and_selects_latest_or_exact_versions() -> Result<(), clap::Error> {
+        let folder = "my pack".into();
+        assert_eq!(parsed(&["add", "my pack"])?, Pack::Add { folder });
+        assert_eq!(parsed(&["list"])?, Pack::List);
+        for (action, command) in [
+            ("show", Pack::Show as fn(PackVersion) -> Pack),
+            ("approve", Pack::Approve),
+            ("confirm", Pack::Confirm),
+        ] {
+            assert_eq!(parsed(&[action, "compat"])?, command(chosen(None)));
+            assert_eq!(
+                parsed(&[action, "compat", "4294967295"])?,
+                command(chosen(Some(u32::MAX)))
+            );
+        }
         Ok(())
     }
 
     #[test]
-    fn only_rejection_takes_a_version_and_reason() -> Result<(), &'static str> {
-        let reject = ["reject", "compat", "2", "Wrong file scope"].map(OsString::from);
+    fn only_rejection_takes_a_version_and_reason() -> Result<(), clap::Error> {
         assert_eq!(
-            parse(&reject)?,
-            Command::Reject("compat", 2, "Wrong file scope")
+            parsed(&["reject", "compat", "2", "Wrong file scope"])?,
+            Pack::Reject {
+                pack: compat(),
+                version: 2,
+                reason: "Wrong file scope".into()
+            }
         );
         for (action, command) in [
-            ("disable", Command::Disable("compat")),
-            ("rollback", Command::Rollback("compat")),
-            ("history", Command::History("compat")),
+            ("disable", Pack::Disable(compat())),
+            ("rollback", Pack::Rollback(compat())),
+            ("history", Pack::History(compat())),
         ] {
-            let args = [action, "compat"].map(OsString::from);
-            assert_eq!(parse(&args)?, command);
+            assert_eq!(parsed(&[action, "compat"])?, command);
         }
         Ok(())
     }
@@ -219,14 +158,13 @@ mod tests {
             &["reject", "compat", "1", "two\nlines"],
             &["reject", "compat", "1", "wrong", "scope"],
         ] {
-            let words = args.iter().map(|&s| OsString::from(s)).collect::<Vec<_>>();
-            assert!(parse(&words).is_err(), "{args:?}");
+            assert!(parsed(args).is_err(), "{args:?}");
         }
         for action in ["disable", "rollback", "history"] {
-            assert!(parse(&[action.into()]).is_err());
-            assert!(parse(&[action.into(), "".into()]).is_err());
-            assert!(parse(&[action.into(), "--all".into()]).is_err());
-            assert!(parse(&[action.into(), "compat".into(), "2".into()]).is_err());
+            assert!(parsed(&[action]).is_err());
+            assert!(parsed(&[action, ""]).is_err());
+            assert!(parsed(&[action, "--all"]).is_err());
+            assert!(parsed(&[action, "compat", "2"]).is_err());
         }
     }
 
@@ -256,8 +194,7 @@ mod tests {
             &["add", "--approve"],
             &["show", "compat", "--approve"],
         ] {
-            let words = args.iter().map(|&s| OsString::from(s)).collect::<Vec<_>>();
-            assert!(parse(&words).is_err(), "{args:?}");
+            assert!(parsed(args).is_err(), "{args:?}");
         }
     }
 
@@ -265,11 +202,15 @@ mod tests {
     fn an_invalid_version_never_falls_back_to_latest() {
         for value in ["", "0", "-1", "+1", "1.0", "v1", " 1", "4294967296"] {
             for action in ["show", "approve", "confirm"] {
-                let args = [action, "compat", value].map(OsString::from);
-                assert!(parse(&args).is_err(), "{action} {value:?}");
+                assert!(
+                    parsed(&[action, "compat", value]).is_err(),
+                    "{action} {value:?}"
+                );
             }
-            let reject = ["reject", "compat", value, "wrong scope"].map(OsString::from);
-            assert!(parse(&reject).is_err(), "reject {value:?}");
+            assert!(
+                parsed(&["reject", "compat", value, "wrong scope"]).is_err(),
+                "reject {value:?}"
+            );
         }
     }
 
@@ -277,7 +218,7 @@ mod tests {
     fn check_reports_unproven_benefit_without_printing_commands() -> Result<(), Box<dyn Error>> {
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/packs/external-message-compat");
-        let line = output(&["check".into(), sample.into_os_string()])?;
+        let line = output(Path::new("."), &Pack::Check { folder: sample })?;
         assert!(line.contains("external-message-compat v1"));
         assert!(line.contains("unapproved commands=1"));
         assert!(line.contains("Nothing ran."));

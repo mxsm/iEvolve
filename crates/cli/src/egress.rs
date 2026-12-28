@@ -1,9 +1,9 @@
+use crate::args::{Egress, usage};
 use ievolve_runtime::{CloudAccess, Level, OPENAI_NOTICE, Settings, domain};
 use std::{
-    env,
     error::Error,
-    ffi::OsString,
     io::{self, IsTerminal, Write},
+    path::Path,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -29,27 +29,26 @@ pub(super) fn ask(notice: &str, scope: &str) -> Result<bool> {
     Ok(answer.trim_end_matches(['\r', '\n']) == "yes")
 }
 
-fn selected(names: &[&str]) -> Result<Settings> {
-    if names.is_empty() {
-        return Err(super::USAGE.into());
-    }
+fn selected(names: &[String]) -> Result<Settings> {
     let mut settings = Settings {
         level: Level::Selected,
         ..Default::default()
     };
     for name in names {
-        if *name == "openai" {
+        if name == "openai" {
             settings.openai = true;
-        } else if *name == "search" {
+        } else if name == "search" {
             settings.search = true;
         } else {
-            settings.domains.insert(domain(name).ok_or(
-                "Use an exact public domain name without a scheme, port, wildcard or path.",
-            )?);
+            settings.domains.insert(domain(name).ok_or_else(|| {
+                usage(format!(
+                    "Cannot use {name:?}. Use an exact public domain name without a scheme, port, wildcard or path."
+                ))
+            })?);
         }
     }
     if settings.search && !settings.openai {
-        return Err("Add openai to authorize hosted search.".into());
+        return Err(usage("Add openai to authorize hosted search.").into());
     }
     settings.fetch = !settings.domains.is_empty();
     Ok(settings)
@@ -57,12 +56,7 @@ fn selected(names: &[&str]) -> Result<Settings> {
 
 use ievolve_runtime::egress_disclosure as disclosure;
 
-pub(super) fn run(args: &[OsString]) -> Result {
-    let args = args
-        .iter()
-        .map(|a| a.to_str().ok_or(super::USAGE))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let project = env::current_dir()?.canonicalize()?;
+pub(super) fn run(project: &Path, command: &Egress) -> Result {
     let display = project.to_string_lossy();
     let label = display
         .strip_prefix(r"\\?\")
@@ -72,51 +66,49 @@ pub(super) fn run(args: &[OsString]) -> Result {
         .collect::<String>()
         .replace("\\\\", "\\");
     let access = CloudAccess::system()?;
-    match args.as_slice() {
-        ["status"] => println!("{}", serde_json::to_string(&access.egress(&project)?)?),
-        ["log"] => {
-            for entry in access.connections(&project)? {
+    match command {
+        Egress::Status => println!("{}", serde_json::to_string(&access.egress(project)?)?),
+        Egress::Log => {
+            for entry in access.connections(project)? {
                 println!("{}", serde_json::to_string(&entry)?);
             }
         }
-        ["allow", "openai"] | ["revoke", "openai"] => {
-            let allow = args[0] == "allow";
+        Egress::Allow(_) | Egress::Revoke(_) => {
+            let allow = matches!(command, Egress::Allow(_));
             if allow {
                 confirm(
                     &format!("Project {label}\n{OPENAI_NOTICE}"),
                     "the current project",
                 )?;
             }
-            access.set(&project, allow)?;
+            access.set(project, allow)?;
             println!(
                 "OpenAI access {} for {label}.",
                 if allow { "allowed" } else { "revoked" }
             );
         }
-        ["local"] => {
-            access.configure_egress(&project, &Settings::default())?;
+        Egress::Local => {
+            access.configure_egress(project, &Settings::default())?;
             println!("Local only for {label}.");
         }
-        ["selected", ..] | ["unrestricted"] => {
-            let settings = if args[0] == "selected" {
-                selected(&args[1..])?
-            } else {
-                Settings {
+        Egress::Selected { .. } | Egress::Unrestricted => {
+            let settings = match command {
+                Egress::Selected { names } => selected(names)?,
+                _ => Settings {
                     level: Level::Unrestricted,
                     ..Default::default()
-                }
+                },
             };
             confirm(
                 &format!("Project {label}\n{}", disclosure(&settings)),
                 "the current project",
             )?;
-            access.configure_egress(&project, &settings)?;
+            access.configure_egress(project, &settings)?;
             println!("Egress permissions saved for {label}.");
         }
-        _ => return Err(super::USAGE.into()),
     }
-    if matches!(args.as_slice(), ["allow", "openai"] | ["selected", ..]) {
-        let pending = access.older_memories(&project)?;
+    if matches!(command, Egress::Allow(_) | Egress::Selected { .. }) {
+        let pending = access.older_memories(project)?;
         if pending > 0 {
             let yes = ask(
                 &format!(
@@ -124,7 +116,7 @@ pub(super) fn run(args: &[OsString]) -> Result {
                 ),
                 "older memory",
             )?;
-            access.decide_older(&project, yes)?;
+            access.decide_older(project, yes)?;
         }
     }
     Ok(())

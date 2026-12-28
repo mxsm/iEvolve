@@ -1,84 +1,77 @@
+use crate::args::{Queue, QueueAction};
 use ievolve_runtime::{CloudAccess, background::Control};
-use std::{env, error::Error, ffi::OsString};
+use std::{error::Error, path::Path};
 
-const USAGE: &str = "Usage: ievolve queue status|on|off|pause|resume|clear|allow-cloud|revoke-cloud|consolidate|retrospect|reviews|history|practice|proposals|rejections|reject ID REASON";
-
-pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
-    if let [cmd, number, reason] = args
-        && cmd == "reject"
-    {
-        let id = number.to_str().ok_or(USAGE)?.parse::<i64>()?;
-        let reason = reason.to_str().ok_or(USAGE)?;
-        CloudAccess::system()?.reject_proposal(&env::current_dir()?.canonicalize()?, id, reason)?;
-        println!("Rejected proposal #{id}.");
-        return Ok(());
-    }
-    let [arg] = args else {
-        return Err(USAGE.into());
+pub(super) async fn run(project: &Path, command: Queue) -> Result<(), Box<dyn Error>> {
+    let action = match command {
+        Queue::Action(action) => action,
+        Queue::Reject { id, reason } => {
+            CloudAccess::system()?.reject_proposal(project, id, &reason)?;
+            println!("Rejected proposal #{id}.");
+            return Ok(());
+        }
     };
-    let project = env::current_dir()?.canonicalize()?;
-    let command = arg.to_str().ok_or(USAGE)?;
-    let (control, notice) = match command {
-        "practice" => {
-            let state = CloudAccess::system()?.practice(&project, None).await?;
+    let (control, notice) = match action {
+        QueueAction::Practice => {
+            let state = CloudAccess::system()?.practice(project, None).await?;
             println!("{state:?}");
             return Ok(());
         }
-        "history" => {
+        QueueAction::History => {
             println!(
                 "{}",
-                serde_json::to_string(&CloudAccess::system()?.pack_history(&project)?)?
+                serde_json::to_string(&CloudAccess::system()?.pack_history(project)?)?
             );
             return Ok(());
         }
-        "proposals" => {
+        QueueAction::Proposals => {
             println!(
                 "{}",
-                serde_json::to_string(&CloudAccess::system()?.proposals(&project)?)?
+                serde_json::to_string(&CloudAccess::system()?.proposals(project)?)?
             );
             return Ok(());
         }
-        "rejections" => {
+        QueueAction::Rejections => {
             println!(
                 "{}",
-                serde_json::to_string(&CloudAccess::system()?.pack_rejections(&project)?)?
+                serde_json::to_string(&CloudAccess::system()?.pack_rejections(project)?)?
             );
             return Ok(());
         }
-        "retrospect" => {
-            let state = CloudAccess::system()?.retrospect(&project, None).await?;
+        QueueAction::Retrospect => {
+            let state = CloudAccess::system()?.retrospect(project, None).await?;
             println!("{state:?}");
             return Ok(());
         }
-        "reviews" => {
-            let reports = CloudAccess::system()?.retrospectives(&project)?;
+        QueueAction::Reviews => {
+            let reports = CloudAccess::system()?.retrospectives(project)?;
             println!("{}", serde_json::to_string(&reports)?);
             return Ok(());
         }
-        "consolidate" => {
+        QueueAction::Consolidate => {
             let state = CloudAccess::system()?
-                .consolidate(&project, true, None)
+                .consolidate(project, true, None)
                 .await?;
             println!("{state:?}");
             return Ok(());
         }
-        "status" => (None, None),
-        "on" => (
+        QueueAction::Status => (None, None),
+        QueueAction::On => (
             Some(Control::Enable),
             Some(
                 "Enable local-first background work while iEvolve is open. Saved pack drafts retain their source evidence beyond 30 days. This does not enable evidence collection or cloud access.",
             ),
         ),
-        "off" => (Some(Control::Disable), None),
-        "pause" => (Some(Control::Pause), None),
-        "resume" => (Some(Control::Resume), None),
-        "clear" => (
+        QueueAction::Off => (Some(Control::Disable), None),
+        QueueAction::Pause => (Some(Control::Pause), None),
+        QueueAction::Resume => (Some(Control::Resume), None),
+        QueueAction::Clear => (
             Some(Control::Clear),
             Some(
                 "Discard pending work for this project. Cleared jobs will not be scheduled again. Daily spending remains recorded.",
             ),
         ),
-        "allow-cloud" => (
+        QueueAction::AllowCloud => (
             Some(Control::AllowCloud),
             Some(concat!(
                 "Allow background jobs to send project evidence and examples to OpenAI ",
@@ -89,14 +82,13 @@ pub(super) async fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 "Project OpenAI permission is also required. Revoke with 'ievolve queue revoke-cloud'.",
             )),
         ),
-        "revoke-cloud" => (Some(Control::RevokeCloud), None),
-        _ => return Err(USAGE.into()),
+        QueueAction::RevokeCloud => (Some(Control::RevokeCloud), None),
     };
     if let Some(notice) = notice {
         super::egress::confirm(&format!("Project {project:?}\n{notice}"), "this project")?;
     }
     let access = CloudAccess::system()?;
-    let queue = access.background(&project)?;
+    let queue = access.background(project)?;
     if let Some(control) = control {
         queue.control(control)?;
     }
