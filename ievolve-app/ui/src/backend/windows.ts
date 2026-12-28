@@ -2,6 +2,7 @@ import type { ApprovalRequest, SessionSummary } from '../domain/types';
 import { subscribeLanguage, tr } from '../i18n';
 import { refreshLanguage } from '../i18n/language';
 import type { Action, Backend, Result } from './contract';
+import { refused } from './refusal';
 
 /** The main webview owns all state. Auxiliary windows only see open tasks and the current prompt. */
 export interface PanelState {
@@ -20,7 +21,7 @@ type Message =
   | { kind: 'result'; token: string; result: Result };
 
 const channelName = 'ievolve-sample-windows';
-const unavailable = (): Result => ({ kind: 'refused', reason: tr('windows.unavailable') });
+const unavailable = () => refused('main_window_unavailable');
 
 async function snapshot(backend: Backend): Promise<PanelState> {
   const [{ data: projects }, { data: setup }] = await Promise.all([
@@ -138,7 +139,7 @@ export function connectPanel(preview = false) {
     follow: () => () => {},
     onChanged: () => () => {},
     async act(action) {
-      if (closed || action.type !== 'approve') return { kind: 'refused', reason: tr('windows.actInMain') };
+      if (closed || action.type !== 'approve') return refused('main_window_required');
       if (standalone) {
         const sample = standalone;
         const result = await sample.act(action);

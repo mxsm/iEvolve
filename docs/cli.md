@@ -9,6 +9,8 @@ ievolve run --json --max-turns 8 --max-usd 0.25 "Where does the parser reject em
 ievolve egress revoke openai
 ```
 
+The [desktop client](../ievolve-app/README.md) still uses sample data. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Use the terminal for real project work.
+
 ## Keep session evidence
 
 The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.

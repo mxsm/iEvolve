@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useBackend, useView } from '../backend/context';
+import type { Refused } from '../backend/refusal';
 import type { ErrorNotice } from '../domain/errors';
-import { useT } from '../i18n';
+import { refusalText, useT } from '../i18n';
 import { Button, Icon, Mark } from './ui';
 import './errors.css';
 
@@ -14,7 +15,7 @@ function Notice({ notice, compact }: { notice: ErrorNotice; compact?: boolean })
     if (card.current?.closest('[role=log]')) card.current.scrollIntoView?.({ block: 'nearest' });
   }, [notice.id, notice.result]);
   const [pending, setPending] = useState(false);
-  const [error, report] = useState<'failed' | 'stale' | { reason: string }>();
+  const [error, report] = useState<'failed' | 'stale' | Refused>();
   const { id, title, tone, what, now, actions, result } = notice;
   async function respond(index: number) {
     setPending(true);
@@ -43,7 +44,7 @@ function Notice({ notice, compact }: { notice: ErrorNotice; compact?: boolean })
         variant={index ? 'plain' : 'primary'} disabled={pending} onClick={() => respond(index)}>{label}</Button>)}
     </div>
     <p role="status">{pending ? t('errors.pending') : error
-      ? typeof error === 'string' ? t(`errors.${error}`) : error.reason
+      ? typeof error === 'string' ? t(`errors.${error}`) : refusalText(t, error.reason)
       : result && t('errors.example', { result })}</p>
   </article>;
 }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon } from '../../components/ui';
 import type { McpService, RepositoryService, ToolsAction } from '../../domain/tools';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './tools.css';
 
 function ToolTable({ service, initial }: { service: McpService; initial: boolean }) {
@@ -79,7 +80,7 @@ export function Mcp({ scene }: { scene?: string }) {
   const { snapshot, error } = useView('tools', { scene });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ kind: 'refused'; reason: string } | { kind: 'stale' | 'failed' }>();
+  const [problem, setProblem] = useState<Refused | { kind: 'stale' | 'failed' }>();
   async function act(action: ToolsAction) {
     setBusy(true);
     setProblem(undefined);
@@ -112,7 +113,7 @@ export function Mcp({ scene }: { scene?: string }) {
       <Button onClick={() => setAdding(false)}>{t('tools.cancel')}</Button>
     </section>}
     {problem && <p role="alert" className="c-bad">
-      {problem.kind === 'refused' ? problem.reason : t(problem.kind === 'stale' ? 'tools.mcp.stale' : 'tools.mcp.failed')}
+      {problem.kind === 'refused' ? refusalText(t, problem.reason) : t(problem.kind === 'stale' ? 'tools.mcp.stale' : 'tools.mcp.failed')}
     </p>}
     {repository && <Review key={repository.command + repository.state} service={repository} act={act} busy={busy}/>}
     {services.map((service, index) => <ToolTable key={service.id} service={service} initial={index === 0}/>)}

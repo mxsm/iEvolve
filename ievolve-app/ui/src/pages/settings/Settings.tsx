@@ -1,17 +1,18 @@
 import { useId, useState, type ReactNode } from 'react';
 import { href, sections } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { LanguageSelector } from '../../components/LanguageSelector';
 import { Button, Icon, Mark, Options, Switch } from '../../components/ui';
 import type { ModelProfile, SettingsData } from '../../domain/settings';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import { Appearance } from './Appearance';
 import './settings.css';
 
 function Evaluation({ model }: { model: ModelProfile }) {
   const t = useT();
   const backend = useBackend();
-  const [notice, report] = useState<'settings.retested' | 'settings.reselectModel' | 'settings.retestFailed'>();
+  const [notice, report] = useState<Refused | 'settings.retested' | 'settings.reselectModel' | 'settings.retestFailed'>();
   const passed = model.results.filter(item => !item.failure).length;
   return <section className="card model-results" aria-label={t('settings.modelEvaluation')}>
     <div className="model-score">
@@ -31,11 +32,11 @@ function Evaluation({ model }: { model: ModelProfile }) {
       <Button onClick={async () => {
         try {
           const result = await backend.act({ type: 'settings', op: 'retest', model: model.name });
-          report(result.kind === 'done' ? 'settings.retested' : 'settings.reselectModel');
+          report(result.kind === 'done' ? 'settings.retested' : result.kind === 'refused' ? result : 'settings.reselectModel');
         } catch { report('settings.retestFailed'); }
       }}>{t('settings.retest')}</Button>
     </div>
-    {notice && <p role="status" className="small mute">{t(notice)}</p>}
+    {notice && <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
   </section>;
 }
 
@@ -44,7 +45,8 @@ function Address({ model }: { model: ModelProfile }) {
   const backend = useBackend();
   const feedback = useId();
   const [editing, edit] = useState(false);
-  const [notice, report] = useState<'settings.addressSaved' | 'settings.addressInvalid' | 'settings.reselectModel' | 'common.preferenceError'>();
+  const [notice, report] = useState<Refused | 'settings.addressSaved' | 'settings.addressInvalid' | 'settings.reselectModel' | 'common.preferenceError'>();
+  const invalid = notice === 'settings.addressInvalid' || (typeof notice === 'object' && notice.reason.code === 'invalid_address');
   return <>
     {editing ? <form className="model-address" onSubmit={async event => {
       event.preventDefault();
@@ -54,11 +56,11 @@ function Address({ model }: { model: ModelProfile }) {
         if (result.kind === 'done') {
           edit(false);
           report('settings.addressSaved');
-        } else report(result.kind === 'refused' ? 'settings.addressInvalid' : 'settings.reselectModel');
+        } else report(result.kind === 'refused' ? result : 'settings.reselectModel');
       } catch { report('common.preferenceError'); }
     }}>
       <label>{t('settings.address')}<input autoFocus className="mono" name="address" required defaultValue={model.address}
-        aria-invalid={notice === 'settings.addressInvalid'} aria-describedby={notice ? feedback : undefined}
+        aria-invalid={invalid} aria-describedby={notice ? feedback : undefined}
         onChange={() => report(undefined)}
         onInvalid={event => {
           event.preventDefault();
@@ -71,14 +73,16 @@ function Address({ model }: { model: ModelProfile }) {
         <Button size="s" onClick={() => { edit(false); report(undefined); }}>{t('settings.cancel')}</Button>
       </div>
     </form> : <button className="link" onClick={() => { edit(true); report(undefined); }}>{t('settings.editAddress')}</button>}
-    {notice && <p id={feedback} role="status" className={editing ? 'small c-bad' : 'small mute'}>{t(notice)}</p>}
+    {notice && <p id={feedback} role="status" className={editing ? 'small c-bad' : 'small mute'}>
+      {typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}
+    </p>}
   </>;
 }
 
 function Model({ data }: { data: SettingsData }) {
   const t = useT();
   const backend = useBackend();
-  const [notice, report] = useState<'settings.notFound' | 'common.preferenceError'>();
+  const [notice, report] = useState<Refused | 'settings.notFound' | 'common.preferenceError'>();
   const model = data.models.find(item => item.name === data.current);
   if (!model) return <p role="status">{t('settings.noModels')}</p>;
   return <>
@@ -92,10 +96,10 @@ function Model({ data }: { data: SettingsData }) {
         }))} onChange={async name => {
           try {
             const result = await backend.act({ type: 'settings', op: 'select', model: name });
-            report(result.kind === 'done' ? undefined : 'settings.notFound');
+            report(result.kind === 'done' ? undefined : result.kind === 'refused' ? result : 'settings.notFound');
           } catch { report('common.preferenceError'); }
         }}/>
-        {notice && <p role="alert" className="small c-bad">{t(notice)}</p>}
+        {notice && <p role="alert" className="small c-bad">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
         <Address key={model.name} model={model}/>
         <h2>{t('settings.profile')}</h2>
         <dl className="kv">
@@ -131,7 +135,7 @@ function preferenceKey(key: Preference) {
 function Preferences({ data, tab }: { data: SettingsData; tab: string }) {
   const backend = useBackend();
   const t = useT();
-  const [notice, report] = useState<{ key: Preference; value: boolean; ok: boolean }>();
+  const [notice, report] = useState<Refused | { key: Preference; value: boolean; ok: boolean }>();
   if (!Object.hasOwn(groups, tab)) return null;
   const group = groups[tab as keyof typeof groups];
   return <section className="settings-block">
@@ -144,13 +148,15 @@ function Preferences({ data, tab }: { data: SettingsData; tab: string }) {
         <Switch label={t(name)} on={data.preferences[key]} onChange={async value => {
           try {
             const result = await backend.act({ type: 'settings', op: 'preference', key, value });
-            report({ key, value, ok: result.kind === 'done' });
+            report(result.kind === 'refused' ? result : { key, value, ok: result.kind === 'done' });
           } catch { report({ key, value, ok: false }); }
         }}/>
       </div>;
     })}
     {notice && <p role="status" className="small mute">
-      {notice.ok ? t(notice.value ? 'common.preferenceOn' : 'common.preferenceOff', { label: t(preferenceKey(notice.key)) }) : t('common.preferenceError')}
+      {'reason' in notice ? refusalText(t, notice.reason) : notice.ok
+        ? t(notice.value ? 'common.preferenceOn' : 'common.preferenceOff', { label: t(preferenceKey(notice.key)) })
+        : t('common.preferenceError')}
     </p>}
   </section>;
 }

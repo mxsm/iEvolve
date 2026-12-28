@@ -3,7 +3,7 @@ import { useBackend, useView } from '../../backend/context';
 import { Button, Icon, Options } from '../../components/ui';
 import type { Skill, Usage } from '../../domain/access';
 import type { Result } from '../../backend/contract';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './access.css';
 
 const origins = ['builtin', 'user', 'project'] as const;
@@ -34,7 +34,7 @@ function NewSkill({ done }: { done: (name?: string) => void }) {
     <label>{t('tools.skill.purpose')}<input name="purpose" maxLength={80} required/></label>
     <label>{t('tools.skill.steps')}<textarea name="instructions" rows={6} maxLength={1500} required/></label>
     <p className="mute">{t('tools.skill.effect')}</p>
-    {error && <p role="alert" className="c-bad">{error.kind === 'refused' ? error.reason : t('tools.skill.retry')}</p>}
+    {error && <p role="alert" className="c-bad">{error.kind === 'refused' ? refusalText(t, error.reason) : t('tools.skill.retry')}</p>}
     <div className="actions"><Button type="submit" variant="primary">{t('tools.skill.save')}</Button><Button onClick={() => done()}>{t('tools.cancel')}</Button></div>
   </form>;
 }
@@ -71,7 +71,7 @@ function SkillDetail({ skill }: { skill: Skill }) {
       <Options label={t('tools.skill.mode')} value={skill.usage}
         options={modes.map(({ key, title }) => ({ key, title: t(title) }))} onChange={update}/>
       <p className="small mute" role="status">
-        {notice && (notice.kind === 'refused' ? notice.reason : t(notice.kind === 'done' ? 'tools.skill.updated' : 'tools.skill.stale'))}
+        {notice && (notice.kind === 'refused' ? refusalText(t, notice.reason) : t(notice.kind === 'done' ? 'tools.skill.updated' : 'tools.skill.stale'))}
       </p>
     </div>
     <div className="skill-more">

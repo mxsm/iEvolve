@@ -59,7 +59,7 @@ test('user-authored instructions stay literal while sample skills and access rul
   const english = store.read(false);
   expect(english.skills[0]?.purpose).toBe('Review changes without editing');
   expect(english.skills.at(-1)).toMatchObject({ purpose, instructions: skill.instructions, last: 'Never' });
-  expect(store.act(skill)).toMatchObject({ kind: 'refused', reason: 'This name is already taken.' });
+  expect(store.act(skill)).toEqual({ kind: 'refused', reason: { code: 'skill_name_taken', details: {} } });
   const connection = english.connections.find(c => c.agentId === 'native')!;
   expect(connection.agent).toBe('Native kernel');
   expect(store.act({ type: 'access', op: 'permit', agent: connection.agentId!, host: connection.host, allow: false }).kind).toBe('done');

@@ -1,8 +1,9 @@
 import { Fragment, useId, useState } from 'react';
 import { useBackend } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark, Options } from '../../components/ui';
 import type { FileDiff, Recovery, SessionItem } from '../../domain/types';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './resolution.css';
 
 function RecoveredFile({ file, expanded }: { file: FileDiff; expanded: boolean }) {
@@ -48,7 +49,7 @@ export function Resolution({ id, item, onLog }: Props) {
   const backend = useBackend();
   const [selected, select] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'session.changed' | 'session.failed' | { reason: string }>();
+  const [error, setError] = useState<'session.changed' | 'session.failed' | Refused>();
   const heading = useId();
   const note = useId();
   if (item.kind !== 'broken' && item.kind !== 'recovery') return null;
@@ -93,6 +94,6 @@ export function Resolution({ id, item, onLog }: Props) {
       </div>
     </>}
     {busy && <p role="status">{t('session.working')}</p>}
-    {error && <p role="alert" className="c-bad">{typeof error === 'string' ? t(error) : error.reason}</p>}
+    {error && <p role="alert" className="c-bad">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
   </section>;
 }

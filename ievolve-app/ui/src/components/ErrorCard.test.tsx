@@ -56,12 +56,20 @@ test('every error explains what happened and what remains, and each action repor
 
 test('a compact card retains all information and never reports success for a refused action', async () => {
   const backend = new SampleBackend();
-  vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'refused', reason: '示例操作被拒绝' });
+  vi.spyOn(backend, 'act').mockResolvedValue({
+    kind: 'refused', reason: { code: '<b>future_code</b>', details: { reason: 'do not display' } },
+  });
   render(<BackendContext value={backend}><ErrorCard id="disk" compact/></BackendContext>);
   const banner = within(await screen.findByRole('article', { name: /D 盘/ }));
   expect(banner.getByText(/再拍快照/)).toBeTruthy();
   expect(banner.getByText(/3 个任务停在原地/)).toBeTruthy();
   await userEvent.click(banner.getByRole('button'));
-  await banner.findByText('示例操作被拒绝');
+  const error = await banner.findByText(/<b>future_code<\/b>/);
+  expect(error.textContent).toContain('无法完成');
+  expect(error.querySelector('b')).toBeNull();
+  expect(error.textContent).not.toContain('do not display');
   expect(banner.queryByText(/示例结果/)).toBeNull();
+  act(() => setLanguage('en'));
+  expect(error.textContent).toContain('Could not complete');
+  expect(error.textContent).toContain('<b>future_code</b>');
 });

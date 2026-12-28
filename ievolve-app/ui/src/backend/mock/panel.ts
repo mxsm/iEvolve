@@ -1,6 +1,7 @@
 import type { DiffLine, Session, SessionItem, Status } from '../../domain/types';
 import { getLocale } from '../../i18n/language';
 import type { Action, Args, Page, Result } from '../contract';
+import { refused } from '../refusal';
 
 export const unsafeText = '<script>alert(1)</script><form><button>测试按钮</button></form>';
 export const largeCount = 5000;
@@ -50,7 +51,7 @@ export class Changes {
     const { id, scene, file, line } = action;
     const diff = session.files[file];
     const text = action.text.trim();
-    if (!text) return { kind: 'refused', reason: getLocale() === 'en' ? 'Enter a comment' : '请输入意见' };
+    if (!text) return refused('comment_required');
     if (!diff || !Number.isInteger(line) || line < 0) return { kind: 'stale' };
     const row = isLarge(id, file, scene)
       ? this.page(session, { id, file, scene, offset: line, limit: 1 }).rows[0]

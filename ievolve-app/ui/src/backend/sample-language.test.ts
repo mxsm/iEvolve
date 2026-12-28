@@ -68,10 +68,10 @@ test('switching languages cannot bypass sandbox checks or reset the simulated re
   expect(en.reason).toContain('26100.9278');
   expect(en.checks.map(c => c.outcome)).toEqual(zh.data.checks.map(c => c.outcome));
   expect((await backend.act({ type: 'setup', op: 'start', scene })).kind).toBe('refused');
-  expect(await backend.act({ type: 'choose', who: 'Codex' })).toMatchObject({
-    kind: 'refused', reason: expect.stringContaining('Read-only mode'),
-  });
+  const refusal = await backend.act({ type: 'choose', who: 'Codex' });
+  expect(refusal).toEqual({ kind: 'refused', reason: { code: 'read_only', details: {} } });
   setLanguage('zh-CN');
+  expect(await backend.act({ type: 'choose', who: 'Codex' })).toEqual(refusal);
   expect(await backend.load('setup', { scene })).toEqual(zh);
 });
 

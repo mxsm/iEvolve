@@ -1,0 +1,251 @@
+//! Data shared with the desktop client.
+use serde::{Deserialize, Serialize};
+
+mod management;
+mod monitor;
+mod session;
+mod settings;
+pub use management::*;
+pub use monitor::*;
+pub use session::*;
+pub use settings::*;
+
+#[cfg(test)]
+mod bindings;
+
+mod cursor {
+    use super::*;
+
+    /// A session cursor that can cross the JavaScript boundary without rounding.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[cfg_attr(test, derive(ts_rs::TS), ts(type = "number"))]
+    pub struct Sequence(u64);
+
+    impl<'de> Deserialize<'de> for Sequence {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Self::try_from(u64::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        }
+    }
+
+    impl TryFrom<u64> for Sequence {
+        type Error = &'static str;
+
+        fn try_from(value: u64) -> Result<Self, Self::Error> {
+            if value >= (1_u64 << 53) {
+                return Err("sequence_out_of_range");
+            }
+            Ok(Self(value))
+        }
+    }
+
+    impl From<Sequence> for u64 {
+        fn from(value: Sequence) -> u64 {
+            value.0
+        }
+    }
+}
+
+pub use cursor::Sequence;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Snapshot<T> {
+    pub seq: Sequence,
+    pub data: T,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SessionEvent {
+    Changed { seq: Sequence, id: String },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Page<T> {
+    pub rows: Vec<T>,
+    pub offset: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ActionResult {
+    Done {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        session: Option<String>,
+    },
+    Refused {
+        reason: crate::Refusal,
+    },
+    Stale,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Action {
+    Setup(SetupOperation),
+    Settings(SettingsOperation),
+    Error(ErrorOperation),
+    Memory(MemoryOperation),
+    Tools(ToolsOperation),
+    Access(AccessOperation),
+    Pack {
+        name: String,
+        enabled: bool,
+    },
+    Extra {
+        decision: DeliveryDecision,
+    },
+    Choose {
+        who: String,
+    },
+    Comment {
+        id: String,
+        file: u32,
+        line: u32,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        scene: Option<String>,
+    },
+    Resolve {
+        id: String,
+        choice: u32,
+    },
+    Start {
+        text: String,
+        project: String,
+        who: ExecutorId,
+        mode: GrantMode,
+    },
+    Message {
+        id: String,
+        text: String,
+        queue: bool,
+    },
+    Queue {
+        id: String,
+        send: bool,
+    },
+    Interrupt {
+        id: String,
+    },
+    SkipMemory {
+        id: String,
+        index: u32,
+    },
+    Approve {
+        id: String,
+        request: String,
+        digest: String,
+        allow: bool,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct HomeArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SessionArgs {
+    pub id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PageArgs {
+    pub id: String,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DiffArgs {
+    #[serde(flatten)]
+    pub page: PageArgs,
+    pub file: u32,
+}
+
+/// Map each view to its request and response for the generic UI client.
+#[cfg(test)]
+#[derive(ts_rs::TS)]
+pub struct Views {
+    pub settings: ((), SettingsData),
+    pub setup: ((), SetupData),
+    pub errors: ((), ErrorData),
+    pub packs: ((), Vec<Pack>),
+    pub memory: ((), MemoryData),
+    pub tools: ((), ToolsData),
+    pub access: ((), AccessData),
+    pub overview: ((), Overview),
+    pub delivery: ((), Delivery),
+    pub compare: ((), Comparison),
+    pub home: (HomeArgs, Preflight),
+    pub projects: ((), Vec<Project>),
+    pub session: (SessionArgs, SessionView),
+    pub diff: (DiffArgs, Page<DiffLine>),
+    pub output: (PageArgs, Page<String>),
+    pub log: (PageArgs, Page<LogLine>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn desktop_actions_preserve_discriminators_and_refusal_parameters() -> serde_json::Result<()> {
+        for wire in [
+            json!({"type":"memory","op":"remember","project":"shop","id":"draft","text":"check","asSuggested":true}),
+            json!({"type":"tools","op":"addService"}),
+            json!({"type":"settings","op":"preference","key":"checkTests","value":false}),
+            json!({"type":"approve","id":"trial","request":"r1","digest":"sha","allow":false}),
+        ] {
+            assert_eq!(to_value(from_value::<Action>(wire.clone())?)?, wire);
+        }
+        assert!(
+            from_value::<Action>(json!({
+                "type":"approve","id":"trial","request":"r1","allow":true
+            }))
+            .is_err()
+        );
+        let wire = json!({"kind":"refused", "reason":{
+            "code":"new_code", "details":{"after":u64::MAX.to_string()}
+        }});
+        assert_eq!(to_value(from_value::<ActionResult>(wire.clone())?)?, wire);
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_cursors_never_round() -> Result<(), Box<dyn std::error::Error>> {
+        let maximum = (1u64 << 53) - 1;
+        let snapshot: Snapshot<String> =
+            serde_json::from_value(serde_json::json!({"seq": maximum, "data":"ok"}))?;
+        assert_eq!(serde_json::to_value(snapshot)?["seq"], maximum);
+        assert_eq!(u64::from(Sequence::try_from(maximum)?), maximum);
+        for invalid in [maximum + 1, maximum + 2, u64::MAX] {
+            assert_eq!(Sequence::try_from(invalid), Err("sequence_out_of_range"));
+            assert!(
+                serde_json::from_value::<SessionEvent>(serde_json::json!({
+                    "kind": "changed", "seq": invalid, "id": "s"
+                }))
+                .is_err()
+            );
+        }
+        Ok(())
+    }
+}

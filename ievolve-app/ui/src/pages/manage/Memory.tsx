@@ -1,8 +1,9 @@
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, ChoiceMenu, Icon, Mark } from '../../components/ui';
 import type { MemoryAction, MemoryData, MemoryDraft, MemoryRecord } from '../../domain/memory';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './memory.css';
 
 type Success = 'memory.saved' | 'memory.pinDone' | 'memory.unpinDone' | 'memory.deleted'
@@ -162,7 +163,7 @@ function ProjectMemories({ data }: { data: MemoryData }) {
   const t = useT();
   const backend = useBackend();
   const [id, select] = useState<string>();
-  const [notice, report] = useState<Success | 'memory.stale' | 'memory.failed' | { reason: string }>();
+  const [notice, report] = useState<Success | 'memory.stale' | 'memory.failed' | Refused>();
   const [dismiss, confirm] = useState(false);
   const [pending, wait] = useState(false);
   const item = records.find(r => r.id === id) ?? records[0];
@@ -200,7 +201,7 @@ function ProjectMemories({ data }: { data: MemoryData }) {
       </div>}
       {drafts.length > 0 && <div className="memory-proposals">{drafts.map(draft =>
         <Proposal key={draft.id} draft={draft} project={project} change={change}/>)}</div>}
-      {notice && <p role="status" className="small">{typeof notice === 'string' ? t(notice) : notice.reason}</p>}
+      {notice && <p role="status" className="small">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
       {item ? <>
         <div className="actions"><h2 className="h2">{t('memory.waterline')}</h2><span className="small mute">{t('memory.ranking')}</span></div>
         <Waterline records={records} item={item} select={select}/>

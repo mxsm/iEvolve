@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { AccessAction, Connection } from '../../domain/access';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './access.css';
 
 const policies = ['local', 'listed', 'any'] as const;
@@ -53,7 +54,7 @@ export function Access({ scene }: { scene?: string }) {
   const { snapshot, error } = useView('access', { scene });
   const [expanded, expand] = useState('');
   const [confirmation, ask] = useState<Confirmation>();
-  const [notice, report] = useState<'access.updated' | 'access.stale' | 'access.failed' | { reason: string }>();
+  const [notice, report] = useState<'access.updated' | 'access.stale' | 'access.failed' | Refused>();
   const [busy, setBusy] = useState(false);
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const { connections, policy, rules } = snapshot.data;
@@ -103,7 +104,7 @@ export function Access({ scene }: { scene?: string }) {
           confirmation.action.allow ? 'access.confirmAllow' : 'access.confirmRevoke')}
       </Button>
     </div>}
-    {notice && <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : notice.reason}</p>}
+    {notice && <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
     <figure className="access-map card" aria-label={t('access.map')}>
       <div className="access-axis small mute"><span>{t('access.device')}</span><span>{t('access.outside')}</span><span>{t('access.week')}</span></div>
       {connections.map(row => {

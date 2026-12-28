@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Executor, ToolsAction } from '../../domain/tools';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './tools.css';
 
 const levels = ['results', 'steps', 'asks', 'block'] as const;
@@ -52,7 +53,7 @@ export function Executors({ scene }: { scene?: string }) {
   const [selected, select] = useState('Codex');
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ kind: 'refused'; reason: string } | { kind: 'stale' | 'failed' }>();
+  const [problem, setProblem] = useState<Refused | { kind: 'stale' | 'failed' }>();
   async function act(action: ToolsAction) {
     setBusy(true);
     setProblem(undefined);
@@ -118,7 +119,7 @@ export function Executors({ scene }: { scene?: string }) {
       </section>}
     </div>
     {problem && <p role="alert" className="c-bad">
-      {problem.kind === 'refused' ? problem.reason : t(problem.kind === 'stale' ? 'tools.executor.stale' : 'tools.executor.failed')}
+      {problem.kind === 'refused' ? refusalText(t, problem.reason) : t(problem.kind === 'stale' ? 'tools.executor.stale' : 'tools.executor.failed')}
     </p>}
   </main>;
 }

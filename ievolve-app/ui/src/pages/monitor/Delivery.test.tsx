@@ -56,10 +56,12 @@ test('the separate change can be kept or removed by keyboard and the decision su
 
 test('a refused change cannot be marked as kept', async () => {
   const { backend, user } = setup();
-  vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'refused', reason: '已锁定' });
+  vi.spyOn(backend, 'act').mockResolvedValue({
+    kind: 'refused', reason: { code: 'undo_conflict', details: { action: 'undo', message: '42' } },
+  });
   const keep = await screen.findByRole('button', { name: '保留改动' });
   await user.click(keep);
-  await screen.findByText('已锁定');
+  await screen.findByText(/撤销第 42 条消息.*项目已更改/);
   expect(keep.getAttribute('aria-pressed')).toBe('false');
 });
 

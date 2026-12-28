@@ -1,7 +1,7 @@
 import type { ModelProfile, SettingsAction, SettingsData } from '../../domain/settings';
 import { getLocale } from '../../i18n/language';
-import { resources } from '../../i18n/resources';
 import type { Result } from '../contract';
+import { refused } from '../refusal';
 
 function evaluate(small: boolean): ModelProfile['results'] {
   const english = getLocale() === 'en';
@@ -75,7 +75,7 @@ export class SettingsStore {
       const address = action.address.trim();
       const match = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(address);
       if (!match || Number(match[1]) > 65535) {
-        return { kind: 'refused', reason: resources[getLocale()].translation.settings.addressInvalid };
+        return refused('invalid_address');
       }
       // Address editing is a display-only simulation, with no connectivity check.
       profile.address = address;

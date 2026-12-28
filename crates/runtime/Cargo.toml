@@ -43,6 +43,7 @@ tokio.workspace = true
 [dev-dependencies]
 git2.workspace = true
 rusqlite.workspace = true
+ts-rs.workspace = true
 wiremock.workspace = true
 
 [lints]

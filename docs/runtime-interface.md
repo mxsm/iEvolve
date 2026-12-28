@@ -235,6 +235,8 @@ Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memorie
 
 ## Desktop contract coverage
 
+The [desktop module](../crates/runtime/src/desktop/mod.rs) owns the serialized page types, requests, snapshots, events and results. The sample backend uses the [generated TypeScript](../ievolve-app/ui/src/domain/generated/index.ts). Follow the [generation instructions](../ievolve-app/README.md#update-the-desktop-types) whenever these types change. The client keeps its generic method signatures and sample scene selector in `backend/contract.ts`.
+
 The tables cover all 16 keys in `Views` and all 43 action variants, counting each distinct `type` and `op` pair once. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. No row implies that a desktop command or permission has been added.
 
 ### Backend methods
@@ -242,15 +244,15 @@ The tables cover all 16 keys in `Views` and all 43 action variants, counting eac
 | Desktop method | Coverage | Mapping and gaps |
 | --- | --- | --- |
 | `load(view, args)` | Partial | Build a session snapshot from ordered runtime updates for the selected project and session. Return the last sequence actually applied as `Snapshot.seq`. Other views need the data listed below. The optional `scene` selector belongs to the demo. |
-| `act(action)` | Partial | Dispatch supported requests through the runtime. A successful start supplies the session ID. Translate refusal codes with their details in the UI. The current `Result.refused` has only a `reason` string. A bridge must preserve structured details until localization and distinguish stale choices from refusals. |
+| `act(action)` | Partial | Dispatch supported requests through the runtime. A successful start supplies the session ID. For `kind: "refused"`, pass the runtime `Refusal` as `reason`, including its `code` and string-valued `details`. The UI translates recognized codes and parameters at render time. Unknown codes appear with a generic explanation and no details. Stale choices return `kind: "stale"`. |
 | `follow(id, after, listener)` | Partial | Use `follow` after the last applied sequence to catch up, including events between the initial load and subscription. Apply each update once and emit a session-scoped `changed` notification. The adapter must provide the listener, unsubscribe and reconnect behavior. |
 | `onChanged(listener)` | Unavailable | No global view invalidation feed. A session update only identifies activity in that session. |
 
-Keep the project and session together when saving a cursor. Use runtime sequence numbers for ordering. A bridge must check that each Rust `u64` fits a JavaScript safe integer before assigning it to `seq`. Never round a cursor. A `Page.offset` addresses rows within one view and cannot serve as an event cursor. The sample backend's paging and subscription behavior is exercised in [contract.test.ts](../ievolve-app/ui/src/backend/contract.test.ts).
+Keep the project and session together when saving a cursor. Construct a `desktop::Sequence` with `try_from` before returning a snapshot or a change event. Construction and deserialization reject integers above 9,007,199,254,740,991 with `sequence_out_of_range`. A `Page.offset` addresses rows within one view and cannot serve as an event cursor. The sample backend's paging and subscription behavior is exercised in [contract.test.ts](../ievolve-app/ui/src/backend/contract.test.ts).
 
 ### Views
 
-The session and project shapes are in [types.ts](../ievolve-app/ui/src/domain/types.ts), the reporting views in [monitor.ts](../ievolve-app/ui/src/domain/monitor.ts) and the pack catalog in [packs.ts](../ievolve-app/ui/src/domain/packs.ts).
+The session and project shapes are in [session.rs](../crates/runtime/src/desktop/session.rs), the reporting views in [monitor.rs](../crates/runtime/src/desktop/monitor.rs) and the pack catalog in [management.rs](../crates/runtime/src/desktop/management.rs).
 
 | View | Coverage | Mapping and gaps |
 | --- | --- | --- |
@@ -291,7 +293,7 @@ In a session, append `Text` deltas to the provisional answer and clear that atte
 
 ### Setup, settings and errors
 
-Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [setup.ts](../ievolve-app/ui/src/domain/setup.ts), [settings.ts](../ievolve-app/ui/src/domain/settings.ts) and [errors.ts](../ievolve-app/ui/src/domain/errors.ts).
+Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [settings.rs](../crates/runtime/src/desktop/settings.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
@@ -313,7 +315,7 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 
 ### Memory, tools and access
 
-These actions come from [memory.ts](../ievolve-app/ui/src/domain/memory.ts), [tools.ts](../ievolve-app/ui/src/domain/tools.ts) and [access.ts](../ievolve-app/ui/src/domain/access.ts).
+These actions come from [management.rs](../crates/runtime/src/desktop/management.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |

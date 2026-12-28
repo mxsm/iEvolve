@@ -49,10 +49,20 @@ test('composition, legacy IME key codes and Shift+Enter cannot send a task', asy
 
 test('a rejected task keeps the draft and shows the refusal', async () => {
   const { input, act, user } = setup();
-  act.mockResolvedValue({ kind: 'refused', reason: '不能在此项目开始任务' });
+  const provider = '<em>openai</em> {{action}}';
+  act.mockResolvedValue({
+    kind: 'refused', reason: { code: 'project_consent_required', details: { provider, action: 'run', lng: 'en' } },
+  });
   await user.click(screen.getByRole('button', { name: '审查改动' }));
   await user.click(screen.getByRole('button', { name: '发送任务' }));
-  await screen.findByText('不能在此项目开始任务');
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('授权');
+  expect(alert.textContent).toContain(provider);
+  expect(alert.querySelector('em')).toBeNull();
+  renderChange(() => setLanguage('en'));
+  expect(alert.textContent).toContain('permission');
+  expect(alert.textContent).toContain(provider);
+  expect(act).toHaveBeenCalledOnce();
   expect((input as HTMLTextAreaElement).value).toContain('审查');
   expect(location.hash).toBe('');
 });

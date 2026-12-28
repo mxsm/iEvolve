@@ -1,5 +1,6 @@
 import type { MemoryAction, MemoryData, MemoryDraft, MemoryRecord } from '../../domain/memory';
 import type { Result } from '../contract';
+import { refused } from '../refusal';
 import { MEMORY_DOTS } from './memory-dots';
 import { getLocale, type Locale } from '../../i18n/language';
 
@@ -157,15 +158,14 @@ export class MemoryStore {
   }
 
   act(action: MemoryAction): Result {
-    const en = getLocale() === 'en';
     const shelf = this.shelves.get(action.project);
-    if (!shelf) return { kind: 'refused', reason: en ? 'Project not found.' : '找不到这个项目' };
+    if (!shelf) return refused('project_missing');
     if (action.op === 'project') {
       this.project = action.project;
       return { kind: 'done' };
     }
     if (this.project !== action.project) return { kind: 'stale' };
-    if ('text' in action && !action.text.trim()) return { kind: 'refused', reason: en ? 'Enter memory text.' : '请输入记忆内容' };
+    if ('text' in action && !action.text.trim()) return refused('memory_text_required');
     if (action.op === 'remember' || action.op === 'dismiss') {
       if (action.id && !shelf.drafts.includes(action.id)) return { kind: 'stale' };
       if (action.op === 'remember') {
@@ -180,7 +180,7 @@ export class MemoryStore {
     const item = shelf.records.find(r => r.id === action.id);
     if (!item) return { kind: 'stale' };
     if (action.op === 'delete') {
-      if (!action.confirmed) return { kind: 'refused', reason: en ? 'Confirm permanent deletion first.' : '请先确认永久删除' };
+      if (!action.confirmed) return refused('deletion_confirmation_required');
       shelf.records = shelf.records.filter(r => r !== item);
     } else if (action.op === 'pin') {
       item.pinned = action.pinned;

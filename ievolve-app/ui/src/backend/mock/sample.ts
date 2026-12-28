@@ -1,5 +1,6 @@
 import type { Preflight, Project, Session, SessionItem, Status } from '../../domain/types';
 import type { Action, Args, Backend, Data, Result, SessionEvent, Snapshot, View } from '../contract';
+import { refused } from '../refusal';
 import { getLocale, type Locale } from '../../i18n/language';
 import {
   clearSampleQueue, localizedPreflight, localizedQueue, localizeProjects, localizeSession, PROJECTS, SESSIONS,
@@ -246,7 +247,7 @@ export class SampleBackend implements Backend {
   private start(action: Extract<Action, { type: 'start' }>): Result {
     const project = this.projects.find(p => p.name === action.project);
     const text = action.text.trim();
-    if (!project || !text) return { kind: 'refused', reason: say('请选择项目并描述任务', 'Choose a project and describe the task.') };
+    if (!project || !text) return refused('task_required');
     const id = 'task-' + this.nextTask++;
     const name = [...text].slice(0, 40).join('');
     const plan = { 'zh-CN': this.preflight(action, 'zh-CN'), en: this.preflight(action, 'en') };
@@ -278,7 +279,7 @@ export class SampleBackend implements Backend {
       if (action.type === 'start') return this.start({ ...action, mode: 'read', who: 'native' });
       if (action.type === 'resolve' || action.type === 'choose' || action.type === 'extra' ||
           action.type === 'tools' || (action.type === 'approve' && action.allow)) {
-        return { kind: 'refused', reason: say('当前为只读模式，请先完成沙箱检查', 'Read-only mode is on. Complete the sandbox checks first.') };
+        return refused('read_only');
       }
     }
     if (action.type === 'pack') {
@@ -306,7 +307,7 @@ export class SampleBackend implements Backend {
       const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === 'recon');
       if (this.selected || !entry) return { kind: 'stale' };
       const who = canonicalCandidate(action.who);
-      if (!comparison.candidates.some(c => c.who === who)) return { kind: 'refused', reason: say('找不到这个结果', 'Result not found') };
+      if (!comparison.candidates.some(c => c.who === who)) return refused('result_missing');
       this.selected = who;
       entry.status = 'done';
       entry.when = '刚刚';
@@ -315,9 +316,9 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     const session = this.sessions.get(action.id);
-    if (!session) return { kind: 'refused', reason: say('找不到这个会话', 'Session not found') };
+    if (!session) return refused('session_missing');
     if (action.type !== 'approve' && action.type !== 'comment' && session.items.some(item => item.kind === 'approval')) {
-      return { kind: 'refused', reason: say('请先处理审批请求', 'Respond to the approval request first.') };
+      return refused('approval_required');
     }
     if (action.type === 'comment') {
       const result = this.changes.comment(session, action);
@@ -330,7 +331,7 @@ export class SampleBackend implements Backend {
       this.listeners.forEach(refresh => refresh('diff'));
     } else if (action.type === 'message') {
       const text = action.text.trim();
-      if (!text) return { kind: 'refused', reason: say('请输入消息', 'Enter a message.') };
+      if (!text) return refused('message_required');
       if (action.queue && session.running) {
         session.queued = [session.queued, text].filter(Boolean).join('\n');
       } else {

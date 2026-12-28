@@ -1,5 +1,6 @@
 import { getLocale } from '../../i18n/language';
 import type { Result } from '../contract';
+import { refused } from '../refusal';
 import type { Executor, McpService, ToolsAction, ToolsData } from '../../domain/tools';
 
 function fixtures(en: boolean): ToolsData {
@@ -180,7 +181,7 @@ export class ToolsStore {
       case 'approve':
         if (!repository || repository.state !== 'pending' || action.command !== repository.command) return stale;
         if (action.granted.some(name => !repository.requested.includes(name))) {
-          return { kind: 'refused', reason: getLocale() === 'en' ? 'Share only variables requested by the service.' : '只能提供服务明确请求的变量。' };
+          return refused('unexpected_variable');
         }
         repository.granted = [...new Set(action.granted)];
         repository.state = 'running';
@@ -211,7 +212,7 @@ export class ToolsStore {
         if (action.op === 'trial') {
           executor.tested = true;
         } else {
-          if (!executor.tested) return { kind: 'refused', reason: getLocale() === 'en' ? 'Complete the trial task first.' : '请先完成小任务。' };
+          if (!executor.tested) return refused('executor_test_required');
           executor.version = executor.update;
           executor.update = undefined;
         }

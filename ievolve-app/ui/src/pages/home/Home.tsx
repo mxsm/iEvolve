@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Atom, ChoiceMenu, Icon, IconButton, Mark } from '../../components/ui';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './home.css';
 
 /** Static decoration keeps the first frame identical across reloads. */
@@ -67,7 +68,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
   const [who, setWho] = useState<ExecutorId>('native');
   const [mode, setMode] = useState<GrantMode>('auto');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<{ reason: string } | 'stale' | 'failed'>();
+  const [problem, setProblem] = useState<Refused | 'stale' | 'failed'>();
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const { snapshot, error } = useView('home', { project, text: draft?.trim() });
@@ -90,7 +91,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
     try {
       const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode });
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
-      else setProblem(result.kind === 'refused' ? { reason: result.reason } : 'stale');
+      else setProblem(result.kind === 'refused' ? result : 'stale');
     } catch {
       setProblem('failed');
     } finally {
@@ -144,7 +145,7 @@ export function Home({ readOnly, project, projects, scene }: Props) {
         </button>
       </div>
       {(problem || error) && <p className="c-bad" role="alert">
-        {typeof problem === 'string' ? t(`home.${problem}`) : problem?.reason ?? error}
+        {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
       </p>}
       {expanded ? data && <Summary data={data}/> :
         <div className="home-shortcuts">

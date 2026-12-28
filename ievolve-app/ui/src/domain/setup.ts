@@ -1,28 +1,7 @@
-export interface SandboxCheck {
-  operation: string;
-  target: string;
-  expected: 'block' | 'allow';
-  outcome: 'blocked' | 'allowed';
-  detail: string;
-}
+import type { Action, SandboxCheck } from './generated';
 
-export interface SetupData {
-  checks: SandboxCheck[];
-  reason: string;
-  readOnly: boolean;
-  model: string;
-  server: string;
-  project: string;
-  path: string;
-  learning?: boolean;
-  notice: string;
-}
-
-export interface SetupAction {
-  type: 'setup';
-  op: 'readonly' | 'start' | 'wsl' | 'retry' | 'update' | 'docker' | 'model' | 'project' | 'learn' | 'skip';
-  scene?: string;
-}
+export type { SandboxCheck, SetupData } from './generated';
+export type SetupAction = Extract<Action, { type: 'setup' }>;
 
 export function passed(check: SandboxCheck) {
   return check.expected === 'allow' ? check.outcome === 'allowed' : check.outcome === 'blocked';

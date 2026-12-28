@@ -31,7 +31,9 @@ test('panels starting before and after the host share its decision, including la
   dispose.push(backend.follow(prompt.session, 0, changed));
   const act = vi.spyOn(backend, 'act');
   expect((await approval.backend.act({ ...answer(prompt), digest: 'changed' })).kind).toBe('stale');
-  expect((await tray.backend.act({ type: 'interrupt', id: 'order' })).kind).toBe('refused');
+  expect(await tray.backend.act({ type: 'interrupt', id: 'order' })).toEqual({
+    kind: 'refused', reason: { code: 'main_window_required', details: {} },
+  });
   expect(act).not.toHaveBeenCalled();
   expect((await approval.backend.act(answer(prompt))).kind).toBe('done');
   expect(changed).toHaveBeenCalledOnce();
@@ -58,7 +60,9 @@ test('main-window updates reach the tray and read-only mode cannot be bypassed b
   const prompt = client.getSnapshot()!.request!;
   await backend.act({ type: 'setup', op: 'readonly', scene: 'sandbox' });
   await vi.waitFor(() => expect(client.getSnapshot()?.readOnly).toBe(true));
-  expect((await client.backend.act(answer(prompt))).kind).toBe('refused');
+  expect(await client.backend.act(answer(prompt))).toEqual({
+    kind: 'refused', reason: { code: 'read_only', details: {} },
+  });
   expect(client.getSnapshot()?.request).toEqual(prompt);
   await backend.act(answer(prompt, false));
   await vi.waitFor(() => expect(client.getSnapshot()?.request).toBeUndefined());

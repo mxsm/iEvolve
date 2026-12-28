@@ -6,6 +6,7 @@ import { resources } from './resources';
 export { getLocale, resolveLanguage, setLanguage, subscribeLanguage, useLanguage } from './language';
 export type { Language, Locale } from './language';
 export { formatDate, formatNumber, formatTime } from './format';
+export { refusalText } from './refusals';
 
 // Resources are embedded in the executable. Initialize before React renders any text.
 void i18n.use(initReactI18next).init({

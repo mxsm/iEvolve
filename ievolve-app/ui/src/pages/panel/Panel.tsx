@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import type { SessionView } from '../../backend/contract';
 import { Button, CheckBars, Icon, IconButton, Mark } from '../../components/ui';
 import type { PanelTab } from '../../domain/types';
 import { ErrorCard } from '../../components/ErrorCard';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import { Changes } from './Changes';
 import './panel.css';
 
@@ -133,7 +134,7 @@ function Preview({ session }: ContentProps) {
   const t = useT();
   const backend = useBackend();
   const [selected, select] = useState<number | 'action'>();
-  const [notice, report] = useState<'panel.quoted' | 'panel.previewChanged' | 'panel.quoteFailed' | { reason: string }>();
+  const [notice, report] = useState<'panel.quoted' | 'panel.previewChanged' | 'panel.quoteFailed' | Refused>();
   const [busy, setBusy] = useState(false);
   const preview = session.preview;
   if (!preview) return <div className="state-page"><Icon name="eye" size={26}/>{t('panel.emptyPreview')}</div>;
@@ -178,6 +179,6 @@ function Preview({ session }: ContentProps) {
       <span className="grow small">{selection ? t('panel.selected', { selection }) : t('panel.selectHint')}</span>
       <Button size="s" disabled={!selection || busy} onClick={quote}>{t('panel.quote')}</Button>
     </div>
-    <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : notice?.reason}</p>
+    <p role="status" className="small mute">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</p>
   </div>;
 }

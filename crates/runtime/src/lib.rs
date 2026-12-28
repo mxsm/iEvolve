@@ -8,6 +8,7 @@ mod capture;
 mod changes;
 mod context;
 mod control;
+pub mod desktop;
 mod egress;
 #[cfg(feature = "learning")]
 pub mod eval;

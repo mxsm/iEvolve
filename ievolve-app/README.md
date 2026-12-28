@@ -29,6 +29,12 @@ Use the language switch on the first-run screen or go to Settings > General to c
 
 Add related translation keys to both catalogs in `ui/src/i18n/locales/`. Use `useT()` in React components and keep stable IDs for routes and actions. Supply complete phrases with named placeholders and use `count` for plurals. The app bundles both catalogs and never fetches translations.
 
+## Update the desktop types
+
+The runtime owns the [page data, actions and results](../crates/runtime/src/desktop/mod.rs). Both the sample client and the pages use [generated types](ui/src/domain/generated/index.ts). Keep translations in the UI. For a refusal, pass the code and its string parameters through to the view so a language change can update an open message.
+
+After a contract change, run `cargo test -p ievolve-runtime --lib desktop_bindings`. When the generated types differ, the test fails and prints the path to a new temporary TypeScript file. Review it, copy it to `ievolve-app/ui/src/domain/generated/index.ts` and run the test and the UI type check again. The generator uses the test-only dependency `ts-rs` and never overwrites the checkout.
+
 ## Check your changes
 
 CI runs the same checks on every pull request.

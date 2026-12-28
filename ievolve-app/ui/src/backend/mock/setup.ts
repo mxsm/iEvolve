@@ -1,7 +1,7 @@
 import { sandboxReady, type SandboxCheck, type SetupAction, type SetupData } from '../../domain/setup';
 import { getLocale } from '../../i18n/language';
-import { resources } from '../../i18n/resources';
 import type { Result } from '../contract';
+import { refused } from '../refusal';
 
 function checks(available: boolean, english: boolean): SandboxCheck[] {
   const boundaries = english ? [
@@ -65,7 +65,7 @@ export class SetupStore {
     switch (op) {
       case 'readonly': this.readOnly = true; break;
       case 'start':
-        if (!sandboxReady(this.read(scene).checks)) return { kind: 'refused', reason: resources[getLocale()].translation.setup.blocked };
+        if (!sandboxReady(this.read(scene).checks)) return refused('setup_blocked');
         this.readOnly = false;
         this.learning ??= false;
         break;

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { MonitorTask, Overview as Summary, TrailPoint } from '../../domain/monitor';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './overview.css';
 
 const labels = {
@@ -105,7 +106,7 @@ function TaskList({ overview }: { overview: Summary }) {
   const t = useT();
   const backend = useBackend();
   const [chosen, choose] = useState<string>();
-  const [notice, report] = useState<{ kind: 'stopped'; task: string } | { kind: 'refused'; reason: string }
+  const [notice, report] = useState<{ kind: 'stopped'; task: string } | Refused
     | { kind: 'stale' | 'failed' }>();
   const [busy, setBusy] = useState(false);
   const graph = useRef<HTMLDivElement>(null);
@@ -160,7 +161,7 @@ function TaskList({ overview }: { overview: Summary }) {
         </div>;
       })}
       {notice && <p role="status" className="small mute">
-        {notice.kind === 'stopped' ? t('monitor.stopped', { task: notice.task }) : notice.kind === 'refused' ? notice.reason :
+        {notice.kind === 'stopped' ? t('monitor.stopped', { task: notice.task }) : notice.kind === 'refused' ? refusalText(t, notice.reason) :
           t(notice.kind === 'stale' ? 'monitor.changed' : 'monitor.stopFailed')}
       </p>}
     </div>

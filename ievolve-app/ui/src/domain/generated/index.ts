@@ -1,0 +1,235 @@
+// Generated from ievolve-runtime by the desktop_bindings test. Do not edit.
+
+export type AccessData = { skills: Array<Skill>, directoryTokens: number, policy: Policy, connections: Array<Connection>, rules: Array<AccessRule>, };
+
+export type AccessOperation = { "op": "usage", name: string, usage: Usage, } | { "op": "create", name: string, purpose: string, instructions: string, } | { "op": "policy", policy: Policy, } | { "op": "permit", host: string, agent: string, allow: boolean, };
+
+export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<string>, };
+
+export type AccessRuleKind = "ok" | "ask" | "bad";
+
+export type Action = { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+
+export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
+
+export type ApprovalFact = { label: string, value: string, code?: boolean, };
+
+export type ApprovalRequest = { id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
+/**
+ * Facts computed by the host, separate from the model's claim.
+ */
+facts: Array<ApprovalFact>, claim: string, };
+
+export type BlockedHost = { host: string, count: number, };
+
+export type BrokenRun = { title: string, facts: Array<[string, string]>, ways: Array<RecoveryOption>, };
+
+export type Candidate = { who: string, passed: number, total: number, approach: string, tradeoff: string, code: string, seconds: number, memoryGb: number, extra?: string, changed: string, cost: string, };
+
+export type CarriedItem = { kind: CarriedKind, text: string, note: string, local?: boolean, };
+
+export type CarriedKind = "mem" | "pack";
+
+export type CommandRun = { cmd: string, result: string, state: CommandState, };
+
+export type CommandState = "ok" | "bad" | "now";
+
+export type Comparison = { name: string, question: string, limitSeconds: number, limitGb: number, candidates: Array<Candidate>, same: Array<string>, selected?: string, };
+
+export type Connection = { agentId?: string, agent: string, destination: string, host: string, count: number, status: ConnectionStatus, payload: string, vendor?: boolean, session?: string, blocked?: Array<BlockedHost>, };
+
+export type ConnectionStatus = "granted" | "revoked" | "blocked" | "pending";
+
+export type Criterion = { name: string, from: string, how?: string, state: CriterionState, };
+
+export type CriterionState = "ok" | "now" | "bad" | "idle";
+
+export type DeletionConfirmation = true;
+
+export type Delivery = { name: string, summary: string, minutes: number, items: Array<DeliveryItem>, extra: FileDiff, decision?: DeliveryDecision, };
+
+export type DeliveryDecision = "keep" | "remove";
+
+export type DeliveryItem = { name: string, from: string, note: string, proof: Array<Proof>, files: Array<FileDiff>, };
+
+export type DiffArgs = { file: number, id: string, offset: number, limit: number, };
+
+export type DiffLine = { n?: number, sign: DiffSign, text: string, note?: string, };
+
+export type DiffSign = "" | "+" | "-";
+
+export type ErrorChoice = { label: string, result: string, };
+
+export type ErrorData = Array<ErrorNotice>;
+
+export type ErrorId = "model" | "timeout" | "isolation" | "terminal" | "conflict" | "preview" | "signature" | "disk";
+
+export type ErrorNotice = { id: ErrorId, title: string, place: string, tone: ErrorTone, what: string, now: string, actions: Array<ErrorChoice>, result?: string, };
+
+export type ErrorOperation = { id: string, index: number, };
+
+export type ErrorTone = "bad" | "ask" | "warn" | "term";
+
+export type EventMark = TrailKind | SecurityMark;
+
+export type Executor = { id: string, name: string, status: string, version: string, work: string, sandbox: Array<string>, permitted: string, excluded: Array<string>, note?: string, level: ExecutorLevel, budgets: Array<ExecutorBudget>, update?: string, tested?: boolean, setup?: string, };
+
+export type ExecutorBudget = { text: string, unknown?: boolean, };
+
+export type ExecutorId = "native" | "codex" | "dsh" | "all";
+
+export type ExecutorLevel = 1 | 2 | 3 | 4;
+
+export type FileDiff = { lines: Array<DiffLine>, dir: string, name: string, add: number, del: number, why: string, };
+
+export type FileSummary = { count: number, dir: string, name: string, add: number, del: number, why: string, };
+
+export type GrantMode = "read" | "each" | "auto";
+
+export type HomeArgs = { project?: string, text?: string, };
+
+export type LogLine = { at: string, text: string, bad?: boolean, };
+
+export type McpService = { id: string, name: string, location: string, tools: Array<McpTool>, };
+
+export type McpTool = { name: string, description: string, claimed: string, registered?: string, readOnly?: boolean, };
+
+export type MemoryData = { project: string, projects: Array<string>, records: Array<MemoryRecord>, drafts: Array<MemoryDraft>, };
+
+export type MemoryDraft = { id: string, text: string, why: string, };
+
+export type MemoryHistoryItem = { mark: MemoryMark, text: string, when: string, };
+
+export type MemoryMark = "you" | "ok" | "now" | "write";
+
+export type MemoryOperation = { "op": "project", project: string, } | { "op": "edit", project: string, id: string, text: string, } | { "op": "remember", project: string, id: string, text: string, asSuggested?: boolean, } | { "op": "pin", project: string, id: string, pinned: boolean, } | { "op": "delete", project: string, id: string, confirmed: DeletionConfirmation, } | { "op": "dismiss", project: string, id?: string, };
+
+export type MemoryRecord = { id: string, topic: string, text: string, source: string, pinned: boolean, history: Array<MemoryHistoryItem>, except: string, cues: Array<string>, verify: string, external: boolean, x: number, y: number, depth: number, label?: string, };
+
+export type ModelProfile = { name: string, service: string, address: string, context: number, tools: string, images: string, edits: string, reasoning: string, results: Array<ModelResult>, advice: string, accuracy: number, speed: number, tested: string, };
+
+export type ModelResult = { name: string, failure?: string, };
+
+export type MonitorEvent = { time: string, mark: EventMark, text: string, };
+
+export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
+
+export type MonitorTask = { id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+
+export type Overview = { ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
+
+export type Pack = { id: string, name: string, version: number, description: string, when: string, limits: string, sources: Array<string>, used: number, overhead: number, trials: Array<[string, boolean, boolean]>, enabled: boolean, };
+
+export type Page<T> = { rows: Array<T>, offset: number, total: number, };
+
+export type PageArgs = { id: string, offset: number, limit: number, };
+
+export type PanelTab = "diff" | "term" | "check" | "preview" | "log";
+
+export type Policy = "local" | "listed" | "any";
+
+export type PreferenceKey = "showHints" | "keepDrafts" | "checkTests" | "checkFormatting" | "reviewMemory" | "evaluatePacks" | "notifyApproval" | "notifyCompletion" | "notifyUpdates";
+
+export type Preferences = { showHints: boolean, keepDrafts: boolean, checkTests: boolean, checkFormatting: boolean, reviewMemory: boolean, evaluatePacks: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyUpdates: boolean, };
+
+export type Preflight = { sample: string, criteria: Array<PreflightCriterion>, carried: Array<CarriedItem>, };
+
+export type PreflightCriterion = { name: string, from: string, how: string, mark: PreflightMark, };
+
+export type PreflightMark = "you" | "mem" | "folder";
+
+export type Project = { name: string, sessions: Array<SessionSummary>, };
+
+export type Proof = { state: ProofState, title: string, text: string, };
+
+export type ProofState = "ok" | "bad" | "ask" | "now";
+
+export type QuoteIcon = "file";
+
+export type Recovery = { title: string, note: string, steps: Array<RecoveryStep>, files: Array<FileDiff>, footnote: string, };
+
+export type RecoveryOption = { title: string, note: string, action: string, result: string, next?: string, };
+
+export type RecoveryState = "ok" | "again" | "ask";
+
+export type RecoveryStep = { state: RecoveryState, verb: string, what: string, result: string, };
+
+export type Refusal = { code: string, details: { [key in string]: string }, };
+
+export type RepositoryService = { name: string, source: string, command: string, requested: Array<string>, granted: Array<string>, state: RepositoryState, };
+
+export type RepositoryState = "pending" | "running" | "disabled";
+
+export type SandboxCheck = { operation: string, target: string, expected: SandboxExpectation, outcome: SandboxOutcome, detail: string, };
+
+export type SandboxExpectation = "block" | "allow";
+
+export type SandboxOutcome = "blocked" | "allowed";
+
+export type ScopeIcon = "folder" | "globe" | "lock";
+
+export type SecurityMark = "shield";
+
+export type Sequence = number;
+
+export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+
+export type SessionArgs = { id: string, };
+
+export type SessionChecks = { passed: number, running: number, total: number, };
+
+export type SessionEvent = { "kind": "changed", seq: Sequence, id: string, };
+
+export type SessionItem = { "kind": "user", text: string, quote?: SessionQuote, } | { "kind": "text", text: string, } | { "kind": "by", who: string, } | { "kind": "earlier", text: string, } | { "kind": "step", icon: StepIcon, text: string, add?: number, del?: number, tail?: string, detail?: Array<string>, open?: string, } | { "kind": "memory", text: string, used: string, skipped: string, } | { "kind": "approval", request: ApprovalRequest, } | { "kind": "broken", run: BrokenRun, } | { "kind": "recovery", recovery: Recovery, };
+
+export type SessionPreview = { title: string, columns: Array<string>, rows: Array<Array<string>>, action: string, };
+
+export type SessionQuote = { icon: QuoteIcon, label: string, };
+
+export type SessionScope = { icon: ScopeIcon, text: string, };
+
+export type SessionSummary = { id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
+
+export type SessionView = { files: Array<FileSummary>, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+
+export type SettingsData = { project: string, version: string, models: Array<ModelProfile>, current: string, preferences: Preferences, };
+
+export type SettingsOperation = { "op": "preference", key: PreferenceKey, value: boolean, } | { "op": "select", model: string, } | { "op": "retest", model: string, } | { "op": "address", model: string, address: string, };
+
+export type SetupData = { checks: Array<SandboxCheck>, reason: string, readOnly: boolean, model: string, server: string, project: string, path: string, learning?: boolean, notice: string, };
+
+export type SetupOperation = { op: SetupStep, scene?: string, };
+
+export type SetupStep = "readonly" | "start" | "wsl" | "retry" | "update" | "docker" | "model" | "project" | "learn" | "skip";
+
+export type Skill = { name: string, origin: SkillOrigin, tokens: number, purpose: string, instructions: string, path: string, added: string, last: string, usage: Usage, script?: string, wants?: string, };
+
+export type SkillOrigin = "builtin" | "user" | "project";
+
+export type Snapshot<T> = { seq: Sequence, data: T, };
+
+export type Status = "now" | "ask" | "bad" | "term" | "done";
+
+export type StepIcon = "eye" | "edit" | "ok" | "bad" | "now";
+
+export type SummaryRoute = "/monitor/compare";
+
+export type TimelineTick = { label: string, x: number, };
+
+export type TokenShare = { who: string, share?: number, text: string, };
+
+export type ToolsData = { executors: Array<Executor>, services: Array<McpService>, repository?: RepositoryService, availableService?: McpService, availableExecutor?: Executor, };
+
+export type ToolsOperation = { "op": "approve", command: string, granted: Array<string>, } | { "op": "disable" } | { "op": "review" } | { "op": "addService" } | { "op": "addExecutor" } | { "op": "trial", name: string, } | { "op": "upgrade", name: string, };
+
+export type TrailKind = "you" | "mem" | "write" | "ok" | "bad" | "now" | "ask" | "idle";
+
+export type TrailPoint = { time: string,
+/**
+ * Position on the shared timeline from 0 to 50.
+ */
+x: number, passed: number, kind: TrailKind, title: string, };
+
+export type Usage = "auto" | "manual" | "off";
+
+export type Views = { settings: [null, SettingsData], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], tools: [null, ToolsData], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], compare: [null, Comparison], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };

@@ -3,11 +3,12 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useBackend } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import type { Action, SessionView } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
 import { Icon, IconButton, Mark } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './conversation.css';
 
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
@@ -58,7 +59,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
   const executors = { native: t('home.native'), codex: 'Codex', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
   const [draft, setDraft] = useState('');
-  const [error, setError] = useState<'session.stale' | 'session.failed' | { reason: string }>();
+  const [error, setError] = useState<'session.stale' | 'session.failed' | Refused>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -169,7 +170,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly }: Props
       ))}{notice}</div>}
     </div>
     {!readOnly && <div className="chat-bottom">
-      {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : error.reason}</p>}
+      {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {queued && <div className="chat-queue small">
         <span className="mute">{t('session.queued')}</span><span className="grow scroll">{queued}</span>
         <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'queue', id, send: true })}>{t('session.sendNow')}</button>

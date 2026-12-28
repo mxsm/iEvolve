@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { LanguageSelector } from '../../components/LanguageSelector';
 import { Button, Mark } from '../../components/ui';
 import { passed, sandboxReady, type SetupAction, type SetupData } from '../../domain/setup';
-import { useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
 import './setup.css';
 
 const alternatives = ['update', 'wsl', 'docker', 'readonly'] as const;
@@ -42,7 +43,7 @@ export function Setup({ scene }: { scene?: string }) {
   const t = useT();
   const backend = useBackend();
   const { snapshot, error } = useView('setup', { scene });
-  const [problem, setProblem] = useState<'setup.blocked' | 'setup.changed' | 'setup.failed'>();
+  const [problem, setProblem] = useState<Refused | 'setup.changed' | 'setup.failed'>();
   const [busy, setBusy] = useState(false);
   if (!snapshot) return <main className="state-page">
     {error && <LanguageSelector compact/>}
@@ -57,7 +58,7 @@ export function Setup({ scene }: { scene?: string }) {
     setProblem(undefined);
     try {
       const result = await backend.act({ type: 'setup', scene, op });
-      if (result.kind !== 'done') setProblem(result.kind === 'refused' ? 'setup.blocked' : 'setup.changed');
+      if (result.kind !== 'done') setProblem(result.kind === 'refused' ? result : 'setup.changed');
       else if (op === 'start' || op === 'readonly') location.hash = href('/', { project: data.project });
     } catch {
       setProblem('setup.failed');
@@ -95,7 +96,9 @@ export function Setup({ scene }: { scene?: string }) {
             <Button variant={op === 'update' ? 'primary' : 'plain'} onClick={() => choose(op)}>{t(`setup.${op}Action`)}</Button>
           </section>)}
         </div>}
-      {(problem || data.notice) && <p className={problem ? 'c-bad' : 'chip'} role={problem ? 'alert' : 'status'}>{problem ? t(problem) : data.notice}</p>}
+      {(problem || data.notice) && <p className={problem ? 'c-bad' : 'chip'} role={problem ? 'alert' : 'status'}>
+        {typeof problem === 'string' ? t(problem) : problem ? refusalText(t, problem.reason) : data.notice}
+      </p>}
       <footer>
         <p className="small mute">{t(ready ? 'setup.privacy' : 'setup.restriction')}</p>
         {ready ? <Button variant="primary" size="l" onClick={() => choose('start')}>{t(data.readOnly ? 'setup.exitReadOnly' : 'setup.start')}</Button> :

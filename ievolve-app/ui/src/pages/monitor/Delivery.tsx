@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Delivery as Report, DeliveryItem } from '../../domain/monitor';
 import type { FileDiff } from '../../domain/types';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './delivery.css';
 
 function FileChange({ file, expanded = false }: { file: FileDiff; expanded?: boolean }) {
@@ -58,7 +59,7 @@ function ExtraChange({ extra, decision }: Pick<Report, 'extra' | 'decision'>) {
   const t = useT();
   const backend = useBackend();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ kind: 'refused'; reason: string } | { kind: 'stale' | 'failed' }>();
+  const [error, setError] = useState<Refused | { kind: 'stale' | 'failed' }>();
   async function decide(value: 'keep' | 'remove') {
     if (busy || value === decision) return;
     setBusy(true);
@@ -86,7 +87,7 @@ function ExtraChange({ extra, decision }: Pick<Report, 'extra' | 'decision'>) {
       </Button>
     </div>
     {error ? <p className="small c-bad" role="alert">
-      {error.kind === 'refused' ? error.reason : t(error.kind === 'stale' ? 'monitor.extraChanged' : 'monitor.extraFailed')}
+      {error.kind === 'refused' ? refusalText(t, error.reason) : t(error.kind === 'stale' ? 'monitor.extraChanged' : 'monitor.extraFailed')}
     </p> :
       <p role="status" className={'small ' + (decision ? 'c-ok' : 'c-sun')}>
         {t(busy ? 'monitor.working' : decision === 'keep' ? 'monitor.kept' :

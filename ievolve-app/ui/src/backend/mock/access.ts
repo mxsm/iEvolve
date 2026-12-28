@@ -1,6 +1,7 @@
 import { getLocale } from '../../i18n/language';
 import type { AccessAction, AccessData, Connection, Policy, Skill } from '../../domain/access';
 import type { Result } from '../contract';
+import { refused } from '../refusal';
 
 function fixtures(en: boolean) {
   const local = (zh: string, english: string) => en ? english : zh;
@@ -167,9 +168,9 @@ export class AccessStore {
         const name = action.name.trim();
         const instructions = action.instructions.trim();
         if (!/^[a-z][a-z0-9-]{0,29}$/.test(name) || !action.purpose.trim() || !instructions) {
-          return { kind: 'refused', reason: getLocale() === 'en' ? 'Enter a valid name, purpose and steps.' : '请输入有效的名称、用途和步骤。' };
+          return refused('invalid_skill');
         }
-        if (this.skills.some(s => s.name === name)) return { kind: 'refused', reason: getLocale() === 'en' ? 'This name is already taken.' : '这个名称已被使用。' };
+        if (this.skills.some(s => s.name === name)) return refused('skill_name_taken');
         this.skills.push({
           name, origin: 'user', purpose: action.purpose.trim(), instructions, usage: 'manual',
           path: '仅在这次示例中可用', added: '刚刚创建', last: '还没用过', tokens: instructions.length,
@@ -182,7 +183,7 @@ export class AccessStore {
       case 'permit': {
         const item = this.connections.find(c => (c.agentId ?? c.agent) === action.agent && c.host === action.host);
         if (!item || item.status !== (action.allow ? 'revoked' : 'granted')) return { kind: 'stale' };
-        if (action.allow && this.policy === 'local') return { kind: 'refused', reason: getLocale() === 'en' ? 'This project is local only.' : '当前只允许本机使用。' };
+        if (action.allow && this.policy === 'local') return refused('local_only');
         item.status = action.allow ? 'granted' : 'revoked';
         break;
       }

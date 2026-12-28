@@ -1,13 +1,4 @@
-export interface ErrorNotice {
-  id: 'model' | 'timeout' | 'isolation' | 'terminal' | 'conflict' | 'preview' | 'signature' | 'disk';
-  title: string;
-  place: string;
-  tone: 'bad' | 'ask' | 'warn' | 'term';
-  what: string;
-  now: string;
-  actions: Array<{ label: string; result: string }>;
-  result?: string;
-}
+import type { Action } from './generated';
 
-export type ErrorData = ErrorNotice[];
-export type ErrorAction = { type: 'error'; id: string; index: number };
+export type { ErrorNotice, ErrorData } from './generated';
+export type ErrorAction = Extract<Action, { type: 'error' }>;

@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { SessionView } from '../../backend/contract';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon } from '../../components/ui';
 import type { DiffLine } from '../../domain/types';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './changes.css';
 
 type FileProps = { id: string; scene?: string; file: number; count: number };
@@ -52,7 +53,7 @@ function FileChanges(props: FileProps) {
   const backend = useBackend();
   const t = useT();
   const [selection, select] = useState<Selection>();
-  const [notice, setNotice] = useState<'panel.sent' | 'panel.updated' | 'panel.sendFailed' | { reason: string }>();
+  const [notice, setNotice] = useState<'panel.sent' | 'panel.updated' | 'panel.sendFailed' | Refused>();
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (selection) input.current?.focus(); }, [selection?.index]);
@@ -88,7 +89,7 @@ function FileChanges(props: FileProps) {
         <Button size="s" onClick={() => select(undefined)}>{t('panel.cancel')}</Button>
       </div>
     </div>}
-    {notice && <p className="small mute" role="status">{typeof notice === 'string' ? t(notice) : notice.reason}</p>}
+    {notice && <p className="small mute" role="status">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
   </>;
 }
 

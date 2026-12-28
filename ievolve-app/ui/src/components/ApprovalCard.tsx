@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useBackend } from '../backend/context';
+import type { Refused } from '../backend/refusal';
 import type { ApprovalRequest } from '../domain/types';
-import { useT } from '../i18n';
+import { refusalText, useT } from '../i18n';
 import { inShell, showApproval } from '../platform/shell';
 import { Button, Mark } from './ui';
 import './approval.css';
 
-type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.failed' | { reason: string };
+type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.failed' | Refused;
 
 export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest; onAnswered?: () => void }) {
   const t = useT();
@@ -65,7 +66,7 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
         onClick={() => void answer(true)}>{t('approval.allow')} <span className="small">Ctrl + Enter</span></Button>
       <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('approval.deny')} <span className="small">Esc</span></Button>
       {!onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
-      <span role="status">{typeof notice === 'string' ? t(notice) : notice?.reason}</span>
+      <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>
     </div>
   </section>;
 }

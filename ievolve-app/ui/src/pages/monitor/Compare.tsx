@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, CheckBars, Icon, Mark } from '../../components/ui';
 import type { Candidate, Comparison } from '../../domain/monitor';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './compare.css';
 
 function Measurement({ name, value, limit, unit }: {
@@ -53,7 +54,7 @@ export function Compare() {
   const { snapshot, error } = useView('compare', {});
   const backend = useBackend();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'refused'; reason: string } | { kind: 'stale' | 'failed' }>();
+  const [notice, setNotice] = useState<Refused | { kind: 'stale' | 'failed' }>();
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const comparison = snapshot.data;
   async function choose(who: string) {
@@ -74,7 +75,7 @@ export function Compare() {
       {comparison.selected ? <><Mark kind="ok"/>{t('monitor.settled', { who: comparison.selected })}</> :
         <><Mark kind="ask"/>{comparison.question}</>}
       {notice && <span className="c-bad">
-        {notice.kind === 'refused' ? notice.reason : t(notice.kind === 'stale' ? 'monitor.resultsChanged' : 'monitor.selectFailed')}
+        {notice.kind === 'refused' ? refusalText(t, notice.reason) : t(notice.kind === 'stale' ? 'monitor.resultsChanged' : 'monitor.selectFailed')}
       </span>}
     </div>
     <section aria-label={t('monitor.differences')} className="candidates">

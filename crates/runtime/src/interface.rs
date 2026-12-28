@@ -65,6 +65,7 @@ impl Follow {
 }
 
 #[derive(Debug, thiserror::Error, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[error("execution failed: {code}")]
 pub struct Refusal {
     pub code: String,

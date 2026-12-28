@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useBackend, useView } from '../../backend/context';
+import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Pack } from '../../domain/packs';
-import { formatNumber, useT } from '../../i18n';
+import { formatNumber, refusalText, useT } from '../../i18n';
 import './packs.css';
 
 function score(pack: Pack) {
@@ -16,7 +17,7 @@ export function Packs({ scene }: { scene?: string }) {
   const backend = useBackend();
   const { snapshot, error } = useView('packs', { scene });
   const [index, select] = useState(0);
-  const [notice, report] = useState<'packs.enabled' | 'packs.disabled' | 'packs.stale' | 'packs.failed' | { reason: string }>();
+  const [notice, report] = useState<'packs.enabled' | 'packs.disabled' | 'packs.stale' | 'packs.failed' | Refused>();
   const [busy, setBusy] = useState(false);
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const packs = snapshot.data;
@@ -69,7 +70,7 @@ export function Packs({ scene }: { scene?: string }) {
         </section>
         <p className="mute small">{t(pack.enabled ? 'packs.disableEffect' : 'packs.enableEffect')}</p>
         <div className="actions"><Button disabled={busy} onClick={() => change(pack)}>{t(pack.enabled ? 'packs.disable' : 'packs.enable')}</Button>
-          <span role="status">{typeof notice === 'string' ? t(notice) : notice?.reason}</span></div>
+          <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span></div>
       </article>
     </div>
   </main>;

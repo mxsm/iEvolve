@@ -69,9 +69,9 @@ test('actions use the current session and explain refusals without erasing draft
   expect(act).toHaveBeenLastCalledWith({ type: 'queue', id: 'a', send: true });
   await user.click(screen.getByLabelText('取消排队'));
   expect(act).toHaveBeenLastCalledWith({ type: 'queue', id: 'a', send: false });
-  act.mockResolvedValueOnce({ kind: 'refused', reason: '暂时无法发送' });
+  act.mockResolvedValueOnce({ kind: 'refused', reason: { code: 'session_busy', details: { action: 'resume' } } });
   await user.type(input, '保留{Enter}');
-  expect(screen.getByRole('alert').textContent).toBe('暂时无法发送');
+  expect(screen.getByRole('alert').textContent).toContain('其他窗口或终端正在控制此会话');
   expect(screen.getByDisplayValue('保留')).toBe(input);
 });
 

@@ -6,11 +6,11 @@ This file provides guidance to coding agents when working with code in this repo
 
 iEvolve is a local-first agent harness. It runs tasks with its own execution kernel or hands them to DSH, Codex or Pi. It verifies the result in either case.
 
-The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands and verify changes. The kernel supports subagents, personal hooks and read-only review. Update `docs/cli.md` with every behavior change. #297 tracks capability pack evaluation, approval, monitoring and the first release.
+The `ievolve` CLI and terminal interface under `crates/` run sessions with OpenAI or a local Ollama model, edit files, run sandboxed commands and verify changes. The kernel supports subagents, personal hooks and read-only review. Update `docs/cli.md` with every behavior change. #332 tracks the desktop integration.
 
-Project memory supports confirmed requirements, recall and user review. Optional background learning can propose memory changes and practice a proposed pack on disposable copies. Learning starts off. Practice alone cannot activate a pack. Claude Code is deferred. `docs/experiments` holds the trial results.
+Project memory supports confirmed requirements, recall and user review. Optional background learning can propose memory changes and practice a proposed pack on disposable copies. Learning starts off. Pack activation requires independent evaluation and interactive user approval. The runtime monitors active packs and can suspend them. Claude Code is deferred. `docs/experiments` holds the trial results.
 
-The desktop app in `ievolve-app` uses sample data (#5). `ievolve-app/README.md` is the setup guide.
+The desktop app in `ievolve-app` still uses sample data (#5). The runtime defines its data types in `crates/runtime/src/desktop`. Follow `ievolve-app/README.md` for setup and TypeScript generation.
 
 ## Commands
 
