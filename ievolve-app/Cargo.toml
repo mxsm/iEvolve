@@ -11,7 +11,12 @@ repository.workspace = true
 name = "ievolve-app"
 path = "src/main.rs"
 
+[[example]]
+name = "preview_trial"
+required-features = ["preview-trial"]
+
 [features]
+preview-trial = ["tauri/unstable", "tauri/custom-protocol"]
 learning = ["ievolve-runtime/learning"]
 
 [build-dependencies]
@@ -28,6 +33,7 @@ tauri-plugin-single-instance.workspace = true
 rfd.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tauri = { workspace = true, features = ["test"] }
 
 [lints]

@@ -52,6 +52,12 @@ npm --prefix ievolve-app/ui run test:desktop
 
 The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 264 candidates and runs 456 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
+### Reproduce the embedded preview trial
+
+On Windows, run `cargo run --locked --release -p ievolve-app --example preview_trial --features preview-trial,learning`. The opt-in example enables Tauri's experimental child webviews for this trial. It has its own identifier, bundled menu fixture, two temporary profiles and a disposable loopback server. It does not load user projects. The handler behind the real command permissions returns an inert marker for any admitted call. The example uses the command list included by `build.rs` from `app-commands.in`.
+
+The trial reports right-pane bounds at two sizes, focus in both directions, native hit testing where the main menu overlaps the child and every app command's dispatch result from the loopback page. A missing result invalidates the trial. A single failed observation rules out embedding. The trial does not grant a preview permission or ship a preview in the production application.
+
 ## Build the packaged app
 
 ```sh

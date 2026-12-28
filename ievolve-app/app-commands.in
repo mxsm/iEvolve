@@ -1,0 +1,13 @@
+&[
+    "ui_ready",
+    "show_splash",
+    "splash_finished",
+    "show_main",
+    "show_approval",
+    "dismiss",
+    "quit",
+    "load_view",
+    "act",
+    "follow_session",
+    "approve",
+]
