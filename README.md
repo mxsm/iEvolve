@@ -24,6 +24,8 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 > **Pack decisions** · Type [`/packs`](./docs/cli.md#manage-pack-versions-and-review-decisions) to see the project's selections or `/packs history <id>` to review past decisions. Use the CLI to reject an unapproved version, disable a pack or roll back to the previous valid approval. Rollback keeps running tasks on their pinned versions. If no earlier approval qualifies, new tasks skip that pack. Use [`/packs stats <id>`](./docs/cli.md#inspect-pack-usage) to inspect triggers, findings and overhead. Flag an incorrect trigger with `/packs wrong <id> <number>`. [Automatic suspension](./docs/cli.md#automatic-suspension-and-retirement) protects the project from repeated misfires, a confirmed pack-caused failure or loss of source evidence. You decide when to retire an unused pack.
 
+[Session history](./docs/cli.md#recovery-history) expires after 30 days of inactivity. Existing history gets a full retention window on upgrade.
+
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md) · [Watch a desktop fix](./docs/experiments/desktop-acceptance.md)
 
 ### Four core capabilities

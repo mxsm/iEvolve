@@ -24,6 +24,8 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 
 > **能力包管理** · 在终端输入 [`/packs`](./docs/cli.md#manage-pack-versions-and-review-decisions) 查看本项目选用的版本，用 `/packs history <id>` 查看历次决定。通过命令行可以拒绝未获批准的版本、停用能力包，或回退到上一个批准仍然有效的版本。回退后，正在运行的任务继续使用原先固定的版本。如果先前批准的版本都不再符合条件，新任务就会跳过该能力包。用 [`/packs stats <id>`](./docs/cli.md#inspect-pack-usage) 查看触发记录、发现的问题和额外开销，用 `/packs wrong <id> <number>` 标记误触发。多次误触发、确认因能力包导致任务失败或删除来源证据时，系统会[自动停用](./docs/cli.md#automatic-suspension-and-retirement)相应版本。长期不用的能力包是否退役，由你决定。
 
+[会话历史](./docs/cli.md#recovery-history)连续 30 天没有新记录后到期。升级时，已有会话至少再保留 30 天。
+
 [安装执行内核，运行第一个任务](./docs/getting-started.md) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md) · [观看桌面版修复实例](./docs/experiments/desktop-acceptance.md)
 
 ### 四项核心能力

@@ -278,7 +278,8 @@ fn an_upgrade_closes_reviews_that_lost_sources_before_suspension_was_supported()
     let (draft, source) = reviewed(&store, 1)?;
     grant(&store, &draft, true)?;
     store.db.execute_batch(
-        "DROP TRIGGER withdraw_pack_source;
+        "ALTER TABLE session DROP COLUMN journal_since;
+         DROP TRIGGER withdraw_pack_source;
          DROP TABLE pack_withdrawal;
          PRAGMA user_version=18;",
     )?;
