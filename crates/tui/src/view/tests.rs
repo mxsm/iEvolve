@@ -568,7 +568,9 @@ fn packs_menu_explains_the_project_views_in_both_languages() -> io::Result<()> {
     for language in [crate::Language::English, crate::Language::Chinese] {
         let mut view = sample();
         view.display.language = language;
-        let list = commands(vec!["packs"], 0);
+        let names = vec!["packs"];
+        let menu = crate::composer::Menu { names, selected: 0 };
+        let list = crate::list::List::commands(&menu, false, language);
         view.list = Some(&list);
         let (text, _) = screen(80, 24, view)?;
         assert!(text.contains("❯ /packs"));
