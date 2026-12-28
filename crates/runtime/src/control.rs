@@ -63,6 +63,7 @@ pub struct Control {
     pub(crate) context: Option<Arc<Context>>,
     pub(crate) display: Arc<Mutex<Vec<String>>>,
     pub(crate) skip_packs: bool,
+    pub(crate) command: bool,
     #[cfg(feature = "learning")]
     intervention: Option<Arc<crate::eval::intervention::Intervention>>,
     jobs: Arc<Mutex<Vec<String>>>,
@@ -89,12 +90,20 @@ impl Control {
         self
     }
 
+    /// Mark a task that runs without the interface, so lists can say so.
+    #[must_use]
+    pub fn from_command(mut self) -> Self {
+        self.command = true;
+        self
+    }
+
     pub(crate) fn child(&self) -> Self {
         Self {
             kernel: self.kernel.child(),
             context: self.context.clone(),
             display: Default::default(),
             skip_packs: self.skip_packs,
+            command: false,
             #[cfg(feature = "learning")]
             intervention: self.intervention.clone(),
             jobs: Default::default(),

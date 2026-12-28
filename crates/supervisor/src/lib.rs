@@ -14,7 +14,7 @@ pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_che
 pub use packs::PackFailure;
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
-pub use transcript::{CommandStatus, RecordedCommand, Transcript};
+pub use transcript::{CommandStatus, Headline, RecordedCommand, Transcript};
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -56,6 +56,9 @@ enum Record {
     },
     DisplayInput {
         text: String,
+        // Set for a task that ran without the interface.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        command: bool,
     },
     ChangeMapping {
         revision: String,
@@ -629,7 +632,18 @@ impl Session {
     /// Keep a redacted copy for local display only. Observers and model
     /// requests have their own formats and never consume these records.
     pub fn display_input(&mut self, text: String) -> Result<(), RunError> {
-        self.append(Record::DisplayInput { text })
+        self.append(Record::DisplayInput {
+            text,
+            command: false,
+        })
+    }
+
+    /// Keep the same copy for a task that ran without the interface.
+    pub fn command_input(&mut self, text: String) -> Result<(), RunError> {
+        self.append(Record::DisplayInput {
+            text,
+            command: true,
+        })
     }
 
     /// Never interpret user, provider or command text as instructions to a controller.

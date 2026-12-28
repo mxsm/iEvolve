@@ -42,6 +42,29 @@ pub struct Transcript {
     pub snapshots: Option<(String, String)>,
 }
 
+/// What a list of sessions says about one conversation.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Headline {
+    /// The first message, as redacted when it was stored.
+    pub text: String,
+    /// The task ran without the interface.
+    pub command: bool,
+    /// Another agent did the work.
+    pub agent: Option<String>,
+}
+
+fn first_message(request: &ievolve_core::ModelRequest) -> Option<String> {
+    request.items.iter().find_map(|item| {
+        let message: serde_json::Value = serde_json::from_str(item.raw.get()).ok()?;
+        if message["role"] != "user" {
+            return None;
+        }
+        let content = &message["content"];
+        let text = content.as_str().or_else(|| content[0]["text"].as_str())?;
+        Some(text.to_owned())
+    })
+}
+
 fn visible(root: &Path, id: &str) -> Result<(), RunError> {
     if Store::listed_sessions(root)
         .map_err(storage_error)?
@@ -135,6 +158,56 @@ fn recorded_output(state: &History, record: &Record) -> Option<String> {
 }
 
 impl Session {
+    /// Read the first message without taking a controller lease. Reviews,
+    /// subagents and sessions without a message have no headline.
+    pub fn headline(
+        root: &Path,
+        vault: &dyn Credentials,
+        id: &str,
+    ) -> Result<Option<Headline>, RunError> {
+        let records = Store::observe(root, vault, id).map_err(storage_error)?;
+        let mut found: Option<Headline> = None;
+        let mut conversation = false;
+        for bytes in &records {
+            match serde_json::from_slice(bytes).map_err(|_| crate::failed())? {
+                Record::Event {
+                    event: AgentEvent::Session { .. },
+                    ..
+                } => conversation = true,
+                Record::DisplayInput { text, command } if found.is_none() => {
+                    found = Some(Headline {
+                        text,
+                        command,
+                        agent: None,
+                    });
+                }
+                Record::DesktopAgent { agent, .. } => {
+                    found.get_or_insert_default().agent = Some(agent);
+                }
+                Record::Forked(seed) => {
+                    found = seed.request().and_then(first_message).map(|text| Headline {
+                        text,
+                        ..Headline::default()
+                    });
+                }
+                // Tasks without the interface used to keep no display input.
+                Record::Sent { request, .. } => {
+                    if found.is_none() && conversation {
+                        found = first_message(&request).map(|text| Headline {
+                            text,
+                            command: true,
+                            agent: None,
+                        });
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+        visible(root, id)?;
+        Ok(found)
+    }
+
     /// Observe a single authenticated prefix without taking a controller lease.
     /// A session may have been erased or reserved during the read.
     pub fn transcript(
@@ -204,7 +277,7 @@ impl Session {
                     failure = None;
                     receipt = id.clone();
                 }
-                if let Record::DisplayInput { text } = record {
+                if let Record::DisplayInput { text, .. } = record {
                     failure = None;
                     inputs.push((state.last_event, text.clone()));
                 }

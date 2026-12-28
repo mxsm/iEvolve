@@ -129,7 +129,8 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
         "../session",
         r"..\session",
         "",
-        "abcd",
+        "abc",
+        "0123456789abcdef0123456789abcdef0",
         "0123456789abcdef0123456789abcdeZ",
         "0123456789abcdef0123456789abcdeF",
     ] {
@@ -361,6 +362,37 @@ fn piped(args: &[&str], input: &[u8]) -> std::io::Result<(Option<i32>, String, S
         text(&output.stdout),
         text(&output.stderr),
     ))
+}
+
+#[test]
+fn a_project_without_sessions_says_so() -> std::io::Result<()> {
+    let (code, stdout, stderr) = piped(&["resume"], b"")?;
+    assert_eq!(code, Some(2));
+    assert_eq!(stdout, "There is no session in this project yet.\n");
+    assert!(stderr.contains("--last"));
+    for (args, expected, message) in [
+        (&["-c"][..], 1, "no session in this project"),
+        (
+            &["exec", "resume", "--last", "hi"],
+            1,
+            "no session in this project",
+        ),
+        (&["resume", "abcd"], 2, "starts with \"abcd\""),
+        (&["watch", "--json", "abcd"], 2, "starts with \"abcd\""),
+        (
+            &["events", "--json", "abcd", "--after", "0"],
+            2,
+            "starts with \"abcd\"",
+        ),
+        (&["undo", "abcd", "1"], 2, "starts with \"abcd\""),
+        (&["fork", "abcd"], 2, "starts with \"abcd\""),
+        (&["fork", SESSION], 1, "no such session"),
+    ] {
+        let (code, stdout, stderr) = piped(args, b"")?;
+        assert_eq!(code, Some(expected), "{args:?} {stderr}");
+        assert!(stdout.is_empty() && stderr.contains(message), "{stderr}");
+    }
+    Ok(())
 }
 
 #[test]

@@ -33,6 +33,17 @@ impl CloudAccess {
         message: usize,
         destination: &Path,
     ) -> Result<String, RunError> {
+        self.fork_session(project, id, Some(message), destination)
+    }
+
+    /// Without a message, copy the project and conversation as they are now.
+    pub fn fork_session(
+        &self,
+        project: &Path,
+        id: &str,
+        message: Option<usize>,
+        destination: &Path,
+    ) -> Result<String, RunError> {
         let state = self
             .consent
             .state_root(project, false)
@@ -49,15 +60,25 @@ impl CloudAccess {
             }
         }
         let source = Session::open(&state, &*self.credentials, Some(id))?;
-        let point = source
-            .fork_snapshot(message)?
-            .parse()
-            .map_err(|_| error("workspace_unavailable"))?;
+        match message {
+            Some(message) => drop(source.fork_snapshot(message)?),
+            None => source.check_latest()?,
+        }
         let target = std::path::absolute(destination).map_err(|_| error("fork_copy_failed"))?;
         if !matches!(self.consent.unused_project(&target), Ok(true)) {
             return Err(error("fork_destination_in_use"));
         }
         let files = Files::open(project, &state)?;
+        let point = match message {
+            Some(message) => source
+                .fork_snapshot(message)?
+                .parse()
+                .map_err(|_| error("workspace_unavailable"))?,
+            None => files
+                .workspace()?
+                .snapshot()
+                .map_err(|_| error("workspace_unavailable"))?,
+        };
         files
             .workspace()?
             .copy_checked(point, &target, permitted)
@@ -80,7 +101,7 @@ impl CloudAccess {
                 .workspace()?
                 .snapshot()
                 .map_err(|_| error("workspace_unavailable"))?;
-            let mut child = source.fork_to(message, &new_root, &*self.credentials)?;
+            let mut child = source.copy_to(message, &new_root, &*self.credentials)?;
             child.snapshot_taken(&snapshot.to_string())?;
             Ok(child.id().to_owned())
         };
@@ -192,6 +213,38 @@ mod tests {
         assert_eq!(fs::read(copy.join("code"))?, b"local changes");
         assert_eq!(fs::read(project.join("code"))?, b"three");
         assert_eq!(client.watch(&project, &id)?, [serde_json::to_vec(&req)?]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_without_a_message_copies_the_present_state() -> Test {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("a");
+        let copy = dir.path().join("b");
+        fs::create_dir(&project)?;
+        fs::write(project.join("code"), "one")?;
+        let client = local(dir.path())?;
+        let state = client.consent.state_root(&project, true)?;
+        let mut session = Session::open(&state, &*client.credentials, None)?;
+        let id = session.id().to_owned();
+        assert!(client.fork_session(&project, &id, None, &copy).is_err());
+        let mut files = Files::open(&project, &state)?;
+        files.start(&mut session, &Writes::Disabled)?;
+        let req: ModelRequest = serde_json::from_value(serde_json::json!({
+            "model":"test","effort":"medium","max_output_tokens":128,
+            "tools":[], "items":[{"type":"message","role":"user","content":"first"}]
+        }))?;
+        session.sent(&req, &serde_json::to_vec(&req)?)?;
+        session.completed(&[])?;
+        fs::write(project.join("code"), "two")?;
+        drop((files, session));
+        let child = client.fork_session(&project, &id, None, &copy)?;
+        assert_eq!(fs::read(copy.join("code"))?, b"two");
+        let root = client.consent.state_root(&copy, false)?;
+        let request = Session::open(&root, &*client.credentials, Some(&child))?.history()?;
+        assert_eq!(request.map(|r| r.items.len()), Some(1));
+        let headline = Session::headline(&root, &*client.credentials, &child)?;
+        assert_eq!(headline.map(|h| h.text).as_deref(), Some("first"));
         Ok(())
     }
 

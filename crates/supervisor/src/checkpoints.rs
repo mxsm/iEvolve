@@ -33,6 +33,12 @@ pub(super) struct Seed {
     had_background: bool,
 }
 
+impl Seed {
+    pub(super) fn request(&self) -> Option<&ModelRequest> {
+        self.request.as_ref()
+    }
+}
+
 struct Checkpoint {
     snapshot: String,
     request: Option<ModelRequest>,
@@ -184,6 +190,17 @@ impl Session {
         Ok(&self.history.fork_point(message)?.snapshot)
     }
 
+    /// A result that the model has not seen would be lost in a copy.
+    pub fn check_latest(&self) -> Result<(), RunError> {
+        self.history.require_checked()?;
+        if self.history.timeline.messages.is_empty() || !self.history.unreported.is_empty() {
+            return Err(RunError {
+                code: "invalid_message".into(),
+            });
+        }
+        Ok(())
+    }
+
     /// Start a fresh encrypted journal. Later refusals and checks still apply.
     /// Any plan in progress needs fresh approval in the new project.
     pub fn fork_to(
@@ -192,21 +209,51 @@ impl Session {
         root: &Path,
         vault: &dyn Credentials,
     ) -> Result<Self, RunError> {
-        let point = self.history.fork_point(message)?;
-        let plan = match &point.plan {
+        self.copy_to(Some(message), root, vault)
+    }
+
+    /// Without a message, continue from the end of the conversation.
+    pub fn copy_to(
+        &self,
+        message: Option<usize>,
+        root: &Path,
+        vault: &dyn Credentials,
+    ) -> Result<Self, RunError> {
+        let state = &self.history;
+        let (request, progress, plan, unverified_proposals) = match message {
+            Some(message) => {
+                let point = state.fork_point(message)?;
+                (
+                    &point.request,
+                    &point.progress,
+                    &point.plan,
+                    &point.unverified_proposals,
+                )
+            }
+            None => {
+                self.check_latest()?;
+                (
+                    &state.request,
+                    &state.progress,
+                    &state.plan,
+                    &state.unverified_proposals,
+                )
+            }
+        };
+        let plan = match plan {
             Plan::Inactive if self.in_plan() => Plan::Drafting,
             other => other.clone(),
         };
         let seed = Seed {
-            request: point.request.clone(),
+            request: request.clone(),
             selection: self.history.selection.clone(),
-            progress: point.progress.clone(),
+            progress: progress.clone(),
             plan,
             checks: self.history.checks.clone(),
             refusals: self.history.refusals.clone(),
             uncertain: self.history.uncertain.clone(),
             call_ids: self.history.call_ids.clone(),
-            unverified_proposals: point.unverified_proposals.clone(),
+            unverified_proposals: unverified_proposals.clone(),
             had_background: self.history.had_background,
         };
         let mut child = Self::open(root, vault, None)?;

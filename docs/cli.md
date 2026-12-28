@@ -19,7 +19,9 @@ Run `ievolve --help` for the list of commands and `ievolve <command> --help` for
 | --- | --- |
 | `ievolve` | Open the interactive interface. |
 | `ievolve "Fix the empty cart"` | Open the interface and send the prompt. A prompt that starts with `/` runs as a [slash command](#interactive-terminal). |
-| `ievolve resume <session-id>` | Open the interface on an earlier session. |
+| `ievolve -c` | Continue the latest session in this project. `ievolve resume --last` does the same. |
+| `ievolve resume` | [List the sessions](#find-a-session) of this project. |
+| `ievolve resume <session-id>` | Open the interface on an earlier session. `ievolve -r <session-id>` does the same. |
 | `ievolve exec "Explain the cart"` | [Run one task](#run-one-task-from-a-script) and print the answer. `ievolve -p` and `ievolve e` do the same. |
 | `ievolve exec resume <session-id> "Continue"` | Send a follow-up without the interface. |
 | `ievolve review` | [Review changes](#review-git-changes) in an isolated session. |
@@ -34,6 +36,23 @@ A single word that is close to a command stops with a suggestion, because `reviw
 | 1 | The command failed, or a change was not verified. |
 | 2 | An argument is wrong. The message names it and nothing started. |
 | 130 | You stopped the task. |
+
+### Find a session
+
+`ievolve resume` lists the latest 20 sessions with the start of their ID, their age and the beginning of the first message. Secrets stay masked in the titles. `(exec)` marks a session that began without the interface. Reviews, subagents and sessions without a message are left out. Add `--all` to include the other [recent projects](#inspect-and-resume-a-session).
+
+```sh
+ievolve resume
+ievolve resume 1f3a
+ievolve -c "Now add a test"
+ievolve exec resume --last "Summarize the changes"
+```
+
+Commands that take a session accept its first characters, at least four. If several sessions match, the command lists them and does nothing. Without a terminal, `ievolve resume` prints the list and exits with 2.
+
+A session that another terminal is using is never taken over. The interface follows it, and other commands suggest `ievolve watch`.
+
+`ievolve fork <session-id> [directory]` copies the conversation and the project files as they are now into a new folder. Add `--before <message>` to copy the state before that message. The copy is a separate project. It needs its own permission before it can reach OpenAI, and later changes on either side do not affect the other. Forking stops if the files contain a recognized secret or the conversation quotes project memory.
 
 ### Run one task from a script
 
@@ -351,7 +370,7 @@ A file approval can include the pending replacement path and a private preview f
 
 Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
 
-Run `ievolve resume <session-id>` from the same directory to continue. Add a prompt after the ID to send it as soon as the interface opens. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
+Run `ievolve -c` from the same directory to continue the latest session, or [find an earlier one](#find-a-session). Add a prompt at the end to send it as soon as the interface opens. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
 

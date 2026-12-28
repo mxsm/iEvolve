@@ -25,7 +25,7 @@ pub struct CatalogSession {
     pub created_at: i64,
     pub activity: Activity,
     journal_len: u64,
-    journal_modified: SystemTime,
+    pub(crate) journal_modified: SystemTime,
 }
 
 impl CatalogSession {
@@ -95,15 +95,7 @@ impl Reader {
             .map(|record| {
                 // Keep a missing or unsafe project removable. Never substitute a
                 // different directory or hide the other projects on a read error.
-                let sessions = match self.sessions(&record) {
-                    // A checkpoint can briefly change the set of WAL files.
-                    Err(StoreError::Busy) => {
-                        std::thread::sleep(Duration::from_millis(10));
-                        self.sessions(&record)
-                    }
-                    other => other,
-                }
-                .ok();
+                let sessions = retry(|| self.sessions(&record)).ok();
                 let name = record
                     .path
                     .file_name()
@@ -128,32 +120,47 @@ impl Reader {
         else {
             return Ok(Vec::new());
         };
-        Store::listed_sessions(&root)?
-            .into_iter()
-            .map(|session| {
-                let controller = root.join(format!("{}.controller", session.id));
-                let waiting = self
-                    .owner
-                    .upgrade()
-                    .and_then(|owner| owner.waiting_for(&controller));
-                // A fresh JSON run can own just the journal. Interactive clients
-                // retain the outer controller lease even between turns.
-                let activity = match waiting {
-                    Some(true) => Activity::Waiting,
-                    Some(false) if session.writing => Activity::Running,
-                    None if session.writing || Store::is_locked(&controller)? => Activity::Terminal,
-                    _ => Activity::Stopped,
-                };
-                Ok(CatalogSession {
-                    id: session.id,
-                    created_at: session.created_at,
-                    activity,
-                    journal_len: session.journal_len,
-                    journal_modified: session.journal_modified,
-                })
-            })
-            .collect()
+        sessions(&root, self.owner.upgrade().as_deref())
     }
+}
+
+/// A checkpoint can briefly change the set of WAL files.
+pub(crate) fn retry<T>(read: impl Fn() -> Result<T, StoreError>) -> Result<T, StoreError> {
+    match read() {
+        Err(StoreError::Busy) => {
+            std::thread::sleep(Duration::from_millis(10));
+            read()
+        }
+        other => other,
+    }
+}
+
+pub(crate) fn sessions(
+    root: &Path,
+    owner: Option<&Lease>,
+) -> Result<Vec<CatalogSession>, StoreError> {
+    Store::listed_sessions(root)?
+        .into_iter()
+        .map(|session| {
+            let controller = root.join(format!("{}.controller", session.id));
+            let waiting = owner.and_then(|owner| owner.waiting_for(&controller));
+            // A fresh JSON run can own just the journal. Interactive clients
+            // retain the outer controller lease even between turns.
+            let activity = match waiting {
+                Some(true) => Activity::Waiting,
+                Some(false) if session.writing => Activity::Running,
+                None if session.writing || Store::is_locked(&controller)? => Activity::Terminal,
+                _ => Activity::Stopped,
+            };
+            Ok(CatalogSession {
+                id: session.id,
+                created_at: session.created_at,
+                activity,
+                journal_len: session.journal_len,
+                journal_modified: session.journal_modified,
+            })
+        })
+        .collect()
 }
 
 impl CloudAccess {

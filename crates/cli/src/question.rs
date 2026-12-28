@@ -1,9 +1,10 @@
 use crate::{
-    args::{Events, Model, Open, Review, SessionId, Task, TaskMode, Undo, usage},
+    args::{Events, Model, Open, Review, SessionId, Target, Task, TaskMode, Undo, usage},
     input::{self, Prompt},
     interactive,
     output::{Printer, write_line},
     project::Project,
+    sessions,
 };
 use ievolve_runtime::{
     Action, CloudAccess, Control, DEFAULT_LIMITS, PermissionMode, ReviewTarget, Selection,
@@ -25,7 +26,8 @@ fn write_requests(mut out: impl Write, requests: &[Vec<u8>]) -> io::Result<()> {
 }
 
 pub(super) fn watch(project: &Path, session: &SessionId) -> Result<(), Box<dyn Error>> {
-    let requests = CloudAccess::system()?.watch(project, session.as_str())?;
+    let id = sessions::matching(project, session)?;
+    let requests = CloudAccess::system()?.watch(project, &id)?;
     Ok(write_requests(io::stdout().lock(), &requests)?)
 }
 
@@ -42,7 +44,8 @@ impl std::fmt::Display for Interrupted {
 impl Error for Interrupted {}
 
 pub(super) fn events(project: &Path, events: &Events) -> Result<(), Box<dyn Error>> {
-    let updates = CloudAccess::system()?.events(project, events.session.as_str(), events.after)?;
+    let id = sessions::matching(project, &events.session)?;
+    let updates = CloudAccess::system()?.events(project, &id, events.after)?;
     let mut out = io::stdout().lock();
     for update in updates {
         write_line(&mut out, &update)?;
@@ -51,10 +54,17 @@ pub(super) fn events(project: &Path, events: &Events) -> Result<(), Box<dyn Erro
 }
 
 pub(super) async fn undo(project: &Path, undo: &Undo) -> Result<(), Box<dyn Error>> {
-    let (id, message) = (undo.session.as_str(), undo.message);
-    CloudAccess::system()?
+    let id = sessions::matching(project, &undo.session)?;
+    let (id, message) = (id.as_str(), undo.message);
+    let result = CloudAccess::system()?
         .act(project, Action::Undo { id, message }, |_| Ok(()))
-        .await?;
+        .await;
+    if let Err(error) = result {
+        return match error.code.as_str() {
+            "session_busy" => Err(sessions::failed("session_busy", id)),
+            _ => Err(error.into()),
+        };
+    }
     println!("Restored the project and conversation to before message {message}.");
     Ok(())
 }
@@ -112,17 +122,12 @@ fn explain(code: &str) {
     }
 }
 
-pub(super) fn open(
-    project: &Project,
-    session: Option<&SessionId>,
-    open: &Open,
-) -> Result<(), Box<dyn Error>> {
+pub(super) fn open(project: &Project, id: Option<&str>, open: &Open) -> Result<(), Box<dyn Error>> {
     if let Some(output) = open.record.path() {
         validate_record(output, &project.root)?;
     }
     let client = project.client()?;
     let prefs = client.preferences()?;
-    let id = session.map(SessionId::as_str);
     let mut options = interface(project.root.clone(), id, open, &prefs);
     options.selection = selection(&open.model, &client, &prefs, &project.root, id)?;
     ievolve_tui::open(client, options)
@@ -262,18 +267,22 @@ fn review_target(review: &Review) -> Result<ReviewTarget, clap::Error> {
 
 pub(super) async fn run(
     project: &Project,
-    session: Option<&SessionId>,
+    session: Option<&Target>,
     task: &Task,
     approve_plan: bool,
 ) -> Result<(), Box<dyn Error>> {
-    let id = session.map(SessionId::as_str);
     let prompt = input::prompt(task.prompt.as_deref(), task.no_stdin)?;
+    task_options(None, task, approve_plan, &prompt)?;
+    let id = session
+        .map(|target| sessions::find(&project.root, target))
+        .transpose()?;
+    let id = id.as_deref();
     let mut options = task_options(id, task, approve_plan, &prompt)?;
     let printer = Printer::new(&task.output, interactive::attended() && !prompt.piped)?;
     let client = project.client()?;
     let prefs = client.preferences()?;
     options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
-    let mut control = Control::default();
+    let mut control = Control::default().from_command();
     if task.without_packs {
         control = control.without_packs();
     }
@@ -329,6 +338,10 @@ async fn execute(
         validate_record(output, &project.root)?;
     }
     interactive::stop_on_interrupt(control.clone());
+    let session = match &action {
+        Action::Run { options, .. } => options.id.map(str::to_owned),
+        _ => None,
+    };
     let mut opened = false;
     let result = client
         .act_controlled(&project.root, action, control.clone(), |update| {
@@ -349,6 +362,10 @@ async fn execute(
     if let Err(error) = &result {
         if error.code == "project_consent_required" {
             eprintln!("Run ievolve egress allow openai in the project first.");
+        } else if let Some(id) = &session
+            && error.code == "session_busy"
+        {
+            return Err(sessions::failed(&error.code, id));
         } else {
             explain(&error.code);
         }
@@ -408,7 +425,10 @@ mod tests {
         Ok(match *exec {
             Exec::New(task) => check(&task, task_options(None, &task, false, &typed())?),
             Exec::Resume(follow) => {
-                let id = Some(follow.session.as_str());
+                let Some(Target::Session(id)) = follow.target() else {
+                    return Err("expected a session".into());
+                };
+                let id = Some(id.as_str());
                 check(
                     &follow.task,
                     task_options(id, &follow.task, follow.approve_plan, &typed())?,
@@ -463,7 +483,10 @@ mod tests {
         let Some(Command::Resume(resume)) = args.command else {
             return Err("expected a session".into());
         };
-        let id = Some(resume.session.as_str());
+        let Some(Target::Session(id)) = resume.target() else {
+            return Err("expected a session".into());
+        };
+        let id = Some(id.as_str());
         let options = interface("project".into(), id, &resume.open, &prefs);
         assert_eq!(options.id.as_deref(), Some(SESSION));
         assert_eq!(options.prompt.as_deref(), Some("Continue"));

@@ -182,7 +182,7 @@ fn earlier_command_lines_keep_their_meaning() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn print_is_the_same_as_exec() -> Result<(), Box<dyn Error>> {
+fn short_options_mean_the_same_as_commands() -> Result<(), Box<dyn Error>> {
     for (short, long) in [
         ("-p 'Fix it'", "exec 'Fix it'"),
         ("--print", "exec"),
@@ -195,6 +195,15 @@ fn print_is_the_same_as_exec() -> Result<(), Box<dyn Error>> {
         ("-C dir -p hi", "-C dir exec hi"),
         ("-p review", "exec review"),
         ("-- -p", "-- -p"),
+        ("-c", "resume --last"),
+        ("-c 'Go on'", "resume --last 'Go on'"),
+        ("--mode ask -c", "resume --last --mode ask"),
+        ("-r", "resume"),
+        ("-r abcd", "resume abcd"),
+        ("-r abcd 'Go on'", "resume abcd 'Go on'"),
+        ("-p -c 'Go on'", "exec resume --last 'Go on'"),
+        ("-c -p --json -- -x", "exec resume --last --json -- -x"),
+        ("'Go on' -p -r abcd", "exec resume abcd 'Go on'"),
         ("e hi", "exec hi"),
         (
             "exec --output-format stream-json hi",
@@ -214,6 +223,10 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
         events --json SESSION --after 0
         events --json SESSION --after 18446744073709551615
         undo SESSION 1
+        undo abcd 1
+        fork abcd
+        fork abcd ../copy --before 2
+        exec resume --last hi
         remember Keep old readers working
         remember 'Protocol | clients | legacy,readV1 | Keep old readers'
         remember '- starts with a dash'
@@ -363,7 +376,18 @@ fn usage_errors_name_the_bad_argument() -> Result<(), Box<dyn Error>> {
         ("run --json '/review branch topic' extra", "extra"),
         ("run --json --mode ask /review", "--mode"),
         ("run --json --sandbox /review", "--sandbox"),
-        ("resume", "SESSION"),
+        ("resume abc", "Invalid session ID"),
+        ("resume 'Fix it'", "Invalid session ID"),
+        ("resume --last abcd hi", "--last"),
+        ("resume --last --all", "--all"),
+        ("resume --all abcd", "--all"),
+        ("resume --last ' '", "prompt is empty"),
+        ("exec resume", "SESSION"),
+        ("-c -r abcd", "--resume"),
+        ("-r 'Fix it'", "Invalid session ID"),
+        ("-c resume abcd", "--continue"),
+        ("fork", "SESSION"),
+        ("fork abcd copy --before 0", "Invalid message number"),
         ("resume SESSION --json hi", "--json"),
         ("exec --json --output-format text hi", "--output-format"),
         ("exec --output-format xml hi", "stream-json"),

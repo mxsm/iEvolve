@@ -30,10 +30,46 @@ pub(super) struct Cli {
     /// Run one task without the interface, the same as exec
     #[arg(short, long)]
     print: bool,
+    /// Continue the latest session in this project
+    #[arg(short = 'c', long = "continue")]
+    latest: bool,
+    /// Continue this session. Without an ID, list the sessions
+    #[arg(
+        short,
+        long,
+        value_name = "SESSION",
+        num_args = 0..=1,
+        default_missing_value = "",
+        conflicts_with = "latest"
+    )]
+    resume: Option<String>,
     #[command(flatten)]
     pub location: Location,
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+impl Cli {
+    /// `-c` and `-r` mean the same as the `resume` command.
+    fn resumed(self) -> Self {
+        let mut open = self.open;
+        let mut session = self.resume.filter(|id| !id.is_empty());
+        if self.latest {
+            session = open.prompt.take();
+        }
+        Self {
+            open: Open::default(),
+            command: Some(Command::Resume(Box::new(Resume {
+                session,
+                last: self.latest,
+                all: false,
+                open,
+            }))),
+            latest: false,
+            resume: None,
+            ..self
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -52,8 +88,10 @@ pub(super) enum Command {
     /// Run one task without the interface and exit
     #[command(visible_alias = "e")]
     Exec(Box<Exec>),
-    /// Open the interface on an earlier session
+    /// Open the interface on an earlier session, or list the sessions
     Resume(Box<Resume>),
+    /// Copy a session and its project into a new folder
+    Fork(Fork),
     /// Review changes in an isolated session without tools
     Review(Review),
     /// Restore the project and conversation to before a message
@@ -141,7 +179,7 @@ pub(super) struct Model {
     pub effort: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub(super) struct Open {
     /// Send this message when the interface opens
     #[arg(value_name = "PROMPT", value_parser = prompt)]
@@ -218,13 +256,75 @@ impl Output {
     }
 }
 
+/// Which session a command continues
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Target {
+    Latest,
+    Session(SessionId),
+}
+
 #[derive(Debug, Args)]
+#[command(
+    override_usage = "ievolve resume [OPTIONS] <SESSION> [PROMPT]\n       \
+                      ievolve resume [OPTIONS] --last [PROMPT]\n       \
+                      ievolve resume [--all]"
+)]
 pub(super) struct Resume {
-    /// The session to open
-    #[arg(value_name = "SESSION", value_parser = session)]
-    pub session: SessionId,
+    /// The first characters of a session ID. Without one, list the sessions
+    #[arg(value_name = "SESSION")]
+    session: Option<String>,
+    /// Open the latest session in this project
+    #[arg(long, conflicts_with = "all")]
+    last: bool,
+    /// List the sessions of other projects as well
+    #[arg(long, conflicts_with = "session")]
+    pub all: bool,
     #[command(flatten)]
     pub open: Open,
+}
+
+impl Resume {
+    pub(super) fn target(&self) -> Option<Target> {
+        target(self.last, self.session.as_deref())
+    }
+}
+
+/// Parsing has already checked the ID.
+fn target(last: bool, id: Option<&str>) -> Option<Target> {
+    match id {
+        _ if last => Some(Target::Latest),
+        Some(id) => Some(Target::Session(SessionId(id.into()))),
+        None => None,
+    }
+}
+
+/// With `--last`, the first argument is the prompt.
+fn settle(
+    last: bool,
+    id: &mut Option<String>,
+    text: &mut Option<String>,
+) -> Result<(), clap::Error> {
+    let invalid = |name: &str, value: &str, reason: &str| {
+        usage(format!("invalid value '{value}' for '{name}': {reason}"))
+    };
+    if !last {
+        return match id {
+            Some(id) => session(id)
+                .map(drop)
+                .map_err(|reason| invalid("<SESSION>", id, reason)),
+            None => Ok(()),
+        };
+    }
+    if id.is_some() && text.is_some() {
+        return Err(usage(
+            "--last already chooses the session. Leave out its ID",
+        ));
+    }
+    if let Some(first) = id.take() {
+        prompt(&first).map_err(|reason| invalid("[PROMPT]", &first, reason))?;
+        *text = Some(first);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, Args)]
@@ -274,7 +374,7 @@ impl Args for Exec {
             .subcommand_negates_reqs(true)
             .override_usage(
                 "ievolve exec [OPTIONS] [PROMPT]\n       \
-                 ievolve exec resume [OPTIONS] <SESSION> [PROMPT]",
+                 ievolve exec resume [OPTIONS] <SESSION | --last> [PROMPT]",
             )
             .after_help(
                 "Text piped into the command follows the prompt, or becomes the prompt when none is given.\n\
@@ -301,15 +401,42 @@ impl FromArgMatches for Exec {
 }
 
 #[derive(Debug, Args)]
+#[command(override_usage = "ievolve exec resume [OPTIONS] <SESSION | --last> [PROMPT]")]
 pub(super) struct ExecResume {
-    /// The session to continue
-    #[arg(value_name = "SESSION", value_parser = session)]
-    pub session: SessionId,
+    /// The first characters of the session ID
+    #[arg(value_name = "SESSION", required_unless_present = "last")]
+    session: Option<String>,
+    /// Continue the latest session in this project
+    #[arg(long)]
+    last: bool,
     #[command(flatten)]
     pub task: Task,
     /// Review the saved plan, confirm it once and carry it out
     #[arg(long, conflicts_with = "plan")]
     pub approve_plan: bool,
+}
+
+impl ExecResume {
+    pub(super) fn target(&self) -> Option<Target> {
+        target(self.last, self.session.as_deref())
+    }
+}
+
+#[derive(Debug, Args)]
+#[command(long_about = "Copy a session and its project into a new folder.\n\n\
+                  The copy is a separate project. Its files, conversation and later changes no \
+                  longer affect the original. It starts without permission to use the network, \
+                  so grant access there before you continue with a cloud model.")]
+pub(super) struct Fork {
+    /// The first characters of the session ID
+    #[arg(value_name = "SESSION", value_parser = session)]
+    pub session: SessionId,
+    /// The folder to create [default: PROJECT-fork beside the project]
+    #[arg(value_name = "DIRECTORY")]
+    pub directory: Option<PathBuf>,
+    /// Copy the state before this message instead of the present one
+    #[arg(long, value_name = "MESSAGE", value_parser = message, allow_negative_numbers = true)]
+    pub before: Option<usize>,
 }
 
 #[derive(Debug, Args)]
@@ -374,6 +501,7 @@ pub(super) struct Review {
 
 #[derive(Debug, Args)]
 pub(super) struct Undo {
+    /// The first characters of the session ID
     #[arg(value_name = "SESSION", value_parser = session)]
     pub session: SessionId,
     /// The number of the message to go back to
@@ -390,6 +518,7 @@ pub(super) struct Login {
 
 #[derive(Debug, Args)]
 pub(super) struct Watch {
+    /// The first characters of the session ID
     #[arg(value_name = "SESSION", value_parser = session)]
     pub session: SessionId,
     /// Print one JSON request per line. Always required for now
@@ -399,6 +528,7 @@ pub(super) struct Watch {
 
 #[derive(Debug, Args)]
 pub(super) struct Events {
+    /// The first characters of the session ID
     #[arg(value_name = "SESSION", value_parser = session)]
     pub session: SessionId,
     /// Print one JSON event per line. Always required for now
@@ -962,6 +1092,7 @@ pub(super) struct Hidden {
     pub files: Vec<String>,
 }
 
+/// A whole session ID or its first characters.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SessionId(String);
 
@@ -969,11 +1100,17 @@ impl SessionId {
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(super) fn complete(&self) -> bool {
+        self.0.len() == 32
+    }
 }
 
 fn session(text: &str) -> Result<SessionId, &'static str> {
-    if text.len() != 32 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        return Err("Invalid session ID");
+    if !(4..=32).contains(&text.len())
+        || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err("Invalid session ID. Use at least its first 4 characters");
     }
     Ok(SessionId(text.into()))
 }
@@ -1171,7 +1308,21 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
                 .unwrap_or(error)
         })?;
     misplaced(&mut command, &matches)?;
-    let cli = Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut command))?;
+    let mut cli = Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut command))?;
+    if cli.latest || cli.resume.is_some() {
+        cli = cli.resumed();
+    }
+    match &mut cli.command {
+        Some(Command::Resume(resume)) => {
+            settle(resume.last, &mut resume.session, &mut resume.open.prompt)?;
+        }
+        Some(Command::Exec(exec)) => {
+            if let Exec::Resume(resume) = &mut **exec {
+                settle(resume.last, &mut resume.session, &mut resume.task.prompt)?;
+            }
+        }
+        _ => {}
+    }
     if cli.print {
         return Err(usage("Write -p as a separate option before the prompt"));
     }
@@ -1205,10 +1356,32 @@ fn print(mut args: Vec<OsString>) -> Vec<OsString> {
         return args;
     };
     let command = args[start].to_str().unwrap_or_default();
-    if Cli::command().find_subcommand(command).is_none() {
-        args.remove(start + at);
-        args.insert(start, "exec".into());
+    if Cli::command().find_subcommand(command).is_some() {
+        return args;
     }
+    args.remove(start + at);
+    let end = end.map_or(args.len(), |end| end - 1);
+    let mut options: Vec<_> = args.drain(start..end).collect();
+    let named = |names: [&str; 2]| {
+        options
+            .iter()
+            .position(|arg| names.iter().any(|n| arg == n))
+    };
+    let words = if let Some(at) = named(["-c", "--continue"]) {
+        options.remove(at);
+        vec!["exec".into(), "resume".into(), "--last".into()]
+    } else if let Some(at) = named(["-r", "--resume"]) {
+        options.remove(at);
+        let id = (at < options.len()).then(|| options.remove(at));
+        ["exec", "resume"]
+            .map(Into::into)
+            .into_iter()
+            .chain(id)
+            .collect()
+    } else {
+        vec!["exec".into()]
+    };
+    args.splice(start..start, words.into_iter().chain(options));
     args
 }
 

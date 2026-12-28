@@ -26,6 +26,7 @@ mod project;
 mod question;
 #[cfg(feature = "learning")]
 mod queue;
+mod sessions;
 mod toolchains;
 
 async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
@@ -37,15 +38,14 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
     let root = &project.root;
     match cli.command {
         None => question::open(&project, None, &cli.open)?,
-        Some(Command::Resume(resume)) => {
-            question::open(&project, Some(&resume.session), &resume.open)?
-        }
+        Some(Command::Resume(resume)) => sessions::resume(&project, &resume)?,
+        Some(Command::Fork(fork)) => sessions::fork(root, &fork)?,
         Some(Command::Exec(exec)) => match *exec {
             Exec::New(task) => question::run(&project, None, &task, false).await?,
             Exec::Resume(resume) => {
                 question::run(
                     &project,
-                    Some(&resume.session),
+                    resume.target().as_ref(),
                     &resume.task,
                     resume.approve_plan,
                 )

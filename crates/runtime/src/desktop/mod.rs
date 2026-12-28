@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 mod access;
-mod catalog;
+pub(crate) mod catalog;
 mod client;
 mod comparison;
 mod conversation;
@@ -44,7 +44,7 @@ pub use updates::*;
 mod bindings;
 
 #[cfg(test)]
-fn test_client(base: &std::path::Path) -> crate::CloudAccess {
+pub(crate) fn test_client(base: &std::path::Path) -> crate::CloudAccess {
     crate::CloudAccess {
         bundled_skills: &[],
         selection: None,

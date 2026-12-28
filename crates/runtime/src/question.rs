@@ -289,11 +289,13 @@ impl CloudAccess {
             user: options.user,
             sequence: sequence.into(),
         };
-        if !isolated
-            && control.context.is_none()
-            && options.user.is_some_and(crate::User::interactive)
-        {
-            session.display_input(ievolve_store::redact::redact(goal, &key))?;
+        if !isolated && control.context.is_none() {
+            let shown = || ievolve_store::redact::redact(goal, &key);
+            if control.command {
+                session.command_input(shown())?;
+            } else if options.user.is_some_and(crate::User::interactive) {
+                session.display_input(shown())?;
+            }
         }
         let observe = |update: crate::Update| {
             collector
