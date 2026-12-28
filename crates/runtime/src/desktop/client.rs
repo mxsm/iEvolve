@@ -295,6 +295,20 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::Compare {
+                project,
+                text,
+                executors,
+                selection,
+            } => self
+                .compare(project, text, executors, selection)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::SelectResult { project, run, who } => self
+                .select_result(&project, &run, who)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::EndComparison { project, run } => self
+                .end_comparison(&project, &run)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::TakeOver { id, after, mode } => self
                 .take_over(&id, after, mode)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

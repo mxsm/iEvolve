@@ -3,9 +3,9 @@
 use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
-        Action, ActionResult, ApprovalRequest, DeliveryEvidence, Desktop, DiffArgs, DiffLine,
-        HomeArgs, LogLine, Overview, Page, PageArgs, Preflight, Project, Sequence, SessionArgs,
-        SessionEvent, SessionView, Snapshot,
+        Action, ActionResult, ApprovalRequest, ComparisonArgs, ComparisonView, DeliveryEvidence,
+        Desktop, DiffArgs, DiffLine, HomeArgs, LogLine, Overview, Page, PageArgs, Preflight,
+        Project, Sequence, SessionArgs, SessionEvent, SessionView, Snapshot,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,7 @@ pub enum Request {
     Projects,
     Overview,
     Evidence(SessionArgs),
+    Comparison(ComparisonArgs),
     Home(HomeArgs),
     Session(SessionArgs),
     Log(PageArgs),
@@ -118,6 +119,7 @@ pub enum View {
     Projects(Snapshot<Vec<Project>>),
     Overview(Box<Snapshot<Overview>>),
     Evidence(Box<Snapshot<DeliveryEvidence>>),
+    Comparison(Box<Snapshot<ComparisonView>>),
     Home(Snapshot<Preflight>),
     Session(Box<Snapshot<SessionView>>),
     Diff(Snapshot<Page<DiffLine>>),
@@ -163,6 +165,17 @@ pub async fn load_view<R: Runtime>(
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
         }
         Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
+        Request::Comparison(args) => {
+            let inbox = approvals.inner().clone();
+            worker(move |desktop| {
+                desktop
+                    .with_prompts(inbox)
+                    .comparison(&args.project)
+                    .map(Box::new)
+                    .map(View::Comparison)
+            })
+            .await
+        }
         Request::Overview => {
             let inbox = approvals.inner().clone();
             worker(move |desktop| {

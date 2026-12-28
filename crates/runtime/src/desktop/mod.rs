@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 mod catalog;
 mod client;
+mod comparison;
 mod conversation;
 mod lines;
 mod management;
@@ -15,6 +16,7 @@ mod session;
 mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
+pub use comparison::*;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
@@ -144,6 +146,21 @@ pub enum Action {
     },
     Choose {
         who: String,
+    },
+    Compare {
+        project: String,
+        text: String,
+        executors: Vec<ExecutorId>,
+        selection: Selection,
+    },
+    SelectResult {
+        project: String,
+        run: String,
+        who: ExecutorId,
+    },
+    EndComparison {
+        project: String,
+        run: String,
     },
     Comment {
         id: String,
@@ -289,6 +306,7 @@ pub struct Views {
     pub delivery: ((), Delivery),
     pub evidence: (SessionArgs, DeliveryEvidence),
     pub compare: ((), Comparison),
+    pub comparison: (ComparisonArgs, ComparisonView),
     pub home: (HomeArgs, Preflight),
     pub projects: ((), Vec<Project>),
     pub session: (SessionArgs, SessionView),

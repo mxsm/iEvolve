@@ -29,6 +29,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
+    comparisons: external::Comparisons,
     pub(super) prompts: super::Prompts,
     pub(super) probes: super::programs::Cache,
     #[cfg(test)]
@@ -48,9 +49,11 @@ impl Tasks {
     }
 
     pub(super) fn working_in(&self, project: &str) -> bool {
-        self.live
-            .lock()
-            .is_ok_and(|list| list.keys().any(|key| key.starts_with(project)))
+        self.comparisons.contains(project)
+            || self
+                .live
+                .lock()
+                .is_ok_and(|list| list.keys().any(|key| key.starts_with(project)))
     }
 }
 

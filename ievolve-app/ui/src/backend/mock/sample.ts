@@ -146,6 +146,7 @@ export class SampleBackend implements Backend {
     delivery: () => delivery(this.session('order'), this.decision),
     evidence: () => { throw new Error('No journal in the sample client'); },
     compare: () => localizedComparison(this.selected),
+    comparison: () => { throw new Error('No isolated runs in the sample client'); },
     home: args => this.preflight(args),
     setup: ({ scene }) => this.setup.read(scene),
     settings: () => this.settings.read(),
@@ -324,6 +325,7 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     if (action.type === 'undo' || action.type === 'answer' || action.type === 'proceed' ||
+      action.type === 'compare' || action.type === 'selectResult' || action.type === 'endComparison' ||
       action.type === 'recoverTask' || action.type === 'takeOver' || action.type === 'mapChange') return refused('operation_unavailable');
     const session = this.sessions.get(action.id);
     if (!session) return refused('session_missing');

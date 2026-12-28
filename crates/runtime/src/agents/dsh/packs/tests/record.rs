@@ -89,9 +89,74 @@ fn opening(worker: &Path, desktop: bool) -> Test<String> {
 type ExampleProvider = fn(CloudAccess) -> Test<CloudAccess>;
 
 async fn cart(path: &Path, live: Option<ExampleProvider>, desktop: bool) -> Test {
+    run_brief(path, live, desktop, |project| opening(project, desktop)).await
+}
+
+fn comparison_opening(project: &Path) -> Test<String> {
+    let host = tempfile::tempdir()?;
+    let source = host.path().join("cart");
+    let access = isolated(host.path())?;
+    let cart = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/js-cart/cart.js");
+    fs::create_dir(&source)?;
+    fs::write(
+        source.join("cart.js"),
+        fs::read_to_string(cart)?.replace("\r\n", "\n"),
+    )?;
+    access.set(&source, true)?;
+    let checks = [ievolve_core::Check {
+        requirement: "Keep the public cart function".into(),
+        command: "grep -q totalCents cart.js".into(),
+    }];
+    let scope = ievolve_supervisor::TaskScope {
+        ask: true,
+        ..Default::default()
+    };
+    let brief = Brief::selected(
+        &access,
+        &source,
+        "Use the read tool once on cart.js. Report the exported name and the item property used for the number of units. Do not use other tools.",
+        &checks,
+        Audience::Cloud,
+        Some(&scope),
+    )?;
+    assert!(brief.prompt.contains("Keep the public cart function"));
+    assert!(!brief.prompt.contains("other candidate"));
+    fs::create_dir(project)?;
+    fs::copy(source.join("cart.js"), project.join("cart.js"))?;
+    Ok(brief.prompt)
+}
+
+#[tokio::test]
+async fn comparison_replays_one_isolated_brief_with_the_shared_checks() -> Test {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-comparison.json");
+    run_brief(&path, None, true, comparison_opening).await
+}
+
+#[cfg(feature = "live")]
+#[tokio::test]
+#[ignore = "one paid read-only sample with the shared comparison checks"]
+async fn record_desktop_comparison() -> Test {
+    let path = std::env::var_os("IEVOLVE_TEST_DIALOG_RECORD").ok_or("recording path")?;
+    assert!(!Path::new(&path).try_exists()?);
+    run_brief(
+        Path::new(&path),
+        Some(example_provider),
+        true,
+        comparison_opening,
+    )
+    .await
+}
+
+async fn run_brief(
+    path: &Path,
+    live: Option<ExampleProvider>,
+    desktop: bool,
+    build: impl FnOnce(&Path) -> Test<String>,
+) -> Test {
     let tmp = tempfile::tempdir()?;
     let project = tmp.path().join("cart");
-    let prompt = opening(&project, desktop)?;
+    let prompt = build(&project)?;
     let server = MockServer::start().await;
     let mut access = isolated(tmp.path())?.with_model(crate::select("gpt-6-luna", Some("none"))?);
     access.bundled_skills = &[];

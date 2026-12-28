@@ -238,6 +238,7 @@ mod tests {
                 for request in [
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),
+                    json!({"view":"comparison","args":{"project":"private"}}),
                 ] {
                     let error = send("load_view", json!({"request":request,"label":"main"}))
                         .err()

@@ -1,4 +1,16 @@
 .comparison { width: 100%; max-width: 1620px; margin-inline: auto; }
+.comparison-setup, .comparison-setup fieldset { display: grid; gap: 12px; }
+.comparison-setup { padding: 24px; gap: 22px; }
+.comparison-setup fieldset { border: 0; padding: 0; min-width: 0; }
+.comparison-setup legend { margin-bottom: 10px; }
+.comparison-setup label { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.comparison-setup textarea, .comparison select {
+  color: inherit; background: var(--bg); padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+}
+.comparison-setup textarea { width: 100%; resize: vertical; }
+.comparison .common-results { overflow-wrap: anywhere; }
+.comparison select { max-width: 44%; }
+@media (max-width: 1000px) { .comparison .candidates { grid-template-columns: 1fr; } }
 .candidates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.3vw, 24px); }
 .candidate { display: flex; min-width: 0; flex-direction: column; gap: 16px; padding: clamp(14px, 1.4vw, 24px); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .candidate[data-chosen=true] { border-color: var(--sun); }

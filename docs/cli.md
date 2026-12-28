@@ -968,6 +968,16 @@ Counts come from the latest attempt. A final summary supersedes provisional resu
 
 In **Delivery**, choose a session to see the commands, recorded output, duration and outcome for each criterion. A missing result stays unverified. The output preview is limited to 4 KiB per check and 64 KiB per report after masking. Open the session for the full record. The report separates suggested links, your own links and changes without a criterion. Review the saved diffs there before changing links. No file is applied or removed by reading this report.
 
+### Compare desktop executors
+
+Open **Monitor → Compare results**. Select a recent project and at least two configured workers from DSH, Pi and Codex. Describe the task. Project checks in `ievolve-checks.json` are mandatory. You can also select personal checks. The comparison requires at least one check.
+
+Choose **Review comparison**. Inspect the task, checks, models and limits in the approval request. DSH and Pi use the local model. Codex may make up to four paid OpenAI requests at an unknown total price. Each worker gets up to 180 seconds. Approving the group still requires a separate launch decision for each worker. Each runs in turn on its own disposable copy. Optional recalled memories are omitted. Applicable pack restrictions and the normal provider and network rules still apply.
+
+Compare the proposed files, recorded usage and independent results side by side. Follow **Acceptance evidence** for individual checks. A missing run or mismatched check set leaves insufficient evidence and no selection. If the staged source changes, start again with the new project state. Choosing a passing result opens a separate approval for that proposal. Review the exact changes and any modified tests. Only the accepted result can enter the project. While the app writes the selected changes, it briefly hides the proposals. A conflict blocks publication.
+
+Keep the app open until you have made your choice. Dismissing the results or exiting drops the selectable proposals. Session logs and worker receipts remain available. Stop or dismiss the comparison before removing its recent project.
+
 ### Take over a terminal session
 
 Open a terminal session from the project list. Its progress and saved changes remain visible while the terminal owns the session. Only the terminal can answer its prompts. When it releases a native session, choose **Take over session**. Follow-ups default to **Read only**. You can instead choose **Ask every time** to review individual writes and commands. A session previously opened for desktop control keeps its saved permissions.

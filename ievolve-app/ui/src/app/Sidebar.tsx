@@ -97,7 +97,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
         <button className="side-row small mute" onClick={() => setSearch(true)}><Icon name="clock" size={16}/>{t('nav.sessions', { count: sessions.length })}<Icon name="right" size={14}/></button>
       </> : <>
         <h2 className="side-title">{t(titles[section])}</h2>
-        {sections[section].filter(([to]) => !forget || to !== '/monitor/compare')
+        {sections[section]
           .map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
         {section === 'monitor' && !forget && <div className="monitor-counts">
           <h2 className="side-title">{t('nav.status')}</h2>

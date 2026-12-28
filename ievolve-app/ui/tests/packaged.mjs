@@ -229,7 +229,12 @@ async function checkCatalog(page, profile, locale) {
   console.log('An unapproved project kept its draft and created no session');
   await page.locator('a[href="#/monitor"]').click();
   await page.locator('main.overview').waitFor();
-  assert.equal(await page.locator('.monitor-task, a[href="#/monitor/compare"]').count(), 0);
+  assert.equal(await page.locator('.monitor-task').count(), 0);
+  await page.locator('a[href="#/monitor/compare"]').click();
+  await page.locator('main.comparison .comparison-setup').waitFor();
+  assert.ok(await page.locator('.comparison-setup button').isDisabled());
+  assert.equal(await page.locator('.comparison .candidate').count(), 0);
+  console.log('Comparison requires available workers and checks and has no preloaded result');
   await page.locator('a[href="#/monitor/delivery"]').click();
   await page.locator('main.delivery [role=status]').waitFor();
   assert.equal(await page.locator('main.delivery button').count(), 0);

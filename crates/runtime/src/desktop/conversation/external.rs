@@ -11,6 +11,8 @@ use crate::{
 use ievolve_core::{AgentEvent, Check, Verdict};
 use serde_json::{Value, json};
 use std::{io, time::Duration};
+mod comparison;
+pub(super) use comparison::Comparisons;
 
 #[cfg(test)]
 mod tests;
@@ -86,10 +88,7 @@ impl Owner {
         Ok(())
     }
 
-    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<()> {
-        self.journal
-            .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
-            .map_err(io::Error::other)?;
+    fn record_result(&mut self, proposal: &Proposal) -> io::Result<()> {
         for event in proposal.pack_events() {
             self.emit(AgentEvent::Pack(event.clone()))?;
         }
@@ -111,7 +110,7 @@ impl Owner {
             .map(|(path, _, _)| path.to_owned())
             .collect::<Vec<_>>();
         self.emit(AgentEvent::Summary {
-            changed: changed.clone(),
+            changed,
             checks: proposal.results.clone(),
             verdict: proposal.verdict(),
         })?;
@@ -121,26 +120,24 @@ impl Owner {
             proposal.id,
             proposal.attempt().stop
         )))?;
+        Ok(())
+    }
+
+    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<()> {
+        self.journal
+            .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
+            .map_err(io::Error::other)?;
+        self.record_result(&proposal)?;
         if proposal.verdict() != Verdict::Passed {
             self.journal
                 .desktop_failure("worker_stopped")
                 .map_err(io::Error::other)?;
             return Ok(());
         }
-        if self.cancelled() || changed.is_empty() {
+        if self.cancelled() || proposal.preview().next().is_none() {
             return Ok(());
         }
-        let changes = proposal
-            .preview()
-            .map(|(path, before, after)| json!({"path":path,"before":before,"after":after}))
-            .collect::<Vec<_>>();
-        let tests = &proposal.tests;
-        let review = json!({
-            "action":"Apply this verified proposal to the project",
-            "receipt":proposal.id,"changes":changes,
-            "tests":{"changed":tests.changed,"added":tests.added,"helpers":tests.added_helpers,"review":tests.review},
-            "results":proposal.results,"changed_results":proposal.changed_results,
-        });
+        let review = publication(&proposal);
         if self.approve(&review) {
             if proposal.accept(access).is_err() {
                 self.journal
@@ -154,6 +151,20 @@ impl Owner {
         }
         Ok(())
     }
+}
+
+fn publication(proposal: &Proposal) -> Value {
+    let changes = proposal
+        .preview()
+        .map(|(path, before, after)| json!({"path":path,"before":before,"after":after}))
+        .collect::<Vec<_>>();
+    let tests = &proposal.tests;
+    json!({
+        "action":"Apply this verified proposal to the project",
+        "receipt":proposal.id,"changes":changes,
+        "tests":{"changed":tests.changed,"added":tests.added,"helpers":tests.added_helpers,"review":tests.review},
+        "results":proposal.results,"changed_results":proposal.changed_results,
+    })
 }
 
 impl Desktop {

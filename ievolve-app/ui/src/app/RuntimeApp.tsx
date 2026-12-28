@@ -7,6 +7,7 @@ import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
+import { Workers } from '../pages/monitor/Workers';
 import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
 import { Sidebar } from './Sidebar';
@@ -45,7 +46,7 @@ export function RuntimeApp() {
   const theme = useTheme();
   usePreferences();
   const requested = useRoute();
-  const monitor = requested.path === '/monitor' || requested.path === '/monitor/delivery';
+  const monitor = requested.section === 'monitor';
   const route: Route = requested.id || monitor ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -76,6 +77,7 @@ export function RuntimeApp() {
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
       {route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
+        route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar}/> :
         selected?.id ? <Home live key={selected.id} project={selected.id} projects={available}/> :

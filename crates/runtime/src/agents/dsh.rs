@@ -48,6 +48,37 @@ pub struct Usage {
 
 type Files = Vec<(String, String)>;
 
+/// Match every proposal to exactly the same staged source and acceptance commands.
+pub(crate) struct ComparisonBase {
+    files: Files,
+    tools: Vec<String>,
+}
+
+impl ComparisonBase {
+    pub(crate) fn load(access: &CloudAccess, project: &Path) -> io::Result<Self> {
+        Ok(Self {
+            files: review::snapshot(project)?,
+            tools: access.sandbox_tools(project).map_err(io::Error::other)?,
+        })
+    }
+    pub(crate) fn current(&self, access: &CloudAccess, project: &Path) -> bool {
+        review::snapshot(project).is_ok_and(|files| files == self.files)
+            && access
+                .sandbox_tools(project)
+                .is_ok_and(|tools| tools == self.tools)
+    }
+    pub(crate) fn matches(&self, proposal: &Proposal, checks: &[Check]) -> bool {
+        let complete = |results: &[CheckResult]| {
+            results.iter().map(|r| &r.check).eq(checks.iter())
+                && results.iter().all(|r| r.verdict != Verdict::NotVerified)
+        };
+        proposal.original == self.files
+            && !checks.is_empty()
+            && complete(&proposal.results)
+            && proposal.changed_results.as_deref().is_none_or(complete)
+    }
+}
+
 pub struct Proposal {
     pack_events: Vec<ievolve_core::PackEvent>,
     pub id: String,
