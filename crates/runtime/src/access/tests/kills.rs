@@ -167,9 +167,13 @@ fn interrupt(root: &Path, index: usize, delay: u8) -> Result<String> {
 
 struct Answer(&'static str);
 impl User for Answer {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         assert!(matches!(event, AgentEvent::ApprovalRequested { .. }));
-        Ok(Some(self.0.into()))
+        Ok(Some(crate::ApprovalReply::typed(self.0)))
     }
 }
 

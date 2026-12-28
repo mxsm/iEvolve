@@ -26,6 +26,8 @@ pub(super) struct Seed {
     plan: Plan,
     checks: Checks,
     refusals: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declined: Vec<Effect>,
     uncertain: Vec<ToolCall>,
     call_ids: HashSet<String>,
     #[serde(default)]
@@ -120,6 +122,7 @@ impl History {
         self.plan = seed.plan;
         self.checks = seed.checks;
         self.refusals = seed.refusals;
+        self.declined = seed.declined;
         self.uncertain = seed.uncertain;
         self.call_ids = seed.call_ids;
         self.unverified_proposals = seed.unverified_proposals;
@@ -251,6 +254,7 @@ impl Session {
             plan,
             checks: self.history.checks.clone(),
             refusals: self.history.refusals.clone(),
+            declined: self.history.declined.clone(),
             uncertain: self.history.uncertain.clone(),
             call_ids: self.history.call_ids.clone(),
             unverified_proposals: unverified_proposals.clone(),

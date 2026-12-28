@@ -1,5 +1,5 @@
 use super::Lease;
-use crate::{CloudAccess, LineStats, Phase, Picture, ReplacementPreview, SessionOptions, User};
+use crate::{ApprovalReply, CloudAccess, LineStats, Offer, Phase, Picture, SessionOptions, User};
 use ievolve_core::{AgentEvent, RunError};
 use std::{path::Path, sync::atomic::Ordering};
 
@@ -74,19 +74,20 @@ impl User for PromptUser<'_> {
         self.user.answer(event)
     }
 
-    fn answer_with_preview(
+    fn approve(
         &self,
         event: &AgentEvent,
-        preview: &ReplacementPreview,
-    ) -> Result<Option<String>, RunError> {
+        offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
         let _waiting = self.lease.prompt();
-        self.user.answer_with_preview(event, preview)
+        self.user.approve(event, offer)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ReplacementPreview;
     use std::fs::File;
 
     struct Dialog<'a>(&'a Lease);
@@ -112,13 +113,13 @@ mod tests {
             Ok(Some("answer".into()))
         }
 
-        fn answer_with_preview(
+        fn approve(
             &self,
             event: &AgentEvent,
-            preview: &ReplacementPreview,
-        ) -> Result<Option<String>, RunError> {
+            offer: Offer<'_>,
+        ) -> Result<Option<ApprovalReply>, RunError> {
             assert!(matches!(event, AgentEvent::ApprovalRequested { .. }));
-            assert_eq!(preview.after, "replacement");
+            assert!(offer.preview.is_some_and(|p| p.after == "replacement"));
             assert_eq!(self.0.waiting_for(&self.0.path), Some(true));
             Err(RunError {
                 code: "user_disconnected".into(),
@@ -167,9 +168,11 @@ mod tests {
             before: None,
             after: "replacement".into(),
         };
-        assert!(
-            matches!(user.answer_with_preview(&approval, &preview), Err(e) if e.code == "user_disconnected")
-        );
+        let offer = Offer {
+            preview: Some(&preview),
+            session: false,
+        };
+        assert!(matches!(user.approve(&approval, offer), Err(e) if e.code == "user_disconnected"));
         assert_eq!(lease.waiting_for(&path), Some(false));
         Ok(())
     }

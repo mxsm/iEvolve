@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
+    ApprovalReply::{self, Once, Refuse, Session as ForSession},
     PermissionMode::{self, Ask, Auto, ReadOnly},
     capture::RunLog,
-    interaction::{Channel, Prompt},
-    terminal::{Commands, Gate},
+    interaction::{Channel, Prompt, Reply},
+    terminal::{Commands, Confirm, Gate},
 };
 use ievolve_core::{AgentEvent, Effect, Tool, ToolCall, ToolOutput};
 use ievolve_supervisor::Session;
@@ -11,6 +12,7 @@ use serde_json::{Value, json, value::to_raw_value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 struct Terminal {
+    gate: Arc<Gate>,
     tools: Vec<Arc<dyn Tool>>,
     prompts: UnboundedReceiver<Prompt>,
     log: RunLog,
@@ -18,7 +20,7 @@ struct Terminal {
 
 enum Expected {
     NoPrompt,
-    Prompt(Option<&'static str>),
+    Prompt(Option<ApprovalReply>),
 }
 
 impl Terminal {
@@ -43,15 +45,16 @@ impl Terminal {
             example: None,
         };
         let (channel, prompts) = Channel::new();
-        let gate = Gate {
+        let gate = Arc::new(Gate {
             commands: Arc::new(Commands::new(&project, log.clone())?),
             channel,
             mode,
             plan,
             available: available.map(Into::into).unwrap_or_default(),
-        };
+        });
         Ok(Self {
-            tools: ievolve_tools::terminal(Arc::new(gate))?,
+            tools: ievolve_tools::terminal(gate.clone())?,
+            gate,
             prompts,
             log,
         })
@@ -91,7 +94,7 @@ impl Terminal {
                         assert!(request.contains(&call.name) && request.contains(call.arguments.get()));
                         assert_eq!(effects, [Effect::Unknown]);
                         expected = Expected::NoPrompt;
-                        prompt.reply.send(answer.map(str::to_owned)).map_err(|_| "unread approval")?;
+                        prompt.reply.send(answer.map_or(Reply::Nothing, Reply::Decision)).map_err(|_| "unread approval")?;
                     }
                 }
             }
@@ -194,28 +197,111 @@ async fn missing_user_does_not_authorize_or_record_a_refusal() -> Result {
 }
 
 #[tokio::test]
-async fn each_action_needs_approval_and_refusal_blocks_the_other_tool_on_resume() -> Result {
+async fn a_refusal_covers_one_command_and_later_ones_ask_even_in_auto() -> Result {
     let dir = tempfile::tempdir()?;
     let vault = Arc::new(FakeStore::default());
     let mut terminal = Terminal::open(dir.path(), vault.clone(), None, Ask, false, Some(true))?;
-    let read = json!({"action":"read","id":"absent","input":""});
+    let read = |id: &str| json!({"action":"read","id":id,"input":""});
     // A missing process lets the offline test distinguish dispatch from denial.
     let answer = terminal
-        .invoke("first", read.clone(), Expected::Prompt(Some("yes")))
+        .invoke("first", read("absent"), Expected::Prompt(Some(Once)))
         .await?;
     assert!(!answer.ok && answer.output.contains("Unknown or finished process"));
     let answer = terminal
-        .invoke("second", read, Expected::Prompt(Some("no")))
+        .invoke(
+            "second",
+            read("absent"),
+            Expected::Prompt(Some(Refuse(None))),
+        )
         .await?;
     assert!(!answer.ok && answer.output.contains("not approved"));
+    let answer = terminal
+        .invoke("repeat", read("absent"), Expected::NoPrompt)
+        .await?;
+    assert!(!answer.ok && answer.output.contains("declined this exact command"));
+    let answer = terminal
+        .invoke("other", read("another"), Expected::Prompt(Some(Once)))
+        .await?;
+    assert!(answer.output.contains("Unknown or finished process"));
     let id = terminal.session()?.id().to_owned();
     drop(terminal);
     let mut reopened = Terminal::open(dir.path(), vault, Some(&id), Auto, false, Some(true))?;
-    assert_eq!(reopened.session()?.refusals(), [Effect::Unknown]);
-    let blocked = reopened
+    assert_eq!(reopened.session()?.declined(), [Effect::Unknown]);
+    assert!(reopened.session()?.refusals().is_empty());
+    for (id, process) in [("auto", "absent"), ("again", "absent")] {
+        let answer = reopened
+            .invoke(id, read(process), Expected::Prompt(Some(ForSession)))
+            .await?;
+        assert!(answer.output.contains("Unknown or finished process"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_session_that_refused_all_commands_keeps_refusing_them() -> Result {
+    let dir = tempfile::tempdir()?;
+    let mut terminal = Terminal::open(dir.path(), Arc::default(), None, Auto, false, Some(true))?;
+    terminal.session()?.refuse(&[Effect::Unknown])?;
+    let blocked = terminal
         .invoke("shell", shell("printf blocked"), Expected::NoPrompt)
         .await?;
     assert!(!blocked.ok && blocked.output.contains("refused"));
+    Ok(())
+}
+
+#[test]
+fn a_session_approval_matches_the_exact_command_until_something_changes() -> Result {
+    let dir = tempfile::tempdir()?;
+    let terminal = Terminal::open(dir.path(), Arc::default(), None, Ask, false, Some(true))?;
+    let (gate, mut prompts) = (terminal.gate.clone(), terminal.prompts);
+    // Return whether the command was allowed and whether the prompt offered to
+    // remember it. Nothing means that no prompt appeared.
+    let mut ask = |command: &str, confirm, reply| -> Result<(bool, Option<bool>)> {
+        let call = ToolCall {
+            call_id: "check".into(),
+            name: "shell".into(),
+            arguments: to_raw_value(&shell(command))?,
+        };
+        let gate = gate.clone();
+        let worker = std::thread::spawn(move || gate.authorize(&call, confirm));
+        let mut offered = None;
+        while !worker.is_finished() {
+            if let Ok(prompt) = prompts.try_recv() {
+                offered = Some(prompt.session);
+                let _ = prompt
+                    .reply
+                    .send(Reply::Decision(ApprovalReply::clone(&reply)));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let blocked = worker.join().map_err(|_| "worker")??;
+        Ok((blocked.is_none(), offered))
+    };
+    const TEST: &str = "npm test";
+    const REMEMBER: Option<bool> = Some(true);
+    const THIS_TIME: Option<bool> = Some(false);
+    let same = Confirm::Session;
+    assert_eq!(ask(TEST, same, ForSession)?, (true, REMEMBER));
+    assert_eq!(ask(TEST, same, Refuse(None))?, (true, None));
+    for other in ["npm  test", "cd web && npm test", "npm test && npm run x"] {
+        for _ in 0..2 {
+            assert_eq!(ask(other, same, Once)?, (true, REMEMBER));
+        }
+    }
+    // Network access and Git publication never last longer than one action.
+    for _ in 0..2 {
+        assert_eq!(ask(TEST, Confirm::Always, ForSession)?, (true, THIS_TIME));
+    }
+    let approvals = &gate.commands.control.approvals;
+    approvals.begin("resumed", Ask, false);
+    assert_eq!(ask(TEST, same, ForSession)?, (true, REMEMBER));
+    assert_eq!(ask("rm x", same, Refuse(None))?, (false, REMEMBER));
+    for _ in 0..2 {
+        assert_eq!(ask(TEST, same, ForSession)?, (true, THIS_TIME));
+    }
+    // Stopping records nothing.
+    assert_eq!(ask("ls", same, ApprovalReply::Stop)?, (false, THIS_TIME));
+    assert_eq!(ask("ls", same, Once)?, (true, THIS_TIME));
     Ok(())
 }
 

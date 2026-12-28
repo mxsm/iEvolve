@@ -605,3 +605,20 @@ fn rejects_orphan_completions_and_unknown_journal_records() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn a_declined_action_is_remembered_without_blocking_its_effects() -> Test {
+    let root = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let file = Effect::Write("cart.js".into());
+    let mut session = Session::open(root.path(), &vault, None)?;
+    assert!(session.decline(&[]).is_err());
+    session.decline(&[Effect::Unknown, Effect::Unknown])?;
+    session.decline(&[file.clone(), Effect::Unknown])?;
+    let id = session.id().to_owned();
+    drop(session);
+    let session = Session::open(root.path(), &vault, Some(&id))?;
+    assert_eq!(session.declined(), [Effect::Unknown, file]);
+    assert!(session.refusals().is_empty());
+    Ok(())
+}

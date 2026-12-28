@@ -628,7 +628,9 @@ mod tests {
         let event = serde_json::from_value(serde_json::json!({
             "ApprovalRequested":{"request":"Run a check","effects":[]}
         }))?;
-        let result = std::thread::spawn(move || ievolve_runtime::User::answer(&dialog, &event));
+        let result = std::thread::spawn(move || {
+            ievolve_runtime::User::approve(&dialog, &event, Default::default())
+        });
         receiver.recv_timeout(std::time::Duration::from_secs(3))?;
         let request = pending.approval().ok_or("missing prompt")?;
         let submit = |window, digest: &str, allow| {
@@ -653,8 +655,8 @@ mod tests {
             ActionResult::Done { .. }
         ));
         assert_eq!(
-            result.join().map_err(|_| "dialog failed")??.as_deref(),
-            Some("no")
+            result.join().map_err(|_| "dialog failed")??,
+            Some(ievolve_runtime::ApprovalReply::Refuse(None))
         );
         assert!(matches!(
             submit(main, &request.digest, true)?,

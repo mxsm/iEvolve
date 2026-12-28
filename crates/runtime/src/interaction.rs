@@ -1,4 +1,4 @@
-use crate::{PermissionMode, SessionOptions};
+use crate::{ApprovalReply, Offer, PermissionMode, SessionOptions};
 use ievolve_core::{AgentEvent, RunError};
 use ievolve_supervisor::Session;
 use ievolve_tools::Discussion;
@@ -30,7 +30,8 @@ pub struct LineStats {
     pub removed: usize,
 }
 
-/// Return None if a person is not present. Only "yes" approves an action.
+/// The person at a trusted client. Return None from either method if nobody is
+/// present. An answer to a question can never approve an action.
 pub trait User: Send + Sync {
     fn picture(&self) -> Option<&crate::Picture> {
         None
@@ -51,21 +52,36 @@ pub trait User: Send + Sync {
     /// Only for the corresponding summary in this live run.
     fn line_stats(&self, _message: usize, _stats: Vec<LineStats>) {}
 
-    fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError>;
-    /// The original request and effects remain authoritative.
-    fn answer_with_preview(
-        &self,
-        event: &AgentEvent,
-        _preview: &ReplacementPreview,
-    ) -> Result<Option<String>, RunError> {
-        self.answer(event)
+    /// Answer a question from the model.
+    fn answer(&self, _event: &AgentEvent) -> Result<Option<String>, RunError> {
+        Ok(None)
     }
+    /// Decide about one displayed action. The original request and effects
+    /// remain authoritative over the preview.
+    fn approve(
+        &self,
+        _event: &AgentEvent,
+        _offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
+        Ok(None)
+    }
+}
+
+/// What came back for a prompt. Nothing means that nobody was present.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reply {
+    #[default]
+    Nothing,
+    Text(String),
+    Decision(ApprovalReply),
 }
 
 pub(crate) struct Prompt {
     pub event: AgentEvent,
     pub preview: Option<ReplacementPreview>,
-    pub reply: oneshot::Sender<Option<String>>,
+    /// Whether the approval may cover the rest of the session.
+    pub session: bool,
+    pub reply: oneshot::Sender<Reply>,
 }
 
 #[derive(Clone)]
@@ -84,19 +100,41 @@ impl Channel {
     // Only called by blocking tool workers. Wait for the UI to see the event
     // before returning the tool result or authorizing any side effect.
     pub fn request(&self, event: AgentEvent) -> Result<Option<String>, RunError> {
-        self.request_with_preview(event, None)
+        match self.send(event, None, false)? {
+            Reply::Text(text) => Ok(Some(text)),
+            _ => Ok(None),
+        }
     }
 
-    pub fn request_with_preview(
+    pub fn approve(&self, event: AgentEvent) -> Result<Option<ApprovalReply>, RunError> {
+        self.approve_with(event, None, false)
+    }
+
+    pub fn approve_with(
         &self,
         event: AgentEvent,
         preview: Option<ReplacementPreview>,
-    ) -> Result<Option<String>, RunError> {
+        session: bool,
+    ) -> Result<Option<ApprovalReply>, RunError> {
+        match self.send(event, preview, session)? {
+            Reply::Decision(ApprovalReply::Session) if !session => Ok(Some(ApprovalReply::Once)),
+            Reply::Decision(reply) => Ok(Some(reply)),
+            _ => Ok(None),
+        }
+    }
+
+    fn send(
+        &self,
+        event: AgentEvent,
+        preview: Option<ReplacementPreview>,
+        session: bool,
+    ) -> Result<Reply, RunError> {
         let (reply, receiver) = oneshot::channel();
         self.0
             .send(Prompt {
                 event,
                 preview,
+                session,
                 reply,
             })
             .map_err(|_| error("user_disconnected"))?;
@@ -118,31 +156,37 @@ impl Discussion for Channel {
     }
 }
 
-pub(crate) fn present(
+/// Ask about one action before a run can start. Stopping ends the run.
+pub(crate) fn approve(
     event: AgentEvent,
     user: Option<&dyn User>,
     emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
-) -> Result<Option<String>, RunError> {
-    present_with_preview(event, None, user, emit)
-}
-
-pub(crate) fn present_with_preview(
-    event: AgentEvent,
-    preview: Option<&ReplacementPreview>,
-    user: Option<&dyn User>,
-    emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
-) -> Result<Option<String>, RunError> {
-    // Never expose the preview if masking or committing the request failed.
-    emit(event.clone())?;
-    match (user, &event, preview) {
-        (Some(user), AgentEvent::ApprovalRequested { .. }, Some(preview)) => {
-            user.answer_with_preview(&event, preview)
-        }
-        (Some(user), AgentEvent::Question { .. } | AgentEvent::ApprovalRequested { .. }, _) => {
-            user.answer(&event)
-        }
+) -> Result<Option<ApprovalReply>, RunError> {
+    match present(event, Offer::default(), user, emit)? {
+        Reply::Decision(ApprovalReply::Stop) => Err(error("interrupted")),
+        Reply::Decision(reply) => Ok(Some(reply)),
         _ => Ok(None),
     }
+}
+
+pub(crate) fn present(
+    event: AgentEvent,
+    offer: Offer<'_>,
+    user: Option<&dyn User>,
+    emit: &mut impl FnMut(AgentEvent) -> Result<(), RunError>,
+) -> Result<Reply, RunError> {
+    // Never expose the preview if masking or committing the request failed.
+    emit(event.clone())?;
+    let Some(user) = user else {
+        return Ok(Reply::Nothing);
+    };
+    Ok(match &event {
+        AgentEvent::ApprovalRequested { .. } => user
+            .approve(&event, offer)?
+            .map_or(Reply::Nothing, Reply::Decision),
+        AgentEvent::Question { .. } => user.answer(&event)?.map_or(Reply::Nothing, Reply::Text),
+        _ => Reply::Nothing,
+    })
 }
 
 pub(crate) const PLAN_REQUEST: &str = "Start work on this plan?";
@@ -164,9 +208,8 @@ pub(crate) fn begin(
             request: format!("{PLAN_REQUEST}\n{plan}"),
             effects: vec![],
         };
-        if present(prompt, options.user, &mut |event| emit(session, event))?.as_deref()
-            != Some("yes")
-        {
+        let reply = approve(prompt, options.user, &mut |event| emit(session, event))?;
+        if !reply.is_some_and(|reply| reply.allows()) {
             return Err(error("plan_not_approved"));
         }
         session.approve_plan(&plan)?;
@@ -179,42 +222,58 @@ pub(crate) fn begin(
 }
 
 #[test]
-fn a_preview_needs_a_committed_request_and_preserves_legacy_answers() -> Result<(), RunError> {
+fn a_preview_needs_a_committed_request_and_answers_never_approve() -> Result<(), RunError> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct Legacy(AtomicUsize);
-    impl User for Legacy {
+    struct Person(AtomicUsize);
+    impl User for Person {
         fn answer(&self, _: &AgentEvent) -> Result<Option<String>, RunError> {
+            Ok(Some("yes".into()))
+        }
+        fn approve(
+            &self,
+            _: &AgentEvent,
+            offer: Offer<'_>,
+        ) -> Result<Option<ApprovalReply>, RunError> {
+            assert!(offer.preview.is_some_and(|p| p.after == "new"));
             self.0.fetch_add(1, Ordering::Relaxed);
-            Ok(Some("no".into()))
+            Ok(Some(ApprovalReply::Refuse(None)))
         }
     }
 
-    let user = Legacy(AtomicUsize::new(0));
+    let user = Person(AtomicUsize::new(0));
     let preview = ReplacementPreview {
         path: "code".into(),
         before: None,
         after: "new".into(),
     };
+    let offer = Offer {
+        preview: Some(&preview),
+        session: false,
+    };
     let event = AgentEvent::ApprovalRequested {
         request: "create code".into(),
-        effects: vec![ievolve_core::Effect::Write("code".into())],
+        effects: vec![],
     };
-    let present = |user: Option<&dyn User>, commit: bool| {
-        present_with_preview(event.clone(), Some(&preview), user, &mut |copy| {
+    let ask = |user, ok: bool| {
+        present(event.clone(), offer, user, &mut |copy| {
             assert_eq!(copy, event);
-            if commit {
-                Ok(())
-            } else {
-                Err(error("sensitive_event"))
-            }
+            ok.then_some(()).ok_or_else(|| error("output_failed"))
         })
     };
-    assert!(present(Some(&user), false).is_err());
-    assert_eq!(present(None, true)?, None);
+    assert!(ask(Some(&user), false).is_err());
+    assert_eq!(ask(None, true)?, Reply::Nothing);
     assert_eq!(user.0.load(Ordering::Relaxed), 0);
-    assert_eq!(present(Some(&user), true)?.as_deref(), Some("no"));
-    assert_eq!(user.0.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        ask(Some(&user), true)?,
+        Reply::Decision(ApprovalReply::Refuse(None))
+    );
+    let question = AgentEvent::Question {
+        question: "Which?".into(),
+        options: vec![],
+    };
+    let reply = present(question, Offer::default(), Some(&user), &mut |_| Ok(()))?;
+    assert_eq!(reply, Reply::Text("yes".into()));
     Ok(())
 }
 

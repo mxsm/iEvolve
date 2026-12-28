@@ -1,5 +1,5 @@
 use crate::terminal::Gate;
-use crate::{AccessError, CloudAccess, User};
+use crate::{AccessError, ApprovalReply, CloudAccess, User};
 use ievolve_core::{AgentEvent, Effect, ModelError, RunError};
 pub use ievolve_netproxy::domain;
 use ievolve_store::consent::ConsentStore;
@@ -121,16 +121,16 @@ pub(crate) fn ask(
     live: impl Fn() -> bool,
 ) -> Result<bool, RunError> {
     let effect = connection(host);
-    let answer = gate.channel.request(AgentEvent::ApprovalRequested {
+    let reply = gate.channel.approve(AgentEvent::ApprovalRequested {
         request: format!(
             "Allow HTTPS connections to {host} for this project? The path and query can contain project data. Commands, page requests and MCP servers that you approve can then use this domain."
         ),
         effects: vec![effect.clone()],
     })?;
-    if answer.as_deref() == Some("yes") {
+    if reply.as_ref().is_some_and(ApprovalReply::allows) {
         return Ok(live() && store.approve_domain(project, host).is_ok());
     }
-    if answer.is_some() {
+    if let Some(ApprovalReply::Refuse(_)) = reply {
         let mut session = gate.commands.log.session.lock().map_err(|_| RunError {
             code: "session_failed".into(),
         })?;
@@ -248,10 +248,12 @@ impl CloudAccess {
             request: format!("{OPENAI_NOTICE}\nAllow this provider for this project?"),
             effects: vec![effect.clone()],
         };
-        match crate::interaction::present(event, user, &mut |e| emit(session, e))?.as_deref() {
-            Some("yes") => self.consent.approve_openai(project).map_err(|_| required()),
-            answer => {
-                if answer.is_some() {
+        match crate::interaction::approve(event, user, &mut |e| emit(session, e))? {
+            Some(reply) if reply.allows() => {
+                self.consent.approve_openai(project).map_err(|_| required())
+            }
+            reply => {
+                if reply.is_some() {
                     session.refuse(&[effect])?;
                 }
                 Err(required())

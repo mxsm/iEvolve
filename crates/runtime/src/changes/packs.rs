@@ -48,10 +48,9 @@ impl Changes {
         // repeat an uncertain operation. Only a disposable copy is writable.
         let policy = self.policy()?;
         let evaluation = policy.evaluate(&[Effect::Unknown]);
-        if self.gate.mode != crate::PermissionMode::Auto
+        if self.gate.command_mode()? != crate::PermissionMode::Auto
             || crate::terminal::needs_git_confirmation(command)
             || evaluation.decision != Decision::Allow
-            || !self.session()?.uncertain_commands().is_empty()
         {
             return missing("The current permissions prevent this pack check.");
         }
@@ -249,6 +248,9 @@ mod tests {
             assert!(changes.session()?.refusals().is_empty());
             assert!(changes.session()?.unreported().is_empty());
         }
+        changes.session()?.decline(&[Effect::Unknown])?;
+        let (result, _) = changes.pack_check("compat", "reader", "true", changes.deadline)?;
+        assert_eq!(result.verdict, Verdict::NotVerified);
         changes.session()?.refuse(&[Effect::Unknown])?;
         let (result, _) = changes.pack_check("compat", "reader", "true", changes.deadline)?;
         assert_eq!(result.verdict, Verdict::NotVerified);

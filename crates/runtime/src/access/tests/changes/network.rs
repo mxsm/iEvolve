@@ -70,7 +70,11 @@ async fn replay_a_blocked_download_and_match_the_audit_log() -> Result {
     Ok(())
 }
 impl User for CommandsOnly {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         let AgentEvent::ApprovalRequested { request, effects } = event else {
             return Err(RunError {
                 code: "unexpected_question".into(),
@@ -80,10 +84,10 @@ impl User for CommandsOnly {
         {
             assert!(request.contains("path"));
             self.0.fetch_add(1, Ordering::SeqCst);
-            Ok(Some("no".into()))
+            Ok(Some(crate::ApprovalReply::Refuse(None)))
         } else {
             assert!(request.contains("proxy"));
-            Ok(Some("yes".into()))
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
 }

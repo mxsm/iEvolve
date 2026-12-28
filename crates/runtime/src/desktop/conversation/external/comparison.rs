@@ -79,7 +79,9 @@ fn confirm(dialog: &Dialog, key: &SecretString, body: Value) -> bool {
         request,
         effects: vec![],
     };
-    dialog.answer(&prompt).ok().flatten().as_deref() == Some("yes")
+    dialog
+        .approve(&prompt, Default::default())
+        .is_ok_and(|reply| reply.is_some_and(|reply| reply.allows()))
 }
 
 impl Desktop {

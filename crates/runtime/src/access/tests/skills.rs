@@ -125,12 +125,16 @@ async fn skill_scripts_use_the_regular_approval_and_sandbox() -> Result {
     use ievolve_core::{AgentEvent, RunError};
     struct Ask(AtomicUsize);
     impl crate::User for Ask {
-        fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        fn approve(
+            &self,
+            event: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
             assert!(
                 matches!(event,AgentEvent::ApprovalRequested{request,..} if request.contains(".agents/skills/explain/scripts/show.sh"))
             );
             self.0.fetch_add(1, Ordering::SeqCst);
-            Ok(Some("yes".into()))
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
     let temp = tempfile::tempdir()?;

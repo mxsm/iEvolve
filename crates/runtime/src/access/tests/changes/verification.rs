@@ -41,10 +41,11 @@ impl crate::User for Progress {
         }
     }
 
-    fn answer(
+    fn approve(
         &self,
         _: &AgentEvent,
-    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
         panic!("the automatic run must not ask for input")
     }
 }

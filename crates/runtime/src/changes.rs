@@ -7,8 +7,9 @@ pub(crate) use hooks::hook_decision;
 mod proposal;
 
 use crate::{
-    CloudAccess,
-    terminal::{Gate, failure, stage, update},
+    ApprovalReply, CloudAccess,
+    approvals::Action,
+    terminal::{Confirm, Gate, failure, stage, update},
 };
 use ievolve_authz::{Approval, Decision, Layer, Policy, decide};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall, ToolOutput};
@@ -465,19 +466,28 @@ impl Changes {
             return Ok(Decision::Deny);
         }
         let policy = self.policy()?;
-        let mode = if self.gate.mode == crate::PermissionMode::Auto
-            && !self.session()?.uncertain_commands().is_empty()
-        {
-            crate::PermissionMode::Ask
-        } else {
-            self.gate.mode
-        };
+        let mode =
+            if self.gate.mode == crate::PermissionMode::Auto && self.needs_new_approval(change)? {
+                crate::PermissionMode::Ask
+            } else {
+                self.gate.mode
+            };
         Ok(decide(
             mode,
             self.gate.plan,
             self.gate.sandbox(),
             &policy.evaluate(&change.effects()),
         ))
+    }
+    /// An uncertain command or an earlier refusal of this file requires an
+    /// approval for each edit.
+    fn needs_new_approval(&self, change: &Replacement) -> Result<bool> {
+        let session = self.session()?;
+        Ok(!session.uncertain_commands().is_empty()
+            || change
+                .effects()
+                .iter()
+                .any(|effect| session.declined().contains(effect)))
     }
     fn approve(&self, change: &Replacement, key: &SecretString) -> Result<bool> {
         let description = change.describe();
@@ -489,24 +499,44 @@ impl Changes {
             Decision::Deny => Ok(false),
             Decision::Allow => Ok(true),
             Decision::Ask => {
+                let approvals = &self.gate.commands.control.approvals;
+                let file = Action::Edit {
+                    path: change.path.clone(),
+                };
+                let content = Action::Content {
+                    path: change.path.clone(),
+                    after: change.after.clone(),
+                };
+                if approvals.declined(&content) {
+                    return Ok(false);
+                }
+                let offer = !self.needs_new_approval(change)?;
+                if offer && approvals.allows(&file) {
+                    return Ok(true);
+                }
                 let approval = Approval::new(&description, &effects, &change.after);
-                let response = self.gate.channel.request_with_preview(
+                let reply = self.gate.channel.approve_with(
                     AgentEvent::ApprovalRequested {
                         request: description,
                         effects: effects.to_vec(),
                     },
                     change.preview(key)?,
+                    offer,
                 )?;
-                match response.as_deref() {
-                    Some("yes") => {
-                        Ok(approval.matches(&change.describe(), &effects, &change.after))
-                    }
-                    Some(_) => {
-                        self.session()?.refuse(&effects)?;
-                        Ok(false)
-                    }
-                    None => Ok(false),
+                if let Some(ApprovalReply::Refuse(_)) = reply {
+                    self.session()?.decline(&effects)?;
+                    approvals.decline(content);
                 }
+                let Some(reply) = reply.filter(ApprovalReply::allows) else {
+                    return Ok(false);
+                };
+                if !approval.matches(&change.describe(), &effects, &change.after) {
+                    return Ok(false);
+                }
+                if reply == ApprovalReply::Session {
+                    approvals.allow(file);
+                }
+                Ok(true)
             }
         }
     }
@@ -706,8 +736,12 @@ impl Changes {
             self.deadline,
         )?;
         let scope = proxy.as_ref().map(|p| p.describe()).unwrap_or_default();
-        let explicit = proxy.is_some() || crate::terminal::needs_git_confirmation(command);
-        if let Some(blocked) = self.gate.authorize_command(call, explicit, &scope)? {
+        let confirm = if proxy.is_some() {
+            Confirm::Always
+        } else {
+            crate::terminal::shell_confirmation(command)
+        };
+        if let Some(blocked) = self.gate.authorize_command(call, confirm, &scope)? {
             return Ok(blocked);
         }
         let commands = &self.gate.commands;

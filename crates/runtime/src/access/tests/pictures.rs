@@ -9,7 +9,11 @@ async fn a_clipboard_picture_becomes_image_input_but_never_evidence_text() -> Re
         fn picture(&self) -> Option<&crate::Picture> {
             Some(&self.0)
         }
-        fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        fn approve(
+            &self,
+            _: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
             Ok(None)
         }
     }
@@ -89,8 +93,12 @@ async fn replay_two_images_from_the_example_and_match_the_exact_requests() -> Re
     use ievolve_model::{Recording, openai::response_body};
     struct Approve;
     impl crate::User for Approve {
-        fn answer(&self, e: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
-            Ok(matches!(e,AgentEvent::ApprovalRequested{request,..} if request.contains("two.png")).then(||"yes".into()))
+        fn approve(
+            &self,
+            e: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
+            Ok(matches!(e,AgentEvent::ApprovalRequested{request,..} if request.contains("two.png")).then_some(crate::ApprovalReply::Once))
         }
     }
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");

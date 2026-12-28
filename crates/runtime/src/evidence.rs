@@ -1,4 +1,4 @@
-use crate::{CloudAccess, User, changes::Files};
+use crate::{ApprovalReply, CloudAccess, Offer, User, changes::Files};
 use ievolve_core::{AgentEvent, Check, CheckResult, RunError, Verdict};
 pub use ievolve_store::evidence::{Evidence, Kind};
 use ievolve_store::{Store, redact::redact};
@@ -124,7 +124,8 @@ impl Collector<'_> {
                 request: EVIDENCE_NOTICE.into(),
                 effects: vec![],
             };
-            if crate::interaction::present(event, self.user, emit)?.as_deref() == Some("yes") {
+            let reply = crate::interaction::approve(event, self.user, emit)?;
+            if reply.is_some_and(|reply| reply.allows()) {
                 self.access.set_collection(self.project, true)?;
             }
         } else if self.user.is_some_and(User::interactive)
@@ -138,7 +139,8 @@ impl Collector<'_> {
                 request: EDITS_NOTICE.into(),
                 effects: vec![],
             };
-            if crate::interaction::present(event, self.user, emit)?.as_deref() == Some("yes") {
+            let reply = crate::interaction::approve(event, self.user, emit)?;
+            if reply.is_some_and(|reply| reply.allows()) {
                 let store = self.access.project_store(self.project)?;
                 store.allow_edits().map_err(|_| unavailable())?;
             }
@@ -343,44 +345,36 @@ impl User for Collector<'_> {
     }
 
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        self.collect_answer(event, None)
-    }
-
-    fn answer_with_preview(
-        &self,
-        event: &AgentEvent,
-        preview: &crate::ReplacementPreview,
-    ) -> Result<Option<String>, RunError> {
-        self.collect_answer(event, Some(preview))
-    }
-}
-
-impl Collector<'_> {
-    fn collect_answer(
-        &self,
-        event: &AgentEvent,
-        preview: Option<&crate::ReplacementPreview>,
-    ) -> Result<Option<String>, RunError> {
         let Some(user) = self.user else {
             return Ok(None);
         };
-        let answer = match preview {
-            Some(preview) => user.answer_with_preview(event, preview)?,
-            None => user.answer(event)?,
-        };
-        match (event, answer.as_deref()) {
-            (AgentEvent::ApprovalRequested { request, .. }, Some(reason)) if reason != "yes" => {
-                let body =
-                    serde_json::to_string(&serde_json::json!({"request":request,"reason":reason}))
-                        .map_err(|_| unavailable())?;
-                self.save(Kind::Refusal, &body)?;
-                return Ok(Some("no".into()));
-            }
-            (AgentEvent::Question { .. }, Some(text)) => {
-                self.input(text, Kind::Requirement)?;
-            }
-            _ => {}
+        let answer = user.answer(event)?;
+        if let Some(text) = &answer {
+            self.input(text, Kind::Requirement)?;
         }
         Ok(answer)
+    }
+
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
+        let Some(user) = self.user else {
+            return Ok(None);
+        };
+        let reply = user.approve(event, offer)?;
+        if let (
+            AgentEvent::ApprovalRequested { request, .. },
+            Some(ApprovalReply::Refuse(reason)),
+        ) = (event, &reply)
+        {
+            let reason = reason.as_deref().unwrap_or("no");
+            let body =
+                serde_json::to_string(&serde_json::json!({"request":request,"reason":reason}))
+                    .map_err(|_| unavailable())?;
+            self.save(Kind::Refusal, &body)?;
+        }
+        Ok(reply)
     }
 }

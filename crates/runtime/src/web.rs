@@ -326,7 +326,9 @@ impl Action {
         let notice =
             format!("\n{scope} The request can disclose project data. Approve only this request.");
         if let Some(denied) = tokio::task::spawn_blocking(move || {
-            changes.gate.authorize_command(&request, true, &notice)
+            changes
+                .gate
+                .authorize_command(&request, crate::terminal::Confirm::Always, &notice)
         })
         .await
         .map_err(failed)??

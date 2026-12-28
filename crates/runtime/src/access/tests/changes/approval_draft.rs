@@ -25,15 +25,14 @@ impl crate::User for Reviewer<'_> {
         panic!("the proposal never reached publication")
     }
 
-    fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
-        panic!("missing replacement preview")
-    }
-
-    fn answer_with_preview(
+    fn approve(
         &self,
         event: &AgentEvent,
-        preview: &crate::ReplacementPreview,
-    ) -> std::result::Result<Option<String>, RunError> {
+        offer: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
+        let Some(preview) = offer.preview else {
+            panic!("missing replacement preview")
+        };
         assert_eq!(preview.path, "code");
         assert_eq!(preview.before.as_deref(), Some(ORIGINAL));
         assert_eq!(preview.after, PROPOSED);
@@ -50,12 +49,14 @@ impl crate::User for Reviewer<'_> {
         };
         assert_eq!(fs::read(self.path).map_err(error)?, ORIGINAL.as_bytes());
         match self.decision {
-            Decision::Refuse => Ok(Some("no keep the original".into())),
+            Decision::Refuse => Ok(Some(crate::ApprovalReply::Refuse(Some(
+                "keep the original".into(),
+            )))),
             Decision::Cancel => Ok(None),
             Decision::ApproveAfterEdit => {
                 // A concurrent edit of the same size invalidates this approval.
                 fs::write(self.path, CONCURRENT).map_err(error)?;
-                Ok(Some("yes".into()))
+                Ok(Some(crate::ApprovalReply::Once))
             }
         }
     }

@@ -1250,7 +1250,9 @@ Background jobs stop when iEvolve exits. On resume the model learns that those j
 
 ## Permissions and plans
 
-`exec` and `exec resume` accept `--permission-mode read-only` (default), `ask`, `auto` or `plan`. The first three expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection. Refusing a command blocks further commands in the session because arbitrary shell actions cannot be reliably distinguished.
+`exec` and `exec resume` accept `--permission-mode read-only` (default), `ask`, `auto` or `plan`. The first three expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection.
+
+Refusing a command or an edit covers that action only. The agent learns that you declined it and may propose something else. A repeat of the exact command in the same message is refused without asking. After a refusal, every command in the session needs its own approval, even in auto mode, because one shell action can be written in many ways. Another edit of the same file asks again too. A session that refused commands in an earlier version still refuses all of them. To rule out commands entirely, use `--permission-mode read-only`.
 
 ```sh
 ievolve exec --json --permission-mode plan "Plan how to verify the parser"

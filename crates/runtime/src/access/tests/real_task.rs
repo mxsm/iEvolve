@@ -119,7 +119,11 @@ fn strsim_recordings_preserve_every_turn_and_reproduce_the_source() -> Result {
 struct ApprovePlan(String);
 
 impl User for ApprovePlan {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         let AgentEvent::ApprovalRequested { request, effects } = event else {
             return Err(RunError {
                 code: "unexpected_question".into(),
@@ -127,7 +131,7 @@ impl User for ApprovePlan {
         };
         assert!(effects.is_empty() && !self.0.is_empty());
         assert_eq!(request, &format!("Start work on this plan?\n{}", self.0));
-        Ok(Some("yes".into()))
+        Ok(Some(crate::ApprovalReply::Once))
     }
 }
 

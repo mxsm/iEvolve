@@ -1,6 +1,7 @@
 use ievolve_core::{AgentEvent, RunError};
 use ievolve_runtime::{
-    Action, CloudAccess, Control, Limits, PermissionMode, ReviewTarget, Update, User,
+    Action, ApprovalReply, CloudAccess, Control, Limits, Offer, PermissionMode, ReviewTarget,
+    Update, User,
 };
 use std::{
     path::{Path, PathBuf},
@@ -78,14 +79,23 @@ impl User for Dialog {
         self.pasted
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        self.ask(event, None)
+        if !matches!(event, AgentEvent::Question { .. }) {
+            return Ok(None);
+        }
+        self.ask(event, Default::default(), None)
     }
-    fn answer_with_preview(
+    // The prompt still reads a typed word. The list with every choice follows.
+    fn approve(
         &self,
         event: &AgentEvent,
-        preview: &ievolve_runtime::ReplacementPreview,
-    ) -> Result<Option<String>, RunError> {
-        self.ask(event, Some(preview.clone()))
+        offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
+        let AgentEvent::ApprovalRequested { request, effects } = event else {
+            return Ok(None);
+        };
+        let details = crate::decision::Details::new(request, effects);
+        let answer = self.ask(event, details, Some(offer))?;
+        Ok(answer.map(|text| ApprovalReply::typed(&text)))
     }
 }
 
@@ -93,44 +103,31 @@ impl Dialog {
     fn ask(
         &self,
         event: &AgentEvent,
-        preview: Option<ievolve_runtime::ReplacementPreview>,
+        details: crate::decision::Details,
+        approval: Option<Offer<'_>>,
     ) -> Result<Option<String>, RunError> {
-        let (approval, details) = match event {
-            AgentEvent::Question { .. } => (false, Default::default()),
-            AgentEvent::ApprovalRequested { request, effects } => {
-                (true, crate::decision::Details::new(request, effects))
-            }
-            _ => return Ok(None),
-        };
         let (reply, rx) = mpsc::channel();
         let started = Instant::now();
         self.tx
             .send(Notice::Prompt {
                 details,
                 command: crate::decision::Command::parse(event),
-                approval,
+                approval: approval.is_some(),
                 reply,
-                preview: preview.filter(|_| approval),
+                preview: approval.and_then(|offer| offer.preview.cloned()),
             })
             .map_err(|_| disconnected())?;
-        let result = self.wait_for_reply(rx, approval);
-        if approval {
+        let result = self.wait_for_reply(rx);
+        if approval.is_some() {
             let _ = self.tx.send(Notice::Waited(started.elapsed()));
         }
         result
     }
 
-    fn wait_for_reply(
-        &self,
-        rx: Receiver<String>,
-        approval: bool,
-    ) -> Result<Option<String>, RunError> {
+    fn wait_for_reply(&self, rx: Receiver<String>) -> Result<Option<String>, RunError> {
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(_) if self.control.cancelled() => break,
-                Ok(s) if approval && s != "yes" && !s.starts_with("no ") => {
-                    return Ok(Some("no".into()));
-                }
                 Ok(s) => return Ok(Some(s)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -296,8 +293,12 @@ mod tests {
                 before: Some(String::new()),
                 after: "hello".into(),
             };
-            let refused = dialog.answer_with_preview(&event, &preview)?;
-            Ok::<_, RunError>((refused, dialog.answer(&event)?))
+            let offer = Offer {
+                preview: Some(&preview),
+                session: false,
+            };
+            let refused = dialog.approve(&event, offer)?;
+            Ok::<_, RunError>((refused, dialog.approve(&event, Offer::default())?))
         });
         let Notice::Prompt {
             preview: Some(file),
@@ -326,19 +327,23 @@ mod tests {
         assert!(reply.send("yes".into()).is_err());
         drop(next);
         let answers = pending.join().map_err(|_| "worker")??;
-        assert_eq!(answers, (Some("no".into()), None));
+        assert_eq!(answers, (Some(ApprovalReply::Refuse(None)), None));
         Ok(())
     }
     #[test]
     fn only_a_fresh_response_can_approve_and_escape_releases_a_waiting_tool()
     -> Result<(), Box<dyn std::error::Error>> {
+        let refused = || Some(ApprovalReply::Refuse(None));
         for (answer, expected) in [
-            (Some("yes"), Some("yes")),
-            (Some(" yes "), Some("no")),
-            (Some("yes "), Some("no")),
-            (Some("YES"), Some("no")),
-            (Some(""), Some("no")),
-            (Some("no reason"), Some("no reason")),
+            (Some("yes"), Some(ApprovalReply::Once)),
+            (Some(" yes "), refused()),
+            (Some("yes "), refused()),
+            (Some("YES"), refused()),
+            (Some(""), refused()),
+            (
+                Some("no reason"),
+                Some(ApprovalReply::Refuse(Some("reason".into()))),
+            ),
             (None, None),
         ] {
             let (tx, rx) = mpsc::channel();
@@ -350,10 +355,12 @@ mod tests {
                 control: control.clone(),
             };
             let job = thread::spawn(move || {
-                dialog.answer(&AgentEvent::ApprovalRequested {
+                let event = AgentEvent::ApprovalRequested {
                     request: "write".into(),
                     effects: vec![],
-                })
+                };
+                assert_eq!(dialog.answer(&event)?, None);
+                dialog.approve(&event, Offer::default())
             });
             let Notice::Prompt {
                 approval: true,
@@ -368,7 +375,7 @@ mod tests {
                 Some(s) => reply.send(s.into())?,
                 None => control.cancel(),
             }
-            assert_eq!(job.join().map_err(|_| "worker")??.as_deref(), expected);
+            assert_eq!(job.join().map_err(|_| "worker")??, expected);
         }
         Ok(())
     }

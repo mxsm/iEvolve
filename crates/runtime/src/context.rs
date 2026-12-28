@@ -41,6 +41,12 @@ pub(crate) fn carry(session: &Session, mode: PermissionMode, extra: Vec<String>)
             .iter()
             .map(|effect| format!("Refused {effect:?}")),
     );
+    permissions.extend(
+        session
+            .declined()
+            .iter()
+            .map(|effect| format!("Each needs approval {effect:?}")),
+    );
     Carry {
         permissions,
         checks: session.checks().to_vec(),

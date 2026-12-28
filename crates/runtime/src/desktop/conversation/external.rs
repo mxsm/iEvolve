@@ -63,7 +63,10 @@ impl Controller for Owner {
         let Ok(prompt) = self.feed.mask(prompt) else {
             return false;
         };
-        self.dialog.answer(&prompt).ok().flatten().as_deref() == Some("yes") && !self.cancelled()
+        self.dialog
+            .approve(&prompt, Default::default())
+            .is_ok_and(|reply| reply.is_some_and(|reply| reply.allows()))
+            && !self.cancelled()
     }
 
     fn progress(&mut self, update: &Value) {

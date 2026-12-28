@@ -1,6 +1,6 @@
 //! One live response channel per trusted prompt. Nothing is restored from a log.
 use super::{ActionResult, ApprovalFact, ApprovalRequest, SessionItem};
-use crate::{Control, ReplacementPreview, User};
+use crate::{ApprovalReply, Control, Offer, ReplacementPreview, User, interaction::Reply};
 use ievolve_core::{AgentEvent, Effect, RunError};
 use sha2::{Digest, Sha256};
 use std::{
@@ -20,7 +20,7 @@ type TaskApproval = dyn Fn(&str) + Send + Sync;
 struct Pending {
     session: String,
     prompt: SessionItem,
-    response: mpsc::Sender<Option<String>>,
+    response: mpsc::Sender<Reply>,
     control: Control,
 }
 
@@ -49,7 +49,7 @@ fn digest(session: &str, item: &SessionItem) -> Result<String, RunError> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
-enum Reply {
+enum Response {
     Decision(bool),
     Text(Option<String>),
 }
@@ -115,14 +115,14 @@ impl Prompts {
                 reason: super::client::refused("invalid_answer"),
             };
         }
-        self.respond(id, request, digest, Reply::Text(text))
+        self.respond(id, request, digest, Response::Text(text))
     }
 
     pub fn approve(&self, id: &str, request: &str, digest: &str, allow: bool) -> ActionResult {
-        self.respond(id, request, digest, Reply::Decision(allow))
+        self.respond(id, request, digest, Response::Decision(allow))
     }
 
-    fn respond(&self, session: &str, id: &str, seen: &str, reply: Reply) -> ActionResult {
+    fn respond(&self, session: &str, id: &str, seen: &str, reply: Response) -> ActionResult {
         let Ok(mut list) = self.pending.lock() else {
             return ActionResult::Stale;
         };
@@ -139,12 +139,18 @@ impl Prompts {
             return ActionResult::Stale;
         }
         let answer = match (&pending.prompt, reply) {
-            (SessionItem::Approval { request }, Reply::Decision(allow))
+            (SessionItem::Approval { request }, Response::Decision(allow))
                 if request.digest == seen =>
             {
-                Some(if allow { "yes" } else { "no" }.to_owned())
+                Reply::Decision(if allow {
+                    ApprovalReply::Once
+                } else {
+                    ApprovalReply::Refuse(None)
+                })
             }
-            (SessionItem::Question { digest, .. }, Reply::Text(value)) if digest == seen => value,
+            (SessionItem::Question { digest, .. }, Response::Text(value)) if digest == seen => {
+                value.map_or(Reply::Nothing, Reply::Text)
+            }
             _ => return ActionResult::Stale,
         };
         // Remove under the same lock as the comparison. A simultaneous reply
@@ -276,9 +282,9 @@ impl Dialog {
         &self,
         event: &AgentEvent,
         preview: Option<&ReplacementPreview>,
-    ) -> Result<Option<String>, RunError> {
+    ) -> Result<Reply, RunError> {
         if self.control.cancelled() {
-            return Ok(None);
+            return Ok(Reply::Nothing);
         }
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| invalid())?;
@@ -325,10 +331,11 @@ impl Dialog {
                 request: request.clone(),
             },
         )?;
-        Ok(self.wait(id, SessionItem::Approval { request })?.as_deref() == Some("yes"))
+        let reply = self.wait(id, SessionItem::Approval { request })?;
+        Ok(matches!(reply, Reply::Decision(reply) if reply.allows()))
     }
 
-    fn wait(&self, id: String, prompt: SessionItem) -> Result<Option<String>, RunError> {
+    fn wait(&self, id: String, prompt: SessionItem) -> Result<Reply, RunError> {
         let approval = matches!(&prompt, SessionItem::Approval { .. });
         let (response, rx) = mpsc::channel();
         self.inbox
@@ -359,7 +366,7 @@ impl Dialog {
             .lock()
             .map_err(|_| invalid())?
             .retain(|p| p.id() != id);
-        Ok(None)
+        Ok(Reply::Nothing)
     }
 }
 
@@ -368,14 +375,28 @@ impl User for Dialog {
         self.pasted
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        self.ask(event, None)
+        if !matches!(event, AgentEvent::Question { .. }) {
+            return Ok(None);
+        }
+        Ok(match self.ask(event, None)? {
+            Reply::Text(text) => Some(text),
+            _ => None,
+        })
     }
-    fn answer_with_preview(
+
+    // The desktop shows one action at a time and never offers more than that.
+    fn approve(
         &self,
         event: &AgentEvent,
-        preview: &ReplacementPreview,
-    ) -> Result<Option<String>, RunError> {
-        self.ask(event, Some(preview))
+        offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
+        if !matches!(event, AgentEvent::ApprovalRequested { .. }) {
+            return Ok(None);
+        }
+        Ok(match self.ask(event, offer.preview)? {
+            Reply::Decision(reply) => Some(reply),
+            _ => None,
+        })
     }
 }
 
@@ -456,10 +477,12 @@ mod tests {
         let control = Control::default();
         let dialog = prompts.dialog("s", "cart", control.clone(), false);
         let worker = std::thread::spawn(move || {
-            dialog.answer(&AgentEvent::ApprovalRequested {
+            let event = AgentEvent::ApprovalRequested {
                 request: "run tests".into(),
                 effects: vec![],
-            })
+            };
+            assert_eq!(dialog.answer(&event)?, None);
+            dialog.approve(&event, Offer::default())
         });
         rx.recv_timeout(Duration::from_secs(4))?;
         let request = prompts.approval().ok_or("no approval")?;

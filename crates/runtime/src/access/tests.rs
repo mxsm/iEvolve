@@ -818,11 +818,15 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
     );
     struct Confirm;
     impl User for Confirm {
-        fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        fn approve(
+            &self,
+            event: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
             assert!(
                 matches!(event,AgentEvent::ApprovalRequested{request,..} if request.contains("Inspect tests first."))
             );
-            Ok(Some("yes".into()))
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
     let request = |user| SessionOptions {

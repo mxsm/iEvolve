@@ -27,7 +27,11 @@ fn signal(root: &Path, value: &str) -> Result {
 
 struct Waiting(PathBuf);
 impl User for Waiting {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         assert!(matches!(event, AgentEvent::ApprovalRequested { .. }));
         signal(&self.0, "approval").map_err(|_| RunError {
             code: "fixture".into(),
@@ -71,7 +75,7 @@ fn terminal(mode: &str) -> Result {
                 request: "write note.txt".into(),
                 effects: vec![],
             };
-            crate::interaction::present(event, Some(&Waiting(root.clone())), &mut |event| {
+            crate::interaction::approve(event, Some(&Waiting(root.clone())), &mut |event| {
                 journal.record_event(&event).map(|_| ())
             })?;
             return Err("unexpected approval".into());

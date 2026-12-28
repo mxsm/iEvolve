@@ -505,9 +505,10 @@ impl App {
                 }
             }
             Intent::Answer(text) => {
-                if text == "yes" && self.prompt.as_ref().is_some_and(|prompt| {
+                let unreadable = self.prompt.as_ref().is_some_and(|prompt| {
                     prompt.approval && prompt.decision.as_ref().is_none_or(|d| !d.readable.get())
-                }) {
+                });
+                if unreadable && ievolve_runtime::ApprovalReply::typed(&text).allows() {
                     return Ok(());
                 }
                 if let Some(prompt) = self.prompt.take() {

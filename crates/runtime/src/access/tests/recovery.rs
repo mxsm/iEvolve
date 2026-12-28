@@ -80,11 +80,15 @@ async fn replay_cli_interruption_between_edit_intent_and_approval() -> Result {
     Ok(())
 }
 impl crate::User for Confirm {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         assert!(
             matches!(event,AgentEvent::ApprovalRequested{request,..} if request.contains("note"))
         );
-        Ok(Some("yes".into()))
+        Ok(Some(crate::ApprovalReply::Once))
     }
 }
 

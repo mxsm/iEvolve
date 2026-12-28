@@ -17,11 +17,14 @@ struct Reviewer<'a> {
 }
 
 impl crate::User for Reviewer<'_> {
-    fn answer_with_preview(
+    fn approve(
         &self,
         event: &AgentEvent,
-        preview: &crate::ReplacementPreview,
-    ) -> std::result::Result<Option<String>, RunError> {
+        offer: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
+        let Some(preview) = offer.preview else {
+            return self.check(event);
+        };
         assert!(
             matches!(event, AgentEvent::ApprovalRequested { effects, .. }
             if effects.as_slice() == [Effect::Write("cart.js".into())])
@@ -34,7 +37,11 @@ impl crate::User for Reviewer<'_> {
             Some(self.before)
         );
         match self.decision {
-            Decision::RefuseWrite => return Ok(Some("no keep cart.js".into())),
+            Decision::RefuseWrite => {
+                return Ok(Some(crate::ApprovalReply::Refuse(Some(
+                    "keep cart.js".into(),
+                ))));
+            }
             Decision::ExternalEdit => {
                 fs::write(self.file, self.before.replace("totalCents", "otherCents")).map_err(
                     |_| RunError {
@@ -44,10 +51,15 @@ impl crate::User for Reviewer<'_> {
             }
             _ => {}
         }
-        Ok(Some("yes".into()))
+        Ok(Some(crate::ApprovalReply::Once))
     }
+}
 
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+impl Reviewer<'_> {
+    fn check(
+        &self,
+        event: &AgentEvent,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         assert!(
             matches!(event, AgentEvent::ApprovalRequested { request, effects }
             if request.starts_with("run_check ") && request.contains(CART_COMMAND)
@@ -57,14 +69,11 @@ impl crate::User for Reviewer<'_> {
             fs::read_to_string(self.file).as_deref().ok(),
             Some(self.after)
         );
-        Ok(Some(
-            match self.decision {
-                Decision::Approve => "yes",
-                Decision::RefuseCheck => "no skip the check",
-                _ => panic!("unpublished changes must not trigger verification"),
-            }
-            .into(),
-        ))
+        Ok(Some(match self.decision {
+            Decision::Approve => crate::ApprovalReply::Once,
+            Decision::RefuseCheck => crate::ApprovalReply::Refuse(Some("skip the check".into())),
+            _ => panic!("unpublished changes must not trigger verification"),
+        }))
     }
 }
 

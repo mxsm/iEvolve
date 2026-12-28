@@ -320,16 +320,17 @@ async fn hooks_cannot_write_a_path_denied_by_the_user() -> Result {
 #[derive(Default)]
 struct Approver(std::sync::Mutex<Vec<String>>);
 impl crate::User for Approver {
-    fn answer(
+    fn approve(
         &self,
         event: &AgentEvent,
-    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
         if let (AgentEvent::ApprovalRequested { request, .. }, Ok(mut seen)) =
             (event, self.0.lock())
         {
             seen.push(request.clone());
         }
-        Ok(Some("yes".into()))
+        Ok(Some(crate::ApprovalReply::Once))
     }
 }
 

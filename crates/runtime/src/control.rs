@@ -64,6 +64,7 @@ pub struct Control {
     pub(crate) display: Arc<Mutex<Vec<String>>>,
     pub(crate) skip_packs: bool,
     pub(crate) command: bool,
+    pub(crate) approvals: crate::SessionApprovals,
     #[cfg(feature = "learning")]
     intervention: Option<Arc<crate::eval::intervention::Intervention>>,
     jobs: Arc<Mutex<Vec<String>>>,
@@ -97,6 +98,13 @@ impl Control {
         self
     }
 
+    /// Share the approvals that last for a session between its messages.
+    #[must_use]
+    pub fn with_approvals(mut self, approvals: crate::SessionApprovals) -> Self {
+        self.approvals = approvals;
+        self
+    }
+
     pub(crate) fn child(&self) -> Self {
         Self {
             kernel: self.kernel.child(),
@@ -104,6 +112,8 @@ impl Control {
             display: Default::default(),
             skip_packs: self.skip_packs,
             command: false,
+            // A subagent never inherits what the user allowed for the task.
+            approvals: Default::default(),
             #[cfg(feature = "learning")]
             intervention: self.intervention.clone(),
             jobs: Default::default(),

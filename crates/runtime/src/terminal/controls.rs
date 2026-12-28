@@ -107,18 +107,22 @@ async fn cancellation_does_not_erase_a_concurrent_explicit_refusal() -> Test {
         "shell",
         json!({"command":"true","background":false}),
     )?;
-    let worker = tokio::task::spawn_blocking(move || gate.authorize(&request, false));
+    let worker = tokio::task::spawn_blocking(move || {
+        gate.authorize(&request, crate::terminal::Confirm::Session)
+    });
     let prompt = tokio::time::timeout(Duration::from_secs(3), prompts.recv())
         .await?
         .ok_or("no prompt")?;
     commands.control.cancel();
     prompt
         .reply
-        .send(Some("no".into()))
+        .send(crate::interaction::Reply::Decision(
+            crate::ApprovalReply::Refuse(None),
+        ))
         .map_err(|_| "no receiver")?;
     assert!(matches!(worker.await?, Err(e) if e.code == "interrupted"));
     assert_eq!(
-        commands.log.session.lock().map_err(|_| "lock")?.refusals(),
+        commands.log.session.lock().map_err(|_| "lock")?.declined(),
         [Effect::Unknown]
     );
     Ok(())

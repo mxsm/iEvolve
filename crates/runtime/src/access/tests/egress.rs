@@ -57,13 +57,21 @@ fn options() -> crate::SessionOptions<'static> {
 
 struct Approve(bool);
 impl User for Approve {
-    fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         assert!(
             matches!(event,AgentEvent::ApprovalRequested{request,effects}
             if request.contains("api.openai.com") && request.contains("conversation")
             && matches!(effects.as_slice(),[Effect::Connect{host,port:443}] if host=="api.openai.com"))
         );
-        Ok(Some(if self.0 { "yes" } else { "no" }.into()))
+        Ok(Some(if self.0 {
+            crate::ApprovalReply::Once
+        } else {
+            crate::ApprovalReply::Refuse(None)
+        }))
     }
 }
 

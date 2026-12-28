@@ -4,6 +4,8 @@ pub mod agents;
 #[cfg(feature = "learning")]
 pub mod background;
 pub use access::*;
+mod approvals;
+pub use approvals::{ApprovalReply, Offer, SessionApprovals};
 mod capture;
 mod changes;
 mod context;

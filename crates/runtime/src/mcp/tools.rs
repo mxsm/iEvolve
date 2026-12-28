@@ -113,12 +113,12 @@ impl CloudAccess {
                     ),
                     effects: vec![Effect::Unknown],
                 };
-                let answer =
-                    crate::interaction::present(event, Some(owner), &mut |e| emit(session, e))?;
-                if answer.as_deref() == Some("yes") {
+                let reply =
+                    crate::interaction::approve(event, Some(owner), &mut |e| emit(session, e))?;
+                if reply.as_ref().is_some_and(crate::ApprovalReply::allows) {
                     self.mcp_approve(project, &plan)?;
                     approved.push(self.mcp_active(project, name)?);
-                } else if let (Some(_), Some(connection)) = (answer, new) {
+                } else if let (Some(_), Some(connection)) = (reply, new) {
                     session.refuse(&[connection])?;
                 }
             }
@@ -259,7 +259,11 @@ impl Calls {
         {
             return Ok(failure("This destination was refused."));
         }
-        let ask = remote || rule.effect != Impact::Read;
+        let confirm = if remote || rule.effect != Impact::Read {
+            crate::terminal::Confirm::Always
+        } else {
+            crate::terminal::Confirm::Each
+        };
         let scope = format!(
             "\nRecorded effect {:?}, timeout {} seconds. Server annotations grant no access. {}",
             rule.effect,
@@ -271,7 +275,7 @@ impl Calls {
             }
         );
         if let Some(refusal) = tokio::task::spawn_blocking(move || {
-            changes.gate.authorize_command(&request, ask, &scope)
+            changes.gate.authorize_command(&request, confirm, &scope)
         })
         .await
         .map_err(failed)??

@@ -1,6 +1,6 @@
 use crate::confirm::{self, attended};
 use ievolve_core::{AgentEvent, RunError};
-use ievolve_runtime::{Control, User};
+use ievolve_runtime::{ApprovalReply, Control, Offer, User};
 use std::{
     io::{self, BufRead, Write},
     process,
@@ -16,9 +16,6 @@ struct Piped;
 impl User for Piped {
     fn pasted(&self) -> bool {
         true
-    }
-    fn answer(&self, _: &AgentEvent) -> Result<Option<String>, RunError> {
-        Ok(None)
     }
 }
 
@@ -67,16 +64,29 @@ impl User for Terminal {
         attended()
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
-        if !attended() {
-            return Ok(None);
+        match event {
+            AgentEvent::Question { .. } => ask(event),
+            _ => Ok(None),
         }
-        ASKING.store(true, Ordering::Release);
-        let answer = prompt(event, io::stdin().lock(), io::stderr().lock());
-        ASKING.store(false, Ordering::Release);
-        answer.map_err(|_| RunError {
-            code: "input_failed".into(),
-        })
     }
+    fn approve(&self, event: &AgentEvent, _: Offer<'_>) -> Result<Option<ApprovalReply>, RunError> {
+        let AgentEvent::ApprovalRequested { .. } = event else {
+            return Ok(None);
+        };
+        Ok(ask(event)?.map(|text| ApprovalReply::typed(&text)))
+    }
+}
+
+fn ask(event: &AgentEvent) -> Result<Option<String>, RunError> {
+    if !attended() {
+        return Ok(None);
+    }
+    ASKING.store(true, Ordering::Release);
+    let answer = prompt(event, io::stdin().lock(), io::stderr().lock());
+    ASKING.store(false, Ordering::Release);
+    answer.map_err(|_| RunError {
+        code: "input_failed".into(),
+    })
 }
 
 fn prompt(
@@ -85,7 +95,7 @@ fn prompt(
     mut out: impl Write,
 ) -> io::Result<Option<String>> {
     // Quote untrusted content, including controls, before writing it to the terminal.
-    let approval = match event {
+    match event {
         AgentEvent::ApprovalRequested { request, effects } => {
             writeln!(out, "Request  {request:?}")?;
             writeln!(out, "Effects  {effects:?}")?;
@@ -93,7 +103,6 @@ fn prompt(
                 out,
                 "Approve this request? Type yes to approve or no with an optional reason [no] "
             )?;
-            true
         }
         AgentEvent::Question { question, options } => {
             writeln!(out, "Model question  {question:?}")?;
@@ -101,18 +110,11 @@ fn prompt(
                 writeln!(out, "  - {option:?}")?;
             }
             write!(out, "Your answer (no permissions granted) > ")?;
-            false
         }
         _ => return Ok(None),
-    };
-    out.flush()?;
-    let Some(line) = confirm::line(input)? else {
-        return Ok(None);
-    };
-    if approval && line != "yes" && !line.starts_with("no ") {
-        return Ok(Some("no".into()));
     }
-    Ok(Some(line))
+    out.flush()?;
+    confirm::line(input)
 }
 
 #[cfg(test)]
@@ -134,16 +136,17 @@ mod tests {
     #[test]
     fn approvals_require_exact_yes_and_show_all_details_safely() -> io::Result<()> {
         for (input, expected) in [
-            ("yes\n", "yes"),
-            ("yes\r\n", "yes"),
-            (" yes\n", "no"),
-            ("yes \n", "no"),
-            ("YES\n", "no"),
-            ("\n", "no"),
+            ("yes\n", true),
+            ("yes\r\n", true),
+            (" yes\n", false),
+            ("yes \n", false),
+            ("YES\n", false),
+            ("\n", false),
         ] {
             let mut out = Vec::new();
+            let answer = prompt(&approval(), input.as_bytes(), &mut out)?;
             assert_eq!(
-                prompt(&approval(), input.as_bytes(), &mut out)?.as_deref(),
+                answer.map(|text| ApprovalReply::typed(&text).allows()),
                 Some(expected)
             );
             let text = String::from_utf8_lossy(&out);
@@ -178,7 +181,7 @@ mod tests {
     fn piped_yes_cannot_approve() -> Result<(), Box<dyn std::error::Error>> {
         if std::env::var_os("IEVOLVE_TEST_PIPE").is_some() && !io::stdin().is_terminal() {
             assert!(user(false).is_none());
-            assert_eq!(Terminal.answer(&approval())?, None);
+            assert_eq!(Terminal.approve(&approval(), Offer::default())?, None);
             let mut remaining = String::new();
             io::stdin().read_line(&mut remaining)?;
             assert_eq!(remaining, "yes\n");

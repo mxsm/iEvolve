@@ -3,6 +3,7 @@ mod delegation;
 use crate::{
     CloudAccess, Phase,
     capture::{Capture, RecordingProvider, RunLog},
+    interaction::Reply,
     meter::Meter,
 };
 use ievolve_core::{AgentEvent, ModelError, ModelProvider, ModelRequest, NewInput, RunError};
@@ -271,10 +272,10 @@ impl CloudAccess {
                     ),
                     effects: vec![],
                 };
-                let reply = crate::interaction::present(event, options.user, &mut |e| {
+                let reply = crate::interaction::approve(event, options.user, &mut |e| {
                     send(first.record(&mut session, e)?)
                 })?;
-                self.decide_older(&project, reply.as_deref() == Some("yes"))?;
+                self.decide_older(&project, reply.is_some_and(|r| r.allows()))?;
             }
         }
         let redaction = self.redaction(&selection);
@@ -359,6 +360,7 @@ impl CloudAccess {
         };
         let recovery = crate::recovery::guidance(&session);
         let plan = crate::interaction::begin(&mut session, &options, &mut early)?;
+        control.approvals.begin(session.id(), mode, plan);
         #[cfg(feature = "learning")]
         let pins = if let Some(input) = &mut trial {
             // A candidate is scoped to this invocation only. Never restore
@@ -947,14 +949,14 @@ impl CloudAccess {
                         if let Err(e)=output_event(None) {control.cancel();break Err(e)}
                     },
                     Some(prompt)=inbox.recv()=>{
-                        let answer=crate::interaction::present_with_preview(
-                            prompt.event,
-                            prompt.preview.as_ref(),
-                            options.user,
-                            &mut forward,
-                        );
+                        let offer=crate::Offer{preview:prompt.preview.as_ref(),session:prompt.session};
+                        let answer=crate::interaction::present(prompt.event,offer,options.user,&mut forward);
                         match answer{
-                            Ok(value)=>{let _=prompt.reply.send(value);}
+                            Ok(value)=>{
+                                // The waiting tool sees the cancellation and settles its step.
+                                if value==Reply::Decision(crate::ApprovalReply::Stop){control.cancel();}
+                                let _=prompt.reply.send(value);
+                            }
                             Err(e)=>{control.cancel();break Err(e)}
                         }
                     }
@@ -1214,7 +1216,7 @@ pub(crate) async fn replay_interactive(
         tokio::select! {
             result=&mut work=>return result,
             Some(prompt)=inbox.recv()=>{
-                let answer=crate::interaction::present(prompt.event,None,&mut publish)?;
+                let answer=crate::interaction::present(prompt.event,crate::Offer::default(),None,&mut publish)?;
                 let _=prompt.reply.send(answer);
             }
         }

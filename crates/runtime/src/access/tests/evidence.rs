@@ -13,8 +13,14 @@ impl User for Person {
     fn pasted(&self) -> bool {
         self.0
     }
-    fn answer(&self, _: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
-        Ok(Some("no private fixture".into()))
+    fn approve(
+        &self,
+        _: &AgentEvent,
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
+        Ok(Some(crate::ApprovalReply::Refuse(Some(
+            "private fixture".into(),
+        ))))
     }
 }
 
@@ -48,7 +54,8 @@ async fn collect_only_human_words_and_trusted_results_with_provenance() -> Resul
         request: "remove temp".into(),
         effects: vec![],
     };
-    assert_ne!(c.answer(&event)?.as_deref(), Some("yes"));
+    let reply = c.approve(&event, crate::Offer::default())?;
+    assert!(reply.is_some_and(|reply| !reply.allows()));
     let mut check = CheckResult {
         check: Check {
             requirement: "tests".into(),
@@ -134,11 +141,15 @@ async fn replay_opt_in_and_verify_collection_does_not_change_the_request() -> Re
         fn interactive(&self) -> bool {
             true
         }
-        fn answer(&self, event: &AgentEvent) -> std::result::Result<Option<String>, RunError> {
+        fn approve(
+            &self,
+            event: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
             assert!(
                 matches!(event,AgentEvent::ApprovalRequested{request,effects} if request==crate::EVIDENCE_NOTICE && effects.is_empty())
             );
-            Ok(Some("yes".into()))
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
     super::interface::replay_responses(&server, &recording).await;

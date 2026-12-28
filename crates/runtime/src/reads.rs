@@ -81,12 +81,12 @@ impl Tool for Reader {
                         return Ok::<_, RunError>(None);
                     }
                     let Some(channel) = channel else { return Ok(None) };
-                    let response = channel.request(AgentEvent::ApprovalRequested {
+                    let reply = channel.approve(AgentEvent::ApprovalRequested {
                         request: format!("Send project image {path:?} to the model? Visible secrets in pixels cannot be redacted."),
                         effects: effects.clone(),
                     })?;
-                    if response.as_deref() != Some("yes") {
-                        if response.is_some() {
+                    if !reply.as_ref().is_some_and(crate::ApprovalReply::allows) {
+                        if let Some(crate::ApprovalReply::Refuse(_)) = reply {
                             log.session.lock().map_err(failed)?.refuse(&effects)?;
                         }
                         return Ok(None);

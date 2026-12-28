@@ -1,16 +1,28 @@
-use crate::{access::NAME, capture::RunLog};
+use crate::{ApprovalReply, access::NAME, approvals::Action, capture::RunLog};
 use ievolve_authz::{Approval, Decision, Layer, PermissionMode, Policy, decide};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall, ToolOutput};
 use ievolve_sandbox::{Job, Update};
 use ievolve_store::redact::redact;
+use ievolve_supervisor::Session;
 use ievolve_tools::{Terminal, TerminalAction};
 use secrecy::SecretString;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
 };
+
+/// When to ask about a command, and what the user can choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Confirm {
+    /// Always ask, for this call only. It can send data or publish work.
+    Always,
+    /// Ask as the permission mode requires, for this call only.
+    Each,
+    /// Like `Each`. The user can also allow identical commands for the session.
+    Session,
+}
 
 pub(crate) struct Gate {
     pub commands: Arc<Commands>,
@@ -43,37 +55,62 @@ impl Gate {
     pub(crate) fn authorize(
         &self,
         call: &ToolCall,
-        require_confirmation: bool,
+        confirm: Confirm,
     ) -> Result<Option<ToolOutput>, RunError> {
-        self.authorize_command(call, require_confirmation, "")
+        self.authorize_command(call, confirm, "")
     }
+
+    /// The mode for the next command. An uncertain result or an earlier
+    /// refusal requires an approval for each one, because a shell command can
+    /// express the same action in different ways.
+    pub(crate) fn command_mode(&self) -> Result<PermissionMode, RunError> {
+        let session = self.commands.session()?;
+        let uncertain = !session.uncertain_commands().is_empty();
+        if uncertain {
+            self.commands.control.approvals.clear();
+        }
+        Ok(match self.mode {
+            PermissionMode::Auto if uncertain || !session.declined().is_empty() => {
+                PermissionMode::Ask
+            }
+            mode => mode,
+        })
+    }
+
     pub(crate) fn authorize_command(
         &self,
         call: &ToolCall,
-        require_confirmation: bool,
+        confirm: Confirm,
         scope: &str,
     ) -> Result<Option<ToolOutput>, RunError> {
         self.commands.ensure_running()?;
-        let session = || {
-            self.commands
-                .log
-                .session
-                .lock()
-                .map_err(|_| error("session_failed"))
-        };
-        if session()?.refusals().contains(&Effect::Unknown) {
+        if self
+            .commands
+            .session()?
+            .refusals()
+            .contains(&Effect::Unknown)
+        {
             return Ok(Some(failure(
                 "The user refused command execution for this session.",
             )));
         }
         let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
-        // Arbitrary shell commands can express the same action in different
-        // ways. After an uncertain result, require an explicit new approval.
-        let uncertain = !session()?.uncertain_commands().is_empty();
-        let mode = if (require_confirmation || uncertain) && self.mode == PermissionMode::Auto {
-            PermissionMode::Ask
-        } else {
-            self.mode
+        let effects = &evaluation.effects;
+        let action = Action::Command {
+            name: call.name.clone(),
+            arguments: call.arguments.get().to_owned(),
+            scope: scope.to_owned(),
+            effects: effects.clone(),
+        };
+        let approvals = &self.commands.control.approvals;
+        if approvals.declined(&action) {
+            return Ok(Some(failure(
+                "The user declined this exact command. Do not repeat it or try another route.",
+            )));
+        }
+        let mode = match self.command_mode()? {
+            PermissionMode::Auto if confirm == Confirm::Always => PermissionMode::Ask,
+            mode => mode,
         };
         let decision = decide(mode, self.plan, self.sandbox(), &evaluation);
         self.commands.ensure_running()?;
@@ -85,28 +122,40 @@ impl Gate {
             }
             Decision::Ask => {
                 self.commands.checked_key(call)?;
+                let offer = confirm == Confirm::Session && {
+                    let session = self.commands.session()?;
+                    session.declined().is_empty() && session.uncertain_commands().is_empty()
+                };
+                if offer && approvals.allows(&action) {
+                    return Ok(None);
+                }
                 let describe = || format!("{} {}{scope}", call.name, call.arguments.get());
-                let effects = &evaluation.effects;
                 let request = describe();
                 let approval = Approval::new(&request, effects, call.arguments.get().as_bytes());
-                let response = self.channel.request(AgentEvent::ApprovalRequested {
-                    request,
-                    effects: effects.clone(),
-                })?;
-                let denied = response.as_deref() != Some("yes");
+                let reply = self.channel.approve_with(
+                    AgentEvent::ApprovalRequested {
+                        request,
+                        effects: effects.clone(),
+                    },
+                    None,
+                    offer,
+                )?;
                 // An explicit refusal is durable even if Esc races the reply.
-                if denied && response.is_some() {
-                    session()?.refuse(effects)?;
-                    self.commands.shutdown()?;
+                if let Some(ApprovalReply::Refuse(_)) = reply {
+                    self.commands.session()?.decline(effects)?;
+                    approvals.decline(action.clone());
                 }
                 self.commands.ensure_running()?;
-                if denied {
+                let Some(reply) = reply.filter(ApprovalReply::allows) else {
                     return Ok(Some(failure(
                         "Command not approved. Do not try another route.",
                     )));
-                }
+                };
                 if !approval.matches(&describe(), effects, call.arguments.get().as_bytes()) {
                     return Ok(Some(failure("Action changed. Request a new approval.")));
+                }
+                if reply == ApprovalReply::Session {
+                    approvals.allow(action);
                 }
             }
             Decision::Allow => {}
@@ -120,11 +169,22 @@ pub(crate) fn needs_git_confirmation(command: &str) -> bool {
         .any(|word| matches!(word, "commit" | "push"))
 }
 
+pub(crate) fn shell_confirmation(command: &str) -> Confirm {
+    if needs_git_confirmation(command) {
+        Confirm::Always
+    } else {
+        Confirm::Session
+    }
+}
+
 impl Terminal for Gate {
     fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput, RunError> {
-        let explicit =
-            matches!(&action,TerminalAction::Shell{command,..} if needs_git_confirmation(command));
-        if let Some(blocked) = self.authorize(call, explicit)? {
+        let confirm = match &action {
+            TerminalAction::Shell { command, .. } => shell_confirmation(command),
+            // A process ID can name another job later.
+            _ => Confirm::Each,
+        };
+        if let Some(blocked) = self.authorize(call, confirm)? {
             return Ok(blocked);
         }
         self.commands.perform(call, action)
@@ -253,6 +313,10 @@ impl Commands {
             tools,
             ..Self::new(root, log)?
         })
+    }
+
+    pub(crate) fn session(&self) -> Result<MutexGuard<'_, Session>, RunError> {
+        self.log.session.lock().map_err(|_| error("session_failed"))
     }
 
     pub(crate) fn ensure_running(&self) -> Result<(), RunError> {

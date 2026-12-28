@@ -27,15 +27,16 @@ fn session(root: &Path) -> std::result::Result<Session, ievolve_core::RunError> 
 
 struct Prompt(Mutex<Vec<String>>);
 impl crate::User for Prompt {
-    fn answer(
+    fn approve(
         &self,
         event: &AgentEvent,
-    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
         if let AgentEvent::ApprovalRequested { request, .. } = event {
             if let Ok(mut log) = self.0.lock() {
                 log.push(request.clone());
             }
-            return Ok(Some("yes".into()));
+            return Ok(Some(crate::ApprovalReply::Once));
         }
         Ok(None)
     }
@@ -249,11 +250,12 @@ async fn changed_launch_settings_require_another_interactive_answer() -> Result 
         fn interactive(&self) -> bool {
             true
         }
-        fn answer(
+        fn approve(
             &self,
             _: &AgentEvent,
-        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
-            Ok(Some("yes".into()))
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
     let temp = tempfile::tempdir()?;
@@ -525,16 +527,17 @@ async fn remote_servers_follow_the_level_of_the_project() -> Result {
         fn interactive(&self) -> bool {
             true
         }
-        fn answer(
+        fn approve(
             &self,
             event: &AgentEvent,
-        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
             if let (AgentEvent::ApprovalRequested { request, .. }, Ok(mut log)) =
                 (event, self.1.lock())
             {
                 log.push(request.clone());
             }
-            Ok(Some(self.0.into()))
+            Ok(Some(crate::ApprovalReply::typed(self.0)))
         }
     }
     let temp = tempfile::tempdir()?;

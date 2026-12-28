@@ -20,6 +20,7 @@ fn forks_restore_the_selected_request_without_grants_or_unrelated_audit_entries(
     parent.completed(&[])?;
     parent.record_event(&AgentEvent::Text("future event".into()))?;
     parent.refuse(&[Effect::Write("deploy".into()), Effect::Unknown])?;
+    parent.decline(&[Effect::Write("cart.js".into())])?;
     parent.start_plan()?;
     parent.propose_plan("future plan")?;
     let required = Check {
@@ -62,6 +63,7 @@ fn forks_restore_the_selected_request_without_grants_or_unrelated_audit_entries(
         expected.items
     );
     assert_eq!(child.refusals(), parent.refusals());
+    assert_eq!(child.declined(), parent.declined());
     assert!(child.in_plan());
     assert!(child.pending_plan().is_none());
     assert!(child.had_background());

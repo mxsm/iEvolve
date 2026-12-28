@@ -5,15 +5,16 @@ use serde_json::{Value, json};
 
 struct Owner(Mutex<Vec<String>>);
 impl crate::User for Owner {
-    fn answer(
+    fn approve(
         &self,
         event: &AgentEvent,
-    ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+        _: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
         if let AgentEvent::ApprovalRequested { request, .. } = event {
             if let Ok(mut log) = self.0.lock() {
                 log.push(request.clone());
             }
-            return Ok(Some("yes".into()));
+            return Ok(Some(crate::ApprovalReply::Once));
         }
         Ok(None)
     }
@@ -214,10 +215,11 @@ async fn replay_live_hosted_search_and_page_with_exact_requests() -> Result {
 async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> Result {
     struct Revoke(CloudAccess, PathBuf);
     impl crate::User for Revoke {
-        fn answer(
+        fn approve(
             &self,
             event: &AgentEvent,
-        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
             if matches!(event,AgentEvent::ApprovalRequested{request,..} if request.starts_with("web_search"))
             {
                 let mut s = grant();
@@ -227,7 +229,7 @@ async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> 
                     .map_err(|_| ievolve_core::RunError {
                         code: "settings".into(),
                     })?;
-                return Ok(Some("yes".into()));
+                return Ok(Some(crate::ApprovalReply::Once));
             }
             Ok(None)
         }
@@ -287,10 +289,11 @@ async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> 
 async fn an_unrestricted_project_asks_once_about_each_domain() -> Result {
     struct Careful(Mutex<Vec<String>>);
     impl crate::User for Careful {
-        fn answer(
+        fn approve(
             &self,
             event: &AgentEvent,
-        ) -> std::result::Result<Option<String>, ievolve_core::RunError> {
+            _: crate::Offer<'_>,
+        ) -> std::result::Result<Option<crate::ApprovalReply>, ievolve_core::RunError> {
             let AgentEvent::ApprovalRequested { request, .. } = event else {
                 return Ok(None);
             };
@@ -298,7 +301,11 @@ async fn an_unrestricted_project_asks_once_about_each_domain() -> Result {
                 log.push(request.clone());
             }
             let no = request.contains("connections to refused.org");
-            Ok(Some(if no { "no" } else { "yes" }.into()))
+            Ok(Some(if no {
+                crate::ApprovalReply::Refuse(None)
+            } else {
+                crate::ApprovalReply::Once
+            }))
         }
     }
     let temp = tempfile::tempdir()?;

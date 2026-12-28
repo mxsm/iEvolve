@@ -1,5 +1,5 @@
 //! Resolve journaled intentions locally before any new model request.
-use crate::{User, access::NAME, changes::Files, interaction::present};
+use crate::{User, access::NAME, changes::Files, interaction::approve};
 use ievolve_core::{AgentEvent, RunError, ToolCall, ToolOutput};
 use ievolve_store::{credentials::Credentials, redact::redact};
 use ievolve_supervisor::{FileState, ProposalFile, Session};
@@ -131,7 +131,8 @@ fn resolve(
             request: redact(&request, &key),
             effects: vec![],
         };
-        if present(event, user, &mut |e| emit(session, e))?.as_deref() != Some("yes") {
+        let reply = approve(event, user, &mut |e| emit(session, e))?;
+        if !reply.is_some_and(|reply| reply.allows()) {
             return Err(required());
         }
     }
@@ -335,12 +336,16 @@ mod tests {
     struct Accept;
 
     impl User for Accept {
-        fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
+        fn approve(
+            &self,
+            event: &AgentEvent,
+            _: crate::Offer<'_>,
+        ) -> Result<Option<crate::ApprovalReply>, RunError> {
             assert!(
                 matches!(event, AgentEvent::ApprovalRequested { request, .. }
                 if request.contains("delegate_edit") && request.contains("note"))
             );
-            Ok(Some("yes".into()))
+            Ok(Some(crate::ApprovalReply::Once))
         }
     }
 

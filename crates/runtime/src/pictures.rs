@@ -71,9 +71,6 @@ mod tests {
             fn pasted(&self) -> bool {
                 true
             }
-            fn answer(&self, _: &ievolve_core::AgentEvent) -> Result<Option<String>, RunError> {
-                Ok(None)
-            }
         }
         let temp = tempfile::tempdir()?;
         let local = crate::select(crate::LOCAL_MODEL, None)?;

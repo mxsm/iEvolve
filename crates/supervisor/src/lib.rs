@@ -148,6 +148,10 @@ enum Record {
     Refused {
         effects: Vec<Effect>,
     },
+    /// The user declined one action. Similar actions need a separate approval.
+    Declined {
+        effects: Vec<Effect>,
+    },
     Checkpoint {
         snapshot: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,6 +224,7 @@ struct History {
     had_background: bool,
     plan: Plan,
     refusals: Vec<Effect>,
+    declined: Vec<Effect>,
     checks: checks::Checks,
     timeline: checkpoints::Timeline,
 }
@@ -228,6 +233,18 @@ fn failed() -> RunError {
     RunError {
         code: "session_failed".into(),
     }
+}
+
+/// Drop effects that are already recorded. Return whether any are left.
+fn keep_new(known: &[Effect], effects: &mut Vec<Effect>) -> bool {
+    let mut new = Vec::new();
+    for effect in effects.drain(..) {
+        if !known.contains(&effect) && !new.contains(&effect) {
+            new.push(effect);
+        }
+    }
+    *effects = new;
+    !effects.is_empty()
 }
 
 fn storage_error(error: StoreError) -> RunError {
@@ -294,6 +311,7 @@ impl History {
                 | Record::SnapshotTaken { .. }
                 | Record::Diverged
                 | Record::Refused { .. }
+                | Record::Declined { .. }
         ) {
             self.require_checked()?;
         }
@@ -343,7 +361,9 @@ impl History {
                 checkpoints::validate_id(snapshot)
             }
             Record::Rewind { message } => self.target(*message).map(|_| ()),
-            Record::Refused { effects } if effects.is_empty() => Err(failed()),
+            Record::Refused { effects } | Record::Declined { effects } if effects.is_empty() => {
+                Err(failed())
+            }
             Record::PlanProposed { content }
                 if matches!(self.plan, Plan::Inactive) || content.trim().is_empty() =>
             {
@@ -421,16 +441,15 @@ impl History {
             }
             Record::Completed { items } => self.can_extend(items)?,
             Record::Refused { effects } => {
-                let mut new = Vec::new();
-                for effect in effects.drain(..) {
-                    if !self.refusals.contains(&effect) && !new.contains(&effect) {
-                        new.push(effect);
-                    }
-                }
-                if new.is_empty() {
+                if !keep_new(&self.refusals, effects) {
                     return Ok(None);
                 }
-                *effects = new;
+                false
+            }
+            Record::Declined { effects } => {
+                if !keep_new(&self.declined, effects) {
+                    return Ok(None);
+                }
                 false
             }
             _ => false,
@@ -500,6 +519,7 @@ impl History {
             }
             Record::CheckRecorded { result } => self.progress.check(&result),
             Record::Refused { effects } => self.refusals.extend(effects),
+            Record::Declined { effects } => self.declined.extend(effects),
             Record::Checkpoint { snapshot, .. } => self.checkpoint(snapshot),
             Record::SnapshotTaken { snapshot } => self.snapshot_taken(snapshot),
             Record::Diverged => self.diverged(),
@@ -758,8 +778,9 @@ impl Session {
         Ok(self.history.request.clone())
     }
 
-    /// Record only a user's explicit refusal. A missing answer or a policy
-    /// denial is not a user decision and must not call this method.
+    /// Block these effects for the rest of the session. Record only a user's
+    /// explicit refusal. A missing answer or a policy denial is not a user
+    /// decision and must not call this method.
     pub fn refuse(&mut self, effects: &[Effect]) -> Result<(), RunError> {
         self.append(Record::Refused {
             effects: effects.to_vec(),
@@ -773,6 +794,18 @@ impl Session {
 
     pub fn refusals(&self) -> &[Effect] {
         &self.history.refusals
+    }
+
+    /// Record that the user declined one action. Later actions with these
+    /// effects stay possible, but each needs its own approval.
+    pub fn decline(&mut self, effects: &[Effect]) -> Result<(), RunError> {
+        self.append(Record::Declined {
+            effects: effects.to_vec(),
+        })
+    }
+
+    pub fn declined(&self) -> &[Effect] {
+        &self.history.declined
     }
 
     /// Enter read-only planning before sending a request. Starting a revision
