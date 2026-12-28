@@ -11,6 +11,18 @@ ievolve egress revoke openai
 
 The [desktop client](../ievolve-app/README.md) uses the same runtime for tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Select **Ask every time** before starting a writable desktop task.
 
+## Use the installed Windows command
+
+The [desktop installer](../ievolve-app/README.md#build-a-windows-installer) places `ievolve.exe` and `ievolve-host.exe` beside the desktop executable. Keep them together. For the default installation, run these commands from the project folder in PowerShell.
+
+```powershell
+$ievolve = Join-Path $env:LOCALAPPDATA 'iEvolve\ievolve.exe'
+& $ievolve --version
+& $ievolve sandbox check
+```
+
+Setup does not change `PATH`, install WSL or download a model. Sandbox execution uses the embedded Linux helpers, the default WSL2 distribution, Bubblewrap and Python 3. The copies under `linux` are for inspection. Editing them cannot change a sandbox launch. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
+
 ## Keep session evidence
 
 The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.

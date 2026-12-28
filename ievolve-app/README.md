@@ -25,6 +25,20 @@ The first start compiles all Rust dependencies and takes a few minutes. UI chang
 
 Development uses examples by default. Set `VITE_IEVOLVE_DATA=runtime` for the local development process to use real projects. The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
 
+## Build a Windows installer
+
+With the build tools above and WebView2 already installed, build an x64 NSIS installer locally. Run the command from the repository root.
+
+```sh
+npm --prefix ievolve-app/ui exec -- tauri build -- --locked
+```
+
+Run the setup program under `target/release/bundle/nsis`. Use an empty directory. The default is `%LOCALAPPDATA%\iEvolve` for the current user. The bundle includes the desktop app, [the CLI](../docs/cli.md#use-the-installed-windows-command), the Windows process host, the Linux sandbox and worker helpers and the license. The bundling step checks the helper source against the embedded bytes. No administrator access or system runtime installation is requested. The installer is for local testing until signed distribution is available.
+
+Quit the app from the tray and close any installed CLI sessions before removing it under **Settings → Apps → Installed apps**. Leave the data-removal box unchecked to keep the desktop cache. Removing that cache does not erase projects, shared history, memories, packs or credentials. Silent uninstall keeps the cache.
+
+Run `node --test ievolve-app/packaging/tools.test.mjs` for payload checks. On a Windows machine with WSL2, Bubblewrap and Python 3, `npm --prefix ievolve-app/ui run test:installer` builds a separately identified app, rejects a nonempty target, installs in a temporary directory, checks installed files, runs the sandbox check and the packaged desktop suite, and uninstalls that copy. It checks preservation of a separate profile and an unrelated file. This is a same-machine test. Clean Windows setup still needs separate verification.
+
 ## Tray and alerts
 
 [Track desktop work](../docs/cli.md#follow-tasks-in-the-tray) from the tray when the main window is hidden. The host requests Windows alerts for approvals and task outcomes. The tray shows live controllers without access to project history. Quitting with active work requires a native decision. Closing the main window leaves active work alone.

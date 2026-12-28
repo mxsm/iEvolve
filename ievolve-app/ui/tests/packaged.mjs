@@ -1,4 +1,5 @@
-// A side-by-side test requires a build with its own Tauri identifier and executable name.
+// A side-by-side test requires a dedicated Tauri identifier. Installed copies
+// carry a per-test marker and use the real executable name.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -11,7 +12,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
-const exe = fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
+const installed = process.env.IEVOLVE_TEST_INSTALL;
+const exe = installed ? join(installed, 'ievolve-app.exe')
+  : fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
+if (installed) {
+  const marker = await readFile(join(installed, 'ievolve.install'), 'utf8');
+  assert.match(marker, /^io\.github\.mxsm\.ievolve\.check[a-f0-9]{24}$/);
+  assert.equal(marker, process.env.IEVOLVE_TEST_IDENTIFIER);
+  assert.equal(dirname(dirname(await realpath(installed))), await realpath(tmpdir()));
+}
 const grants = {
   preview: [],
   main: [
@@ -517,7 +526,10 @@ async function maximize(page, locale) {
 
 async function run(profile, locale) {
   const relaunch = locale === 'en';
-  assert.equal(powershell(`(Get-Process -Name ${app} -ErrorAction SilentlyContinue).Id; exit 0`), '',
+  const existing = installed
+    ? powershell('(Get-Process -Name ievolve-app -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:TEST_EXE }).Id; exit 0', { TEST_EXE: exe })
+    : powershell(`(Get-Process -Name ${app} -ErrorAction SilentlyContinue).Id; exit 0`);
+  assert.equal(existing, '',
     `Close ${app} first. A second launch would activate the existing instance.`);
   if (relaunch) await rm(join(profile, 'EBWebView', 'DevToolsActivePort'), { force: true });
   const netlog = join(profile, 'network-' + locale + '.json');

@@ -13,6 +13,10 @@
       "script": "npm run build",
       "cwd": "ui"
     },
+    "beforeBundleCommand": {
+      "script": "node ../packaging/tools.mjs",
+      "cwd": "ui"
+    },
     "devUrl": "http://localhost:5183",
     "frontendDist": "ui/dist"
   },
@@ -114,6 +118,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "category": "DeveloperTool"
+    "category": "DeveloperTool",
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "packaging/tools.nsh",
+        "languages": ["English", "SimpChinese"]
+      }
+    }
   }
 }
