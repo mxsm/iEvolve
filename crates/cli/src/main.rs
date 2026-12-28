@@ -102,10 +102,16 @@ fn explain(error: &clap::Error) -> ExitCode {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let cli = match args::parse(env::args_os().skip(1)) {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let note = legacy::note(&args);
+    let cli = match args::parse(args) {
         Ok(cli) => cli,
         Err(error) => return explain(&error),
     };
+    if let Some(note) = note {
+        // Standard output holds only results.
+        let _ = writeln!(io::stderr(), "{note}");
+    }
     match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => match error.downcast_ref::<clap::Error>() {

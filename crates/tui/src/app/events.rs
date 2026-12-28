@@ -352,7 +352,8 @@ impl App {
                     self.paste(&s);
                 }
                 // The rest of a paste can arrive later. Wait for it.
-                Event::Paste(_) => {
+                Event::Paste(text) => {
+                    self.paste_words(&text);
                     if let Some(gate) = self.gate() {
                         gate.close();
                         dirty = true;

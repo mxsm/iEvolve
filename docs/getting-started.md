@@ -50,7 +50,13 @@ Look for `Sandbox checks passed.` The check uses temporary files. It verifies th
 
 Change into the [shopping cart example](../tests/fixtures/js-cart) from the checkout root. In PowerShell, run `Set-Location -LiteralPath .\tests\fixtures\js-cart`. On Linux, run `cd tests/fixtures/js-cart`.
 
-The quickest way is to run `ievolve`. It asks for a key or a local model and for access to the project, then sends your question. See [Set up in the interface](cli.md#set-up-in-the-interface). The steps below do the same with single commands.
+The quickest way is to run the interface with your question. It asks for a key or a local model and for access to the project, then sends the question. See [Set up in the interface](cli.md#set-up-in-the-interface).
+
+```sh
+ievolve "What function is exported in cart.js? Check the file first."
+```
+
+The conversation stays in the terminal after you exit, and `ievolve -c` continues it. The steps below do the same with single commands, for example for a script.
 
 Stay in this folder for all remaining commands. iEvolve treats it as the project root. You can verify the answer by reading [`cart.js`](../tests/fixtures/js-cart/cart.js) without installing Node.js.
 
@@ -101,7 +107,7 @@ To continue in the terminal interface, replace `SESSION_ID` with the ID on the f
 ievolve resume SESSION_ID --max-usd 0.25
 ```
 
-Ask how the function handles an empty cart. The session keeps its model. Each new run has its own [limits](cli.md#limits). Press Ctrl+C to exit.
+Ask how the function handles an empty cart. The session keeps its model. Each new run has its own [limits](cli.md#limits). Type `/exit` to leave.
 
 If you used OpenAI, review the project's connections with `ievolve egress log` and withdraw its grant with `ievolve egress revoke openai` when finished.
 
