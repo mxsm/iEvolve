@@ -1,24 +1,11 @@
 use super::*;
+use crate::desktop::test_client as client;
 use crate::{SessionOptions, User};
 use ievolve_core::AgentEvent;
-use ievolve_store::consent::ConsentStore;
 use ievolve_supervisor::Session;
-use std::{fs, process::Command, sync::Arc, time::Duration};
+use std::{fs, process::Command, time::Duration};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
-
-fn client(base: &Path) -> CloudAccess {
-    CloudAccess {
-        bundled_skills: &[],
-        selection: None,
-        folder: None,
-        lease: None,
-        consent: Arc::new(ConsentStore::new(base.join("state"))),
-        credentials: crate::access::test_credentials(),
-        web_download: |_, _| panic!("catalog opened a network connection"),
-        endpoint: String::new(),
-    }
-}
 
 #[test]
 fn a_claimed_session_only_waits_while_the_controller_is_answering() -> Test {

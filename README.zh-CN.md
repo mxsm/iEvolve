@@ -14,7 +14,7 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 
 **今天你提醒过它的事，明天它能主动做好吗？**
 
-> **项目阶段** · 执行内核和终端客户端已可从源码构建。编译时加入可选的学习功能后，可以[导入和查看能力包草稿](./docs/cli.md#check-a-capability-pack)。原生任务中断后会[沿用任务开始时固定的已批准版本](./docs/cli.md#which-versions-a-native-task-uses)，也可以用 [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) 只在本次任务中跳过能力包。对于交给 [DSH、Codex 或 Pi](./docs/cli.md#how-packs-apply-to-external-agents) 的任务，iEvolve 收集改动后会核对引用的证据，并离线运行已授权的能力包检查。终端会显示[能力包的匹配情况和执行结果](./docs/cli.md#read-pack-events)。终端在本机记录[最近打开的项目](./docs/cli.md#inspect-and-resume-a-session)。桌面应用仍使用示例数据，[数据类型由 Rust 生成](./ievolve-app/README.md#update-the-desktop-types)。下文介绍的是整体设计目标和预期使用场景。
+> **项目阶段** · 执行内核和终端客户端已可从源码构建。编译时加入可选的学习功能后，可以[导入和查看能力包草稿](./docs/cli.md#check-a-capability-pack)。原生任务中断后会[沿用任务开始时固定的已批准版本](./docs/cli.md#which-versions-a-native-task-uses)，也可以用 [`--without-packs`](./docs/cli.md#skip-packs-for-one-task) 只在本次任务中跳过能力包。对于交给 [DSH、Codex 或 Pi](./docs/cli.md#how-packs-apply-to-external-agents) 的任务，iEvolve 收集改动后会核对引用的证据，并离线运行已授权的能力包检查。终端会显示[能力包的匹配情况和执行结果](./docs/cli.md#read-pack-events)。终端在本机记录[最近打开的项目](./docs/cli.md#inspect-and-resume-a-session)。任务运行时，内核可[分页读取已保存的改动、输出和事件](./docs/runtime-interface.md#session-pages)。桌面应用仍使用示例数据，[数据类型由 Rust 生成](./ievolve-app/README.md#update-the-desktop-types)。下文介绍的是整体设计目标和预期使用场景。
 >
 > **复盘生成的草稿** · 复盘引用的证据经核实后，iEvolve 可以为[同一目录下扩展名相同的文件提出回归检查建议](./docs/cli.md#inspect-a-proposed-regression-check)，例如 `messages/*.py`。草稿会沿用你通过 `--check` 指定且运行失败的检查，并保留来源证据。保存前，iEvolve 会用最近的提交检验这条规则。[练习](./docs/cli.md#practice-a-proposal)时，iEvolve 会从练习题中选出参考改动符合目录规则的正例，让原生智能体在临时副本上试用该规则。每条提案最多尝试三次，费用计入后台预算。单文件提案仍采用无需调用工具的练习方式。导入和练习都不会启用草稿。
 >

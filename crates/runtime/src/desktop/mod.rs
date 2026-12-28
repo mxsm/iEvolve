@@ -2,18 +2,37 @@
 use serde::{Deserialize, Serialize};
 
 mod catalog;
+mod lines;
 mod management;
 mod monitor;
+mod pages;
 mod session;
 mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use management::*;
 pub use monitor::*;
+pub use pages::SessionPages;
 pub use session::*;
 pub use settings::*;
 
 #[cfg(test)]
 mod bindings;
+
+#[cfg(test)]
+fn test_client(base: &std::path::Path) -> crate::CloudAccess {
+    crate::CloudAccess {
+        bundled_skills: &[],
+        selection: None,
+        folder: None,
+        lease: None,
+        consent: std::sync::Arc::new(ievolve_store::consent::ConsentStore::new(
+            base.join("state"),
+        )),
+        credentials: crate::access::test_credentials(),
+        web_download: |_, _| panic!("desktop reader opened a network connection"),
+        endpoint: String::new(),
+    }
+}
 
 mod cursor {
     use super::*;

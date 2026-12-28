@@ -2,11 +2,13 @@
 //! Ignored files are never copied and cannot be restored.
 mod change;
 mod copy;
+mod patch;
 pub mod review;
 mod scan;
 use git2::{
     Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, RepositoryInitOptions, Signature,
 };
+pub use patch::{PatchPage, PatchRow};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -75,6 +77,16 @@ impl Workspace {
     /// The caller supplies a user-owned state directory separate from the
     /// project. Never discover a repository from a workspace or copied tree.
     pub fn open(project: &Path, shadow: &Path) -> Result<Self> {
+        Self::open_with(project, shadow, true)
+    }
+
+    /// Open the project's existing shadow for inspection without initializing
+    /// a repository or creating any files or directories.
+    pub fn open_existing(project: &Path, shadow: &Path) -> Result<Self> {
+        Self::open_with(project, shadow, false)
+    }
+
+    fn open_with(project: &Path, shadow: &Path, create: bool) -> Result<Self> {
         let project = directory(project)?;
         let identity = change::open_root(&project)?;
         let shadow = destination(shadow)?;
@@ -83,13 +95,19 @@ impl Workspace {
         }
         let marker = shadow.join("info/ievolve-project");
         let repo = if shadow.try_exists()? {
+            let expected = project.as_os_str().as_encoded_bytes();
             let mut identity = Vec::new();
-            open_file(&marker)?.read_to_end(&mut identity)?;
-            if identity != project.as_os_str().as_encoded_bytes() {
+            open_file(&marker)?
+                .take(expected.len() as u64 + 1)
+                .read_to_end(&mut identity)?;
+            if identity != expected {
                 return Err(Error::Invalid);
             }
             Repository::open_bare(&shadow)?
         } else {
+            if !create {
+                return Err(Error::Missing);
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::DirBuilderExt;
@@ -252,30 +270,7 @@ impl Workspace {
         after: Snapshot,
         relative: &Path,
     ) -> Result<Option<(usize, usize)>> {
-        if !scan::valid_path(relative) {
-            return Err(Error::Invalid);
-        }
-        // Inspect the header before allocating a blob. Bound both bytes and
-        // lines so that a file of tiny, unrelated lines cannot monopolize a run.
-        let odb = self.repo.odb()?;
-        let load = |snapshot: Snapshot| -> Result<Option<git2::Blob<'_>>> {
-            let tree = self.repo.find_commit(snapshot.0)?.tree()?;
-            let entry = match tree.get_path(relative) {
-                Ok(entry) => entry,
-                Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
-                Err(e) => return Err(e.into()),
-            };
-            let (size, kind) = odb.read_header(entry.id())?;
-            if !matches!(entry.filemode_raw(), 0o100644 | 0o100755)
-                || kind != ObjectType::Blob
-                || size > 256 * 1024
-            {
-                return Err(Error::Rejected);
-            }
-            Ok(Some(self.repo.find_blob(entry.id())?))
-        };
-        let old = load(before)?;
-        let new = load(after)?;
+        let [old, new] = self.patch_blobs(before, after, relative, 256 * 1024)?;
         if old.is_none() && new.is_none() {
             return Ok(None);
         }
@@ -292,6 +287,56 @@ impl Workspace {
         let patch = git2::Patch::from_buffers(old, None, new, None, None)?;
         let (_, added, removed) = patch.line_stats()?;
         Ok(Some((added, removed)))
+    }
+
+    fn patch_blobs(
+        &self,
+        before: Snapshot,
+        after: Snapshot,
+        relative: &Path,
+        max_bytes: usize,
+    ) -> Result<[Option<git2::Blob<'_>>; 2]> {
+        if !scan::valid_path(relative) {
+            return Err(Error::Invalid);
+        }
+        // Inspect the header before allocating a blob. Each caller separately
+        // bounds the number of lines it can afford to compare.
+        let odb = self.repo.odb()?;
+        let load = |snapshot: Snapshot| -> Result<Option<git2::Blob<'_>>> {
+            let mut tree = self.repo.find_commit(snapshot.0)?.tree()?;
+            // A path lookup can report NotFound for either a missing name or
+            // a missing subtree object. Only a missing name means absence.
+            let mut names = relative
+                .to_str()
+                .ok_or(Error::Invalid)?
+                .split(std::path::is_separator);
+            let file = names.next_back().ok_or(Error::Invalid)?;
+            for dir in names {
+                let id = {
+                    let Some(entry) = tree.get_name(dir) else {
+                        return Ok(None);
+                    };
+                    match entry.filemode_raw() {
+                        0o040000 => entry.id(),
+                        0o100644 | 0o100755 => return Ok(None),
+                        _ => return Err(Error::Rejected),
+                    }
+                };
+                tree = self.repo.find_tree(id)?;
+            }
+            let Some(entry) = tree.get_name(file) else {
+                return Ok(None);
+            };
+            let (size, kind) = odb.read_header(entry.id())?;
+            if !matches!(entry.filemode_raw(), 0o100644 | 0o100755)
+                || kind != ObjectType::Blob
+                || size > max_bytes
+            {
+                return Err(Error::Rejected);
+            }
+            Ok(Some(self.repo.find_blob(entry.id())?))
+        };
+        Ok([load(before)?, load(after)?])
     }
 
     /// Only restore an explicitly requested regular file. Never delete

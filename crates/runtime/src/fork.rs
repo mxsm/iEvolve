@@ -11,14 +11,17 @@ fn error(code: &str) -> RunError {
 }
 
 fn permitted(relative: &Path, bytes: &[u8]) -> bool {
+    // Scan recognizable token formats without requesting any provider key.
+    permitted_with_key(relative, bytes, &"".into())
+}
+
+pub(crate) fn permitted_with_key(relative: &Path, bytes: &[u8], key: &SecretString) -> bool {
     if ievolve_tools::sensitive_snapshot_file(relative, bytes) {
         return false;
     }
-    // Scan recognizable token formats without requesting any provider key.
-    let empty = SecretString::from("");
     let path = relative.to_string_lossy();
     let text = String::from_utf8_lossy(bytes);
-    redact(&path, &empty) == path && redact(&text, &empty) == text
+    redact(&path, key) == path && redact(&text, key) == text
 }
 
 impl CloudAccess {

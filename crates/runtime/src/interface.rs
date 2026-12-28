@@ -187,7 +187,7 @@ impl Feed {
         }
     }
 
-    fn mask(&mut self, mut event: AgentEvent) -> Result<AgentEvent, RunError> {
+    pub(crate) fn mask(&mut self, mut event: AgentEvent) -> Result<AgentEvent, RunError> {
         use ievolve_store::redact::redact;
         use secrecy::ExposeSecret;
         let invalid = || RunError {

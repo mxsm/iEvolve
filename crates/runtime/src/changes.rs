@@ -85,6 +85,13 @@ impl Files {
             .open(state.join("workspace.lock"))
             .map_err(unavailable)?;
         lock.try_lock().map_err(|_| error("workspace_busy"))?;
+        Ok(Self {
+            _lock: lock,
+            project: project.to_owned(),
+            shadow: Self::shadow(state)?,
+        })
+    }
+    pub(crate) fn shadow(state: &Path) -> Result<PathBuf> {
         // libgit2 reserves space for long pack names on Windows. Use a
         // compact sibling below the validated projects directory. Workspace
         // verifies the full canonical project identity on every reopen.
@@ -95,11 +102,7 @@ impl Files {
             .and_then(|v| v.get(..32))
             .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or_else(|| error("invalid_state"))?;
-        Ok(Self {
-            _lock: lock,
-            project: project.to_owned(),
-            shadow: parent.join(format!("shadow-{id}")),
-        })
+        Ok(parent.join(format!("shadow-{id}")))
     }
     // The libgit2 index is local to the thread performing this operation.
     pub(crate) fn workspace(&self) -> Result<Workspace> {

@@ -61,6 +61,10 @@ pub(super) fn validate_id(value: &str) -> Result<(), RunError> {
 }
 
 impl History {
+    pub(super) fn current_snapshots(&self) -> Option<(String, String)> {
+        self.target(self.timeline.messages.len()).ok()
+    }
+
     // A supplemental check can fail after a read, before any file changes.
     #[cfg(feature = "learning")]
     pub(super) fn owns_pack_snapshot(&self, message: usize, snapshot: &str) -> bool {

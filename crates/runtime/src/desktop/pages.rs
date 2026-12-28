@@ -1,0 +1,259 @@
+//! Stable pages from one authenticated session and its immutable snapshots.
+use super::{
+    DiffLine, DiffSign, FileData, FileSummary, LogLine, Page, Sequence, lines::terminal_lines,
+};
+use crate::{CloudAccess, Update, changes::Files, fork::permitted_with_key};
+use ievolve_core::{AgentEvent, RunError, Verdict};
+use ievolve_store::{
+    Store,
+    credentials::{CredentialError, Credentials},
+    redact::redact,
+};
+use ievolve_supervisor::{Session, Transcript};
+use ievolve_workspace::{Snapshot, Workspace};
+use secrecy::SecretString;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+const PAGE_LIMIT: u32 = 512;
+
+fn error(code: &str) -> RunError {
+    RunError { code: code.into() }
+}
+
+fn diff_error<T>(_: T) -> RunError {
+    error("diff_unavailable")
+}
+
+fn count(value: usize) -> Result<u32, RunError> {
+    u32::try_from(value).map_err(|_| error("output_too_large"))
+}
+
+fn range(offset: u32, limit: u32) -> Result<(usize, usize), RunError> {
+    if !(1..=PAGE_LIMIT).contains(&limit) {
+        return Err(error("invalid_page"));
+    }
+    Ok((offset as usize, limit as usize))
+}
+
+/// Hold one journal prefix for the duration of a view. No controller, open
+/// database, workspace lock or provider key is retained by the reader.
+pub struct SessionPages {
+    project: PathBuf,
+    root: PathBuf,
+    id: String,
+    vault: Arc<dyn Credentials>,
+    transcript: Transcript,
+    sequence: Sequence,
+}
+
+impl CloudAccess {
+    /// Call on a blocking worker and replace the view as a unit on refresh.
+    pub fn session_pages(&self, project: &Path, id: &str) -> Result<SessionPages, RunError> {
+        let project = project
+            .canonicalize()
+            .map_err(|_| error("project_missing"))?;
+        let root = self
+            .consent
+            .state_root(&project, false)
+            .map_err(|_| error("session_missing"))?;
+        let transcript = Session::transcript(&root, &*self.credentials, id)?;
+        let last = transcript.events.last().map_or(0, |entry| entry.0);
+        Ok(SessionPages {
+            project,
+            root,
+            id: id.into(),
+            vault: self.credentials.clone(),
+            transcript,
+            sequence: Sequence::try_from(last).map_err(error)?,
+        })
+    }
+}
+
+impl SessionPages {
+    pub fn sequence(&self) -> Sequence {
+        self.sequence
+    }
+
+    fn visible(&self) -> Result<(), RunError> {
+        if Store::listed_sessions(&self.root)
+            .map_err(|_| error("session_failed"))?
+            .iter()
+            .any(|s| s.id == self.id)
+        {
+            Ok(())
+        } else {
+            Err(error("session_missing"))
+        }
+    }
+
+    fn read<T>(
+        &self,
+        load: impl FnOnce(&SecretString) -> Result<T, RunError>,
+    ) -> Result<T, RunError> {
+        // A still-open view can outlive session erasure, an evaluation
+        // reservation or a credential change. Recheck before returning data.
+        self.visible()?;
+        let key = match self.vault.get(crate::access::NAME) {
+            Ok(key) => key,
+            Err(CredentialError::Missing) => "".into(),
+            Err(_) => return Err(error("credential_unavailable")),
+        };
+        let result = load(&key)?;
+        self.visible()?;
+        Ok(result)
+    }
+
+    fn comparison(&self) -> Result<Option<(Workspace, Snapshot, Snapshot)>, RunError> {
+        let Some((a, b)) = &self.transcript.snapshots else {
+            return Ok(None);
+        };
+        if a == b {
+            return Ok(None);
+        }
+        let workspace = Workspace::open_existing(&self.project, &Files::shadow(&self.root)?)
+            .map_err(diff_error)?;
+        Ok(Some((
+            workspace,
+            a.parse().map_err(diff_error)?,
+            b.parse().map_err(diff_error)?,
+        )))
+    }
+
+    /// Keep a slot for files whose contents or names cannot safely be shown.
+    /// Omitting those slots would redirect later file indices.
+    pub fn files(&self) -> Result<Vec<Option<FileSummary>>, RunError> {
+        self.read(|key| {
+            let Some((workspace, a, b)) = self.comparison()? else {
+                return Ok(vec![]);
+            };
+            workspace
+                .diff(a, b)
+                .map_err(diff_error)?
+                .into_iter()
+                .map(|change| {
+                    let page =
+                        match workspace.patch_page(a, b, &change.path, 0, 0, |path, bytes| {
+                            permitted_with_key(path, bytes, key)
+                        }) {
+                            Ok(page) => page,
+                            Err(ievolve_workspace::Error::Rejected) => return Ok(None),
+                            Err(e) => return Err(diff_error(e)),
+                        };
+                    let path = change
+                        .path
+                        .to_str()
+                        .ok_or_else(|| error("diff_unavailable"))?
+                        .replace('\\', "/");
+                    let (dir, name) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+                    Ok(Some(FileSummary {
+                        count: count(page.total)?,
+                        data: FileData {
+                            dir: dir.into(),
+                            name: name.into(),
+                            why: String::new(),
+                            add: count(page.added)?,
+                            del: count(page.removed)?,
+                        },
+                    }))
+                })
+                .collect()
+        })
+    }
+
+    pub fn diff(&self, file: u32, offset: u32, limit: u32) -> Result<Page<DiffLine>, RunError> {
+        let (start, size) = range(offset, limit)?;
+        self.read(|key| {
+            let (workspace, a, b) = self.comparison()?.ok_or_else(|| error("invalid_page"))?;
+            let files = workspace.diff(a, b).map_err(diff_error)?;
+            let file = files
+                .get(file as usize)
+                .ok_or_else(|| error("invalid_page"))?;
+            let page = workspace
+                .patch_page(a, b, &file.path, start, size, |path, bytes| {
+                    permitted_with_key(path, bytes, key)
+                })
+                .map_err(diff_error)?;
+            let rows = page
+                .rows
+                .into_iter()
+                .map(|row| DiffLine {
+                    n: row.n,
+                    sign: match row.sign {
+                        '+' => DiffSign::Added,
+                        '-' => DiffSign::Removed,
+                        _ => DiffSign::Context,
+                    },
+                    text: row.text,
+                    note: None,
+                })
+                .collect();
+            Ok(Page {
+                rows,
+                offset,
+                total: count(page.total)?,
+            })
+        })
+    }
+
+    pub fn output(&self, offset: u32, limit: u32) -> Result<Page<String>, RunError> {
+        let (start, size) = range(offset, limit)?;
+        self.read(|key| {
+            let mut page = terminal_lines(&self.transcript.output, start, size)?;
+            // Control codes may have split an otherwise recognizable token.
+            for line in &mut page.rows {
+                *line = redact(line, key);
+            }
+            Ok(page)
+        })
+    }
+
+    pub fn log(&self, offset: u32, limit: u32) -> Result<Page<LogLine>, RunError> {
+        let (start, size) = range(offset, limit)?;
+        self.read(|key| {
+            let events = &self.transcript.events;
+            let mut rows = Vec::new();
+            // A credential imported after recording can span deltas on
+            // different pages. Replay both channel tails up to this page.
+            let mut feed = crate::interface::Feed::new(key.clone());
+            for (index, (sequence, event)) in
+                events.iter().enumerate().take(start.saturating_add(size))
+            {
+                let event = match event {
+                    AgentEvent::Text(_) | AgentEvent::Thinking(_) => feed.mask(event.clone())?,
+                    _ if index < start => continue,
+                    _ => event.clone(),
+                };
+                if index < start {
+                    continue;
+                }
+                let failed = match &event {
+                    AgentEvent::ToolFinished { ok, .. } => !*ok,
+                    AgentEvent::Checked(check) => check.verdict == Verdict::Failed,
+                    AgentEvent::Summary { verdict, .. } => *verdict == Verdict::Failed,
+                    _ => false,
+                };
+                let wire = serde_json::to_string(&Update {
+                    sequence: *sequence,
+                    event,
+                })
+                .map_err(|_| error("session_failed"))?;
+                rows.push(LogLine {
+                    at: sequence.to_string(),
+                    text: redact(&wire, key),
+                    bad: failed.then_some(true),
+                });
+            }
+            Ok(Page {
+                rows,
+                offset,
+                total: count(events.len())?,
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

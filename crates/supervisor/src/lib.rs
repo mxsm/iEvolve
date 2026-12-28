@@ -5,6 +5,7 @@ mod checks;
 mod packs;
 mod recovery;
 mod segments;
+mod transcript;
 
 #[cfg(feature = "learning")]
 pub use checkpoints::VerifiedTask;
@@ -13,6 +14,7 @@ pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_che
 pub use packs::PackFailure;
 pub use packs::PackPin;
 pub use recovery::{FileState, ProposalChange, ProposalFile};
+pub use transcript::Transcript;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},

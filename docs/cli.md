@@ -954,6 +954,8 @@ ievolve resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 
 Use `--after 0` to read all recorded events. To catch up, run the command again with the last sequence number you processed. For example, `--after 12` starts at 13 and prints nothing if 12 is the latest event. A cursor past the end returns `invalid_cursor`. Sequence numbers start at one in each session and continue across resume and undo. Keep event output private because it can include conversation text and command results.
 
+The [desktop reader](runtime-interface.md#session-pages) uses these numbered events for its log. It reads terminal output as plain lines from saved commands and checks. File changes come from the task's saved snapshots. A page stays fixed while the terminal appends new records. Refresh the view to include them. The reader omits private model requests and refuses erased or held-out sessions.
+
 Every attempt is committed to the encrypted journal before sending. A saved attempt can therefore exist even if the network request never arrived. Only complete authenticated records are visible. To continue, `resume` checks project consent, takes the session lock and resolves interrupted work before sending the follow-up. If the previous reply was interrupted, the last saved input is available.
 
 Only one controller can write to a session. A competing controller exits with `session_busy`. The operating system releases the lock when the owner exits, including on forced termination.

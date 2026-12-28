@@ -265,6 +265,16 @@ On a blocking worker, call `project_catalog()` and read `Catalog::projects()` fo
 
 Await `catalog.changed()` and read the refreshed snapshot on success. The reader checks metadata every 250 ms on blocking workers. It coalesces changes, including appends by other processes. Use the last applied event cursor to catch up. The subscription holds only a weak reference to the controller and cannot prolong ownership. A lock probe is advisory. Always use `claim` before taking control.
 
+### Session pages
+
+Open `CloudAccess::session_pages(project, id)` on a blocking worker. Keep this handle while scrolling. It pins a committed journal prefix and the saved snapshots for the current task. It retains no controller lock. After a catalog change, open a new handle and replace the view as a unit, including its file indices. `sequence()` gives the last event cursor in this prefix. The reader checks visibility on each read and refuses erased or held-out sessions even when the handle predates the change.
+
+Use a zero-based offset and a limit of 1 to 512 rows. Each page includes the offset and the full row count. An offset past the end returns no rows. An invalid limit or file index returns `invalid_page`.
+
+- `files()` returns one slot per changed path with counts of added, deleted and displayed lines. Keep the original indices, including `None` slots for unavailable files. A missing or ambiguous comparison has no files. `diff(file, offset, limit)` uses three lines of context, old source numbers for deletions and new numbers otherwise. Both complete versions must pass the path and content checks. Each side must be UTF-8 text up to 1 MiB, 16,384 lines and 16 KiB per line. These display limits do not change execution limits.
+- `output(offset, limit)` returns plain lines from saved terminal completions and verifier receipts. Separate completions never share a line. The reader strips terminal controls and masks recognizable credentials again after formatting.
+- `log(offset, limit)` returns the public event stream in the [CLI event format](cli.md#inspect-and-resume-a-session), with credentials masked. `at` is the event sequence as a decimal string. The journal does not supply per-event wall times.
+
 ### Views
 
 The session and project shapes are in [session.rs](../crates/runtime/src/desktop/session.rs), the reporting views in [monitor.rs](../crates/runtime/src/desktop/monitor.rs) and the pack catalog in [management.rs](../crates/runtime/src/desktop/management.rs).
@@ -283,10 +293,10 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | `Acceptance` lists configured checks before edits. The pre-start preview from project and text, sample prompt, source labels and carried items are unavailable. |
 | `projects` | Partial | `project_catalog()` provides named projects and session IDs, creation times and activity. Page routing and the shell adapter are pending. |
-| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Missing fields include file counts, command history, queued messages, preview and panel state. |
-| `diff` | Unavailable | `Summary.changed` lists paths. There is no paged line diff by file index, line annotation or addition/deletion count. |
-| `output` | Unavailable | A check result includes its own output. There is no paged terminal transcript by session. |
-| `log` | Partial | Ordered tool and check events can populate activity entries. The runtime lacks a paged, timestamped `LogLine` view with stable offsets and totals. |
+| `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts. Missing fields include command history, queued messages, preview and panel state. |
+| `diff` | Partial | `SessionPages::diff` supplies paged lines by file index. Line annotations are pending. |
+| `output` | Available | `SessionPages::output` pages plain terminal output. |
+| `log` | Available | `SessionPages::log` pages numbered events and marks reported failures. |
 
 In a session, append `Text` deltas to the provisional answer and clear that attempt on `Discarded`. Pair `ToolStarted` and `ToolFinished` by call ID. Keep questions separate from approvals. A model's final sentence and a successful tool call cannot establish that a changed task passed. Use the independent `Summary.verdict` and preserve `not_verified` as a distinct outcome.
 
