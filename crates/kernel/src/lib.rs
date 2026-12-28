@@ -16,7 +16,7 @@ use tokio::time::{Instant, timeout_at};
 pub use control::Control;
 pub use tools::definitions;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub turns: u32,
     pub tokens: u64,

@@ -37,6 +37,29 @@ impl Language {
     }
 }
 
+/// Why the sandbox cannot run, with a way to repair it.
+pub(crate) fn sandbox_fault(fault: ievolve_runtime::Fault) -> (&'static str, &'static str) {
+    use ievolve_runtime::Fault::*;
+    match fault {
+        Wsl => (
+            "WSL2 is not ready. Run wsl --install in an administrator terminal and restart Windows.",
+            "WSL2 还不能用。请在管理员终端运行 wsl --install，然后重启 Windows。",
+        ),
+        Python => (
+            "The sandbox needs Python 3. Install the python3 package on Linux or in the default WSL distribution.",
+            "沙箱缺少 Python 3。请在 Linux 或默认的 WSL 发行版中安装 python3。",
+        ),
+        Bubblewrap => (
+            "The sandbox needs Bubblewrap. Install the bubblewrap package on Linux or in the default WSL distribution.",
+            "沙箱缺少 Bubblewrap。请在 Linux 或默认的 WSL 发行版中安装 bubblewrap。",
+        ),
+        Inconclusive => (
+            "The sandbox did not pass its test. Run ievolve sandbox check for the reason.",
+            "沙箱没有通过检查。请运行 ievolve sandbox check 查看原因。",
+        ),
+    }
+}
+
 // Keep the runtime code visible so users can search logs in either language.
 pub(crate) fn error_hint_zh(code: &str) -> Option<&'static str> {
     Some(match code {
@@ -44,6 +67,8 @@ pub(crate) fn error_hint_zh(code: &str) -> Option<&'static str> {
         "image_unavailable" => {
             "请使用项目内可读的 PNG 或 JPEG。图片不能超过 4 MiB、单边 4096 像素或总计 800 万像素。无法读取忽略文件和链接。"
         }
+        "no_pending_plan" => "还没有可以批准的计划。先用 /plan 让它写一份。",
+        "plan_not_approved" => "计划未批准，仍在计划模式。可以发送消息继续修改。",
         "image_limit" => "每条消息最多可附两张图片。",
         "image_context_limit" => "图片超出剩余上下文容量。请缩小图片或新建会话。",
         "clipboard_image_unavailable" => {

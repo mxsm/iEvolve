@@ -1,6 +1,6 @@
 use crate::confirm::{self, attended};
 use ievolve_core::{AgentEvent, RunError};
-use ievolve_runtime::{ApprovalReply, Control, Offer, User};
+use ievolve_runtime::{ApprovalReply, Control, Offer, Picture, User};
 use std::{
     io::{self, BufRead, Write},
     process,
@@ -8,15 +8,11 @@ use std::{
     thread,
 };
 
-struct Terminal;
-
-/// A task that includes piped text. Nobody can answer, and the text was not typed.
-struct Piped;
-
-impl User for Piped {
-    fn pasted(&self) -> bool {
-        true
-    }
+/// The person who started a task without the interface.
+struct Terminal {
+    pictures: Vec<Picture>,
+    /// Standard input was a pipe. Nobody can answer, and its text was not typed.
+    piped: bool,
 }
 
 static ASKING: AtomicBool = AtomicBool::new(false);
@@ -48,31 +44,34 @@ pub(super) fn stop_on_interrupt(control: Control) {
 
 pub(super) const INTERRUPTED: u8 = 130;
 
-/// The person who can answer while a task runs.
-pub(super) fn user(piped: bool) -> Option<&'static dyn User> {
-    if piped {
-        Some(&Piped)
-    } else if attended() {
-        Some(&Terminal)
-    } else {
-        None
+/// The person who can answer while a task runs, with the images they attached.
+pub(super) fn user(piped: bool, pictures: Vec<Picture>) -> Option<Box<dyn User>> {
+    if !piped && !attended() && pictures.is_empty() {
+        return None;
     }
+    Some(Box::new(Terminal { pictures, piped }))
 }
 
 impl User for Terminal {
     fn interactive(&self) -> bool {
-        attended()
+        !self.piped && attended()
+    }
+    fn pasted(&self) -> bool {
+        self.piped
+    }
+    fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
     fn answer(&self, event: &AgentEvent) -> Result<Option<String>, RunError> {
         match event {
-            AgentEvent::Question { .. } => ask(event),
+            AgentEvent::Question { .. } if !self.piped => ask(event),
             _ => Ok(None),
         }
     }
     fn approve(&self, event: &AgentEvent, _: Offer<'_>) -> Result<Option<ApprovalReply>, RunError> {
-        let AgentEvent::ApprovalRequested { .. } = event else {
+        if self.piped || !matches!(event, AgentEvent::ApprovalRequested { .. }) {
             return Ok(None);
-        };
+        }
         Ok(ask(event)?.map(|text| ApprovalReply::typed(&text)))
     }
 }
@@ -180,8 +179,14 @@ mod tests {
     #[test]
     fn piped_yes_cannot_approve() -> Result<(), Box<dyn std::error::Error>> {
         if std::env::var_os("IEVOLVE_TEST_PIPE").is_some() && !io::stdin().is_terminal() {
-            assert!(user(false).is_none());
-            assert_eq!(Terminal.approve(&approval(), Offer::default())?, None);
+            assert!(user(false, vec![]).is_none());
+            let picture = Picture::rgba(1, 1, vec![255; 4])?;
+            for piped in [false, true] {
+                let user = user(piped, vec![picture.clone()]).ok_or("no user")?;
+                assert_eq!(user.pictures().len(), 1);
+                assert_eq!((user.interactive(), user.pasted()), (false, piped));
+                assert_eq!(user.approve(&approval(), Offer::default())?, None);
+            }
             let mut remaining = String::new();
             io::stdin().read_line(&mut remaining)?;
             assert_eq!(remaining, "yes\n");

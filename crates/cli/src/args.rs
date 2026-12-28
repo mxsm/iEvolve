@@ -8,7 +8,6 @@ use clap::{
     parser::ValueSource,
 };
 use ievolve_core::Check;
-use ievolve_runtime::PermissionMode;
 use ievolve_tui::{Language, Motion, Theme};
 use std::{ffi::OsString, path::PathBuf};
 
@@ -150,27 +149,6 @@ pub(super) enum Mode {
     Ask,
     /// Edit files and run sandboxed commands without asking
     Auto,
-}
-
-impl From<Mode> for PermissionMode {
-    fn from(mode: Mode) -> Self {
-        match mode {
-            Mode::ReadOnly => Self::ReadOnly,
-            Mode::Ask => Self::Ask,
-            Mode::Auto => Self::Auto,
-        }
-    }
-}
-
-/// The interface cannot start in plan mode yet, so only `exec` offers it.
-#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
-pub(super) enum TaskMode {
-    /// Inspect files only
-    ReadOnly,
-    /// Ask before each edit and command
-    Ask,
-    /// Edit files and run sandboxed commands without asking
-    Auto,
     /// Propose a plan without changing files
     Plan,
 }
@@ -185,19 +163,45 @@ pub(super) struct Model {
     pub effort: Option<String>,
 }
 
+/// The choices for a task, the same in the interface and in `exec`.
+#[derive(Debug, Default, Args)]
+pub(super) struct Launch {
+    #[command(flatten)]
+    pub model: Model,
+    /// Set what the agent may do without asking [default: ask in a new session of the interface, otherwise read-only]
+    #[arg(long, visible_alias = "mode", value_name = "MODE", value_enum)]
+    pub permission_mode: Option<Mode>,
+    /// Plan first. Add --permission-mode ask to confirm each command as well
+    #[arg(long)]
+    pub plan: bool,
+    /// Attach this PNG or JPEG to the first message. Repeat for a second one
+    #[arg(short, long, value_name = "FILE")]
+    pub image: Vec<PathBuf>,
+    /// Keep this project path unchanged. Repeat for more paths
+    #[arg(long, value_name = "PATH", value_parser = denied, allow_hyphen_values = true)]
+    pub deny_write: Vec<PathBuf>,
+    /// Require this command to pass. Repeat for more checks
+    #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
+    pub check: Vec<Check>,
+    /// Drop a check given earlier in the session. Repeat for more names
+    #[arg(long, value_name = "NAME", value_parser = check_name, allow_hyphen_values = true)]
+    pub remove_check: Vec<String>,
+    /// Ignore capability packs
+    #[arg(long)]
+    pub without_packs: bool,
+    #[command(flatten)]
+    pub limits: Limits,
+    #[command(flatten)]
+    pub record: Record,
+}
+
 #[derive(Debug, Default, Args)]
 pub(super) struct Open {
     /// Send this message when the interface opens
     #[arg(value_name = "PROMPT", value_parser = prompt)]
     pub prompt: Option<String>,
     #[command(flatten)]
-    pub model: Model,
-    /// Set what the agent may do without asking
-    #[arg(long, visible_alias = "mode", value_name = "MODE", value_enum)]
-    pub permission_mode: Option<Mode>,
-    /// Stop when the estimated cost reaches this amount in USD
-    #[arg(long, value_name = "AMOUNT", value_parser = dollars, allow_negative_numbers = true)]
-    pub max_usd: Option<u64>,
+    pub launch: Launch,
     /// Set the interface language to en or zh-CN
     #[arg(long, value_name = "LANGUAGE", value_parser = language)]
     pub lang: Option<Language>,
@@ -207,8 +211,6 @@ pub(super) struct Open {
     /// Turn animation on or off
     #[arg(long, value_name = "MOTION", value_parser = motion())]
     pub motion: Option<Motion>,
-    #[command(flatten)]
-    pub record: Record,
 }
 
 #[derive(Debug, Default, Args)]
@@ -456,32 +458,10 @@ pub(super) struct Task {
     #[arg(long, hide = true)]
     pub no_stdin: bool,
     #[command(flatten)]
-    pub model: Model,
-    /// Set what the agent may do without asking [default: read-only]
-    #[arg(long, visible_alias = "mode", value_name = "MODE", value_enum)]
-    pub permission_mode: Option<TaskMode>,
-    /// Plan first. Add --permission-mode ask to confirm each command as well
-    #[arg(long)]
-    pub plan: bool,
+    pub launch: Launch,
     /// Allow sandboxed commands without file changes
     #[arg(long, hide = true, conflicts_with = "permission_mode")]
     pub sandbox: bool,
-    /// Keep this project path unchanged. Repeat for more paths
-    #[arg(long, value_name = "PATH", value_parser = denied, allow_hyphen_values = true)]
-    pub deny_write: Vec<PathBuf>,
-    /// Require this command to pass. Repeat for more checks
-    #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
-    pub check: Vec<Check>,
-    /// Drop a check given earlier in the session. Repeat for more names
-    #[arg(long, value_name = "NAME", value_parser = check_name, allow_hyphen_values = true)]
-    pub remove_check: Vec<String>,
-    /// Ignore capability packs for this task
-    #[arg(long)]
-    pub without_packs: bool,
-    #[command(flatten)]
-    pub limits: Limits,
-    #[command(flatten)]
-    pub record: Record,
 }
 
 #[derive(Debug, Args)]
@@ -1371,12 +1351,23 @@ pub(super) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Cli, cla
     {
         return Err(error);
     }
-    if let Some(Command::Exec(exec)) = &cli.command {
-        let (Exec::New(task) | Exec::Resume(ExecResume { task, .. })) = &**exec;
-        if task.check.len() > MAX_CHECKS || task.remove_check.len() > MAX_CHECKS {
+    let launch = match &cli.command {
+        None => Some(&cli.open.launch),
+        Some(Command::Resume(resume)) => Some(&resume.open.launch),
+        Some(Command::Exec(exec)) => {
+            let (Exec::New(task) | Exec::Resume(ExecResume { task, .. })) = &**exec;
+            Some(&task.launch)
+        }
+        _ => None,
+    };
+    if let Some(launch) = launch {
+        if launch.check.len() > MAX_CHECKS || launch.remove_check.len() > MAX_CHECKS {
             return Err(usage(format!(
                 "Use --check and --remove-check at most {MAX_CHECKS} times each"
             )));
+        }
+        if launch.image.len() > 2 {
+            return Err(usage("Use --image at most twice"));
         }
     }
     Ok(cli)

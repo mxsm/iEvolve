@@ -884,6 +884,7 @@ mod control;
 mod egress;
 mod gate;
 pub(crate) mod interface;
+mod launch;
 #[cfg(feature = "learning")]
 pub(crate) use interface::replay_responses;
 #[cfg(all(feature = "learning", feature = "live"))]

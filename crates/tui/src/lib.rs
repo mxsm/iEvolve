@@ -19,14 +19,15 @@ use crossterm::{
 };
 use ievolve_core::AgentEvent;
 use ievolve_runtime::{
-    CloudAccess, Limits, PROFILES, PermissionMode, Selection, Submission, select,
+    CloudAccess, Fault, LaunchOptions, PROFILES, Picture, PlanState, Selection, SessionApprovals,
+    SessionMode, Submission, select,
 };
 use input::{Editor, Intent};
 use std::{
     collections::VecDeque,
     io::{self, IsTerminal},
     path::PathBuf,
-    sync::mpsc::{Sender, TryRecvError},
+    sync::mpsc::{Receiver, Sender, TryRecvError},
     time::Duration,
 };
 use transcript::Transcript;
@@ -39,8 +40,9 @@ pub struct Options {
     /// A message from the command line to send when the interface opens.
     pub prompt: Option<String>,
     pub selection: Option<Selection>,
-    pub mode: PermissionMode,
-    pub limits: Limits,
+    pub launch: LaunchOptions,
+    /// Images from the command line for the first message.
+    pub pictures: Vec<Picture>,
     pub record: Option<PathBuf>,
 }
 
@@ -51,12 +53,30 @@ struct Prompt {
     reply: Sender<String>,
 }
 
+/// Automatic mode needs a working sandbox. A check takes about a second, so it
+/// runs beside the interface.
+#[derive(Default)]
+enum Sandbox {
+    #[default]
+    Unknown,
+    Checking(Receiver<Option<Fault>>),
+    Ready,
+}
+
+/// Sent when the user accepts a plan. The plan itself is already in the session.
+const START_PLAN: &str = "Start work on the approved plan.";
+
 struct App {
     clock: motion::Clock,
     focus: Option<Instant>,
     phase: ievolve_runtime::Phase,
     last_delta: Option<Instant>,
-    picture: Option<ievolve_runtime::Picture>,
+    pictures: Vec<Picture>,
+    /// The mode of the running message. The next one uses the launch options.
+    turn: Option<SessionMode>,
+    plan: PlanState,
+    approvals: SessionApprovals,
+    sandbox: Sandbox,
     options: Options,
     client: CloudAccess,
     watch: bool,
@@ -71,13 +91,18 @@ struct App {
 }
 
 impl App {
-    fn open(client: CloudAccess, options: Options) -> Result<Self, String> {
+    fn open(client: CloudAccess, mut options: Options) -> Result<Self, String> {
+        let pictures = std::mem::take(&mut options.pictures);
         let mut app = Self {
             clock: motion::Clock::default(),
             focus: None,
             phase: ievolve_runtime::Phase::Working,
             last_delta: None,
-            picture: None,
+            pictures,
+            turn: None,
+            plan: PlanState::None,
+            approvals: SessionApprovals::default(),
+            sandbox: Sandbox::Unknown,
             client,
             options,
             watch: false,
@@ -103,7 +128,10 @@ impl App {
                 app.chat.apply_shared(update.event);
             }
             if app.watch {
-                if app.options.selection.is_some() || app.options.prompt.is_some() {
+                if app.options.selection.is_some()
+                    || app.options.prompt.is_some()
+                    || !app.pictures.is_empty()
+                {
                     return Err("session_busy".into());
                 }
                 app.worker = Some(Worker::watch(app.client.follow(project, id, after)));
@@ -119,11 +147,147 @@ impl App {
                 Some(selection) => app.change_model(selection)?,
                 None => app.refresh_model()?,
             }
+            if !app.watch {
+                app.resume_plan()?;
+            }
         } else {
             let selection = app.options.selection.get_or_insert_default();
             app.client = app.client.with_model(selection.clone());
         }
+        if !app.pictures.is_empty() {
+            app.images_supported()?;
+        }
         Ok(app)
+    }
+
+    /// A session that was planning goes on planning until the user approves the
+    /// plan or chooses another mode.
+    fn resume_plan(&mut self) -> Result<(), String> {
+        self.refresh_plan()?;
+        if self.plan != PlanState::None {
+            if self.options.launch.plan.is_none() {
+                self.options.launch.choose(SessionMode::Plan);
+            }
+            self.explain_plan();
+        }
+        Ok(())
+    }
+
+    fn refresh_plan(&mut self) -> Result<(), String> {
+        let id = self.options.id.as_deref().ok_or("session_missing")?;
+        self.plan = self
+            .client
+            .plan_state(&self.options.project, id)
+            .map_err(|e| e.code)?;
+        Ok(())
+    }
+
+    fn explain_plan(&mut self) {
+        match self.plan {
+            PlanState::None => {}
+            PlanState::Drafting => self.chat.push_localized(
+                "Plan",
+                "This session is planning. Send a message to continue, or use /permissions ask to stop planning.".into(),
+                "此会话正在制定计划。可以继续发送消息，或用 /permissions ask 退出计划模式。".into(),
+            ),
+            PlanState::Proposed(_) => self.chat.push_localized(
+                "Plan",
+                "The plan is ready. Use /plan approve to review it and start work, or send a message to change it.".into(),
+                "计划已写好。用 /plan approve 核对并开始执行，或发送消息继续修改。".into(),
+            ),
+        }
+    }
+
+    fn images_supported(&self) -> Result<(), String> {
+        let selection = self.options.selection.clone().unwrap_or_default();
+        if !ievolve_runtime::profile(&selection.model)
+            .map_err(|e| e.code)?
+            .images
+        {
+            return Err("images_unsupported".into());
+        }
+        Ok(())
+    }
+
+    /// Choose the mode for the next message. A running task keeps its own.
+    fn choose_mode(&mut self, mode: SessionMode) {
+        self.options.launch.choose(mode);
+        let name = mode.name();
+        if self.worker.is_some() {
+            self.chat.push_localized(
+                "Permissions",
+                format!("The next message uses {name} mode."),
+                format!("下一条消息改用 {name} 模式。"),
+            );
+        } else {
+            self.chat.push_localized(
+                "Permissions",
+                format!("Now in {name} mode."),
+                format!("已切换到 {name} 模式。"),
+            );
+        }
+    }
+
+    fn check_sandbox(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(ievolve_runtime::sandbox_fault()));
+        self.sandbox = Sandbox::Checking(rx);
+        self.chat.push_localized(
+            "Permissions",
+            "Checking the sandbox for auto mode.".into(),
+            "正在检查沙箱，通过后切换到 auto 模式。".into(),
+        );
+    }
+
+    /// Finish a change to automatic mode once the check has a result.
+    fn sandbox_checked(&mut self) -> bool {
+        let Sandbox::Checking(result) = &self.sandbox else {
+            return false;
+        };
+        let fault = match result.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Some(Fault::Inconclusive),
+            Ok(fault) => fault,
+        };
+        if let Some(fault) = fault {
+            self.sandbox = Sandbox::Unknown;
+            self.auto_unavailable(fault);
+        } else {
+            self.sandbox = Sandbox::Ready;
+            self.choose_mode(SessionMode::Auto);
+        }
+        true
+    }
+
+    fn auto_unavailable(&mut self, fault: Fault) {
+        let (en, zh) = display::sandbox_fault(fault);
+        let mode = self.options.launch.session_mode().name();
+        self.chat.push_localized(
+            "Permissions",
+            format!("Auto mode is unavailable. {en} Still in {mode} mode."),
+            format!("不能使用 auto 模式。{zh}仍为 {mode} 模式。"),
+        );
+    }
+
+    fn change_mode(&mut self, mode: Option<SessionMode>) {
+        // A newer choice replaces one that still waits for the sandbox.
+        if mode.is_some() && matches!(self.sandbox, Sandbox::Checking(_)) {
+            self.sandbox = Sandbox::Unknown;
+        }
+        match mode {
+            Some(SessionMode::Auto) if !matches!(self.sandbox, Sandbox::Ready) => {
+                self.check_sandbox();
+            }
+            Some(mode) => self.choose_mode(mode),
+            None => {
+                let mode = self.options.launch.session_mode().name();
+                self.chat.push_localized(
+                    "Permissions",
+                    format!("Now {mode}. Use /permissions with one of these modes.\nask  Ask before each edit and command\nauto  Edit files and run sandboxed commands without asking\nplan  Propose a plan without changing files\nread-only  Inspect files only"),
+                    format!("当前为 {mode}。用 /permissions 加模式名切换。\nask  每次改文件或运行命令前询问\nauto  直接改文件，在沙箱里直接运行命令\nplan  只制定计划，不改文件\nread-only  只读文件"),
+                );
+            }
+        }
     }
 
     fn refresh_model(&mut self) -> Result<(), String> {
@@ -149,7 +313,7 @@ impl App {
                 &self.options.project,
                 self.options.id.as_deref(),
                 selection.clone(),
-                self.options.mode,
+                self.options.launch.mode,
             )
             .map_err(|e| e.code)?;
         self.options.selection = Some(selection);
@@ -175,7 +339,7 @@ impl App {
         if self.watch
             || self.worker.is_some()
             || self.prompt.is_some()
-            || self.picture.is_some()
+            || !self.pictures.is_empty()
             || self.queue.is_empty()
             || !self.input.text.is_empty()
             || key.kind != event::KeyEventKind::Press
@@ -229,6 +393,10 @@ impl App {
     }
 
     fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
+        self.begin(goal, pasted, false)
+    }
+
+    fn begin(&mut self, goal: String, pasted: bool, approve_plan: bool) -> Result<(), String> {
         let project = self.options.project.clone();
         if self.options.id.is_none() {
             let (owner, id) = self.client.claim(&project, None).map_err(|e| e.code)?;
@@ -236,6 +404,15 @@ impl App {
             self.options.id = Some(id);
         }
         let id = self.options.id.clone().ok_or("session_missing")?;
+        if !approve_plan && self.options.launch.plan.is_none() && self.plan != PlanState::None {
+            self.client.leave_plan(&project, &id).map_err(|e| e.code)?;
+            self.plan = PlanState::None;
+        }
+        self.turn = Some(if approve_plan {
+            self.options.launch.mode.into()
+        } else {
+            self.options.launch.session_mode()
+        });
         self.chat.pending_goal = Some(goal.clone());
         self.phase = ievolve_runtime::Phase::Working;
         self.last_delta = None;
@@ -243,13 +420,14 @@ impl App {
         self.focus = None;
         self.worker = Some(Worker::start(Run {
             pasted,
-            picture: self.picture.take(),
+            pictures: std::mem::take(&mut self.pictures),
             client: self.client.clone(),
             project,
             id,
-            mode: self.options.mode,
+            launch: self.options.launch.clone(),
+            approve_plan,
+            approvals: self.approvals.clone(),
             goal,
-            limits: self.options.limits,
             record: self.options.record.take(),
         }));
         Ok(())
@@ -337,21 +515,15 @@ impl App {
         Ok(())
     }
 
-    fn attach(
-        &mut self,
-        read: impl FnOnce() -> Result<ievolve_runtime::Picture, String>,
-    ) -> Result<(), String> {
+    fn attach(&mut self, read: impl FnOnce() -> Result<Picture, String>) -> Result<(), String> {
         if self.watch || self.prompt.is_some() || self.worker.is_some() {
             return Err("invalid_submission".into());
         }
-        let selection = self.options.selection.clone().unwrap_or_default();
-        if !ievolve_runtime::profile(&selection.model)
-            .map_err(|e| e.code)?
-            .images
-        {
-            return Err("images_unsupported".into());
+        self.images_supported()?;
+        if self.pictures.len() >= 2 {
+            return Err("image_limit".into());
         }
-        self.picture = Some(read()?);
+        self.pictures.push(read()?);
         Ok(())
     }
 
@@ -375,7 +547,7 @@ impl App {
         {
             return Err("review_in_progress".into());
         }
-        if self.picture.is_some()
+        if !self.pictures.is_empty()
             && !matches!(
                 intent,
                 Intent::ClearDraft
@@ -389,10 +561,10 @@ impl App {
             return Err("image_attached".into());
         }
         match intent {
-            Intent::ClearDraft=>self.picture=None,
+            Intent::ClearDraft=>self.pictures.clear(),
             Intent::PasteImage=>self.attach(||{
                 let data=arboard::Clipboard::new().and_then(|mut c|c.get_image()).map_err(|_|"clipboard_image_unavailable")?;
-                ievolve_runtime::Picture::rgba(data.width,data.height,data.bytes.into_owned()).map_err(|e|e.code)
+                Picture::rgba(data.width,data.height,data.bytes.into_owned()).map_err(|e|e.code)
             })?,
             Intent::Skills=>{
                 for line in self.client.skills(&self.options.project){
@@ -408,7 +580,7 @@ impl App {
                 if matches!(query, packs::Query::Wrong(_, _)) && !self.queue.is_empty() {
                     return Err("invalid_submission".into());
                 }
-                packs::show(&mut self.chat, &self.client, &self.options.project, self.options.mode, query);
+                packs::show(&mut self.chat, &self.client, &self.options.project, self.options.launch.mode, query);
             }
             Intent::Review(target) => {
                 if pasted || self.watch || self.worker.is_some() || self.prompt.is_some() {
@@ -420,7 +592,7 @@ impl App {
                     self.client.clone(),
                     self.options.project.clone(),
                     target,
-                    self.options.limits,
+                    self.options.launch.limits,
                     self.options.record.take(),
                 ));
             }
@@ -451,6 +623,26 @@ impl App {
                     );
                     self.chat.push_localized("Model", profile(Language::English), profile(Language::Chinese));
                 }
+            }
+            Intent::Mode(mode) => self.change_mode(mode),
+            Intent::Plan(goal) => {
+                self.change_mode(Some(SessionMode::Plan));
+                match goal {
+                    Some(goal) if self.worker.is_some() => {
+                        return self.handle(Intent::Queue(goal));
+                    }
+                    Some(goal) => self.send(goal, false)?,
+                    None => {}
+                }
+            }
+            Intent::ApprovePlan => {
+                if self.watch || self.worker.is_some() || self.prompt.is_some() {
+                    return Err("invalid_submission".into());
+                }
+                if !matches!(self.plan, PlanState::Proposed(_)) {
+                    return Err("no_pending_plan".into());
+                }
+                self.begin(START_PLAN.into(), false, true)?;
             }
             Intent::Model(name, effort) => {
                 let selection = select(&name, effort.as_deref()).map_err(|e| e.code)?;
@@ -528,7 +720,7 @@ impl App {
                 let id = self.options.id.as_deref().ok_or("session_missing")?;
                 let summary = self
                     .client
-                    .compact(&self.options.project, id, self.options.mode)
+                    .compact(&self.options.project, id, self.options.launch.mode)
                     .map_err(|e| e.code)?;
                 self.chat.apply(AgentEvent::Compacted { summary });
             }
@@ -553,8 +745,8 @@ impl App {
                     "已创建新项目。访问云端需要单独授权。".into());
             }
             Intent::Invalid => self.chat.push_localized("",
-                "When idle, use /lang en, /lang zh-CN, /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory].\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into(),
-                "空闲时可用 /lang en、/lang zh-CN、/skills、/remember、/memory、/model、/compact、/undo N 或 /fork N [new-directory]。\n审查变更请用 /review、/review branch BRANCH BASE 或 /review commit ID。".into()),
+                "Change what needs approval with /permissions or /plan.\nWhen idle, use /lang en, /lang zh-CN, /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory].\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into(),
+                "用 /permissions 或 /plan 修改权限模式。\n空闲时可用 /lang en、/lang zh-CN、/skills、/remember、/memory、/model、/compact、/undo N 或 /fork N [new-directory]。\n审查变更请用 /review、/review branch BRANCH BASE 或 /review commit ID。".into()),
         }
         self.scroll = 0;
         Ok(())
@@ -577,6 +769,18 @@ impl App {
             self.input = prompt.saved;
         }
         self.chat.pending_goal = None;
+        self.turn = None;
+        let failed = result.is_err();
+        if self.options.launch.plan.is_some() && !self.watch {
+            if let Err(code) = self.refresh_plan() {
+                self.show_error(&code);
+            } else if self.plan == PlanState::None {
+                // The user approved the plan during this message.
+                self.options.launch.plan = None;
+            } else if !failed {
+                self.explain_plan();
+            }
+        }
         let previous = self.queue.clone();
         let next = self.next_goal(&worker.control, result);
         drop(worker);
@@ -650,6 +854,7 @@ impl App {
             }
             match notice {
                 Ok(Notice::LineStats(message, stats)) => self.chat.line_stats(message, stats),
+                Ok(Notice::Command(update)) => self.chat.command(update),
                 Ok(Notice::Waited(delay)) => self.chat.waited(delay),
                 Ok(Notice::Phase(phase)) => {
                     if phase == ievolve_runtime::Phase::Verifying {
@@ -673,6 +878,10 @@ impl App {
                         && let Err(code) = self.refresh_model()
                     {
                         self.show_error(&code);
+                    }
+                    // The session now holds the requirements of this message.
+                    if matches!(u.event, AgentEvent::Acceptance(_)) {
+                        self.options.launch.requirements_saved();
                     }
                     if self.watch {
                         self.chat.apply_shared(u.event);
@@ -737,7 +946,7 @@ impl App {
                 (false, true) => Status::Stopping,
                 (false, false) => Status::Running,
             }
-        } else if self.picture.is_some() {
+        } else if !self.pictures.is_empty() {
             Status::Attached
         } else if self.input.text.is_empty() {
             Status::Ready
@@ -757,6 +966,15 @@ impl App {
         let lang = &mut self.options.display.language;
         *lang = lang.switched();
         true
+    }
+
+    /// The mode of the running message, and the next one if it differs.
+    fn mode_label(&self) -> String {
+        let next = self.options.launch.session_mode().name();
+        match self.turn.map(SessionMode::name) {
+            Some(now) if now != next => format!("{now} → {next}"),
+            _ => next.into(),
+        }
     }
 
     fn accepts_key(&self, key: crossterm::event::KeyEvent) -> bool {
@@ -794,6 +1012,7 @@ impl App {
         };
         loop {
             dirty |= self.drain(size.width);
+            dirty |= self.sandbox_checked();
             let now = Instant::now();
             let status = self.status();
             #[cfg(feature = "learning")]
@@ -853,11 +1072,7 @@ impl App {
                 dirty = false;
                 prior = Some(motion);
                 last_jobs = jobs;
-                let mode = match self.options.mode {
-                    PermissionMode::ReadOnly => "read-only",
-                    PermissionMode::Ask => "ask",
-                    PermissionMode::Auto => "auto",
-                };
+                let mode = self.mode_label();
                 let path = self.options.project.to_string_lossy();
                 let project = path.strip_prefix(r"\\?\").unwrap_or(&path);
                 let model = self
@@ -876,7 +1091,7 @@ impl App {
                         project,
                         model: &model,
                         session: self.options.id.as_deref(),
-                        mode,
+                        mode: &mode,
                         status: self.status(),
                         undo: self.chat.undo_message(),
                         decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
@@ -900,13 +1115,14 @@ impl App {
                             .as_ref()
                             .and_then(|s| ievolve_runtime::profile(&s.model).ok())
                             .is_some_and(|p| p.images),
+                        attached: self.pictures.len(),
                         scroll: self.scroll,
                         audit: self.audit,
                     },
                 )?;
                 displayed_language = self.options.display.language;
             }
-            let delay = if self.worker.is_some() {
+            let delay = if self.worker.is_some() || matches!(self.sandbox, Sandbox::Checking(_)) {
                 Duration::from_millis(25)
             } else {
                 Duration::from_secs(30)
@@ -958,7 +1174,7 @@ impl App {
                         self.worker.is_some(),
                         self.prompt.is_some(),
                         read_only,
-                        self.picture.is_some(),
+                        !self.pictures.is_empty(),
                         |name| self.client.is_skill(&self.options.project, name),
                     );
                     if intent == Intent::Quit {
@@ -1045,7 +1261,7 @@ pub fn read_hidden(line: &mut Vec<u8>) -> io::Result<bool> {
     }
 }
 
-pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::error::Error>> {
+pub fn open(client: CloudAccess, mut options: Options) -> Result<(), Box<dyn std::error::Error>> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(options
             .display
@@ -1056,7 +1272,18 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
             )
             .into());
     }
+    // A message can go out as soon as the interface opens. Check first.
+    let fault =
+        (options.launch.session_mode() == SessionMode::Auto).then(ievolve_runtime::sandbox_fault);
+    if let Some(Some(_)) = fault {
+        options.launch.choose(SessionMode::Ask);
+    }
     let mut app = App::open(client, options)?;
+    match fault {
+        Some(Some(fault)) => app.auto_unavailable(fault),
+        Some(None) => app.sandbox = Sandbox::Ready,
+        None => {}
+    }
     // Register at the interactive entry point, outside worker and replay paths.
     let _ = app.client.remember_project(&app.options.project);
     let mut terminal = ratatui::try_init()?;
@@ -1096,8 +1323,8 @@ mod tests {
                 id: None,
                 prompt: None,
                 selection: None,
-                mode: PermissionMode::ReadOnly,
-                limits: ievolve_runtime::DEFAULT_LIMITS,
+                launch: LaunchOptions::default(),
+                pictures: vec![],
                 record: None,
             },
         )?)
@@ -1142,7 +1369,7 @@ mod tests {
             app.options.project = temp.path().join("missing");
             app.options.id = id.clone();
             app.options.record = Some(temp.path().join("review.json"));
-            app.options.mode = PermissionMode::Auto;
+            app.options.launch.choose(SessionMode::Auto);
             app.handle(Intent::Review(ReviewTarget::Working))?;
             assert_eq!(app.status(), Status::Reviewing);
             assert!(app.options.record.is_none());
@@ -1157,8 +1384,70 @@ mod tests {
             app.finish(Err("interrupted".into()));
             assert_eq!(app.status(), Status::Ready);
             assert_eq!(app.options.id, id);
-            assert_eq!(app.options.mode, PermissionMode::Auto);
+            assert_eq!(app.options.launch.session_mode(), SessionMode::Auto);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_mode_change_waits_for_the_next_message() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        app.handle(Intent::Mode(Some(SessionMode::Ask)))?;
+        assert_eq!(app.mode_label(), "ask");
+        // The running message keeps the options that it started with.
+        let running = app.options.launch.clone();
+        app.turn = Some(SessionMode::Ask);
+        app.handle(Intent::Mode(Some(SessionMode::ReadOnly)))?;
+        assert_eq!(app.mode_label(), "ask → read-only");
+        assert_eq!(running.session_mode(), SessionMode::Ask);
+        app.turn = None;
+        assert_eq!(app.mode_label(), "read-only");
+        app.handle(Intent::Mode(None))?;
+        assert_eq!(app.mode_label(), "read-only");
+        Ok(())
+    }
+
+    #[test]
+    fn auto_mode_needs_a_working_sandbox() -> Result<(), Box<dyn std::error::Error>> {
+        let checked = |app: &mut App, result| -> Result<(), Box<dyn std::error::Error>> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.sandbox = Sandbox::Checking(rx);
+            assert!(!app.sandbox_checked());
+            tx.send(result)?;
+            assert!(app.sandbox_checked());
+            Ok(())
+        };
+        let mut app = app()?;
+        app.handle(Intent::Mode(Some(SessionMode::Ask)))?;
+        let shown = app.chat.lines.len();
+        checked(&mut app, Some(Fault::Bubblewrap))?;
+        assert_eq!(app.mode_label(), "ask");
+        assert_eq!(app.chat.lines.len(), shown + 1);
+        checked(&mut app, None)?;
+        assert_eq!(app.mode_label(), "auto");
+        // Another choice replaces one that still waits.
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.sandbox = Sandbox::Checking(rx);
+        app.handle(Intent::Mode(Some(SessionMode::Plan)))?;
+        let _ = tx.send(None);
+        assert!(!app.sandbox_checked());
+        assert_eq!(app.mode_label(), "plan");
+        Ok(())
+    }
+
+    #[test]
+    fn a_plan_needs_a_proposal_before_approval() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        for plan in [PlanState::None, PlanState::Drafting] {
+            app.plan = plan;
+            assert_eq!(
+                app.handle(Intent::ApprovePlan),
+                Err("no_pending_plan".into())
+            );
+        }
+        app.handle(Intent::Plan(None))?;
+        assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
+        assert!(app.worker.is_none());
         Ok(())
     }
 

@@ -478,13 +478,16 @@ impl CloudAccess {
             },
         )?;
         let (channel, mut inbox) = crate::interaction::Channel::new();
-        let commands = Arc::new(crate::terminal::Commands::controlled(
+        let (updates, mut reports) = tokio::sync::mpsc::unbounded_channel();
+        let mut commands = crate::terminal::Commands::controlled(
             &project,
             log.clone(),
             control.clone(),
             self.sandbox_tools(&project)
                 .map_err(|_| error("sandbox_tools_unavailable"))?,
-        )?);
+        )?;
+        commands.updates = options.user.map(|_| updates);
+        let commands = Arc::new(commands);
         let gate = crate::terminal::Gate {
             commands: commands.clone(),
             mode,
@@ -948,6 +951,9 @@ impl CloudAccess {
                         commands.refresh_jobs();
                         if let Err(e)=output_event(None) {control.cancel();break Err(e)}
                     },
+                    Some(update)=reports.recv()=>{
+                        if let Some(user)=options.user {user.command(update);}
+                    }
                     Some(prompt)=inbox.recv()=>{
                         let offer=crate::Offer{preview:prompt.preview.as_ref(),session:prompt.session};
                         let answer=crate::interaction::present(prompt.event,offer,options.user,&mut forward);
@@ -963,6 +969,12 @@ impl CloudAccess {
                 }
             }
         };
+        // The run can finish before the last report was read.
+        while let Ok(update) = reports.try_recv() {
+            if let Some(user) = options.user {
+                user.command(update);
+            }
+        }
         tokio::task::spawn_blocking(move || commands.shutdown())
             .await
             .map_err(|_| error("shutdown_failed"))??;

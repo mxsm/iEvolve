@@ -1,7 +1,7 @@
 use ievolve_core::{AgentEvent, RunError};
 use ievolve_runtime::{
-    Action, ApprovalReply, CloudAccess, Control, Limits, Offer, PermissionMode, ReviewTarget,
-    Update, User,
+    Action, ApprovalReply, CloudAccess, Control, LaunchOptions, Limits, Offer, ReviewTarget,
+    SessionApprovals, SessionOptions, Update, User,
 };
 use std::{
     path::{Path, PathBuf},
@@ -12,6 +12,7 @@ use std::{
 
 pub enum Notice {
     LineStats(usize, Vec<ievolve_runtime::LineStats>),
+    Command(ievolve_runtime::CommandUpdate),
     Phase(ievolve_runtime::Phase),
     Output(Update, Instant),
     Waited(Duration),
@@ -39,7 +40,7 @@ enum Kind {
 }
 
 struct Dialog {
-    picture: Option<ievolve_runtime::Picture>,
+    pictures: Vec<ievolve_runtime::Picture>,
     pasted: bool,
     tx: Sender<Notice>,
     control: Control,
@@ -69,8 +70,11 @@ impl User for Dialog {
     fn phase(&self, phase: ievolve_runtime::Phase) {
         let _ = self.tx.send(Notice::Phase(phase));
     }
-    fn picture(&self) -> Option<&ievolve_runtime::Picture> {
-        self.picture.as_ref()
+    fn command(&self, update: ievolve_runtime::CommandUpdate) {
+        let _ = self.tx.send(Notice::Command(update));
+    }
+    fn pictures(&self) -> &[ievolve_runtime::Picture] {
+        &self.pictures
     }
     fn interactive(&self) -> bool {
         true
@@ -144,23 +148,27 @@ fn disconnected() -> RunError {
 }
 
 pub struct Run {
-    pub picture: Option<ievolve_runtime::Picture>,
+    pub pictures: Vec<ievolve_runtime::Picture>,
     pub pasted: bool,
     pub client: CloudAccess,
     pub project: PathBuf,
     pub id: String,
-    pub mode: PermissionMode,
+    pub launch: LaunchOptions,
+    pub approve_plan: bool,
+    pub approvals: SessionApprovals,
     pub goal: String,
-    pub limits: Limits,
     pub record: Option<PathBuf>,
 }
 
 impl Worker {
-    fn spawn(kind: Kind, task: impl FnOnce(Dialog) -> Result<(), String> + Send + 'static) -> Self {
+    fn spawn(
+        kind: Kind,
+        control: Control,
+        task: impl FnOnce(Dialog) -> Result<(), String> + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
-        let control = Control::default();
         let dialog = Dialog {
-            picture: None,
+            pictures: vec![],
             pasted: false,
             tx: tx.clone(),
             control: control.clone(),
@@ -186,7 +194,7 @@ impl Worker {
         limits: Limits,
         record: Option<PathBuf>,
     ) -> Self {
-        Self::spawn(Kind::Review, move |dialog| {
+        Self::spawn(Kind::Review, Control::default(), move |dialog| {
             dialog.act(
                 &client,
                 &project,
@@ -199,26 +207,16 @@ impl Worker {
         })
     }
     pub fn start(run: Run) -> Self {
-        Self::spawn(Kind::Conversation, move |mut dialog| {
+        let control = Control::default().with_approvals(run.approvals.clone());
+        let control = run.launch.control(control);
+        Self::spawn(Kind::Conversation, control, move |mut dialog| {
             dialog.pasted = run.pasted;
-            dialog.picture = run.picture;
-            use ievolve_runtime::{SessionOptions, Writes};
-            let writes = if run.mode == PermissionMode::ReadOnly {
-                Writes::Disabled
-            } else {
-                Writes::Project { denied: vec![] }
-            };
+            dialog.pictures = run.pictures;
             let options = SessionOptions {
                 id: Some(&run.id),
-                limits: run.limits,
                 record: run.record.as_deref(),
-                mode: run.mode,
-                writes,
-                checks: vec![],
-                remove_checks: vec![],
-                plan: false,
-                approve_plan: false,
                 user: Some(&dialog),
+                ..run.launch.turn(run.approve_plan)
             };
             dialog.act(
                 &run.client,
@@ -231,7 +229,7 @@ impl Worker {
         })
     }
     pub fn watch(mut subscription: ievolve_runtime::Follow) -> Self {
-        Self::spawn(Kind::Watch, move |dialog| {
+        Self::spawn(Kind::Watch, Control::default(), move |dialog| {
             runtime()?.block_on(async {
                 let stopped = async {
                     while !dialog.control.cancelled() {
@@ -278,7 +276,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (tx, rx) = mpsc::channel();
         let dialog = Dialog {
-            picture: None,
+            pictures: vec![],
             pasted: false,
             tx,
             control: Control::default(),
@@ -349,7 +347,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let control = Control::default();
             let dialog = Dialog {
-                picture: None,
+                pictures: vec![],
                 pasted: false,
                 tx,
                 control: control.clone(),

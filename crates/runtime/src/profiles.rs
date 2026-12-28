@@ -110,6 +110,10 @@ pub fn model_hint(code: &str) -> Option<&'static str> {
         "image_unavailable" => Some(
             "Use a readable project PNG or JPEG up to 4 MiB, 4096 pixels per side and 8 megapixels. Ignored files and links are blocked.",
         ),
+        "no_pending_plan" => {
+            Some("There is no finished plan to approve. Ask for one in plan mode.")
+        }
+        "plan_not_approved" => Some("The plan was not approved. The session stays in plan mode."),
         "image_limit" => Some("Attach up to two images per message."),
         "image_context_limit" => Some(
             "The new images exceed the remaining context. Try a smaller image or start a fresh session.",

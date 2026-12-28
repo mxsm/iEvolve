@@ -1,4 +1,5 @@
 use ievolve_core::{AgentEvent, Check, CheckResult, Effect, Verdict};
+use ievolve_runtime::CommandUpdate;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -14,7 +15,25 @@ pub struct Tool {
     pub pending_check: bool,
     pub elapsed: Option<Duration>,
     pub wait: Duration,
+    /// Only the active controller receives this. It is empty after a restart.
+    pub command: Option<Command>,
     started: Option<Instant>,
+}
+
+/// A masked command and what came of it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Command {
+    pub text: String,
+    pub result: Option<CommandResult>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CommandResult {
+    pub output: String,
+    pub hidden: usize,
+    pub exit: Option<i64>,
+    pub ok: bool,
+    pub elapsed: Duration,
 }
 
 impl Tool {
@@ -221,6 +240,8 @@ pub struct Transcript {
     #[cfg(feature = "learning")]
     pack_notices: HashMap<(String, u32, String), usize>,
     active: HashMap<String, usize>,
+    /// Commands whose tool has not appeared yet.
+    commands: HashMap<String, Command>,
     pending_writes: Vec<usize>,
     check_wait: Option<Duration>,
     partial: Option<usize>,
@@ -271,6 +292,48 @@ impl Transcript {
         }
     }
 
+    /// Events and command reports take different routes, so either can come first.
+    pub fn command(&mut self, update: CommandUpdate) {
+        let (CommandUpdate::Started { id, .. } | CommandUpdate::Finished { id, .. }) = &update;
+        // Checks report their command and result in the receipt.
+        if id.starts_with("accept-") {
+            return;
+        }
+        // An earlier message can hold the same ID.
+        let tool = self
+            .lines
+            .iter_mut()
+            .rev()
+            .take_while(|entry| !matches!(entry, Entry::User { .. }))
+            .find_map(|entry| match entry {
+                Entry::Tool(tool) if tool.id == *id => Some(tool),
+                _ => None,
+            });
+        let command = match tool {
+            Some(tool) => tool.command.get_or_insert_default(),
+            None => self.commands.entry(id.clone()).or_default(),
+        };
+        match update {
+            CommandUpdate::Started { command: text, .. } => command.text = text,
+            CommandUpdate::Finished {
+                output,
+                hidden,
+                exit,
+                ok,
+                elapsed,
+                ..
+            } => {
+                command.result = Some(CommandResult {
+                    output,
+                    hidden,
+                    exit,
+                    ok,
+                    elapsed,
+                });
+            }
+        }
+    }
+
     pub fn begin_check(&mut self) {
         self.check_wait = Some(Duration::ZERO);
     }
@@ -302,6 +365,7 @@ impl Transcript {
         self.clear_pending_writes();
         self.check_wait = None;
         self.partial = None;
+        self.commands.clear();
         for (_, index) in self.active.drain() {
             if let Entry::Tool(tool) = &mut self.lines[index] {
                 tool.started = None;
@@ -451,6 +515,7 @@ impl Transcript {
                 }
                 self.active.insert(id.clone(), self.lines.len());
                 self.lines.push(Entry::Tool(Tool {
+                    command: self.commands.remove(&id),
                     id,
                     name,
                     effects,
@@ -585,6 +650,42 @@ mod tests {
                 })
             ]
         ));
+    }
+
+    #[test]
+    fn a_command_joins_its_tool_whichever_comes_first() {
+        let begun = |id: &str| CommandUpdate::Started {
+            id: id.into(),
+            command: "npm test".into(),
+        };
+        let done = |id: &str| CommandUpdate::Finished {
+            id: id.into(),
+            output: "3 passed".into(),
+            hidden: 2,
+            exit: Some(0),
+            ok: true,
+            elapsed: Duration::from_secs(1),
+        };
+        for early in [true, false] {
+            let mut chat = Transcript::default();
+            if early {
+                chat.command(begun("a"));
+                assert!(chat.lines.is_empty());
+            }
+            chat.apply(start("a", vec![]));
+            if !early {
+                chat.command(begun("a"));
+            }
+            chat.apply(end("a", true));
+            chat.command(done("a"));
+            chat.command(begun("accept-1"));
+            let [Entry::Tool(tool)] = chat.lines.as_slice() else {
+                panic!("expected one tool");
+            };
+            let command = tool.command.as_ref();
+            assert_eq!(command.map(|c| c.text.as_str()), Some("npm test"));
+            assert!(command.is_some_and(|c| c.result.as_ref().is_some_and(|r| r.hidden == 2)));
+        }
     }
 
     #[test]

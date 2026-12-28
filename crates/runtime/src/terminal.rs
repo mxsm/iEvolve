@@ -11,6 +11,7 @@ use std::{
     collections::BTreeMap,
     path::Path,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
+    time::Instant,
 };
 
 /// When to ask about a command, and what the user can choose.
@@ -217,6 +218,8 @@ pub(crate) struct Commands {
     pub(crate) root: ievolve_tools::Project,
     pub(crate) policy: Policy,
     pub(crate) log: RunLog,
+    /// Tells the active controller what a command does.
+    pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::CommandUpdate>>,
     /// Linux folders with toolchains, chosen by the user outside the project.
     pub(crate) tools: Vec<String>,
     jobs: Mutex<BTreeMap<String, Background>>,
@@ -315,6 +318,30 @@ impl Commands {
         })
     }
 
+    pub(crate) fn command_begins(&self, id: &str, command: &str, key: &SecretString) -> Instant {
+        self.report(crate::CommandUpdate::Started {
+            id: id.into(),
+            command: redact(command, key),
+        });
+        Instant::now()
+    }
+
+    /// The output must already be masked.
+    pub(crate) fn command_ends(&self, id: &str, output: &ToolOutput, started: Instant) {
+        self.report(crate::CommandUpdate::finished(
+            id,
+            output,
+            started.elapsed(),
+        ));
+    }
+
+    // Nobody has to be present, and a slow reader must not delay a command.
+    fn report(&self, update: crate::CommandUpdate) {
+        if let Some(updates) = &self.updates {
+            let _ = updates.send(update);
+        }
+    }
+
     pub(crate) fn session(&self) -> Result<MutexGuard<'_, Session>, RunError> {
         self.log.session.lock().map_err(|_| error("session_failed"))
     }
@@ -346,6 +373,7 @@ impl Commands {
             root: ievolve_tools::Project::open(root)?,
             policy: policy(root)?,
             log,
+            updates: None,
             tools: vec![],
             jobs: Mutex::default(),
         })
@@ -482,6 +510,12 @@ impl Terminal for Commands {
         let key = self.checked_key(call)?;
         let session = || self.log.session.lock().map_err(|_| error("session_failed"));
         session()?.command_started(call)?;
+        let started = match &action {
+            TerminalAction::Shell { command, .. } => {
+                Some(self.command_begins(&call.call_id, command, &key))
+            }
+            _ => None,
+        };
         let result = self.dispatch(action, &key);
         self.refresh_jobs();
         let mut output = match &result {
@@ -490,6 +524,9 @@ impl Terminal for Commands {
             Err(_) => failure("The sandbox could not run the operation."),
         };
         output.output = redact(&output.output, &key);
+        if let Some(started) = started {
+            self.command_ends(&call.call_id, &output, started);
+        }
         session()?.command_finished(&call.call_id, &output)?;
         result.map(|_| output)
     }
