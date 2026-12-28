@@ -19,6 +19,13 @@ impl Details {
     }
 
     pub fn text(&self, language: crate::Language) -> String {
+        // A question about a setting is prose. It does nothing by itself.
+        if self.effects == "[]"
+            && let Ok(request) = serde_json::from_str::<String>(&self.request)
+        {
+            let lines = request.lines().map(crate::text::safe);
+            return lines.collect::<Vec<_>>().join("\n");
+        }
         format!(
             "{}\n{}  {}",
             self.request,

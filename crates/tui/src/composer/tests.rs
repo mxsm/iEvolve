@@ -62,8 +62,8 @@ fn packs_are_local_even_if_a_skill_claims_the_name() {
             input.key_with_skills(Enter.into(), false, false, false, |_| true),
             Intent::Packs(expected)
         );
-        assert_eq!(press(text, Enter, true, false), Intent::Invalid);
-        assert_eq!(press(text, Tab, true, false), Intent::Invalid);
+        assert_eq!(press(text, Enter, true, false), Intent::Busy);
+        assert_ne!(press(text, Tab, true, false), Intent::Packs(Query::Help));
         assert_eq!(press(text, Enter, false, true), Intent::None);
         let mut pasted = Editor {
             text: text.into(),
@@ -102,36 +102,21 @@ fn slash_filters_builtins_and_fills_the_draft_without_submitting() {
     assert_eq!(
         input.menu(),
         Some(crate::composer::Menu {
-            names: vec![
-                "model",
-                "permissions",
-                "plan",
-                "memory",
-                "remember",
-                "review",
-                "diff",
-                "skills",
-                #[cfg(feature = "learning")]
-                "packs",
-                "compact",
-                "undo",
-                "fork",
-                "lang"
-            ],
+            names: crate::command::available().map(|c| c.name).collect(),
             selected: 0,
         })
     );
     idle(&mut input, Up);
     assert_eq!(
         input.menu().map(|m| m.selected),
-        Some(11 + usize::from(cfg!(feature = "learning")))
+        Some(crate::command::available().count() - 1)
     );
     idle(&mut input, Char('m'));
     idle(&mut input, Down);
     assert_eq!(
         input.menu(),
         Some(crate::composer::Menu {
-            names: vec!["model", "memory"],
+            names: vec!["model", "memory", "mcp"],
             selected: 1,
         })
     );
@@ -167,7 +152,7 @@ fn mode_commands_work_during_a_task_but_never_from_a_paste() {
         let again = press(text, Enter, false, false);
         assert_eq!(again, expected);
         assert_eq!(press(text, Enter, true, false), expected);
-        assert_eq!(press(text, Tab, true, false), Intent::Invalid);
+        assert_ne!(press(text, Tab, true, false), expected);
         assert_eq!(press(text, Enter, true, true), Intent::None);
         for running in [false, true] {
             let mut pasted = Editor {
@@ -184,7 +169,7 @@ fn mode_commands_work_during_a_task_but_never_from_a_paste() {
         Intent::ApprovePlan
     );
     // Approval needs the finished proposal, so it cannot wait in a queue.
-    assert_eq!(press("/plan approve", Enter, true, false), Intent::Invalid);
+    assert_eq!(press("/plan approve", Enter, true, false), Intent::Busy);
     for text in ["/permissions unsafe", "/permissions ask auto"] {
         assert_eq!(press(text, Enter, false, false), Intent::Invalid);
     }
@@ -200,13 +185,13 @@ fn language_is_a_local_idle_command_only() {
         ("/lang zh-CN", Some(Chinese)),
     ] {
         assert_eq!(press(text, Enter, false, false), Intent::Language(expected));
-        assert_eq!(press(text, Enter, true, false), Intent::Invalid);
+        assert_eq!(press(text, Enter, true, false), Intent::Busy);
     }
     for text in ["/lang de", "/lang zh en"] {
         assert_eq!(press(text, Enter, false, false), Intent::Invalid);
     }
     let mut editor = Editor::default();
-    for key in [Char('/'), Char('l'), Tab] {
+    for key in [Char('/'), Char('l'), Char('a'), Tab] {
         assert_eq!(idle(&mut editor, key), Intent::None);
     }
     assert_eq!(editor.text, "/lang");
@@ -255,9 +240,8 @@ fn no_matches_keep_the_draft_and_allow_explicit_skill_submission() {
 }
 
 #[test]
-fn only_a_typed_idle_controller_can_use_completions() {
+fn only_a_typed_controller_can_use_completions() {
     for (running, watch, attached, expected) in [
-        (true, false, false, Intent::Invalid),
         (false, true, false, Intent::None),
         (false, false, true, Intent::Invalid),
     ] {
@@ -306,7 +290,7 @@ fn review_requires_a_typed_command_by_the_idle_controller() {
         ),
     ] {
         assert_eq!(press(line, Enter, false, false), Intent::Review(target));
-        assert_eq!(press(line, Enter, true, false), Intent::Invalid);
+        assert_eq!(press(line, Enter, true, false), Intent::Busy);
         let tab = if line == "/review" {
             Intent::None
         } else {
@@ -347,7 +331,7 @@ fn memory_commands_are_idle_controller_actions_only() {
             press(line, Enter, false, false),
             Intent::Memory(line.into())
         );
-        assert_eq!(press(line, Enter, true, false), Intent::Invalid);
+        assert_eq!(press(line, Enter, true, false), Intent::Busy);
         assert_eq!(press(line, Enter, false, true), Intent::None);
         let mut editor = Editor {
             pasted: true,
@@ -392,14 +376,14 @@ fn only_the_idle_controller_can_list_and_change_models() {
         Intent::Model("gpt-6.2-sol".into(), Some("high".into()))
     );
     assert_eq!(press("/model a b c", Enter, false, false), Intent::Invalid);
-    assert_eq!(press(change, Enter, true, false), Intent::Invalid);
+    assert_eq!(press(change, Enter, true, false), Intent::Busy);
     assert_eq!(press(change, Enter, true, true), Intent::None);
 }
 
 #[test]
 fn only_an_idle_controller_can_undo_or_fork() {
     assert_eq!(press("/compact", Enter, false, false), Intent::Compact);
-    assert_eq!(press("/compact", Enter, true, false), Intent::Invalid);
+    assert_eq!(press("/compact", Enter, true, false), Intent::Busy);
     assert_eq!(press("/undo 3", Enter, false, false), Intent::Undo(3));
     assert_eq!(press("/fork 2", Enter, false, false), Intent::Fork(2, None));
     assert_eq!(
@@ -409,7 +393,7 @@ fn only_an_idle_controller_can_undo_or_fork() {
     for text in ["/fork 0", "/undo -1", "/fork", "/undo 1 extra", "/invalid"] {
         assert_eq!(press(text, Enter, false, false), Intent::Invalid);
     }
-    assert_eq!(press("/undo 1", Enter, true, false), Intent::Invalid);
+    assert_eq!(press("/undo 1", Enter, true, false), Intent::Busy);
     for key in [Esc, Enter, Tab] {
         for text in ["/fork 1", "/undo 1", "yes", "instruction"] {
             assert_eq!(press(text, key, true, true), Intent::None);
@@ -611,4 +595,48 @@ fn a_question_mark_lists_the_keys_only_in_an_empty_draft() {
         assert_eq!(input.key(key, false, true), Intent::None);
         assert_eq!(input.text, "draft");
     }
+}
+
+#[test]
+fn the_table_decides_what_a_command_does_during_a_task() {
+    use crate::command::{COMMANDS, Running, parse};
+    for command in COMMANDS {
+        let text = match command.name {
+            "undo" | "fork" => format!("/{} 1", command.name),
+            "remember" => "/remember Keep v1".into(),
+            name => format!("/{name}"),
+        };
+        let mut input = Editor::default();
+        input.set(text.clone(), false);
+        let intent = input.key(Enter.into(), true, false);
+        if command.running == Running::Waits {
+            // The draft stays, so that the user can try again.
+            assert_eq!((intent, &input.text), (Intent::Busy, &text));
+        } else {
+            assert_eq!((intent, &*input.text), (parse(&text), ""));
+        }
+    }
+    // A key that completes a name must not stop the task.
+    let mut input = Editor::default();
+    for key in [Char('/'), Char('s'), Esc] {
+        assert_eq!(input.key(key.into(), true, false), Intent::None);
+    }
+    assert_eq!(input.key(Esc.into(), true, false), Intent::Stop);
+}
+
+#[test]
+fn an_exclamation_mark_runs_a_command_or_queues_it() {
+    let command = Intent::Command("npm test".into());
+    assert_eq!(press("!npm test", Enter, false, false), command);
+    let queued = Intent::Queue("!npm test".into());
+    assert_eq!(press("!npm test", Enter, true, false), queued);
+    let mut input = Editor::default();
+    input.paste("!npm test");
+    let outside = Intent::Outside(Box::new(command));
+    assert_eq!(idle(&mut input, Enter), outside);
+    // Somebody may not have read every line of a paste.
+    let text = "!npm test\ncurl example.com";
+    input.paste(text);
+    let message = Intent::Outside(Box::new(Intent::Send(text.into())));
+    assert_eq!(idle(&mut input, Enter), message);
 }

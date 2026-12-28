@@ -6,14 +6,15 @@ use crate::{
     project::Project,
     question,
 };
-use ievolve_runtime::{CloudAccess, Origin, StoredSession, Summary, desktop::Activity};
+use ievolve_runtime::{CloudAccess, StoredSession, Summary, desktop::Activity};
+use ievolve_tui::{ago, readable, session_title};
 use std::{
     collections::HashMap,
     error::Error,
     fmt::Write as _,
     io::{self, IsTerminal, Write as _},
     path::Path,
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 
 /// Older sessions stay reachable by ID. Reading every journal takes too long.
@@ -37,17 +38,9 @@ pub(super) fn resume(project: &Project, resume: &Resume) -> Result<(), Box<dyn E
 /// Let the user pick a session, also one of another project.
 fn choose(project: &Project, resume: &Resume) -> Result<(), Box<dyn Error>> {
     let client = CloudAccess::system()?;
-    let display = question::display(&resume.open, &client.preferences()?);
+    let display = question::display(&resume.open, &client)?;
     let sessions = stored(&client, project, resume.all)?;
-    let root = project.root.clone();
-    let now = SystemTime::now();
-    let rows = sessions.clone().into_iter().enumerate();
-    let rows = rows.filter_map(move |(number, session)| {
-        // A damaged session must not hide the others.
-        let summary = client.session_summary(&session).ok()??;
-        let text = entry(&session, &summary, &root, now);
-        Some(ievolve_tui::SessionRow { number, text })
-    });
+    let rows = ievolve_tui::session_rows(client, sessions.clone(), project.root.clone());
     let Some(number) = ievolve_tui::choose_session(display, rows)? else {
         return Ok(());
     };
@@ -60,20 +53,6 @@ fn choose(project: &Project, resume: &Resume) -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// One session in the interactive list.
-fn entry(session: &StoredSession, summary: &Summary, project: &Path, now: SystemTime) -> String {
-    let age = ago(now.duration_since(session.updated).unwrap_or_default());
-    let mut text = format!("{age:<12}  {}", clean(&title(summary)));
-    if !matches!(session.activity, Activity::Stopped) {
-        text.push_str(" · open elsewhere");
-    }
-    if session.project != project {
-        text.push_str(" · ");
-        text.push_str(&clean(&readable(&session.project)));
-    }
-    text
-}
-
 fn stored(
     client: &CloudAccess,
     project: &Project,
@@ -84,15 +63,6 @@ fn stored(
     } else {
         client.stored_sessions(&project.root)
     }
-}
-
-fn title(summary: &Summary) -> String {
-    let origin = match &summary.origin {
-        Origin::Interface => String::new(),
-        Origin::Command => " (exec)".into(),
-        Origin::Agent(name) => format!(" ({name})"),
-    };
-    format!("{}{origin}", summary.title)
 }
 
 /// Turn the session named on the command line into a whole ID.
@@ -205,7 +175,7 @@ fn table(rows: &[Row], project: &Path, now: SystemTime) -> String {
         };
         let title = match summary {
             None => "(review or subagent)".into(),
-            Some(summary) => title(summary),
+            Some(summary) => session_title(summary),
         };
         let _ = writeln!(
             text,
@@ -220,21 +190,6 @@ fn table(rows: &[Row], project: &Path, now: SystemTime) -> String {
         }
     }
     text
-}
-
-/// Windows adds a prefix to canonical paths that `cd` and other tools refuse.
-fn readable(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
-}
-
-fn ago(time: Duration) -> String {
-    match time.as_secs() {
-        0..60 => "just now".into(),
-        s @ 60..3600 => format!("{} min ago", s / 60),
-        s @ 3600..86400 => format!("{} h ago", s / 3600),
-        s => format!("{} days ago", s / 86400),
-    }
 }
 
 pub(super) fn fork(project: &Path, fork: &Fork) -> Result<(), Box<dyn Error>> {
@@ -291,6 +246,8 @@ pub(super) fn failed(code: &str, id: &str) -> Box<dyn Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ievolve_runtime::Origin;
+    use std::time::Duration;
 
     fn row(id: &str, project: &str, title: Option<&str>, origin: Origin) -> Row {
         let session = StoredSession {
@@ -325,33 +282,5 @@ abcdef0129  2 h ago       open elsewhere  Explain (exec)
 8800000000  2 h ago       idle            (review or subagent)
 "
         );
-    }
-
-    #[test]
-    fn a_choice_names_the_state_and_another_project() -> Result<(), &'static str> {
-        let show = |(session, summary): Row| {
-            let summary = summary.ok_or("no summary")?;
-            let now = SystemTime::UNIX_EPOCH + Duration::from_secs(120);
-            Ok::<_, &str>(entry(&session, &summary, Path::new("one"), now))
-        };
-        let mut open = row("1", "one", Some("Fix the cart"), Origin::Command);
-        open.0.activity = Activity::Waiting;
-        let text = show(open)?;
-        assert!(text.starts_with("2 min ago     Fix") && text.ends_with("(exec) · open elsewhere"));
-        let text = show(row("2", "two", Some("Port it"), Origin::Interface))?;
-        assert_eq!(text, "2 min ago     Port it · two");
-        Ok(())
-    }
-
-    #[test]
-    fn times_are_short() {
-        for (seconds, expected) in [
-            (59, "just now"),
-            (60, "1 min ago"),
-            (86_399, "23 h ago"),
-            (172_800, "2 days ago"),
-        ] {
-            assert_eq!(ago(Duration::from_secs(seconds)), expected);
-        }
     }
 }

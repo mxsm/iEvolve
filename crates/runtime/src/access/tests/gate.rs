@@ -295,6 +295,11 @@ fn a_session_approval_matches_the_exact_command_until_something_changes() -> Res
     let approvals = &gate.commands.control.approvals;
     approvals.begin("resumed", Ask, false);
     assert_eq!(ask(TEST, same, ForSession)?, (true, REMEMBER));
+    let test = crate::Allowed::Command(TEST.into());
+    assert_eq!(approvals.list(), std::slice::from_ref(&test));
+    approvals.revoke(&test);
+    assert!(approvals.list().is_empty());
+    assert_eq!(ask(TEST, same, ForSession)?, (true, REMEMBER));
     assert_eq!(ask("rm x", same, Refuse(None))?, (false, REMEMBER));
     for _ in 0..2 {
         assert_eq!(ask(TEST, same, ForSession)?, (true, THIS_TIME));

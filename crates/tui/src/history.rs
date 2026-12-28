@@ -274,7 +274,32 @@ pub struct Transcript {
     check_wait: Option<Duration>,
     partial: Option<usize>,
     pub pending_goal: Option<String>,
+    /// What the messages of this session cost so far.
+    pub used: Used,
     written: Written,
+}
+
+/// Tokens and money. Local models have no price.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Used {
+    pub input: u64,
+    pub output: u64,
+    usd_micros: Option<u64>,
+}
+
+impl Used {
+    fn add(&mut self, tokens: ievolve_core::Usage, usd_micros: Option<u64>) {
+        self.input = self.input.saturating_add(tokens.input);
+        self.output = self.output.saturating_add(tokens.output);
+        if let Some(cost) = usd_micros {
+            self.usd_micros = Some(self.usd_micros.unwrap_or_default().saturating_add(cost));
+        }
+    }
+
+    pub fn cost(&self) -> Option<String> {
+        self.usd_micros
+            .map(|n| format!("${}.{:06}", n / 1_000_000, n % 1_000_000))
+    }
 }
 
 /// The part that is already in the history of the terminal.
@@ -376,6 +401,21 @@ impl Transcript {
             label: label.into(),
             text: Message::Localized { english, chinese },
         });
+    }
+
+    /// The last complete reply. A task can end with several parts.
+    pub fn last_reply(&self) -> Option<String> {
+        let from_end = self.lines.iter().rev();
+        let mut parts: Vec<&str> = from_end
+            .skip_while(|entry| !matches!(entry, Entry::Text(_)))
+            .map_while(|entry| match entry {
+                Entry::Text(text) => Some(text.trim()),
+                _ => None,
+            })
+            .collect();
+        parts.reverse();
+        let reply = parts.join("\n\n");
+        (!reply.is_empty()).then_some(reply)
     }
 
     fn append(&mut self, entry: Entry) {
@@ -710,6 +750,7 @@ impl Transcript {
                 }));
             }
             Usage { tokens, usd_micros } => {
+                self.used.add(tokens, usd_micros);
                 let cost = usd_micros
                     .map(|n| format!("  ·  ${}.{:06}", n / 1_000_000, n % 1_000_000))
                     .unwrap_or_default();

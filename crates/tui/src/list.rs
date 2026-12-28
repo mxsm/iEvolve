@@ -3,7 +3,7 @@ use crate::{
     DisplayOptions, Language, Theme, command,
     composer::Menu,
     motion::AMBER,
-    text::{MUTED, RULE, clipped, put, safe, start, wrap},
+    text::{MUTED, RULE, clipped, put, safe, start, wrap, wrap_words},
 };
 use ratatui::{
     buffer::Buffer,
@@ -28,9 +28,13 @@ pub(crate) enum Kind {
     Sessions,
     /// Suggested answers to a question from the model.
     Answers,
-    /// What to do with a finished plan.
-    Plan,
+    Servers,
+    /// A decision with this title.
+    Ask(&'static str),
+    /// Something hidden goes into the draft. The rows explain it.
+    Key(&'static str),
     Shortcuts,
+    Help,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -114,8 +118,20 @@ impl List {
         }
     }
 
-    pub fn commands(menu: &Menu) -> Self {
-        let rows = menu.names.iter().map(|name| (*name).to_owned().into());
+    pub fn commands(menu: &Menu, running: bool, l: Language) -> Self {
+        let rows = menu.names.iter().map(|name| {
+            let about = command::find(name).map(|command| {
+                let about = l.text(command.about.0, command.about.1);
+                match command.running.about(l) {
+                    rule if running && !rule.is_empty() => format!("{rule} · {about}"),
+                    _ => about.into(),
+                }
+            });
+            Row {
+                text: (*name).into(),
+                about: about.unwrap_or_default(),
+            }
+        });
         Self::new(Kind::Commands, rows.collect(), menu.selected)
     }
 
@@ -131,21 +147,34 @@ impl List {
             Kind::Efforts => l.text("Reasoning effort", "推理强度"),
             Kind::Modes => l.text("Permissions", "权限模式"),
             Kind::Sessions => l.text("Resume a session", "继续以前的会话"),
-            Kind::Plan => l.text("Start work on this plan?", "按这份计划开始执行吗？"),
+            Kind::Servers => l.text("MCP servers", "MCP 服务"),
+            Kind::Ask(title) | Kind::Key(title) => title,
             Kind::Shortcuts => l.text("Shortcuts", "快捷键"),
+            Kind::Help => l.text("Commands and shortcuts", "命令和快捷键"),
         })
     }
 
     /// The complete text matters, so it can use several rows.
     fn numbered(&self) -> bool {
-        matches!(self.kind, Kind::Answers | Kind::Plan)
+        matches!(self.kind, Kind::Answers | Kind::Ask(_))
     }
 
     fn body(&self, width: usize, display: DisplayOptions) -> Vec<(usize, Line<'static>)> {
-        let l = display.language;
         if self.numbered() {
             let labels = self.rows.iter().map(|row| row.text.as_str());
             return choices(labels, self.ready.then_some(self.selected), width, display);
+        }
+        if let Kind::Key(_) = self.kind {
+            let rows = self.rows.iter().enumerate();
+            let wrapped = |(i, row): (usize, &Row)| {
+                let rows = wrap(&row.text, width.max(1)).into_iter();
+                let line = |text: &str| (i, Line::from(text.to_owned()).fg(MUTED));
+                rows.map(line).collect::<Vec<_>>()
+            };
+            return rows.flat_map(wrapped).collect();
+        }
+        if self.kind == Kind::Help {
+            return self.help(width);
         }
         let room = width.saturating_sub(2);
         let widest = self.rows.iter().map(|row| row.text.width()).max();
@@ -157,24 +186,20 @@ impl List {
         let row = |(i, row): (usize, &Row)| {
             let on = i == self.selected && self.ready && self.kind != Kind::Shortcuts;
             let mut line = Line::from(if on { "❯ " } else { "  " }.bold());
-            let mut about = row.about.clone();
             match self.kind {
                 Kind::Commands => {
                     line.push_span(format!("/{}", row.text).bold());
-                    about = command::find(&row.text)
-                        .map_or("", |c| l.text(c.about.0, c.about.1))
-                        .into();
                 }
                 // The end of a path says more than its start.
                 Kind::Files => line.push_span(clipped(&safe(&row.text), room)),
-                Kind::Models | Kind::Efforts | Kind::Modes | Kind::Shortcuts => {
+                Kind::Models | Kind::Efforts | Kind::Modes | Kind::Servers | Kind::Shortcuts => {
                     line.push_span(start(&safe(&row.text), room).bold());
                 }
                 _ => line.push_span(start(&safe(&row.text), room)),
             }
-            if !about.is_empty() {
+            if !row.about.is_empty() {
                 line.push_span(" ".repeat((gap + 2).saturating_sub(line.width()).max(1)));
-                let about = start(&safe(&about), width.saturating_sub(line.width()));
+                let about = start(&safe(&row.about), width.saturating_sub(line.width()));
                 line.push_span(about.fg(if on { AMBER } else { MUTED }));
             }
             let line = if on {
@@ -187,10 +212,34 @@ impl List {
         self.rows.iter().enumerate().map(row).collect()
     }
 
+    /// Every text is complete. On narrow screens it starts below its command.
+    fn help(&self, width: usize) -> Vec<(usize, Line<'static>)> {
+        let widest = self.rows.iter().map(|row| row.text.width()).max();
+        let indent = match widest.unwrap_or_default() + 4 {
+            wide if wide * 2 > width => 4.min(width / 2),
+            fits => fits,
+        };
+        let mut lines = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            let mut line = Line::from(vec!["  ".into(), row.text.clone().bold()]);
+            if line.width() + 1 > indent {
+                lines.push((i, std::mem::take(&mut line)));
+            }
+            for part in wrap_words(&row.about, width.saturating_sub(indent).max(1)) {
+                line.push_span(" ".repeat(indent.saturating_sub(line.width())));
+                line.push_span(part.to_owned().fg(MUTED));
+                lines.push((i, std::mem::take(&mut line)));
+            }
+        }
+        lines
+    }
+
     pub fn height(&self, width: usize) -> u16 {
         const SHOWN: usize = 8;
         let rows = match self.kind {
-            Kind::Commands | Kind::Shortcuts | Kind::Models => self.rows.len(),
+            Kind::Shortcuts | Kind::Models => self.rows.len(),
+            Kind::Help => 12,
+            Kind::Key(_) => self.body(width, DisplayOptions::default()).len(),
             _ if self.numbered() => self.body(width, DisplayOptions::default()).len(),
             _ => self.rows.len().min(SHOWN),
         };
@@ -227,7 +276,16 @@ impl List {
                 "Enter Esc",
                 "Esc",
             ],
-            Kind::Shortcuts => [
+            Kind::Key(_) => [
+                l.text(
+                    "Enter Save   Ctrl+U Clear   Esc Cancel",
+                    "Enter 保存   Ctrl+U 清空   Esc 取消",
+                ),
+                "Enter  Ctrl+U  Esc",
+                "Enter Esc",
+                "Esc",
+            ],
+            Kind::Shortcuts | Kind::Help => [
                 l.text(
                     "↑↓ Scroll   Esc Close   or just keep typing",
                     "↑↓ 滚动   Esc 关闭   也可以直接输入",
@@ -236,7 +294,12 @@ impl List {
                 "↑↓ Esc",
                 "Esc",
             ],
-            Kind::Models | Kind::Efforts | Kind::Modes | Kind::Sessions | Kind::Plan => [
+            Kind::Models
+            | Kind::Efforts
+            | Kind::Modes
+            | Kind::Sessions
+            | Kind::Servers
+            | Kind::Ask(_) => [
                 l.text(
                     "↑↓ Select   Enter Choose   Esc Close",
                     "↑↓ 选择   Enter 确定   Esc 关闭",
@@ -283,7 +346,7 @@ impl List {
             lines.push(Line::from(start(title, width)).fg(AMBER).bold());
         }
         let body = self.body(width, display);
-        let first = if self.kind == Kind::Shortcuts {
+        let first = if matches!(self.kind, Kind::Shortcuts | Kind::Help) {
             self.selected.min(body.len().saturating_sub(rows))
         } else {
             // Show the whole selected entry if possible.
@@ -299,7 +362,7 @@ impl List {
                 .map(|(_, line)| line),
         );
         let (nothing, noun) = self.words(l);
-        if self.rows.is_empty() && rows > 0 {
+        if self.rows.is_empty() && rows > 0 && !matches!(self.kind, Kind::Key(_)) {
             let note = if self.loading {
                 l.text("Loading…", "正在读取…")
             } else {

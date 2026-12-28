@@ -27,7 +27,7 @@ pub use checks::excerpt as check_excerpt;
 use display::Status;
 pub use display::{DisplayOptions, Language, Motion, Screen, Theme};
 use ievolve_runtime::{LaunchOptions, Picture, Selection};
-pub use sessions::{SessionRow, choose_session};
+pub use sessions::{ago, choose_session, readable, rows as session_rows, title as session_title};
 use std::path::PathBuf;
 pub use terminal::{open, read_hidden, terminal_size};
 

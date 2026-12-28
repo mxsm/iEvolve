@@ -65,6 +65,8 @@ pub struct Control {
     pub(crate) skip_packs: bool,
     pub(crate) command: bool,
     pub(crate) approvals: crate::SessionApprovals,
+    /// Run this command instead of asking the model.
+    pub(crate) typed: Option<String>,
     #[cfg(feature = "learning")]
     intervention: Option<Arc<crate::eval::intervention::Intervention>>,
     jobs: Arc<Mutex<Vec<String>>>,
@@ -98,6 +100,14 @@ impl Control {
         self
     }
 
+    /// Run a command that the user typed, under the options of the message. The
+    /// model does not take part. It sees the result in the next message.
+    #[must_use]
+    pub fn with_command(mut self, command: String) -> Self {
+        self.typed = Some(command);
+        self
+    }
+
     /// Share the approvals that last for a session between its messages.
     #[must_use]
     pub fn with_approvals(mut self, approvals: crate::SessionApprovals) -> Self {
@@ -114,6 +124,7 @@ impl Control {
             command: false,
             // A subagent never inherits what the user allowed for the task.
             approvals: Default::default(),
+            typed: None,
             #[cfg(feature = "learning")]
             intervention: self.intervention.clone(),
             jobs: Default::default(),
@@ -189,6 +200,13 @@ impl CloudAccess {
             return Err(error("evaluation_session_reserved"));
         }
         Ok(Arc::new(Lease::new(path, file)))
+    }
+
+    /// Give up the claimed session, so that the client can start another one.
+    #[must_use]
+    pub fn released(mut self) -> Self {
+        self.lease = None;
+        self
     }
 
     /// Keep the returned client alive for the entire interactive session.

@@ -93,6 +93,23 @@ pub(super) struct Grant {
     pub selected: BTreeSet<String>,
     pub tools: BTreeMap<String, Rule>,
 }
+/// What the user can do with a configured server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerState {
+    Approved,
+    /// It needs an approval, for example after its settings changed.
+    Waiting,
+    /// Its settings or the network permissions of the project rule it out.
+    Unusable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerStatus {
+    pub name: String,
+    pub detail: String,
+    pub state: ServerState,
+}
+
 type Grants = BTreeMap<String, Grant>;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -373,28 +390,47 @@ impl CloudAccess {
         Ok(plan)
     }
     pub fn mcp_status(&self, p: &Path) -> Result<Vec<String>> {
-        let servers = match servers(p) {
-            Ok(servers) => servers,
-            Err(reason) => return Ok(vec![format!(".mcp.json cannot be used: {reason}")]),
-        };
-        let mut lines = vec![];
+        Ok(match self.mcp_servers(p) {
+            Ok(servers) => servers
+                .into_iter()
+                .map(|server| format!("{}  {}", label(&server.name), server.detail))
+                .collect(),
+            Err(reason) => vec![format!(".mcp.json cannot be used: {reason}")],
+        })
+    }
+
+    /// The configured servers, or why the configuration cannot be used.
+    pub fn mcp_servers(&self, p: &Path) -> std::result::Result<Vec<ServerStatus>, String> {
+        let servers = servers(p)?;
+        let mut list = vec![];
         for (name, server) in &servers {
+            let mut state = ServerState::Unusable;
             let detail = match self.mcp_active(p, name) {
                 _ if let Err(reason) = server => format!("cannot be used: {reason}"),
-                Ok(plan) => format!(
-                    "approved, selected {:?}, tool rules {:?}",
-                    plan.grant.selected, plan.grant.tools
-                ),
+                Ok(plan) => {
+                    state = ServerState::Approved;
+                    format!(
+                        "approved, selected {:?}, tool rules {:?}",
+                        plan.grant.selected, plan.grant.tools
+                    )
+                }
                 Err(_) => match self.mcp_plan(p, name, &[]) {
                     Err(e) if e.code == "mcp_domain_not_allowed" => {
                         "blocked by project egress".into()
                     }
-                    _ => "approval required".into(),
+                    _ => {
+                        state = ServerState::Waiting;
+                        "approval required".into()
+                    }
                 },
             };
-            lines.push(format!("{}  {detail}", label(name)));
+            list.push(ServerStatus {
+                name: name.clone(),
+                detail,
+                state,
+            });
         }
-        Ok(lines)
+        Ok(list)
     }
 
     pub fn mcp_approve(&self, p: &Path, plan: &Plan) -> Result<()> {

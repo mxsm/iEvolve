@@ -6,7 +6,7 @@
 //! whole text when its size changes. No scrolling regions or screen clears are
 //! needed, so tmux and older consoles behave the same as other terminals.
 use crossterm::{
-    cursor::{Hide, MoveDown, MoveToColumn, MoveUp, Show},
+    cursor::{Hide, MoveDown, MoveTo, MoveToColumn, MoveUp, Show},
     queue,
     style::{Attribute, Colors, Print, SetAttribute, SetColors},
     terminal::{
@@ -41,6 +41,8 @@ pub(crate) struct Scrollback<W> {
     visible: bool,
     /// Nothing was printed yet.
     pub fresh: bool,
+    /// Leave a blank row above the next title.
+    pub gap: bool,
     /// The terminal wraps earlier rows again when it becomes narrower.
     reflows: bool,
 }
@@ -54,6 +56,7 @@ impl<W: Write> Scrollback<W> {
             cursor: Position::ORIGIN,
             visible: true,
             fresh: true,
+            gap: false,
             reflows,
         }
     }
@@ -147,6 +150,20 @@ impl<W: Write> Scrollback<W> {
         self.fresh = false;
         DEPTH.store(self.cursor.y, Ordering::Relaxed);
         self.out.flush()
+    }
+
+    /// Print the title again before the next rows. The history stays, also if
+    /// the screen becomes empty.
+    pub fn restart(&mut self, clear: bool) -> io::Result<()> {
+        self.fresh = true;
+        self.gap = !clear;
+        if clear {
+            queue!(self.out, Clear(ClearType::All), MoveTo(0, 0))?;
+            self.pane = Buffer::empty(Rect::ZERO);
+            self.cursor = Position::ORIGIN;
+            self.out.flush()?;
+        }
+        Ok(())
     }
 
     /// Move to the start of a row in the pane.

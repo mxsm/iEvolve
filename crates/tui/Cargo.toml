@@ -16,6 +16,7 @@ crossterm.workspace = true
 ievolve-core.workspace = true
 ievolve-runtime.workspace = true
 ratatui.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

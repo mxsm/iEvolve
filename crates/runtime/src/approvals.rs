@@ -64,6 +64,36 @@ pub(crate) enum Action {
     },
 }
 
+/// Something that the user allowed for the rest of the session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allowed {
+    /// This exact command.
+    Command(String),
+    /// Edits of this file.
+    File(String),
+}
+
+impl Action {
+    fn allowed(&self) -> Option<Allowed> {
+        match self {
+            Self::Command {
+                name,
+                arguments,
+                scope,
+                ..
+            } => {
+                let shell = serde_json::from_str::<serde_json::Value>(arguments)
+                    .ok()
+                    .and_then(|value| value["command"].as_str().map(str::to_owned));
+                let text = shell.unwrap_or_else(|| format!("{name} {arguments}"));
+                Some(Allowed::Command(format!("{text}{scope}")))
+            }
+            Self::Edit { path } => Some(Allowed::File(path.clone())),
+            Self::Content { .. } => None,
+        }
+    }
+}
+
 type Scope = (String, PermissionMode, bool);
 
 #[derive(Default)]
@@ -99,6 +129,28 @@ impl SessionApprovals {
     pub(crate) fn allows(&self, action: &Action) -> bool {
         self.edit(|state| state.allowed.contains(action))
             .unwrap_or(false)
+    }
+
+    /// What needs no further approval in this session, without duplicates.
+    pub fn list(&self) -> Vec<Allowed> {
+        let mut list = Vec::new();
+        self.edit(|state| {
+            for item in state.allowed.iter().filter_map(Action::allowed) {
+                if !list.contains(&item) {
+                    list.push(item);
+                }
+            }
+        });
+        list
+    }
+
+    /// Ask again about this action. It also counts for a running task.
+    pub fn revoke(&self, item: &Allowed) {
+        self.edit(|state| {
+            state
+                .allowed
+                .retain(|action| action.allowed().as_ref() != Some(item));
+        });
     }
 
     /// After a refusal nothing stays allowed for the session.

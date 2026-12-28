@@ -2,6 +2,7 @@
 use super::{
     App, Page,
     choices::{Asked, Picker},
+    session::{Request, WRITE_INSTRUCTIONS},
 };
 use crate::{command::Intent, history::Transcript, packs, worker::Worker};
 use ievolve_core::AgentEvent;
@@ -169,6 +170,27 @@ impl App {
             Intent::Models => self.open_models(),
             Intent::NextMode => self.next_mode(),
             Intent::Shortcuts => self.picker = Some(Picker::Shortcuts(0)),
+            Intent::Help => self.picker = Some(Picker::Help(0)),
+            Intent::Status => self.show_status(),
+            Intent::Copy => self.copy_reply()?,
+            Intent::Servers => self.show_servers(),
+            Intent::SignIn => self.sign_in(),
+            Intent::SignOut => self.sign_out()?,
+            Intent::Fresh(clear) => self.ask_for(Request::Fresh(clear)),
+            Intent::Resume => self.ask_for(Request::Resume),
+            Intent::Layout => self.ask_for(Request::Layout),
+            Intent::Exit => self.ask_for(Request::Exit),
+            Intent::Busy => return Err("task_running".into()),
+            Intent::Command(command) => self.send(format!("!{command}"), pasted)?,
+            Intent::Init => {
+                self.can_write_instructions()?;
+                let goal = WRITE_INSTRUCTIONS.to_owned();
+                return self.handle(if self.worker.is_some() {
+                    Intent::Queue(goal)
+                } else {
+                    Intent::Send(goal)
+                });
+            }
             Intent::Mode(mode) => self.change_mode(mode),
             Intent::Plan(goal) => {
                 self.change_mode(Some(SessionMode::Plan));
@@ -282,9 +304,11 @@ impl App {
                     "New project. Cloud access requires separate permission.".into(),
                     "已创建新项目。访问云端需要单独授权。".into());
             }
-            Intent::Invalid => self.chat.push_localized("",
-                "Change what needs approval with /permissions or /plan.\nWhen idle, use /lang en, /lang zh-CN, /skills, /remember, /memory, /model, /compact, /undo N or /fork N [new-directory].\nReview with /review, /review branch BRANCH BASE or /review commit ID.".into(),
-                "用 /permissions 或 /plan 修改权限模式。\n空闲时可用 /lang en、/lang zh-CN、/skills、/remember、/memory、/model、/compact、/undo N 或 /fork N [new-directory]。\n审查变更请用 /review、/review branch BRANCH BASE 或 /review commit ID。".into()),
+            Intent::Invalid => self.chat.push_localized(
+                "Notice",
+                "This is not a command, or the text after it does not fit. /help lists all commands.".into(),
+                "没有这个命令，或后面的内容不对。/help 列出所有命令。".into(),
+            ),
         }
         self.scroll = 0;
         Ok(())

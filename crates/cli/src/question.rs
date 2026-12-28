@@ -135,14 +135,26 @@ pub(super) fn open(project: &Project, id: Option<&str>, open: &Open) -> Result<(
         open,
         &prefs,
         client.interface_mode()?,
+        display(open, &client)?,
     )?;
     options.pictures = pictures(&open.launch)?;
     options.selection = selection(&open.launch.model, &client, &prefs, &project.root, id)?;
     ievolve_tui::open(client, options)
 }
 
-/// The options of the command line win over the desktop preferences.
-pub(super) fn display(open: &Open, prefs: &UserPreferences) -> ievolve_tui::DisplayOptions {
+/// The options of the command line win over what was saved before.
+pub(super) fn display(
+    open: &Open,
+    client: &CloudAccess,
+) -> Result<ievolve_tui::DisplayOptions, Box<dyn Error>> {
+    Ok(looks(open, &client.preferences()?, client.keeps_history()))
+}
+
+fn looks(
+    open: &Open,
+    prefs: &UserPreferences,
+    keeps_history: Option<bool>,
+) -> ievolve_tui::DisplayOptions {
     use ievolve_tui::{Motion, Theme};
     let theme = if prefs.theme == "dark" {
         Theme::Dark
@@ -158,7 +170,7 @@ pub(super) fn display(open: &Open, prefs: &UserPreferences) -> ievolve_tui::Disp
         language: open.lang.unwrap_or_default(),
         theme: open.theme.unwrap_or(theme),
         motion: open.motion.unwrap_or(motion),
-        screen: open.screen(),
+        screen: open.screen(keeps_history),
     }
 }
 
@@ -170,6 +182,7 @@ fn interface(
     open: &Open,
     prefs: &UserPreferences,
     mode: PermissionMode,
+    display: ievolve_tui::DisplayOptions,
 ) -> Result<ievolve_tui::Options, clap::Error> {
     let mode = if id.is_none() {
         mode
@@ -179,7 +192,7 @@ fn interface(
     let mut launch = choices(&open.launch, mode, false)?;
     launch.limits.usd_micros = prefs.cap(launch.limits.usd_micros);
     Ok(ievolve_tui::Options {
-        display: display(open, prefs),
+        display,
         project,
         id: id.map(Into::into),
         prompt: open.prompt.clone(),
@@ -498,6 +511,7 @@ mod tests {
             &open,
             prefs,
             PermissionMode::Ask,
+            looks(&open, prefs, None),
         )?)
     }
 
@@ -556,7 +570,14 @@ mod tests {
         };
         let id = Some(id.as_str());
         let mode = PermissionMode::Ask;
-        let options = interface("project".into(), id, &resume.open, &prefs, mode)?;
+        let options = interface(
+            "project".into(),
+            id,
+            &resume.open,
+            &prefs,
+            mode,
+            looks(&resume.open, &prefs, None),
+        )?;
         assert_eq!(options.id.as_deref(), Some(SESSION));
         assert_eq!(options.prompt.as_deref(), Some("Continue"));
         assert_eq!(options.launch.limits.usd_micros, 500_000);
@@ -784,6 +805,7 @@ mod tests {
             &open,
             &prefs,
             PermissionMode::Ask,
+            looks(&open, &prefs, None),
         )?;
         assert_eq!(resumed.launch.mode, PermissionMode::ReadOnly);
         Ok(())

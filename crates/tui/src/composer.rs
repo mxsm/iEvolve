@@ -3,7 +3,7 @@ pub(crate) mod files;
 pub(crate) mod layout;
 pub(crate) mod recall;
 use crate::{
-    command::{self, Intent},
+    command::{self, Intent, Running},
     keymap::{self, Action},
 };
 use crossterm::event::{KeyEvent, KeyEventKind};
@@ -202,8 +202,9 @@ impl Editor {
         if key.kind == KeyEventKind::Release {
             return Intent::None;
         }
-        let eligible = !watch && !running && !attached && !self.pasted;
-        if !eligible {
+        let commands = !watch && !attached && !self.pasted;
+        let eligible = commands && !running;
+        if !commands {
             self.selection = None;
         }
         let pressed = key.kind == KeyEventKind::Press;
@@ -216,8 +217,8 @@ impl Editor {
             PageUp => return Intent::Scroll(5),
             PageDown => return Intent::Scroll(-5),
             _ if watch => return Intent::None,
+            _ if commands && self.menu_key(action, pressed) => return Intent::None,
             Escape if running => return Intent::Stop,
-            _ if eligible && self.menu_key(action, pressed) => return Intent::None,
             PasteImage if !running && pressed => return Intent::PasteImage,
             Escape if self.text.is_empty() && !attached => {
                 return if pressed {
@@ -244,7 +245,7 @@ impl Editor {
                 return self.submit(action, running, attached, eligible, known);
             }
             _ => {
-                if eligible && action == Type('/') && self.cursor == 0 {
+                if commands && action == Type('/') && self.cursor == 0 {
                     self.selection = Some(0);
                 }
                 self.edit(action);
@@ -266,19 +267,18 @@ impl Editor {
     ) -> Intent {
         let trimmed = self.text.trim();
         if trimmed.starts_with('/') {
-            // These do not disturb a running task. A new mode waits for
-            // the next message.
-            let waits = running && !attached && !self.pasted && action == Action::Enter;
+            if !eligible && (!running || attached || self.pasted) || action == Action::Tab {
+                return Intent::Invalid;
+            }
+            let waits = running && command::while_running(trimmed) == Running::Waits;
             let mut intent = match command::parse(trimmed) {
-                intent @ (Intent::Mode(_) | Intent::Plan(_) | Intent::Changes)
-                    if eligible || waits =>
-                {
-                    intent
-                }
-                _ if !eligible || action == Action::Tab => return Intent::Invalid,
+                Intent::ApprovePlan if running => return Intent::Busy,
+                Intent::Invalid => Intent::Invalid,
+                _ if waits => return Intent::Busy,
                 intent => intent,
             };
             if intent == Intent::Invalid
+                && !running
                 && let Some(name) = command::name(trimmed)
                 && command::find(name).is_none()
                 && known(name)
@@ -294,7 +294,14 @@ impl Editor {
         if text.trim().is_empty() {
             return Intent::None;
         }
-        let intent = if !running {
+        let command = command::typed(&text, pasted).map(str::to_owned);
+        let intent = if let Some(command) = command.filter(|_| !attached) {
+            if running {
+                Intent::Queue(text)
+            } else {
+                Intent::Command(command)
+            }
+        } else if !running {
             Intent::Send(text)
         } else if action == Action::Tab {
             Intent::Queue(text)

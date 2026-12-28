@@ -35,19 +35,32 @@ use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOu
 use serde_json::{json, value::to_raw_value};
 
 pub const COMMANDS: &[&str] = &[
+    "clear",
     "compact",
+    "copy",
+    "exit",
     "fork",
+    "help",
+    "init",
     "lang",
+    "login",
+    "logout",
+    "mcp",
     "memory",
     "model",
+    "new",
     #[cfg(feature = "learning")]
     "packs",
     "diff",
     "permissions",
     "plan",
+    "quit",
     "remember",
+    "resume",
     "review",
     "skills",
+    "status",
+    "tui",
     "undo",
 ];
 

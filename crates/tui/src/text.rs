@@ -54,6 +54,27 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<&str> {
     rows
 }
 
+/// Like `wrap`, but words stay whole if they fit.
+pub(crate) fn wrap_words(text: &str, width: usize) -> Vec<&str> {
+    let mut rows = Vec::new();
+    let mut rest = text;
+    loop {
+        let row = wrap(rest, width)[0];
+        if row.len() == rest.len() {
+            rows.push(row);
+            return rows;
+        }
+        let split = |c: char| c.is_ascii_graphic();
+        let inside = row.ends_with(split) && rest[row.len()..].starts_with(split);
+        let end = match row.trim_end().rfind(' ') {
+            Some(at) if inside && at > 0 => at,
+            _ => row.len(),
+        };
+        rows.push(rest[..end].trim_end());
+        rest = rest[end..].trim_start();
+    }
+}
+
 pub(crate) fn tail(text: &str, width: usize) -> (&str, usize) {
     let mut cells = text.width();
     let mut start = 0;

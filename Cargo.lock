@@ -2323,6 +2323,7 @@ dependencies = [
  "ievolve-core",
  "ievolve-runtime",
  "ratatui",
+ "secrecy",
  "serde",
  "serde_json",
  "tempfile",

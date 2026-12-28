@@ -50,6 +50,8 @@ Look for `Sandbox checks passed.` The check uses temporary files. It verifies th
 
 Change into the [shopping cart example](../tests/fixtures/js-cart) from the checkout root. In PowerShell, run `Set-Location -LiteralPath .\tests\fixtures\js-cart`. On Linux, run `cd tests/fixtures/js-cart`.
 
+The quickest way is to run `ievolve`. It asks for a key or a local model and for access to the project, then sends your question. See [Set up in the interface](cli.md#set-up-in-the-interface). The steps below do the same with single commands.
+
 Stay in this folder for all remaining commands. iEvolve treats it as the project root. You can verify the answer by reading [`cart.js`](../tests/fixtures/js-cart/cart.js) without installing Node.js.
 
 ### OpenAI

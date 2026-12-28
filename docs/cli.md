@@ -1,6 +1,6 @@
 # Ask a question about a project
 
-Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. For cloud models, [save an OpenAI key](#sign-in-and-check-the-setup) once, then authorize each project from an interactive terminal.
+Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. The interface [asks for everything it needs](#set-up-in-the-interface) the first time. For cloud models in scripts, [save an OpenAI key](#sign-in-and-check-the-setup) once, then authorize each project from an interactive terminal.
 
 ```sh
 ievolve login
@@ -53,6 +53,16 @@ Never write the key in the command itself, because shells keep a history. iEvolv
 `ievolve doctor` checks the terminal, the saved key, the access of this project and the sandbox. Each problem comes with a suggested fix, and the exit code is then 1. It contacts no provider and writes no file, so it cannot tell whether OpenAI still accepts the key. The sandbox check runs the same four probes as [`ievolve sandbox check`](#run-commands-in-a-read-only-sandbox).
 
 Commands that change permissions or delete something show what will happen and ask `[y/N]`. Enter means no. [Unrestricted network access](#control-project-connections) and [activating a capability pack](#check-a-capability-pack) need a typed `yes`. Without a terminal, all of them refuse.
+
+### Set up in the interface
+
+Run `ievolve` in a project. If the selected model needs OpenAI and something is missing, the interface asks for it step by step:
+
+1. **A model.** Enter an OpenAI API key, or use `qwen3:1.7b` on this computer through [Ollama](#choose-a-model). The key stays hidden, OpenAI checks it once, and the system credential store keeps it. It never becomes part of the draft, a session or the list of earlier messages. Choosing the local model also makes it the default for new sessions.
+2. **Access for this project.** The interface shows what OpenAI receives, in the same words as `ievolve egress allow openai`. The refusal is selected at first, so Enter alone allows nothing.
+3. **The sandbox.** A short check runs in the background. If commands cannot run yet, the interface says what to install. Reading and editing files works without it.
+
+Steps that are already done do not appear. Esc leaves at any point and sends nothing. If you wrote a message before setup was complete, it goes out after the last step, or returns to the draft if you leave. `/login` opens the same steps later, also to replace a key or to change from the local model to OpenAI. `/logout` removes the key after you confirm.
 
 ### Find a session
 
@@ -335,7 +345,7 @@ Use `ievolve --lang zh-CN --theme dark --motion off` for Simplified Chinese cont
 
 A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. The compact mark uses a single text cell with a gap before the name. Monochrome layouts and headers under 40 cells omit the mark. Watchers have no input cursor.
 
-After granting access, run `ievolve` to open the interface, or `ievolve "Where is the parser defined?"` to send the first message right away. A new session asks before each edit and command. If you saved a default permission mode in the desktop preferences, the interface uses it. A resumed session starts in read-only mode unless you pass `--permission-mode`. Each new run has its own limits.
+Run `ievolve` to open the interface, or `ievolve "Where is the parser defined?"` to send the first message right away. A new session asks before each edit and command. If you saved a default permission mode in the desktop preferences, the interface uses it. A resumed session starts in read-only mode unless you pass `--permission-mode`. Each new run has its own limits.
 
 The interface accepts the same options as `ievolve exec` for the model, permission mode, images, protected paths, checks, packs and usage limits. For example, `ievolve --permission-mode ask --check "Tests=npm test" --deny-write deploy --max-usd 0.25` applies them to each message. Checks are saved with the session after the first message that uses them.
 
@@ -347,11 +357,13 @@ The interface normally uses the whole terminal and restores the earlier content 
 - Printed rows never change. F4 and `/undo` affect only what is printed afterwards. If the model restarts a reply, a notice says that the text above it was incomplete.
 - When the window becomes narrower, the terminal wraps printed rows by itself. If a long approval request no longer fits after that, its first rows can stay in the history. The [terminal trial](experiments/terminal-history.md) lists other limits.
 
-`--fullscreen` asks for the whole terminal. It is the default for now. The interface also uses it if the terminal cannot report the cursor position, sets `TERM=dumb`, or has fewer than 20 columns or 8 rows. After a conversation, both modes print the command that continues it.
+`/tui` changes between the two at once and saves the choice for the next time. The options `--no-alt-screen` and `--fullscreen` win over the saved choice for one start. Without either, the interface uses the whole terminal for now. The interface also uses it if the terminal cannot report the cursor position, sets `TERM=dumb`, or has fewer than 20 columns or 8 rows. After a conversation, both modes print the command that continues it.
 
 Each finished action takes one line with its file or command and its duration. Up to five lines of output or eight changed lines follow. If there are more, the last row says how many and points to the transcript on Ctrl+T, which keeps up to 400 lines per action. These details stay in the terminal that runs the task. A resumed or watched session shows the names of its tools without commands, output or changed lines.
 
-Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables this menu.
+Type `/` in an empty draft to see the built-in commands. `/help` lists them all together with the keys. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt or watching disables this menu.
+
+While a task runs, the menu says what a command would do. Some work at once, some apply to the next message, and some wait until the task is over. The others leave the task alone and keep your draft. Press Esc to stop the task first.
 
 | Input | Result |
 | --- | --- |
@@ -368,29 +380,54 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | Ctrl+G | Change the draft in the program from `VISUAL` or `EDITOR`. |
 | Ctrl+A / Ctrl+E | Go to the start or end of the line, like Home and End. |
 | Ctrl+W, Ctrl+U, Ctrl+K | Delete the word before the cursor, or the line before or after it. |
-| `/model` | While idle, choose a model and then its reasoning effort from a list. `/model qwen3:1.7b` or `/model gpt-6.2-sol low` changes them directly. |
-| `/permissions` | Choose the permission mode from a list. Add `ask`, `auto`, `plan` or `read-only` to change it. During a run the new mode applies to the next message. |
-| `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. |
 | Shift+Tab | Change the permission mode in the order ask, auto, plan, read-only. The last row shows it. During a run it applies to the next message. Auto is skipped if the sandbox does not work. |
 | `?` | With an empty draft, list the shortcuts. Any other key closes the list and keeps its meaning. |
-| `/plan approve` | While idle, show the finished plan again and [choose how to start](#plan-before-editing). |
-| `/lang` | While idle, toggle the interface language or set it directly with `/lang en` or `/lang zh-CN`. Like other built-ins, this command takes precedence over a skill named `lang`. |
-| `/remember TEXT` | Confirm a project requirement. |
-| `/skills` | Show commands, skills and which definition wins a name conflict. |
-| `/review` | While idle, start a [read-only review](#review-git-changes) in a separate session. |
-| `/memory` | List project entries, their sources, status, sharing and history. |
-| `/packs` | With `learning`, show this project's saved versions, state, current selection and benefit. |
-| `/packs history <id>` | Show the project's [decisions for this pack](#manage-pack-versions-and-review-decisions). |
-| `/packs stats <id>` | Inspect [pack usage and overhead](#inspect-pack-usage) across versions. |
-| `/packs wrong <id> <number>` | Flag a trigger in this project as a misfire. Requires ask or auto mode. |
-| `/compact` | While idle, summarize this session locally and display what the next segment will retain. |
-| `/undo N` | While idle, restore files and conversation to just before numbered message N. |
-| `/fork N` | While idle, switch to an independent project and session from the same point. |
+| `!` | [Run a command yourself](#run-a-command-yourself), for example `!npm test`. |
 | Ctrl+T, Ctrl+O or F3 | Open or close the full transcript outside prompts and Git review. It adds approval requests, usage, whole commands, kept output and all changed lines. Esc also closes it, so stopping a task from there takes a second Esc. |
-| `/diff` | Show what this session changed in the project, also during a run. If something else changed files in between, only later changes are listed. Files that cannot be shown safely are only counted. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. With `--no-alt-screen`, the terminal scrolls the output. |
 | F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
 | F6, Ctrl+V or Alt+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
+
+| Command | Result | While a task runs |
+| --- | --- | --- |
+| `/help` | List all commands and keys. | Works |
+| `/status` | Show the session, model, permission mode, OpenAI access, usage and known checks. | Works |
+| `/model` | Choose a model and then its reasoning effort from a list. `/model qwen3:1.7b` or `/model gpt-6.2-sol low` changes them directly. | Stop the task first |
+| `/permissions` | Choose the permission mode from a list. Add `ask`, `auto`, `plan` or `read-only` to change it. The list also shows what you allowed for this session. Enter on such an entry makes the agent ask again. | The mode applies to the next message. Asking again starts at once |
+| `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. | The message waits for the task |
+| `/plan approve` | Show the finished plan again and [choose how to start](#plan-before-editing). | Stop the task first |
+| `/diff` | Show what this session changed in the project. If something else changed files in between, only later changes are listed. Files that cannot be shown safely are only counted. | Works |
+| `/review` | Start a [read-only review](#review-git-changes) in a separate session. | Stop the task first |
+| `/copy` | Copy the last reply to the clipboard. | Works |
+| `/new` | Start a new session with the same settings. The old one stays and its ID is shown. | Stop the task first |
+| `/clear` | Do the same and clear the screen. | Stop the task first |
+| `/resume` | [Choose another session](#find-a-session) of this project. It opens in read-only mode. | Stop the task first |
+| `/undo N` | Restore files and conversation to just before numbered message N. | Stop the task first |
+| `/fork N` | Switch to an independent project and session from the same point. | Stop the task first |
+| `/compact` | Summarize this session locally and display what the next segment will retain. | Stop the task first |
+| `/init` | Let the agent write or update `AGENTS.md`. It always shows each change and asks first, also in auto mode and if you allowed edits of this file before. Plan and read-only mode refuse it. | Waits for the task |
+| `/memory` | List project entries, their sources, status, sharing and history. | Stop the task first |
+| `/remember TEXT` | Confirm a project requirement. | Stop the task first |
+| `/skills` | Show commands, skills and which definition wins a name conflict. | Stop the task first |
+| `/packs` | With `learning`, show this project's saved versions, state, current selection and benefit. | Stop the task first |
+| `/packs history <id>` | Show the project's [decisions for this pack](#manage-pack-versions-and-review-decisions). | Stop the task first |
+| `/packs stats <id>` | Inspect [pack usage and overhead](#inspect-pack-usage) across versions. | Stop the task first |
+| `/packs wrong <id> <number>` | Flag a trigger in this project as a misfire. Requires ask or auto mode. | Stop the task first |
+| `/mcp` | List the [MCP servers](#connect-an-mcp-server) of this project. Enter shows the settings of a server and asks whether to allow it, or stops allowing it. | Only shows the list |
+| `/login`, `/logout` | [Set up a model](#set-up-in-the-interface), or remove the OpenAI key. | Stop the task first |
+| `/lang` | Toggle the interface language or set it directly with `/lang en` or `/lang zh-CN`. | Stop the task first |
+| `/tui` | Change between the whole terminal and its history. | Works |
+| `/exit` | Exit. `/quit` does the same. | Stop the task first |
+
+Built-in commands take precedence over skills with the same name.
+
+### Run a command yourself
+
+A message that starts with `!` is a command for the sandbox, for example `!npm test`. No model takes part and nothing is sent. The agent sees the command and its output with your next message, so the project needs the same permission as for a message.
+
+The command follows the current permission mode. In ask mode, typing it is the approval, but a pasted command still asks. Network access, commits, pushes and a command after a refusal always ask. Plan mode cannot change files and read-only mode runs nothing. The [limits of the sandbox](#limits) apply as for the agent. Private files stay hidden, protected paths stay unchanged, and only text files that the command creates or edits are saved. If something was not run or saved, a notice says why. Changes can be undone with `/undo`. The checks of the project do not run by themselves.
+
+During a task, the command waits in the queue. A draft with only `!`, a Markdown image or a paste with several lines is an ordinary message.
 
 ### Write a message
 
@@ -420,7 +457,7 @@ The timeline pairs each tool with its result by run and call ID. A filled dot ma
 
 Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.
 
-Approval keeps a short excerpt of the current request above the change or command. Wide windows also show recent tool actions when space permits. The command divider flags any download proxy request and shows the visible range for long requests. Read the numbered change before approving. A minus marks a removal and a plus marks an addition. F2 switches between the diff and both complete versions. Large comparisons fall back to full text. PgUp and PgDn scroll the review independently of the fixed answer field. Recognized shell and check requests show the complete command, unknown impact and any download proxy scope. Control characters and backslashes are escaped. F2 toggles the original request and effects. Other requests retain their full escaped details. A very small window must be enlarged before typing any part of the answer. Esc and Ctrl+C remain available. Enter submits a fresh, typed answer. Paste and Tab cannot approve. Esc stops the run and restores the previous draft. A later verification command receives its own decision when permission is required.
+Approval keeps a short excerpt of the current request above the change or command. Wide windows also show recent tool actions when space permits. The command divider flags any download proxy request and shows the visible range for long requests. Read the numbered change before approving. A minus marks a removal and a plus marks an addition. F2 switches between the diff and both complete versions. Large comparisons fall back to full text. PgUp and PgDn scroll the review independently of the fixed answer field. Recognized shell and check requests show the complete command, unknown impact and any download proxy scope. Control characters and backslashes are escaped. F2 toggles the original request and effects. Questions about a setting show their text. Other requests retain their full escaped details. A very small window must be enlarged before typing any part of the answer. Esc and Ctrl+C remain available. Enter submits a fresh, typed answer. Paste and Tab cannot approve. Esc stops the run and restores the previous draft. A later verification command receives its own decision when permission is required.
 
 A file approval can include the pending replacement path and a private preview from the controller. This data belongs to the current decision only. Observers and replay receive the ordinary event stream.
 
@@ -429,7 +466,7 @@ A file approval can include the pending replacement path and a private preview f
 An approval shows the whole command or change and these choices:
 
 1. **Allow once** (`y`).
-2. **Allow, and do not ask again in this session** (`a`). It covers only the exact same command with the same arguments and folder, or later edits of the same file. The permission is kept in memory. It ends when you open the session again or change the permission mode, and after a refusal or a command with an unknown result.
+2. **Allow, and do not ask again in this session** (`a`). It covers only the exact same command with the same arguments and folder, or later edits of the same file. The permission is kept in memory. `/permissions` lists it and can end it at once. It also ends when you open the session again or change the permission mode, and after a refusal or a command with an unknown result.
 3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason.
 4. **Stop and explain what to do** (Esc). The task stops, and completed work stays.
 
@@ -471,6 +508,8 @@ ievolve mcp revoke cart
 ```
 
 `env` sets the variables of a local program. `${NAME}` as the whole value asks for a variable of yours, which can have a different name. It is only a request, and you select the variables you agree to pass. Any other value is fixed text. The approval shows it, and changing it requires a new approval. A list of names such as `["CART_FLAG"]` asks for your variables of the same names. References work only in `env`.
+
+In the interface, `/mcp` lists the servers, shows the same text before you allow one and can stop allowing it. Use the command line to pass variables of yours or to set tool rules.
 
 A remote server needs its domain in the list of a selected project. In an unrestricted project, approving the server also saves its domain for the project. Declining it blocks a new domain for the session.
 
