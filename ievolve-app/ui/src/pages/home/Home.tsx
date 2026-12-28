@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sendShortcut, useDefaults } from '../../app/shared';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
@@ -76,8 +77,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const backend = useBackend();
   const [draft, setDraft] = useState<string>();
   const [expanded, setExpanded] = useState(scene === 'confirm');
-  const [who, setWho] = useState<ExecutorId>('native');
-  const [mode, setMode] = useState<GrantMode>(live ? 'read' : 'auto');
+  const defaults = useDefaults();
+  const [who, setWho] = useState<ExecutorId>(defaults?.executor ?? 'native');
+  const [mode, setMode] = useState<GrantMode>(live ? defaults?.mode ?? 'read' : 'auto');
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState(false);
   const [problem, setProblem] = useState<Refused | 'stale' | 'failed'>();
@@ -141,12 +143,12 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
       <h1>{t(expanded ? 'home.confirm' : 'home.headline')}</h1>
       <div className="home-box">
         <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
-          placeholder={t('home.hint')}
+          placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : 'home.hint')}
           onChange={event => change(event.target.value)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={event => {
-            if (event.key !== 'Enter' || event.shiftKey || composing.current ||
+            if (event.key !== 'Enter' || !sendShortcut(event, defaults?.modifiedEnter) || composing.current ||
                 event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();
             if (!event.repeat) void send();

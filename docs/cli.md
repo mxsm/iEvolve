@@ -962,6 +962,29 @@ The **Terminal** tab lists recorded commands. Inspect output one page at a time.
 
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
+### Share settings between clients
+
+Open **Settings** in the desktop sidebar or edit `~/.ievolve/preferences.json` (under `IEVOLVE_HOME` when set). Use a UTF-8 JSON object. For example, save this to use a lighter model and limit a new native task to one dollar.
+
+```json
+{
+  "model": "gpt-6-luna",
+  "effort": "none",
+  "maxMicros": 1000000,
+  "mode": "read",
+  "modifiedEnter": true
+}
+```
+
+Reopen a page after an external edit. A stale save reloads the current settings. Omit a field for its default. Use a supported model and effort pair, including `qwen3:1.7b` with `none` for local inference. Invalid settings block new tasks. This file accepts no credentials, provider addresses, commands or permission grants.
+
+- **General** sets the desktop executor (`executor` defaults to `native`), `mode` (`read` or `each`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task. Workers require `each`. The terminal UI uses the new-session mode unless you pass `--mode`. Noninteractive commands keep their explicit write requirements.
+- **Model** selects defaults for new native desktop, terminal UI and command-line tasks. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
+- **Project** shows required checks and the presence of `AGENTS.md`. Changes to read-only sandbox tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
+- **Appearance & alerts** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
+
+To import a key on Windows, choose a project with OpenAI access on the model page. Review the replacement of the system credential and choose a file in the native dialog. The runtime validates the key with OpenAI before saving it. The web interface sees only whether a credential is available and the recorded import time, if known. Existing credentials can predate tracking. The file picker and validation remain disabled for local-only projects.
+
 ### Monitor tasks and inspect delivery
 
 Choose **Monitor** to follow sessions in recent projects, including work owned by a terminal. The timeline uses recorded check completion times in UTC. Select a row and use the arrow keys, Home or End to inspect a change in the pass count. Open the session to review the transcript and use its available checkpoint controls. Only a task controlled by this desktop can offer **Stop**.

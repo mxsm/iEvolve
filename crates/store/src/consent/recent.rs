@@ -45,7 +45,7 @@ fn local(path: &Path) -> bool {
 }
 
 // Validate each parent before descending, including on a read with no profile yet.
-fn directory(path: &Path, create: bool) -> Result<bool, ConsentError> {
+pub(super) fn directory(path: &Path, create: bool) -> Result<bool, ConsentError> {
     if !local(path) {
         return Err(ConsentError::UnsafePath);
     }

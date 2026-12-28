@@ -89,6 +89,14 @@ impl CloudAccess {
 
     /// The explicit import command validates only the key, without a project payload.
     pub async fn import(&self, path: &Path) -> Result<(), AccessError> {
+        self.validate_import(path, None).await
+    }
+
+    pub(crate) async fn validate_import(
+        &self,
+        path: &Path,
+        project: Option<PathBuf>,
+    ) -> Result<(), AccessError> {
         let key = read_key(path)?;
         let candidate = key.clone();
         let validator = OpenAi::new(
@@ -105,11 +113,18 @@ impl CloudAccess {
             PriceTable::default(),
             |_| {},
         )?;
+        let validator = if let Some(project) = project {
+            validator.with_audit(self.model_audit(project, false))
+        } else {
+            validator
+        };
         validator.list_models().await?;
         let credentials = self.credentials.clone();
         tokio::task::spawn_blocking(move || credentials.save(NAME, &key))
             .await
             .map_err(|_| CredentialError::Unavailable)??;
+        // An unavailable timestamp must not turn a successful vault write into a failed import.
+        let _ = self.consent.note_import();
         Ok(())
     }
 

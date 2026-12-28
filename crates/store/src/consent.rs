@@ -45,6 +45,7 @@ mod mcp;
 pub use mcp::SkillMode;
 #[cfg(test)]
 mod policy_tests;
+mod preferences;
 mod recent;
 mod tools;
 

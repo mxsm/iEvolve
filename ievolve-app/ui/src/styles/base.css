@@ -41,6 +41,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .setup-window .titlebar .logo { margin-right: auto; }
 :root[data-size=small] { --text-size: 13px; --small-size: 12px; --heading-size: 23px; }
 :root[data-size=large] { --text-size: 16px; --small-size: 14px; --heading-size: 29px; }
+:root[data-size=extra] { --text-size: 18px; --small-size: 16px; --heading-size: 32px; }
 :root[data-size] body { font-size: var(--text-size, 14px); }
 :root[data-size] .small { font-size: var(--small-size, 13px); }
 :root[data-size] :is(.page-head h1, .h1) { font-size: var(--heading-size, 26px); }

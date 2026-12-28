@@ -24,6 +24,9 @@ serde_json.workspace = true
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-single-instance.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true
+
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 

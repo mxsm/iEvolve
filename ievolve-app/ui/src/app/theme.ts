@@ -26,8 +26,9 @@ function subscribe(update: () => void) {
   };
 }
 
-export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, read);
+export function useTheme(override?: Theme) {
+  const stored = useSyncExternalStore(subscribe, read);
+  const theme = override ?? stored;
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

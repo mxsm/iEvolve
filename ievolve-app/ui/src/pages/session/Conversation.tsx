@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { sendShortcut, useDefaults } from '../../app/shared';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -101,6 +102,8 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     gap: 14, overscan: 8,
   });
   const active = running && !awaiting && !readOnly;
+  const defaults = useDefaults();
+  const queueFirst = active && !!defaults?.queue;
   const hint = awaiting ? 'session.pendingHint' : active ? 'session.runningHint'
     : items.some(item => item.kind === 'broken' || item.kind === 'recovery') ? 'session.recoveryHint'
     : session.preview ? 'session.previewHint' : 'session.hint';
@@ -242,10 +245,10 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
           }}
           ref={input} onKeyDown={e => {
             if (e.nativeEvent.isComposing || composing.current || e.nativeEvent.keyCode === 229 ||
-                e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+                !sendShortcut(e, e.key === 'Enter' && defaults?.modifiedEnter)) return;
             if (e.key === 'Enter' || (e.key === 'Tab' && active && draft.trim())) {
               e.preventDefault();
-              if (!e.repeat) send(e.key === 'Tab');
+              if (!e.repeat) send(e.key === 'Tab' ? !queueFirst : queueFirst);
             }
           }}/>
         <div className="chat-tools small">
@@ -267,13 +270,15 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
             </button>}
           <span className="grow"/><span>{executors[session.who]}</span>
           {active && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
-          <button className="send" aria-label={t('session.send')} disabled={busy || awaiting || !draft.trim()} onClick={() => send(false)}>
+          <button className="send" aria-label={t(queueFirst ? 'settings.queue' : 'session.send')} disabled={busy || awaiting || !draft.trim()} onClick={() => send(queueFirst)}>
             <Icon name="up" size={19} width={2}/>
           </button>
         </div>
       </div>
       <div className="chat-help small mute">
-        <span id="chat-help">{t(awaiting ? 'session.pendingHelp' : active ? 'session.runningHelp' : 'session.help')}</span>
+        <span id="chat-help">{awaiting ? t('session.pendingHelp') : queueFirst || defaults?.modifiedEnter
+          ? t(queueFirst ? 'settings.queueHelp' : active ? 'settings.runningHelp' : 'settings.sendHelp', { key: defaults?.modifiedEnter ? 'Ctrl+Enter' : 'Enter' })
+          : t(active ? 'session.runningHelp' : 'session.help')}</span>
         <span>{session.usage}</span>
       </div>
     </div>}

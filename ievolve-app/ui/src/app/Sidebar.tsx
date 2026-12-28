@@ -111,9 +111,10 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
     <div className="side-foot">
       {!forget && <a className="sandbox" href={href('/setup')}><Icon name="shieldok" size={16}/><span className="grow">{t('nav.sandbox')}</span>{readOnly ? <span className="c-sun">{t('nav.viewOnly')}</span> : <span className="c-ok">{t('nav.enabled')}</span>}</a>}
       <div className="bottom">
-        {!forget && <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>{t('nav.settings')}</a>}
-        <ChoiceMenu className="icon-btn" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
-          onChange={setTheme} showValue={<Icon name={theme === 'light' ? 'moon' : 'sun'}/>}/>
+        <a className="side-row" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="settings"/>{t('nav.settings')}</a>
+        {forget ? <a className="icon-btn" aria-label={t('nav.switchTheme')} href={href('/settings/appearance')}><Icon name={theme === 'light' ? 'moon' : 'sun'}/></a> :
+          <ChoiceMenu className="icon-btn" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
+            onChange={setTheme} showValue={<Icon name={theme === 'light' ? 'moon' : 'sun'}/>}/>}
       </div>
     </div>
   </nav>;

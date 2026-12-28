@@ -239,7 +239,7 @@ Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memorie
 
 The [desktop module](../crates/runtime/src/desktop/mod.rs) owns the serialized page types, requests, snapshots, events and results. The sample backend uses the [generated TypeScript](../ievolve-app/ui/src/domain/generated/index.ts). Follow the [generation instructions](../ievolve-app/README.md#update-the-desktop-types) whenever these types change. The client keeps its generic method signatures and sample scene selector in `backend/contract.ts`.
 
-The tables cover all 16 keys in `Views` and the actions in `Action`. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. The shell grants only the operations listed below.
+The tables cover the keys in `Views` and the actions in `Action`. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. The shell grants only the operations listed below.
 
 ### Desktop commands
 
@@ -306,7 +306,10 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 
 | View | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `settings` | Partial | `PROFILES` lists capabilities and destinations. Benchmark history and persistent desktop preferences are unavailable. |
+| `settings` | Sample | Production uses the three views below. |
+| `preferences` | Covered | No arguments. Returns validated user defaults and a revision of the file. |
+| `userData` | Covered | No arguments. Local usage, profile location, model capabilities, published scores when available and credential availability and import time. |
+| `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
 | `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
 | `knowledge` | Available | Supply a registered project ID. Returns the revision, memories with local start ranks and evidence, pending suggestions and pack versions. The last two require a learning build. Missing evidence never enables a review. |
@@ -358,6 +361,12 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `manageKnowledge` | Covered | Supply `project`, the current `revision` and one typed change. `reviewPack` starts an interactive review of one version. No caller can pass an approval flag. `delete` needs a separate review of the deletion plan. A worker waits for the answers with the project store closed. |
 | `pack` | Sample | The runtime refuses the sample enable switch. |
 
+### Shared preferences
+
+Only the main window can read settings or change them. Send `configure` with the current `revision` and complete `values` from [the typed configuration](../crates/runtime/src/desktop/preferences.rs). The runtime validates them and compares the previous bytes under a lock before publishing. On `stale`, reload. Native clients call `CloudAccess::preferences` at task entry and respect the lower cap. The shell calls `Desktop::configured` before preview and dispatch. A change to model, effort or cap invalidates an earlier native preview. Resumed sessions preserve the saved model.
+
+For `projectSetting` pass `project`, `revision` and a single `change`. Use `recall` or `learning` with `enabled`, `folders` with `paths`, or `importKey` with no fields. Poll `knowledgeReview` for a host decision. Learning enablement, global sandbox folders and credential replacement require review. Import uses a host-supplied native picker and rechecks project authorization before dispatch. Never accept credential contents, provider responses or a source path through IPC. Settings cannot grant egress, change project criteria or enable automatic writes.
+
 ### Setup, settings and errors
 
 Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [settings.rs](../crates/runtime/src/desktop/settings.rs).
@@ -375,7 +384,7 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 | `setup.learn` | Unavailable | No learning opt-in. |
 | `setup.skip` | Unavailable | No learning preference to skip or store. |
 | `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review, pack evaluation or notifications. Run checks are specified explicitly. |
-| `settings.select` | Unavailable | No profile selection action. |
+| `settings.select` | Sample | Production selects a supported profile through `configure`. |
 | `settings.retest` | Unavailable | No profile retest action. |
 | `settings.address` | Unavailable | No endpoint editor. |
 | `error` | Unavailable | No indexed remedy for a notice about a model, timeout, isolation, terminal, conflict, preview, signature or disk. |

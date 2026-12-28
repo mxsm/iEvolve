@@ -59,6 +59,15 @@ fn main() -> Result<(), tauri::Error> {
             {
                 let _ = main_window::focus(window.app_handle(), APPROVAL);
             }
+            (MAIN, WindowEvent::CloseRequested { api, .. })
+                if ievolve_runtime::CloudAccess::system()
+                    .ok()
+                    .and_then(|a| a.preferences().ok())
+                    .is_some_and(|p| !p.close_to_tray) =>
+            {
+                api.prevent_close();
+                window.app_handle().exit(0);
+            }
             (MAIN | APPROVAL | TRAY, WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
                 let _ = window.hide();
@@ -236,6 +245,9 @@ mod tests {
                 .ok_or("catalog exposed")?;
                 assert!(error.contains("main_window_required"));
                 for request in [
+                    json!({"view":"preferences"}),
+                    json!({"view":"userData"}),
+                    json!({"view":"projectSettings","args":{"project":"private"}}),
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),
                     json!({"view":"comparison","args":{"project":"private"}}),
@@ -259,6 +271,10 @@ mod tests {
             answer["command"] = "untrusted".into();
             assert!(send("approve", json!({"answer":answer})).is_err());
             if label == "main" {
+                for field in ["key", "path", "url"] {
+                    let forged = json!({"action":{"type":"projectSetting","project":"private","revision":"old","change":{"op":"importKey",(field):"fake"}}});
+                    assert!(send("act", forged).is_err());
+                }
                 answer["type"] = "approve".into();
                 let refused: Value = send("act", json!({"action":answer}))?.deserialize()?;
                 assert_eq!(refused["kind"], "refused");

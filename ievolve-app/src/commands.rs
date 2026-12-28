@@ -5,8 +5,8 @@ use ievolve_runtime::{
     desktop::{
         Action, ActionResult, ApprovalRequest, ComparisonArgs, ComparisonView, DeliveryEvidence,
         Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Overview, Page,
-        PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge, Sequence, SessionArgs,
-        SessionEvent, SessionView, Snapshot,
+        PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge, ProjectSettings, Sequence,
+        SessionArgs, SessionEvent, SessionView, SharedPreferences, Snapshot, UserData,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -103,6 +103,9 @@ async fn worker<T: Send + 'static>(
 )]
 pub enum Request {
     Projects,
+    Preferences,
+    UserData,
+    ProjectSettings(KnowledgeArgs),
     Overview,
     Evidence(SessionArgs),
     Comparison(ComparisonArgs),
@@ -122,6 +125,9 @@ pub enum Request {
 #[serde(untagged)]
 pub enum View {
     Projects(Snapshot<Vec<Project>>),
+    Preferences(Box<Snapshot<SharedPreferences>>),
+    UserData(Box<Snapshot<UserData>>),
+    ProjectSettings(Box<Snapshot<ProjectSettings>>),
     Overview(Box<Snapshot<Overview>>),
     Evidence(Box<Snapshot<DeliveryEvidence>>),
     Comparison(Box<Snapshot<ComparisonView>>),
@@ -172,7 +178,21 @@ pub async fn load_view<R: Runtime>(
             let inbox = approvals.inner().clone();
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
         }
-        Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
+        Request::Preferences => {
+            worker(|d| d.preferences().map(Box::new).map(View::Preferences)).await
+        }
+        Request::UserData => worker(|d| d.user_data().map(Box::new).map(View::UserData)).await,
+        Request::ProjectSettings(args) => {
+            worker(move |d| {
+                d.project_settings(&args.project)
+                    .map(Box::new)
+                    .map(View::ProjectSettings)
+            })
+            .await
+        }
+        Request::Home(args) => {
+            worker(move |desktop| desktop.configured()?.home(args).map(View::Home)).await
+        }
         Request::ProjectAccess(args) => {
             worker(move |desktop| {
                 desktop
@@ -185,6 +205,7 @@ pub async fn load_view<R: Runtime>(
         Request::Equipment(args) => {
             worker(move |desktop| {
                 desktop
+                    .configured()?
                     .equipment(&args.project)
                     .map(Box::new)
                     .map(View::Equipment)
@@ -216,6 +237,7 @@ pub async fn load_view<R: Runtime>(
             worker(move |desktop| {
                 desktop
                     .with_prompts(inbox)
+                    .configured()?
                     .comparison(&args.project)
                     .map(Box::new)
                     .map(View::Comparison)
@@ -286,7 +308,41 @@ pub async fn act<R: Runtime>(
             let _ = main_window::focus(&app, APPROVAL);
         }
     });
-    worker(move |desktop| Ok(desktop.with_prompts(inbox).act(action))).await
+    worker(move |desktop| {
+        let desktop = desktop.with_prompts(inbox);
+        match action {
+            Action::ProjectSetting {
+                project,
+                revision,
+                change,
+            } => Ok(desktop
+                .change_setting(&project, &revision, change, pick_credential)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason })),
+            Action::Start { .. }
+            | Action::Message { .. }
+            | Action::ManageTools { .. }
+            | Action::Compare { .. }
+            | Action::RecoverTask { .. }
+            | Action::TakeOver { .. }
+            | Action::Proceed { .. }
+            | Action::Queue { send: true, .. } => Ok(desktop.configured()?.act(action)),
+            _ => Ok(desktop.act(action)),
+        }
+    })
+    .await
+}
+
+fn pick_credential() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new()
+            .set_title("Import an OpenAI key into the system credential store")
+            .pick_file()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 #[tauri::command]

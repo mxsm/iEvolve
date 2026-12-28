@@ -166,6 +166,23 @@ impl<'a> ModelFlags<'a> {
         }
     }
 
+    fn with_defaults<'b>(
+        self,
+        prefs: &'b ievolve_runtime::desktop::UserPreferences,
+        resume: bool,
+    ) -> ModelFlags<'b>
+    where
+        'a: 'b,
+    {
+        if resume || self.model.is_some() {
+            return self;
+        }
+        ModelFlags {
+            model: Some(&prefs.model),
+            effort: self.effort.or(Some(&prefs.effort)),
+        }
+    }
+
     fn selection(
         self,
         client: &CloudAccess,
@@ -347,8 +364,33 @@ fn project_client(
 pub(super) fn tui(root: Option<&Path>, args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (project, client) = project_client(root)?;
     let (mut options, model) = parse_tui(project, args)?;
-    options.selection = model.selection(&client, &options.project, options.id.as_deref())?;
+    let prefs = client.preferences()?;
+    apply_display(&mut options, args, &prefs);
+    options.selection = model
+        .with_defaults(&prefs, options.id.is_some())
+        .selection(&client, &options.project, options.id.as_deref())?;
     ievolve_tui::open(client, options)
+}
+
+fn apply_display(
+    options: &mut ievolve_tui::Options,
+    args: &[OsString],
+    prefs: &ievolve_runtime::desktop::UserPreferences,
+) {
+    let supplied = |flag: &str| args.as_chunks::<2>().0.iter().any(|pair| pair[0] == flag);
+    if !supplied("--theme") && prefs.theme == "dark" {
+        options.display.theme = ievolve_tui::Theme::Dark;
+    }
+    if !supplied("--motion") && prefs.reduce_motion {
+        options.display.motion = ievolve_tui::Motion::Off;
+    }
+    if !supplied("--mode")
+        && options.id.is_none()
+        && matches!(prefs.mode, ievolve_runtime::desktop::GrantMode::Each)
+    {
+        options.mode = PermissionMode::Ask;
+    }
+    options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
 }
 
 fn parse_tui(
@@ -479,11 +521,17 @@ pub(super) async fn run(
     args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
     let id = id.map(|id| id.0);
-    let (goal, options, flags) = parse(id, args)?;
+    let (goal, mut options, flags) = parse(id, args)?;
+    let (project, mut client) = project_client(root)?;
+    let prefs = client.preferences()?;
+    options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
     let record = options.record;
     let request = action(goal, options)?;
-    let (project, mut client) = project_client(root)?;
-    if let Some(selection) = flags.model.selection(&client, &project, id)? {
+    if let Some(selection) = flags
+        .model
+        .with_defaults(&prefs, id.is_some())
+        .selection(&client, &project, id)?
+    {
         client = client.with_model(selection);
     }
     if let Some(output) = record {
@@ -642,6 +690,56 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn shared_defaults_leave_resumed_models_and_explicit_flags_alone() -> Result<(), Box<dyn Error>>
+    {
+        let prefs = ievolve_runtime::desktop::UserPreferences {
+            model: "gpt-6-luna".into(),
+            effort: "none".into(),
+            max_micros: Some(100),
+            ..Default::default()
+        };
+        let flags = ModelFlags::default();
+        assert_eq!(
+            flags.with_defaults(&prefs, false).resolve(|| panic!())?,
+            Some(prefs.selection()?)
+        );
+        assert_eq!(
+            ModelFlags::default()
+                .with_defaults(&prefs, true)
+                .resolve(|| panic!())?,
+            None
+        );
+        let explicit = ModelFlags {
+            model: Some("gpt-6.2-sol"),
+            effort: None,
+        };
+        assert_eq!(
+            explicit.with_defaults(&prefs, false).resolve(|| panic!())?,
+            Some(ievolve_runtime::select("gpt-6.2-sol", None)?)
+        );
+        let args = [
+            "--motion",
+            "full",
+            "--mode",
+            "read-only",
+            "--max-usd",
+            "0.000001",
+        ]
+        .map(OsString::from);
+        let mut tui = parse_tui("project".into(), &args)?.0;
+        let prefs = ievolve_runtime::desktop::UserPreferences {
+            reduce_motion: true,
+            mode: ievolve_runtime::desktop::GrantMode::Each,
+            ..prefs
+        };
+        apply_display(&mut tui, &args, &prefs);
+        assert_eq!(tui.display.motion, ievolve_tui::Motion::Full);
+        assert_eq!(tui.mode, PermissionMode::ReadOnly);
+        assert_eq!(tui.limits.usd_micros, 1);
         Ok(())
     }
 

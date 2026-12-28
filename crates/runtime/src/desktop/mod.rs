@@ -12,6 +12,7 @@ mod lines;
 mod management;
 mod monitor;
 mod pages;
+mod preferences;
 mod problems;
 mod programs;
 mod prompts;
@@ -26,6 +27,7 @@ pub use knowledge::*;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
+pub use preferences::*;
 pub(crate) use prompts::Dialog;
 pub use prompts::Prompts;
 pub use session::*;
@@ -130,6 +132,15 @@ pub enum Action {
     },
     Setup(SetupOperation),
     Settings(SettingsOperation),
+    Configure {
+        revision: String,
+        values: UserPreferences,
+    },
+    ProjectSetting {
+        project: String,
+        revision: String,
+        change: ProjectSetting,
+    },
     Error(ErrorOperation),
     TakeOver {
         id: String,
@@ -318,6 +329,11 @@ pub struct DiffArgs {
 #[derive(ts_rs::TS)]
 pub struct Views {
     pub settings: ((), SettingsData),
+    pub preferences: ((), SharedPreferences),
+    #[cfg_attr(test, ts(rename = "userData"))]
+    pub user_data: ((), UserData),
+    #[cfg_attr(test, ts(rename = "projectSettings"))]
+    pub project_settings: (KnowledgeArgs, ProjectSettings),
     pub setup: ((), SetupData),
     pub errors: ((), ErrorData),
     pub packs: ((), Vec<Pack>),

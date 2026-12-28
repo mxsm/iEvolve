@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useReducer, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
@@ -15,7 +15,8 @@ import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
-import { usePreferences } from './preferences';
+import { Defaults } from './shared';
+import { Shared } from '../pages/settings/Shared';
 import { href, useRoute, type Route } from './routes';
 import { useTheme } from './theme';
 
@@ -46,14 +47,23 @@ function History({ id, toolbar }: { id: string; toolbar: HTMLElement | null }) {
 export function RuntimeApp() {
   const backend = useBackend();
   const t = useT();
-  const theme = useTheme();
-  usePreferences();
   const requested = useRoute();
+  const [version, refresh] = useReducer(n => n + 1, 0);
+  const prefs = useView('preferences', {}, requested.path + version);
+  const shared = prefs.snapshot?.data;
+  const profile = shared?.values;
+  const theme = useTheme(profile?.theme === 'dark' || profile?.theme === 'light' ? profile.theme : 'system');
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.size = profile?.size === 90 ? 'small' : profile?.size === 110 ? 'large' : profile?.size === 125 ? 'extra' : 'normal';
+    root.dataset.calm = String(!!profile?.reduceMotion);
+  }, [profile]);
+  const settings = requested.section === 'settings';
   const monitor = requested.section === 'monitor';
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
   const permissions = requested.path === '/manage/skills' || requested.path === '/manage/access';
   const knowledge = requested.section === 'manage';
-  const route: Route = requested.id || monitor || knowledge ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
+  const route: Route = requested.id || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
@@ -68,13 +78,13 @@ export function RuntimeApp() {
     fail(result.kind !== 'done');
     if (result.kind === 'done' && project?.id === id) location.hash = href('/');
   }
-  return <div className="app">
+  return <Defaults value={profile}><div className="app">
     {!collapsed && <Sidebar projects={projects} route={route} theme={theme} forget={forget} collapse={() => collapse(true)}/>}
     <div className="main">
       <TitleBar live>
         {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
         <div className="crumbs" data-tauri-drag-region>
-          <Icon name={knowledge ? 'boxes' : monitor ? 'pulse' : 'folder'} size={16}/>{monitor || knowledge ? route.title : project?.name ?? t('nav.projects')}
+          <Icon name={settings ? 'settings' : knowledge ? 'boxes' : monitor ? 'pulse' : 'folder'} size={16}/>{monitor || knowledge || settings ? route.title : project?.name ?? t('nav.projects')}
           {session && <><span>/</span><span className="clip" aria-current="page">{session.name}</span></>}
         </div>
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
@@ -82,14 +92,15 @@ export function RuntimeApp() {
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {permissions ? <Permissions projects={available} skills={route.path === '/manage/skills'}/> :
+      {settings ? <Shared key={route.path} projects={available} route={route} prefs={shared} error={prefs.error} refresh={refresh}/> :
+        permissions ? <Permissions projects={available} skills={route.path === '/manage/skills'}/> :
         equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
         knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar}/> :
-        selected?.id ? <Home live key={selected.id} project={selected.id} projects={available}/> :
+        selected?.id ? <Home live key={selected.id + (shared?.revision ?? '')} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
           <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>
@@ -97,5 +108,5 @@ export function RuntimeApp() {
           <LanguageSelector compact/>
         </main>}
     </div>
-  </div>;
+  </div></Defaults>;
 }

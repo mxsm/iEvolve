@@ -295,6 +295,16 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::Configure { revision, values } => self
+                .configure(&revision, values)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::ProjectSetting {
+                project,
+                revision,
+                change,
+            } => self
+                .change_setting(&project, &revision, change, || None)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::ManageAccess {
                 project,
                 revision,

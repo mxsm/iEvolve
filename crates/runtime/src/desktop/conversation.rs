@@ -29,6 +29,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
+    pub(super) max_micros: Option<u32>,
     comparisons: external::Comparisons,
     pub(super) discoveries: super::equipment::Discoveries,
     pub(super) reviews: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -271,9 +272,17 @@ impl Desktop {
                 });
             }
         }
-        let body =
-            serde_json::to_vec(&(id, text, &model.effort, who, &programs.selected, ask, &view))
-                .map_err(|_| refused("invalid_preview"))?;
+        let body = serde_json::to_vec(&(
+            id,
+            text,
+            &model.effort,
+            self.tasks.max_micros,
+            who,
+            &programs.selected,
+            ask,
+            &view,
+        ))
+        .map_err(|_| refused("invalid_preview"))?;
         view.revision = Some(hex::encode(Sha256::digest(body)));
         Ok(Preview {
             installation: programs.selected,
@@ -810,6 +819,10 @@ impl Conversation {
         };
         #[cfg(not(test))]
         let limits = crate::DEFAULT_LIMITS;
+        let mut limits = limits;
+        if let Some(cap) = running.tasks.max_micros {
+            limits.usd_micros = limits.usd_micros.min(cap.into());
+        }
         #[cfg(test)]
         let limits = if running.tasks.short_turn {
             crate::Limits {
