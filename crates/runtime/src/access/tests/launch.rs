@@ -218,3 +218,45 @@ fn a_long_result_keeps_its_end_and_counts_the_rest() {
         matches!(plain, ToolUpdate::Finished { output, exit: None, .. } if output == "Not run.")
     );
 }
+
+#[tokio::test]
+async fn the_interface_saves_its_choices_without_touching_other_settings() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("work");
+    fs::create_dir(&root)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let access = temporary(temp.path(), &server, vault.clone());
+    let missing = crate::Readiness {
+        key: Some(false),
+        allowed: false,
+    };
+    assert_eq!(access.readiness(&root), missing);
+    vault.save(NAME, &FAKE.into())?;
+    access.set(&root, true)?;
+    let ready = access.readiness(&root);
+    assert_eq!((ready.key, ready.allowed), (Some(true), true));
+    // A saved model does not decide about permissions.
+    let local = crate::select("qwen3:1.7b", None)?;
+    access.save_default_model(&local)?;
+    assert_eq!(access.interface_mode()?, crate::PermissionMode::Ask);
+    let prefs = access.preferences()?;
+    assert_eq!(prefs.model, local.model);
+    assert_eq!(
+        prefs.theme,
+        crate::desktop::UserPreferences::default().theme
+    );
+    assert_eq!(access.keeps_history(), None);
+    for keep in [true, false] {
+        access.keep_history(keep)?;
+        assert_eq!(access.keeps_history(), Some(keep));
+    }
+    assert_eq!(access.preferences()?.model, local.model);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .is_some_and(|r| r.is_empty())
+    );
+    Ok(())
+}

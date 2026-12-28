@@ -39,6 +39,8 @@ enum Kind {
 struct Dialog {
     /// The plan that the user has just accepted.
     plan: Option<String>,
+    /// The command that the user has just typed.
+    command: Option<String>,
     pictures: Vec<ievolve_runtime::Picture>,
     pasted: bool,
     tx: Sender<Notice>,
@@ -105,6 +107,12 @@ impl User for Dialog {
         if effects.is_empty() && self.plan.as_ref().is_some_and(accepted) {
             return Ok(Some(ApprovalReply::Once));
         }
+        // The user typed exactly this command. A pasted one, or one that also
+        // reaches the network or publishes something, still needs an answer.
+        let typed = |command: &String| ievolve_runtime::command_request(command) == *request;
+        if offer.session && !self.pasted && self.command.as_ref().is_some_and(typed) {
+            return Ok(Some(ApprovalReply::Once));
+        }
         let details = Details::new(request, effects);
         let mut decision = Decision::new(offer.preview.cloned(), details, offer.session);
         decision.command = crate::decision::Command::parse(event);
@@ -151,6 +159,8 @@ pub struct Run {
     pub launch: LaunchOptions,
     /// Start work on this plan, which the user has accepted.
     pub plan: Option<String>,
+    /// Run this command instead of asking the model.
+    pub command: Option<String>,
     pub approvals: SessionApprovals,
     pub goal: String,
     pub record: Option<PathBuf>,
@@ -165,6 +175,7 @@ impl Worker {
         let (tx, rx) = mpsc::channel();
         let dialog = Dialog {
             plan: None,
+            command: None,
             pictures: vec![],
             pasted: false,
             tx: tx.clone(),
@@ -205,11 +216,15 @@ impl Worker {
     }
     pub fn start(run: Run) -> Self {
         let control = Control::default().with_approvals(run.approvals.clone());
-        let control = run.launch.control(control);
+        let mut control = run.launch.control(control);
+        if let Some(command) = &run.command {
+            control = control.with_command(command.clone());
+        }
         Self::spawn(Kind::Conversation, control, move |mut dialog| {
             dialog.pasted = run.pasted;
             dialog.pictures = run.pictures;
             dialog.plan = run.plan;
+            dialog.command = run.command;
             let options = SessionOptions {
                 id: Some(&run.id),
                 record: run.record.as_deref(),
@@ -336,6 +351,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let dialog = Dialog {
             plan: plan.map(Into::into),
+            command: None,
             pictures: vec![],
             pasted: false,
             tx,
@@ -452,6 +468,39 @@ mod tests {
         ] {
             let (dialog, rx) = dialog(Some(plan));
             let job = thread::spawn(move || dialog.approve(&event, Offer::default()));
+            drop(asked(&rx)?);
+            assert_eq!(job.join().map_err(|_| "worker")??, None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_typed_command_is_its_own_approval_but_a_pasted_one_is_not() -> Outcome {
+        let command = "npm test";
+        let event = |command| request(&ievolve_runtime::command_request(command), vec![]);
+        let offer = |session| Offer {
+            session,
+            ..Offer::default()
+        };
+        let typed = |pasted| {
+            let (mut dialog, rx) = dialog(None);
+            dialog.command = Some(command.into());
+            dialog.pasted = pasted;
+            (dialog, rx)
+        };
+        let (dialog, rx) = typed(false);
+        let reply = dialog.approve(&event(command), offer(true))?;
+        assert_eq!(reply, Some(ApprovalReply::Once));
+        assert!(rx.try_recv().is_err());
+        for (pasted, name, session) in [
+            (true, command, true),
+            (false, "npm test; rm -r .", true),
+            // For example, a request for network access.
+            (false, command, false),
+        ] {
+            let (dialog, rx) = typed(pasted);
+            let event = event(name);
+            let job = thread::spawn(move || dialog.approve(&event, offer(session)));
             drop(asked(&rx)?);
             assert_eq!(job.join().map_err(|_| "worker")??, None);
         }

@@ -4,8 +4,10 @@ pub(crate) mod choices;
 mod editing;
 mod events;
 mod modes;
+mod session;
+mod setup;
 use crate::{
-    Options, Screen, Status,
+    Options, Screen, Status, command,
     composer::{Editor, files::Files, recall::Recall},
     display,
     history::{Entry, Transcript},
@@ -40,6 +42,11 @@ enum Sandbox {
 /// Sent when the user accepts a plan. The plan itself is already in the session.
 pub(crate) const START_PLAN: &str = "Start work on the approved plan.";
 
+/// Whether the interface wrote this message instead of the user.
+pub(crate) fn internal(text: &str) -> bool {
+    text == START_PLAN || text == session::WRITE_INSTRUCTIONS
+}
+
 pub(crate) struct App {
     clock: motion::Clock,
     focus: Option<Instant>,
@@ -67,7 +74,17 @@ pub(crate) struct App {
     picker: Option<Picker>,
     /// Work on an accepted plan is starting.
     starting: bool,
+    /// The running task is a command that the user typed.
+    direct: bool,
     again: Option<(editing::Again, Instant)>,
+    /// A message that waits until the user has finished setup.
+    held: Option<Submission>,
+    signing_in: bool,
+    /// The user chose OpenAI while a local model is selected.
+    wants_cloud: bool,
+    /// The event loop does this next.
+    request: Option<session::Request>,
+    clipboard: Option<arboard::Clipboard>,
 }
 
 /// What covers the conversation until the user closes it.
@@ -128,7 +145,13 @@ impl App {
             files: Files::default(),
             picker: None,
             starting: false,
+            direct: false,
             again: None,
+            held: None,
+            signing_in: false,
+            wants_cloud: false,
+            request: None,
+            clipboard: None,
         };
         if let Some(id) = app.options.id.as_deref() {
             let project = &app.options.project;
@@ -146,7 +169,7 @@ impl App {
                 if let Some(message) = sent.next_if(|m| m.sequence == after)
                     && !message.content.text.is_empty()
                 {
-                    app.chat.pending_goal = Some(message.content.text);
+                    app.chat.pending_goal = Some(session::shown(&message.content.text).into());
                 }
                 app.chat.apply_shared(update.event);
             }
@@ -314,11 +337,24 @@ impl App {
     }
 
     fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
+        if self.hold(&goal, pasted) {
+            return Ok(());
+        }
         self.begin(goal, pasted, None)
     }
 
     fn begin(&mut self, goal: String, pasted: bool, plan: Option<String>) -> Result<(), String> {
         let project = self.options.project.clone();
+        let mut launch = self.options.launch.clone();
+        let mut approvals = self.approvals.clone();
+        let command = command::typed(&goal, pasted).map(str::to_owned);
+        if goal == session::WRITE_INSTRUCTIONS {
+            self.can_write_instructions()?;
+            // Show every change, also in automatic mode and in a file whose
+            // edits the user has allowed before.
+            launch.choose(SessionMode::Ask);
+            approvals = SessionApprovals::default();
+        }
         if self.options.id.is_none() {
             let (owner, id) = self.client.claim(&project, None).map_err(|e| e.code)?;
             self.client = owner;
@@ -330,26 +366,28 @@ impl App {
             self.plan = PlanState::None;
         }
         self.turn = Some(if plan.is_some() {
-            self.options.launch.mode.into()
+            launch.mode.into()
         } else {
-            self.options.launch.session_mode()
+            launch.session_mode()
         });
-        self.chat.pending_goal = Some(goal.clone());
+        self.chat.pending_goal = Some(session::shown(&goal).into());
         self.phase = ievolve_runtime::Phase::Working;
         self.last_delta = None;
         self.clock.start(Instant::now());
         self.focus = None;
         self.picker = None;
         self.starting = plan.is_some();
+        self.direct = command.is_some();
         self.worker = Some(Worker::start(Run {
             pasted,
             pictures: std::mem::take(&mut self.pictures),
             client: self.client.clone(),
             project,
             id,
-            launch: self.options.launch.clone(),
+            launch,
             plan,
-            approvals: self.approvals.clone(),
+            command,
+            approvals,
             goal,
             record: self.options.record.take(),
         }));
@@ -364,13 +402,33 @@ impl App {
         let (label, en, zh) = match code {
             "project_consent_required" => (
                 "Error",
-                "Run ievolve egress allow openai in this project first.",
-                "请先在本项目中运行 ievolve egress allow openai。",
+                "This project may not use OpenAI yet. Use /login to allow it.",
+                "本项目还没有获准使用 OpenAI。请用 /login 授权。",
             ),
             "credential_unavailable" => (
                 "Error",
-                "Import a credential with ievolve login --from-file <path>.",
-                "请用 ievolve login --from-file <path> 导入凭据。",
+                "There is no usable OpenAI key. Use /login to save one.",
+                "没有可用的 OpenAI 密钥。请用 /login 保存密钥。",
+            ),
+            "task_running" => (
+                "Notice",
+                "Press Esc to stop the task first, or wait until it is done.",
+                "请先按 Esc 停止任务，或等它完成。",
+            ),
+            "init_needs_writes" => (
+                "Notice",
+                "This mode cannot write AGENTS.md. Use /permissions ask first.",
+                "当前模式不能写 AGENTS.md。请先用 /permissions ask 切换。",
+            ),
+            "no_reply" => (
+                "Notice",
+                "There is no reply to copy yet.",
+                "还没有可以复制的答复。",
+            ),
+            "clipboard_unavailable" => (
+                "Error",
+                "The clipboard is not available here. Select the text in the terminal instead.",
+                "此处无法使用剪贴板。请直接在终端里选中文字复制。",
             ),
             "interrupted" => ("Stopped", "Completed work was kept.", "已保留完成的工作。"),
             "editor_missing" => (
@@ -426,6 +484,7 @@ impl App {
         self.turn = None;
         let failed = result.is_err();
         let starting = std::mem::take(&mut self.starting);
+        let direct = std::mem::take(&mut self.direct);
         let mut planned = false;
         if (starting || self.options.launch.plan.is_some()) && !self.watch {
             if let Err(code) = self.refresh_plan() {
@@ -436,7 +495,7 @@ impl App {
                 // Work did not start, so the plan still waits.
                 self.options.launch.plan = Some(self.options.launch.mode);
             } else {
-                planned = !failed && matches!(self.plan, PlanState::Proposed(_));
+                planned = !failed && !direct && matches!(self.plan, PlanState::Proposed(_));
             }
         }
         let previous = self.queue.clone();

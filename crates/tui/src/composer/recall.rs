@@ -70,7 +70,7 @@ impl Recall {
         for entry in &mut found {
             entry.text = super::layout::clean(&entry.text);
         }
-        found.retain(|entry| !entry.text.trim().is_empty() && entry.text != crate::app::START_PLAN);
+        found.retain(|entry| !entry.text.trim().is_empty() && !crate::app::internal(&entry.text));
         found.dedup_by(|a, b| a.text == b.text);
         self.at = self.at.map(|at| at + found.len());
         self.entries.splice(0..0, found);

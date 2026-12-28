@@ -40,7 +40,11 @@ fn sample<'a>() -> View<'a> {
 }
 
 fn commands(names: Vec<&'static str>, selected: usize) -> crate::list::List {
-    crate::list::List::commands(&crate::composer::Menu { names, selected })
+    crate::list::List::commands(
+        &crate::composer::Menu { names, selected },
+        false,
+        crate::Language::English,
+    )
 }
 
 #[test]
@@ -479,7 +483,9 @@ fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
         }),
         Default::default(),
     );
-    let list = input.menu().map(|menu| crate::list::List::commands(&menu));
+    let list = input
+        .menu()
+        .map(|menu| crate::list::List::commands(&menu, false, crate::Language::English));
     for (w, h) in [(1, 1), (8, 3), (40, 12), (80, 24), (96, 24), (120, 32)] {
         for language in [crate::Language::Chinese, crate::Language::English] {
             for theme in [Theme::Terminal, Theme::Dark, Theme::Mono] {
@@ -509,8 +515,8 @@ fn keyboard_menu_and_review_survive_display_changes() -> io::Result<()> {
                 );
                 if w >= 40 {
                     assert!(
-                        commands.contains("❯ /permissions")
-                            && commands.contains("/review")
+                        commands.contains("❯ /status")
+                            && commands.contains("/plan")
                             && commands.contains(&format!(
                                 "{} ",
                                 input.menu().map_or(0, |m| m.names.len())
@@ -562,7 +568,9 @@ fn packs_menu_explains_the_project_views_in_both_languages() -> io::Result<()> {
     for language in [crate::Language::English, crate::Language::Chinese] {
         let mut view = sample();
         view.display.language = language;
-        let list = commands(vec!["packs"], 0);
+        let names = vec!["packs"];
+        let menu = crate::composer::Menu { names, selected: 0 };
+        let list = crate::list::List::commands(&menu, false, language);
         view.list = Some(&list);
         let (text, _) = screen(80, 24, view)?;
         assert!(text.contains("❯ /packs"));

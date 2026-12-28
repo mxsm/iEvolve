@@ -6,6 +6,9 @@ use std::{
 };
 
 const FILE: &str = "preferences.json";
+/// The desktop app rejects settings that it does not know, so the terminal
+/// interface keeps its own.
+const TERMINAL: &str = "terminal.json";
 const LIMIT: u64 = 64 * 1024;
 const STAMP: &str = "openai-imported-at";
 
@@ -34,6 +37,27 @@ impl ConsentStore {
         before: Option<&[u8]>,
         next: &[u8],
     ) -> Result<bool, ConsentError> {
+        self.replace_profile(FILE, before, next)
+    }
+
+    pub fn terminal(&self) -> Result<Option<Vec<u8>>, ConsentError> {
+        self.read_profile(TERMINAL)
+    }
+
+    pub fn replace_terminal(
+        &self,
+        before: Option<&[u8]>,
+        next: &[u8],
+    ) -> Result<bool, ConsentError> {
+        self.replace_profile(TERMINAL, before, next)
+    }
+
+    fn replace_profile(
+        &self,
+        name: &str,
+        before: Option<&[u8]>,
+        next: &[u8],
+    ) -> Result<bool, ConsentError> {
         if next.len() as u64 > LIMIT {
             return Err(ConsentError::Invalid);
         }
@@ -41,10 +65,10 @@ impl ConsentStore {
         let lock =
             checked_file(&self.home.join("preferences.lock"), true)?.ok_or(ConsentError::Access)?;
         lock.lock()?;
-        if self.preferences()?.as_deref() != before {
+        if self.read_profile(name)?.as_deref() != before {
             return Ok(false);
         }
-        publish(&self.home.join(FILE), next)?;
+        publish(&self.home.join(name), next)?;
         Ok(true)
     }
 

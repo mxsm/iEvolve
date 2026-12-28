@@ -41,6 +41,7 @@ fn a_startup_prompt_is_submitted_once_like_typed_text() -> Result<(), Box<dyn st
     let start = |text: &str| -> Result<App, Box<dyn std::error::Error>> {
         let mut app = app()?;
         app.options.project = temp.path().join("missing");
+        app.options.selection = Some(ievolve_runtime::select("qwen3:1.7b", None)?);
         app.options.prompt = Some(text.into());
         app.submit_prompt();
         assert!(app.options.prompt.is_none());
@@ -434,7 +435,7 @@ fn a_finished_plan_offers_three_ways_on() -> Result<(), Box<dyn std::error::Erro
     let list = app.list().ok_or("no list")?;
     assert_eq!(
         (list.kind, list.rows.len(), list.selected),
-        (Kind::Plan, 3, 1)
+        (Kind::Ask("Start work on this plan?"), 3, 1)
     );
     assert!(!list.ready && app.discards(Enter.into(), Instant::now()));
     settle(&app);
@@ -850,5 +851,147 @@ fn a_long_task_in_the_history_of_this_terminal() -> Result<(), Box<dyn std::erro
     surface.close()?;
     result?;
     println!("closed");
+    Ok(())
+}
+
+#[test]
+fn a_message_waits_until_openai_is_allowed_and_comes_back_if_it_is_not()
+-> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Char, Enter, Esc};
+    let temp = tempfile::tempdir()?;
+    // Without a permission for this project, nothing goes out.
+    for leave in [Esc, Char('3')] {
+        let mut app = app()?;
+        app.options.project = temp.path().into();
+        app.handle(Intent::Send("Fix the cart".into()))?;
+        assert!(matches!(app.picker, Some(Picker::Ask(..))));
+        assert!(app.worker.is_none() && app.options.id.is_none());
+        // Pasted or early keys choose nothing.
+        app.paste("1");
+        assert!(app.discards(Enter.into(), Instant::now()));
+        settle(&app);
+        assert!(app.list_key(leave.into()));
+        assert!(app.picker.is_none() && app.worker.is_none() && app.held.is_none());
+        assert_eq!(app.input.text, "Fix the cart");
+        assert!(!app.client.readiness(temp.path()).allowed);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_key_stays_out_of_the_draft_the_conversation_and_earlier_messages()
+-> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Backspace, Char, Enter, Esc, Up};
+    let mut app = app()?;
+    app.input.set("draft".into(), false);
+    app.picker = Some(Picker::ask(choices::Ask::Provider { saved: false }));
+    app.signing_in = true;
+    settle(&app);
+    assert!(app.list_key(Enter.into()));
+    // Enter without a key starts nothing.
+    assert!(app.list_key(Enter.into()));
+    assert_eq!(app.waiting(), crate::keyboard::Waiting::Answer);
+    app.paste("sk-secret\r\n");
+    for key in [Char('/'), Char('?'), Up, Backspace] {
+        assert!(app.list_key(key.into()));
+    }
+    let Some(Picker::Key(key)) = &app.picker else {
+        return Err("no key entry".into());
+    };
+    assert_eq!(key.masked(), "••••••••••");
+    let list = format!("{:?}{:?}", app.list(), app.input.text);
+    assert!(!list.contains("secret") && list.contains("draft"));
+    assert!(app.list_key(Esc.into()) && app.picker.is_none());
+    assert_eq!(app.input.text, "draft");
+    let lines: Vec<_> = app.chat.lines.iter().filter_map(Entry::as_line).collect();
+    assert!(!lines.concat().contains("secret"));
+    Ok(())
+}
+
+#[test]
+fn a_new_session_forgets_the_old_one_but_keeps_the_settings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    app.options.launch.choose(SessionMode::ReadOnly);
+    app.options.id = Some("0123".into());
+    app.chat.pending_goal = Some("Fix the cart".into());
+    app.chat.apply(AgentEvent::Checkpoint { message: 1 });
+    app.queue.push_back(Submission {
+        text: "later".into(),
+        pasted: false,
+    });
+    app.handle(Intent::Fresh(true))?;
+    assert_eq!(app.request.take(), Some(session::Request::Fresh(true)));
+    app.fresh();
+    assert!(app.options.id.is_none() && app.queue.is_empty());
+    assert_eq!(app.options.launch.session_mode(), SessionMode::ReadOnly);
+    // The way back is all that remains.
+    let lines: Vec<_> = app.chat.lines.iter().filter_map(Entry::as_line).collect();
+    assert!(lines.len() == 1 && lines[0].contains("ievolve resume 0123"));
+    Ok(())
+}
+
+#[test]
+fn instructions_need_a_mode_that_writes_and_wait_for_a_task()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    for mode in [SessionMode::ReadOnly, SessionMode::Plan] {
+        app.options.launch.choose(mode);
+        assert_eq!(
+            app.handle(Intent::Init),
+            Err("init_needs_writes".to_owned())
+        );
+    }
+    app.options.launch.choose(SessionMode::Auto);
+    app.worker = Some(crate::worker::Worker::scripted());
+    app.handle(Intent::Init)?;
+    let queued = app.queue.pop_front().ok_or("nothing queued")?;
+    assert!(internal(&queued.text) && !queued.pasted);
+    assert_eq!(session::shown(&queued.text), "/init");
+    Ok(())
+}
+
+#[test]
+fn copying_takes_the_last_reply_only() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    assert_eq!(app.handle(Intent::Copy), Err("no_reply".to_owned()));
+    for event in [
+        AgentEvent::Text("Earlier".into()),
+        AgentEvent::Notice("loaded".into()),
+        AgentEvent::Text("The cart ".into()),
+        AgentEvent::Text("is fixed.\n".into()),
+        AgentEvent::Notice("done".into()),
+    ] {
+        app.chat.apply(event);
+    }
+    assert_eq!(app.chat.last_reply().as_deref(), Some("The cart is fixed."));
+    Ok(())
+}
+
+#[test]
+fn help_and_status_answer_during_a_task() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    app.worker = Some(crate::worker::Worker::scripted());
+    app.handle(Intent::Help)?;
+    let list = app.list().ok_or("no list")?;
+    let row = |name: &str| list.rows.iter().find(|row| row.text == name);
+    let model = row("/model").ok_or("no model")?;
+    assert!(
+        model
+            .about
+            .ends_with("while a task runs: stop the task first")
+    );
+    assert!(row("/exit /quit").is_some() && row("Ctrl+T").is_some());
+    app.handle(Intent::Status)?;
+    let lines: Vec<_> = app.chat.lines.iter().filter_map(Entry::as_line).collect();
+    let status = lines.concat();
+    for part in [
+        "Session: not started",
+        "Permissions: read-only",
+        "Checks: none",
+    ] {
+        assert!(status.contains(part), "{status}");
+    }
+    assert_eq!(app.handle(Intent::Busy), Err("task_running".to_owned()));
     Ok(())
 }

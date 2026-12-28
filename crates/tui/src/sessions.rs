@@ -1,4 +1,4 @@
-//! Chooses a session before the interface opens.
+//! Lists the sessions to choose from.
 use crate::{
     DisplayOptions, Screen, Theme,
     app::choices::moved,
@@ -12,6 +12,7 @@ use crate::{
     text::{MUTED, put},
 };
 use crossterm::event::{Event, KeyEventKind};
+use ievolve_runtime::{CloudAccess, Origin, StoredSession, Summary, desktop::Activity};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -20,9 +21,10 @@ use ratatui::{
 };
 use std::{
     io,
+    path::{Path, PathBuf},
     sync::mpsc::{Receiver, TryRecvError, channel},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 /// One session as a row of text, with the number that the caller gave it.
@@ -128,9 +130,74 @@ impl Sessions {
     }
 }
 
-/// Let the user choose a session. The rows arrive one by one because reading
-/// them takes time. Return nothing if the user closes the list.
+/// Windows adds a prefix to canonical paths that `cd` and other tools refuse.
+pub fn readable(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
+}
+
+pub fn ago(time: Duration) -> String {
+    match time.as_secs() {
+        0..60 => "just now".into(),
+        s @ 60..3600 => format!("{} min ago", s / 60),
+        s @ 3600..86400 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86400),
+    }
+}
+
+/// The first message of a session, and who sent it if that was not a person.
+pub fn title(summary: &Summary) -> String {
+    let origin = match &summary.origin {
+        Origin::Interface => String::new(),
+        Origin::Command => " (exec)".into(),
+        Origin::Agent(name) => format!(" ({name})"),
+    };
+    format!("{}{origin}", summary.title)
+}
+
+fn entry(session: &StoredSession, summary: &Summary, project: &Path, now: SystemTime) -> String {
+    let age = ago(now.duration_since(session.updated).unwrap_or_default());
+    let mut text = format!("{age:<12}  {}", title(summary));
+    if !matches!(session.activity, Activity::Stopped) {
+        text.push_str(" · open elsewhere");
+    }
+    if session.project != project {
+        text.push_str(" · ");
+        text.push_str(&readable(&session.project));
+    }
+    text
+}
+
+/// The rows for these sessions, as seen from a project. A damaged session does
+/// not hide the others.
+pub fn rows(
+    client: CloudAccess,
+    sessions: Vec<StoredSession>,
+    project: PathBuf,
+) -> impl Iterator<Item = SessionRow> + Send + 'static {
+    let now = SystemTime::now();
+    let rows = sessions.into_iter().enumerate();
+    rows.filter_map(move |(number, session)| {
+        let summary = client.session_summary(&session).ok()??;
+        let text = entry(&session, &summary, &project, now);
+        Some(SessionRow { number, text })
+    })
+}
+
+/// Let the user choose a session. Return nothing if the user closes the list.
 pub fn choose_session(
+    display: DisplayOptions,
+    rows: impl Iterator<Item = SessionRow> + Send + 'static,
+) -> io::Result<Option<usize>> {
+    let mut surface = Surface::open(Screen::Full)?;
+    let result = choose(&mut surface, &mut Keyboard::default(), display, rows);
+    surface.close().and(result)
+}
+
+/// The rows arrive one by one because reading them takes time.
+pub(crate) fn choose(
+    surface: &mut Surface,
+    keyboard: &mut Keyboard,
     display: DisplayOptions,
     rows: impl Iterator<Item = SessionRow> + Send + 'static,
 ) -> io::Result<Option<usize>> {
@@ -147,14 +214,16 @@ pub fn choose_session(
         more: Some(more),
         ..Sessions::default()
     };
-    let mut surface = Surface::open(Screen::Full)?;
-    let result = sessions.run(&mut surface, display);
-    surface.close().and(result)
+    sessions.run(surface, keyboard, display)
 }
 
 impl Sessions {
-    fn run(&mut self, surface: &mut Surface, display: DisplayOptions) -> io::Result<Option<usize>> {
-        let mut keyboard = Keyboard::default();
+    fn run(
+        &mut self,
+        surface: &mut Surface,
+        keyboard: &mut Keyboard,
+        display: DisplayOptions,
+    ) -> io::Result<Option<usize>> {
         let mut dirty = true;
         loop {
             dirty |= self.poll();
@@ -250,5 +319,40 @@ mod tests {
             assert!(!text.contains("Fix"));
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_choice_names_the_state_and_another_project() {
+        let show = |project: &str, activity, title: &str, origin| {
+            let session = StoredSession {
+                project: project.into(),
+                id: "1".into(),
+                created_at: 0,
+                updated: SystemTime::UNIX_EPOCH,
+                activity,
+            };
+            let summary = Summary {
+                title: title.into(),
+                origin,
+            };
+            let now = SystemTime::UNIX_EPOCH + Duration::from_secs(120);
+            entry(&session, &summary, Path::new("one"), now)
+        };
+        let text = show("one", Activity::Waiting, "Fix the cart", Origin::Command);
+        assert!(text.starts_with("2 min ago     Fix") && text.ends_with("(exec) · open elsewhere"));
+        let text = show("two", Activity::Stopped, "Port it", Origin::Interface);
+        assert_eq!(text, "2 min ago     Port it · two");
+    }
+
+    #[test]
+    fn times_are_short() {
+        for (seconds, expected) in [
+            (59, "just now"),
+            (60, "1 min ago"),
+            (86_399, "23 h ago"),
+            (172_800, "2 days ago"),
+        ] {
+            assert_eq!(ago(Duration::from_secs(seconds)), expected);
+        }
     }
 }

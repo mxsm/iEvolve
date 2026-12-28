@@ -338,7 +338,8 @@ impl CloudAccess {
         if let Some(previous) = &mut history {
             previous.items.retain(|item| !pack_reference(item));
         }
-        let _goal_id = if isolated {
+        // A typed command says what to run, not what the project requires.
+        let _goal_id = if isolated || control.typed.is_some() {
             None
         } else {
             collector.input(
@@ -478,6 +479,17 @@ impl CloudAccess {
                     .map_err(|e| ModelError::NeedsUser { code: e.code })
             },
         )?;
+        let typed = control.typed.clone().map(|command| crate::typed::Typed {
+            command,
+            log: log.clone(),
+            key: key.clone(),
+            requested: Default::default(),
+        });
+        let direct = typed.is_some();
+        let provider: &dyn ievolve_core::ModelProvider = match &typed {
+            Some(typed) => typed,
+            None => &provider,
+        };
         let (channel, mut inbox) = crate::interaction::Channel::new();
         let (updates, mut reports) = tokio::sync::mpsc::unbounded_channel();
         let mut commands = crate::terminal::Commands::controlled(
@@ -576,6 +588,13 @@ impl CloudAccess {
             let output = Mutex::new(|event: Option<AgentEvent>| {
                 let Some(event) = event else {
                     return batch.flush(&mut emit);
+                };
+                // No model replies to a typed command.
+                let event = match event {
+                    AgentEvent::Usage { .. } if direct => return Ok(()),
+                    AgentEvent::Text(text) if direct && text == crate::typed::RAN => return Ok(()),
+                    AgentEvent::Text(text) if direct => AgentEvent::Notice(text),
+                    event => event,
                 };
                 if matches!(event, AgentEvent::ToolStarted { .. }) {
                     verification.remaining()?;
@@ -756,7 +775,7 @@ impl CloudAccess {
                         Phase::WaitingForModel
                     };
                     let recording = RecordingProvider {
-                        provider: &provider,
+                        provider,
                         log: log.clone(),
                         progress: options.user.map(|user| (user, phase)),
                     };
@@ -830,6 +849,10 @@ impl CloudAccess {
                             break Err(e);
                         }
                     };
+                    // Checks run when the model reports finished work.
+                    if direct {
+                        break Ok(());
+                    }
                     results.clear();
                     verdict = match verification
                         .verify(publish, &mut results, options.user)
@@ -1016,7 +1039,7 @@ impl CloudAccess {
             }
         }
         result?;
-        if plan {
+        if plan && !direct {
             let content = proposal.content();
             let key = log
                 .vault

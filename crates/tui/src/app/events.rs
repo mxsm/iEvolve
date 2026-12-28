@@ -1,5 +1,9 @@
 //! The loop that draws the screen and reads the keyboard.
-use super::{App, choices::Prompt, editing::Again};
+use super::{
+    App,
+    choices::{Picker, Prompt},
+    editing::Again,
+};
 #[cfg(feature = "learning")]
 use crate::packs;
 use crate::{
@@ -46,8 +50,15 @@ impl App {
             self.client.idle_worker(&self.options.project).ok()
         };
         loop {
+            if let Some(request) = self.request.take() {
+                if self.perform(request, surface, &mut keyboard)? {
+                    return Ok(());
+                }
+                size = surface.size()?;
+                dirty = true;
+            }
             dirty |= self.drain(size.width);
-            dirty |= self.sandbox_checked();
+            dirty |= self.sandbox_checked() | self.key_checked();
             if let Some(Page::Changes(changes)) = &mut self.page {
                 dirty |= changes.poll();
             }
@@ -136,6 +147,10 @@ impl App {
                 } else {
                     Default::default()
                 };
+                let masked = match &self.picker {
+                    Some(Picker::Key(key)) => Some(key.masked()),
+                    _ => None,
+                };
                 surface.draw(
                     displayed_language,
                     view::View {
@@ -153,8 +168,8 @@ impl App {
                         hint: self.hint(),
                         columns: Some(&self.input.columns),
                         lines: &self.chat.lines,
-                        input: &self.input.text,
-                        cursor: self.input.cursor,
+                        input: masked.as_ref().unwrap_or(&self.input.text),
+                        cursor: masked.as_ref().map_or(self.input.cursor, String::len),
                         jobs: &last_jobs,
                         motion,
                         queued: self.queue.len(),
@@ -189,6 +204,7 @@ impl App {
             }
             let delay = if self.worker.is_some()
                 || matches!(self.sandbox, Sandbox::Checking(..))
+                || matches!(self.picker, Some(Picker::Checking(_)))
                 || matches!(&self.page, Some(Page::Changes(c)) if c.loading())
                 || self.files.loading()
                 || (self.recall.loading() && self.recall.searching().is_some())

@@ -2,6 +2,7 @@
 use super::{
     App, Sandbox,
     choices::{Picker, moved},
+    modes::Next,
 };
 use crate::{
     command::Intent,
@@ -49,8 +50,11 @@ impl App {
             let rows = files.into_iter().map(str::to_owned).collect();
             return list(Kind::Files, rows, selected, self.files.loading());
         }
-        if self.worker.is_none() && self.pictures.is_empty() {
-            return self.input.menu().map(|menu| List::commands(&menu));
+        if self.pictures.is_empty() {
+            let l = self.options.display.language;
+            let running = self.worker.is_some();
+            let menu = self.input.menu();
+            return menu.map(|menu| List::commands(&menu, running, l));
         }
         None
     }
@@ -149,10 +153,15 @@ impl App {
     pub(super) fn hint(&self) -> Option<&'static str> {
         let l = self.options.display.language;
         if self.again.is_none() && matches!(self.sandbox, Sandbox::Checking(..)) {
-            return Some(l.text(
-                "Checking the sandbox for auto mode…",
-                "正在为 auto 模式检查沙箱…",
-            ));
+            return Some(match self.sandbox {
+                Sandbox::Checking(_, Next::Report) => {
+                    l.text("Checking the sandbox…", "正在检查沙箱…")
+                }
+                _ => l.text(
+                    "Checking the sandbox for auto mode…",
+                    "正在为 auto 模式检查沙箱…",
+                ),
+            });
         }
         let busy = self.worker.is_some() && !self.watch;
         Some(match self.again?.0 {
@@ -223,8 +232,17 @@ impl App {
     }
 
     pub(super) fn paste(&mut self, text: &str) {
-        match self.picker {
-            Some(Picker::Shortcuts(_)) => self.picker = None,
+        match &mut self.picker {
+            Some(Picker::Shortcuts(_) | Picker::Help(_)) => self.picker = None,
+            Some(Picker::Key(key)) => {
+                key.add(text);
+                return;
+            }
+            // The rest of the paste can still arrive.
+            Some(Picker::Ask(_, _, gate)) => {
+                gate.close();
+                return;
+            }
             Some(_) => return,
             None => {}
         }

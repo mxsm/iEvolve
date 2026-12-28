@@ -125,7 +125,7 @@ fn unavailable<T>(_: T) -> Refusal {
 }
 
 impl UserPreferences {
-    fn parse(bytes: Option<&[u8]>) -> Result<Self, RunError> {
+    pub(crate) fn parse(bytes: Option<&[u8]>) -> Result<Self, RunError> {
         let values: Self = serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
         values.validate()?;
         Ok(values)

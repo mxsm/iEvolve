@@ -140,6 +140,11 @@ pub(crate) const SHORTCUTS: &[(&str, &str, &str)] = &[
     ),
     ("F4", "中文", "English"),
     ("/  @", "Commands and files", "命令和文件"),
+    (
+        "!",
+        "Run a command in the sandbox yourself",
+        "自己在沙箱里运行一条命令",
+    ),
 ];
 
 pub(crate) fn action(key: KeyEvent) -> Option<Action> {

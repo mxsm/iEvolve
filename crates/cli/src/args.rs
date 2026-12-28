@@ -220,8 +220,10 @@ pub(super) struct Open {
 }
 
 impl Open {
-    pub(super) fn screen(&self) -> Screen {
-        if self.no_alt_screen {
+    /// The flags win over the choice that `/tui` has saved.
+    pub(super) fn screen(&self, keeps_history: Option<bool>) -> Screen {
+        let history = !self.fullscreen && keeps_history.unwrap_or(false);
+        if self.no_alt_screen || history {
             Screen::Scrollback
         } else {
             Screen::Full

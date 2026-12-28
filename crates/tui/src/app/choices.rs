@@ -1,7 +1,12 @@
 //! Decisions that wait for the user, and lists that the user opens.
-use super::{App, modes::Next};
+use super::{
+    App,
+    modes::Next,
+    setup::{Check, Key},
+};
 use crate::{
-    command::Intent,
+    Language,
+    command::{self, Intent},
     composer::Editor,
     decision::{Choice, Decision},
     gate::Gate,
@@ -11,7 +16,8 @@ use crate::{
 };
 use crossterm::event::{KeyEvent, KeyEventKind};
 use ievolve_runtime::{
-    ApprovalReply, PROFILES, PermissionMode, PlanState, SentMessage, SessionMode, select,
+    Allowed, ApprovalReply, PROFILES, PermissionMode, PlanState, SentMessage, SessionMode, mcp,
+    select,
 };
 use std::{sync::mpsc::Sender, time::Instant};
 
@@ -68,11 +74,119 @@ pub(super) enum Picker {
     Models(usize),
     /// The model and one of its efforts.
     Efforts(usize, usize),
+    /// The modes, and then what the user allowed for this session.
     Modes(usize),
     Undo(Vec<SentMessage>, usize),
-    Plan(usize, Gate),
+    Servers(Vec<mcp::ServerStatus>, usize),
+    /// A decision with a selected answer.
+    Ask(Ask, usize, Gate),
     /// The first visible shortcut.
     Shortcuts(usize),
+    /// The first visible row of the commands and shortcuts.
+    Help(usize),
+    Key(Key),
+    Checking(Check),
+}
+
+/// A decision that lets something happen. The last answer always declines.
+pub(super) enum Ask {
+    Plan,
+    Provider {
+        /// A key is already in the credential store.
+        saved: bool,
+    },
+    Access,
+    Server(Box<mcp::Plan>),
+    /// The name of a server.
+    StopServer(String),
+    SignOut,
+}
+
+impl Ask {
+    fn title(&self, l: Language) -> &'static str {
+        match self {
+            Self::Plan => l.text("Start work on this plan?", "按这份计划开始执行吗？"),
+            Self::Provider { .. } => l.text("Which model should answer?", "用哪个模型回答？"),
+            Self::Access => l.text(
+                "Allow OpenAI for this project? The text above says what is sent.",
+                "允许本项目使用 OpenAI 吗？上面列出了会发送的内容。",
+            ),
+            Self::Server(_) => l.text(
+                "Allow this MCP server? The text above says what it can do.",
+                "允许这个 MCP 服务吗？上面列出了它能做的事。",
+            ),
+            Self::StopServer(_) => l.text(
+                "This MCP server is allowed for this project",
+                "本项目已允许这个 MCP 服务",
+            ),
+            Self::SignOut => l.text(
+                "Remove the OpenAI key from the system credential store?",
+                "从系统凭据库中删除 OpenAI 密钥吗？",
+            ),
+        }
+    }
+
+    fn answers(&self, l: Language) -> Vec<&'static str> {
+        let local = l.text(
+            "Use qwen3:1.7b on this computer through Ollama, also for new sessions",
+            "用 Ollama 在本机运行 qwen3:1.7b，以后的新会话也用它",
+        );
+        match self {
+            Self::Plan => vec![
+                l.text(
+                    "Yes, edit files and run sandboxed commands without asking",
+                    "开始，直接改文件并在沙箱里运行命令",
+                ),
+                l.text(
+                    "Yes, and ask before each edit and command",
+                    "开始，每次改文件或运行命令前询问",
+                ),
+                l.text("No, keep changing the plan", "先不开始，继续修改计划"),
+            ],
+            Self::Provider { saved } => {
+                let mut answers = vec![
+                    l.text("Use OpenAI with an API key", "使用 OpenAI，需要 API 密钥"),
+                    local,
+                    l.text("Not now", "暂不设置"),
+                ];
+                if *saved {
+                    answers[0] = l.text("Replace the OpenAI API key", "更换 OpenAI API 密钥");
+                    let first =
+                        l.text("Use OpenAI with the saved key", "用已保存的密钥使用 OpenAI");
+                    answers.insert(0, first);
+                }
+                answers
+            }
+            Self::Access => vec![
+                l.text("Yes, allow it for this project", "允许，仅限本项目"),
+                local,
+                l.text("No, send nothing", "不允许，什么都不发送"),
+            ],
+            Self::Server(_) => vec![
+                l.text("Yes, allow it for this project", "允许，仅限本项目"),
+                l.text("No", "不允许"),
+            ],
+            Self::StopServer(_) => vec![
+                l.text("Stop allowing it", "不再允许"),
+                l.text("Keep it", "保持不变"),
+            ],
+            Self::SignOut => vec![
+                l.text("Yes, for every project", "删除，对所有项目生效"),
+                l.text("No, keep it", "保留"),
+            ],
+        }
+    }
+}
+
+impl Picker {
+    /// Enter alone never allows, sends or removes anything.
+    pub fn ask(ask: Ask) -> Self {
+        let selected = match ask {
+            Ask::Provider { .. } => 0,
+            _ => ask.answers(Language::English).len() - 1,
+        };
+        Self::Ask(ask, selected, Gate::default())
+    }
 }
 
 /// The next entry of a list, or nothing if the key does something else.
@@ -91,7 +205,7 @@ impl App {
     pub(super) fn gate(&self) -> Option<&Gate> {
         match (&self.prompt, &self.picker) {
             (Some(prompt), _) => Some(&prompt.gate),
-            (None, Some(Picker::Plan(_, gate))) => Some(gate),
+            (None, Some(Picker::Ask(_, _, gate))) => Some(gate),
             _ => None,
         }
     }
@@ -103,7 +217,8 @@ impl App {
                 Asked::Approval(decision, _) if decision.explaining => Waiting::Answer,
                 _ => Waiting::Choice,
             },
-            (None, Some(Picker::Plan(..))) => Waiting::Choice,
+            (None, Some(Picker::Ask(..))) => Waiting::Choice,
+            (None, Some(Picker::Key(_))) => Waiting::Answer,
             _ => Waiting::Draft,
         }
     }
@@ -325,24 +440,66 @@ impl App {
                     };
                     about((mode.name(), text.into()))
                 });
-                List::new(Kind::Modes, rows.into(), *selected)
+                let ask_again = l.text("ask again", "重新询问");
+                let allowed = self.approvals.list().into_iter().map(|item| {
+                    let (kind, name) = match &item {
+                        Allowed::Command(command) => (l.text("before", "命令"), command),
+                        Allowed::File(path) => (l.text("before edits of", "修改文件"), path),
+                    };
+                    about((ask_again, format!("{kind} {}", one_row(name))))
+                });
+                let rows = rows.into_iter().chain(allowed).collect();
+                List::new(Kind::Modes, rows, *selected)
             }
-            Picker::Plan(selected, gate) => {
-                let rows = [
-                    l.text(
-                        "Yes, edit files and run sandboxed commands without asking",
-                        "开始，直接改文件并在沙箱里运行命令",
-                    ),
-                    l.text(
-                        "Yes, and ask before each edit and command",
-                        "开始，每次改文件或运行命令前询问",
-                    ),
-                    l.text("No, keep changing the plan", "先不开始，继续修改计划"),
-                ];
-                let rows = rows.map(|text| Row::from(text.to_owned()));
-                let mut list = List::new(Kind::Plan, rows.into(), *selected);
+            Picker::Servers(servers, selected) => {
+                let rows = servers.iter();
+                let rows = rows.map(|server| about((server.name.as_str(), server.detail.clone())));
+                List::new(Kind::Servers, rows.collect(), *selected)
+            }
+            Picker::Ask(ask, selected, gate) => {
+                let rows = ask.answers(l).into_iter();
+                let rows = rows.map(|text| Row::from(text.to_owned())).collect();
+                let mut list = List::new(Kind::Ask(ask.title(l)), rows, *selected);
                 list.ready = gate.is_open();
                 list
+            }
+            Picker::Key(_) => {
+                let title = l.text(
+                    "Paste your OpenAI API key and press Enter",
+                    "粘贴 OpenAI API 密钥，然后按 Enter",
+                );
+                let rows = [
+                    l.text(
+                        "It stays hidden and is never part of a session.",
+                        "密钥不会显示，也不会写进会话。",
+                    ),
+                    l.text(
+                        "OpenAI checks it once. Then it is saved in the system credential store.",
+                        "OpenAI 会验证一次，通过后保存到系统凭据库。",
+                    ),
+                ];
+                let rows = rows.map(|text| Row::from(text.to_owned()));
+                List::new(Kind::Key(title), rows.into(), 0)
+            }
+            Picker::Checking(_) => {
+                let title = l.text("Checking the key with OpenAI…", "正在向 OpenAI 验证密钥…");
+                List::new(Kind::Key(title), vec![], 0)
+            }
+            Picker::Help(first) => {
+                let commands = command::available().map(|command| {
+                    let names = [Some(command.name), command.alias];
+                    let names = names.into_iter().flatten().map(|name| format!("/{name}"));
+                    let mut text = l.text(command.about.0, command.about.1).to_owned();
+                    let rule = command.running.about(l);
+                    if !rule.is_empty() {
+                        let during = l.text("while a task runs:", "任务运行时：");
+                        text = format!("{text} · {during} {rule}");
+                    }
+                    about((&names.collect::<Vec<_>>().join(" "), text))
+                });
+                let keys = SHORTCUTS.iter();
+                let keys = keys.map(|(key, en, zh)| about((key, l.text(en, zh).into())));
+                List::new(Kind::Help, commands.chain(keys).collect(), *first)
             }
             Picker::Shortcuts(first) => {
                 let rows = SHORTCUTS
@@ -355,20 +512,37 @@ impl App {
 
     /// Handle a key for a list that the user opened.
     pub(super) fn picker_key(&mut self, key: KeyEvent) -> bool {
+        let action = keymap::action(key);
+        let pressed = key.kind == KeyEventKind::Press;
+        let allowed = self.approvals.list().len();
         let Some(picker) = &mut self.picker else {
             return false;
         };
-        let action = keymap::action(key);
         let (selected, count) = match picker {
             Picker::Models(selected) => (selected, PROFILES.len()),
             Picker::Efforts(model, selected) => (selected, PROFILES[*model].efforts.len()),
-            Picker::Modes(selected) => (selected, SessionMode::ALL.len()),
+            Picker::Modes(selected) => (selected, SessionMode::ALL.len() + allowed),
             Picker::Undo(messages, selected) => (selected, messages.len()),
-            Picker::Plan(selected, _) => (selected, 3),
-            Picker::Shortcuts(first) => {
+            Picker::Servers(servers, selected) => (selected, servers.len()),
+            Picker::Ask(ask, selected, _) => (selected, ask.answers(Language::English).len()),
+            Picker::Key(_) => {
+                self.secret_key(action, pressed);
+                return true;
+            }
+            Picker::Checking(_) => {
+                if matches!(
+                    action,
+                    Some(Action::Escape | Action::Interrupt | Action::Leave)
+                ) {
+                    self.leave_setup();
+                }
+                return true;
+            }
+            Picker::Shortcuts(first) | Picker::Help(first) => {
                 match action {
                     Some(Action::Up) => *first = first.saturating_sub(1),
-                    Some(Action::Down) => *first = (*first + 1).min(SHORTCUTS.len() - 1),
+                    // Drawing stops at the last row.
+                    Some(Action::Down) => *first += 1,
                     _ => {
                         self.picker = None;
                         // Other keys keep their meaning.
@@ -385,24 +559,28 @@ impl App {
             *selected = next;
             return true;
         }
+        let leaves = matches!(
+            action,
+            Some(Action::Escape | Action::Interrupt | Action::Leave)
+        );
+        let selected = *selected;
         let picked = match (action, &*picker) {
-            (Some(Action::Enter), _) => *match picker {
-                Picker::Models(n)
-                | Picker::Efforts(_, n)
-                | Picker::Modes(n)
-                | Picker::Undo(_, n)
-                | Picker::Plan(n, _)
-                | Picker::Shortcuts(n) => n,
-            },
-            (Some(Action::Type(c @ '1'..='3')), Picker::Plan(..)) => c as usize - '1' as usize,
-            (Some(Action::Escape | Action::Interrupt | Action::Leave), Picker::Plan(..)) => 2,
-            (Some(Action::Escape | Action::Interrupt | Action::Leave), _) => {
+            // The text that belongs to the choice can be above the screen.
+            (Some(Action::PageUp | Action::PageDown), _) => return false,
+            (Some(Action::Enter), _) => selected,
+            (Some(Action::Type(c @ '1'..='9')), Picker::Ask(..))
+                if (c as usize - '1' as usize) < count =>
+            {
+                c as usize - '1' as usize
+            }
+            (_, Picker::Ask(..)) if leaves => count - 1,
+            _ if leaves => {
                 self.picker = None;
                 return true;
             }
             _ => return true,
         };
-        if key.kind == KeyEventKind::Press
+        if pressed
             && let Some(picker) = self.picker.take()
             && let Err(code) = self.pick(picker, picked)
         {
@@ -432,7 +610,34 @@ impl App {
                     select(model.name, model.efforts.get(n).copied()).map_err(|e| e.code)?;
                 self.change_model(selection)?;
             }
-            Picker::Modes(_) => self.change_mode(SessionMode::ALL.get(n).copied()),
+            Picker::Modes(_) => match SessionMode::ALL.get(n) {
+                Some(mode) => self.change_mode(Some(*mode)),
+                None => {
+                    if let Some(item) = self.approvals.list().get(n - SessionMode::ALL.len()) {
+                        self.revoke(item);
+                    }
+                }
+            },
+            Picker::Servers(..) if self.worker.is_some() => return Err("task_running".into()),
+            Picker::Servers(mut servers, _) if n < servers.len() => {
+                let server = servers.swap_remove(n);
+                match server.state {
+                    mcp::ServerState::Approved => {
+                        self.picker = Some(Picker::ask(Ask::StopServer(server.name)));
+                    }
+                    mcp::ServerState::Waiting => {
+                        let project = &self.options.project;
+                        let plan = self.client.mcp_plan(project, &server.name, &[]);
+                        let plan = plan.map_err(|e| e.code)?;
+                        self.chat.push(format!("MCP  {}", plan.notice()));
+                        self.picker = Some(Picker::ask(Ask::Server(Box::new(plan))));
+                    }
+                    mcp::ServerState::Unusable => {
+                        self.chat
+                            .push(format!("MCP  {}: {}", server.name, server.detail));
+                    }
+                }
+            }
             Picker::Undo(mut messages, _) if n < messages.len() => {
                 let message = messages.swap_remove(n);
                 self.handle(Intent::Undo(message.number))?;
@@ -440,16 +645,36 @@ impl App {
                 let text = crate::composer::layout::clean(&message.content.text);
                 self.input.set(text, message.content.pasted);
             }
-            Picker::Plan(..) => match n {
-                0 => self.automatic(Next::Plan),
-                1 => self.start_plan(PermissionMode::Ask)?,
-                _ => self.chat.push_localized(
-                    "Plan",
-                    "Send a message to change the plan, or use /plan approve to start.".into(),
-                    "发送消息继续修改计划，或用 /plan approve 开始执行。".into(),
-                ),
-            },
-            Picker::Undo(..) | Picker::Shortcuts(_) => {}
+            Picker::Ask(ask, ..) => return self.answer_ask(ask, n),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn answer_ask(&mut self, ask: Ask, n: usize) -> Result<(), String> {
+        let project = &self.options.project;
+        match (ask, n) {
+            (Ask::Plan, 0) => self.automatic(Next::Plan),
+            (Ask::Plan, 1) => self.start_plan(PermissionMode::Ask)?,
+            (Ask::Plan, _) => self.chat.push_localized(
+                "Plan",
+                "Send a message to change the plan, or use /plan approve to start.".into(),
+                "发送消息继续修改计划，或用 /plan approve 开始执行。".into(),
+            ),
+            (Ask::Provider { saved }, n) => self.picked_provider(saved, n)?,
+            (Ask::Access, n) => self.picked_access(n)?,
+            (Ask::Server(plan), 0) => {
+                self.client
+                    .mcp_approve(project, &plan)
+                    .map_err(|e| e.code)?;
+                self.show_servers();
+            }
+            (Ask::StopServer(name), 0) => {
+                self.client.mcp_revoke(project, &name).map_err(|e| e.code)?;
+                self.show_servers();
+            }
+            (Ask::SignOut, 0) => self.remove_key()?,
+            (Ask::Server(_) | Ask::StopServer(_) | Ask::SignOut, _) => {}
         }
         Ok(())
     }
@@ -471,7 +696,7 @@ impl App {
     /// Ask what to do with a finished plan. The user has just seen it.
     pub(super) fn offer_plan(&mut self) {
         let asks = self.options.launch.mode != PermissionMode::Auto;
-        self.picker = Some(Picker::Plan(usize::from(asks), Gate::default()));
+        self.picker = Some(Picker::Ask(Ask::Plan, usize::from(asks), Gate::default()));
     }
 
     pub(super) fn start_plan(&mut self, mode: PermissionMode) -> Result<(), String> {

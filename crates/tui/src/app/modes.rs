@@ -13,6 +13,8 @@ pub(super) enum Next {
     Mode,
     /// Work on an accepted plan starts.
     Plan,
+    /// Setup only says whether it works. The mode stays.
+    Report,
 }
 
 impl App {
@@ -93,6 +95,12 @@ impl App {
         match next {
             Next::Command => self.choose_mode(SessionMode::Auto),
             Next::Mode => self.options.launch.choose(SessionMode::Auto),
+            Next::Report => self.chat.push_localized(
+                "Setup",
+                "The sandbox works. /permissions auto lets commands and edits run without asking."
+                    .into(),
+                "沙箱可以使用。/permissions auto 可以让命令和修改不再逐次询问。".into(),
+            ),
             Next::Plan => {
                 if let Err(code) = self.start_plan(PermissionMode::Auto) {
                     self.show_error(&code);
@@ -138,6 +146,17 @@ impl App {
         self.sandbox = Sandbox::Broken;
         if next == Next::Mode {
             self.options.launch.choose(SessionMode::Plan);
+        }
+        if next == Next::Report {
+            let (en, zh) = display::sandbox_fault(fault);
+            self.chat.push_localized(
+                "Setup",
+                format!(
+                    "Commands cannot run yet. {en} Reading and editing files works without it."
+                ),
+                format!("还不能运行命令。{zh}读取和修改文件不受影响。"),
+            );
+            return true;
         }
         self.auto_unavailable(fault);
         if next == Next::Plan {

@@ -43,6 +43,7 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
         app.explain_full_screen();
     }
     app.submit_prompt();
+    app.first_steps();
     let result = app.screen(&mut surface);
     let restored = surface.close();
     result?;
@@ -126,6 +127,14 @@ impl Surface {
 
     pub fn refused(&self) -> bool {
         matches!(self, Self::Full { refused: true, .. })
+    }
+
+    /// Another session starts here.
+    pub fn restart(&mut self, clear: bool) -> io::Result<()> {
+        match self {
+            Self::Full { .. } => Ok(()),
+            Self::History { main, .. } => main.restart(clear),
+        }
     }
 
     pub fn inline(&self) -> bool {
@@ -217,7 +226,11 @@ impl Surface {
                 let (pane, cursor) = pane(&view, live, main.width(), main.size().height);
                 let mut rows = finished;
                 if main.fresh {
-                    rows.splice(0..0, intro(&view, main.width(), main.size().height));
+                    let mut title = intro(&view, main.width(), main.size().height);
+                    if std::mem::take(&mut main.gap) {
+                        title.insert(0, Line::default());
+                    }
+                    rows.splice(0..0, title);
                 }
                 main.paint(rows, pane, cursor)
             }
