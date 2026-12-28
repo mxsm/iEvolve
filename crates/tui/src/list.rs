@@ -1,9 +1,9 @@
-//! A list below the draft: commands, files and earlier messages.
+//! The list for everything that the user can choose from.
 use crate::{
     DisplayOptions, Language, Theme, command,
     composer::Menu,
     motion::AMBER,
-    text::{MUTED, RULE, clipped, put, safe, start},
+    text::{MUTED, RULE, clipped, put, safe, start, wrap},
 };
 use ratatui::{
     buffer::Buffer,
@@ -22,15 +22,41 @@ pub(crate) enum Kind {
     Earlier,
     /// Where undo can go back to.
     Undo,
+    Models,
+    Efforts,
+    Modes,
+    Sessions,
+    /// Suggested answers to a question from the model.
+    Answers,
+    /// What to do with a finished plan.
+    Plan,
+    Shortcuts,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Row {
+    pub text: String,
+    pub about: String,
+}
+
+impl From<String> for Row {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            about: String::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct List {
     pub kind: Kind,
-    pub rows: Vec<String>,
+    pub rows: Vec<Row>,
     pub selected: usize,
     /// More entries can appear soon.
     pub loading: bool,
+    /// Keys count. Until then no entry looks selected.
+    pub ready: bool,
 }
 
 /// A message on one row.
@@ -38,35 +64,138 @@ pub(crate) fn one_row(text: &str) -> String {
     text.trim().replace('\n', " ↵ ").replace('\t', " ")
 }
 
-impl List {
-    pub fn commands(menu: &Menu) -> Self {
-        Self {
-            kind: Kind::Commands,
-            rows: menu.names.iter().map(|name| (*name).to_owned()).collect(),
-            selected: menu.selected,
-            loading: false,
+fn selected_row(mut line: Line<'static>, width: usize, display: DisplayOptions) -> Line<'static> {
+    line.push_span(" ".repeat(width.saturating_sub(line.width())));
+    line = line.fg(AMBER);
+    if display.theme == Theme::Dark {
+        line.bg(Color::Rgb(58, 44, 34))
+    } else {
+        line.reversed()
+    }
+}
+
+/// Numbered choices with their complete text. Each row comes with the number of
+/// its choice.
+pub(crate) fn choices<'a>(
+    labels: impl IntoIterator<Item = &'a str>,
+    selected: Option<usize>,
+    width: usize,
+    display: DisplayOptions,
+) -> Vec<(usize, Line<'static>)> {
+    let mut rows = Vec::new();
+    for (i, label) in labels.into_iter().enumerate() {
+        let on = selected == Some(i);
+        let number = format!("{} {}. ", if on { "❯" } else { " " }, i + 1);
+        let indent = " ".repeat(number.width());
+        let label = safe(label);
+        let room = width.saturating_sub(number.width()).max(1);
+        for (n, part) in wrap(&label, room).into_iter().enumerate() {
+            let start = if n == 0 { &number } else { &indent };
+            let line = Line::from(vec![start.clone().bold(), part.to_owned().into()]);
+            let line = if on {
+                selected_row(line, width, display)
+            } else {
+                line
+            };
+            rows.push((i, line));
         }
+    }
+    rows
+}
+
+impl List {
+    pub fn new(kind: Kind, rows: Vec<Row>, selected: usize) -> Self {
+        Self {
+            kind,
+            selected: selected.min(rows.len().saturating_sub(1)),
+            rows,
+            loading: false,
+            ready: true,
+        }
+    }
+
+    pub fn commands(menu: &Menu) -> Self {
+        let rows = menu.names.iter().map(|name| (*name).to_owned().into());
+        Self::new(Kind::Commands, rows.collect(), menu.selected)
     }
 
     fn title(&self, l: Language) -> Option<&'static str> {
-        match self.kind {
-            Kind::Commands | Kind::Files => None,
-            Kind::Earlier => Some(l.text("Search earlier messages", "搜索以前的消息")),
-            Kind::Undo => Some(l.text(
+        Some(match self.kind {
+            Kind::Commands | Kind::Files | Kind::Answers => return None,
+            Kind::Earlier => l.text("Search earlier messages", "搜索以前的消息"),
+            Kind::Undo => l.text(
                 "Undo the conversation and file changes from",
                 "撤销对话和文件改动，从这条消息开始",
-            )),
-        }
+            ),
+            Kind::Models => l.text("Model", "模型"),
+            Kind::Efforts => l.text("Reasoning effort", "推理强度"),
+            Kind::Modes => l.text("Permissions", "权限模式"),
+            Kind::Sessions => l.text("Resume a session", "继续以前的会话"),
+            Kind::Plan => l.text("Start work on this plan?", "按这份计划开始执行吗？"),
+            Kind::Shortcuts => l.text("Shortcuts", "快捷键"),
+        })
     }
 
-    pub fn height(&self) -> u16 {
+    /// The complete text matters, so it can use several rows.
+    fn numbered(&self) -> bool {
+        matches!(self.kind, Kind::Answers | Kind::Plan)
+    }
+
+    fn body(&self, width: usize, display: DisplayOptions) -> Vec<(usize, Line<'static>)> {
+        let l = display.language;
+        if self.numbered() {
+            let labels = self.rows.iter().map(|row| row.text.as_str());
+            return choices(labels, self.ready.then_some(self.selected), width, display);
+        }
+        let room = width.saturating_sub(2);
+        let widest = self.rows.iter().map(|row| row.text.width()).max();
+        let gap = match self.kind {
+            Kind::Commands if width >= 70 => 19,
+            Kind::Commands => 14,
+            _ => widest.unwrap_or_default() + 2,
+        };
+        let row = |(i, row): (usize, &Row)| {
+            let on = i == self.selected && self.ready && self.kind != Kind::Shortcuts;
+            let mut line = Line::from(if on { "❯ " } else { "  " }.bold());
+            let mut about = row.about.clone();
+            match self.kind {
+                Kind::Commands => {
+                    line.push_span(format!("/{}", row.text).bold());
+                    about = command::find(&row.text)
+                        .map_or("", |c| l.text(c.about.0, c.about.1))
+                        .into();
+                }
+                // The end of a path says more than its start.
+                Kind::Files => line.push_span(clipped(&safe(&row.text), room)),
+                Kind::Models | Kind::Efforts | Kind::Modes | Kind::Shortcuts => {
+                    line.push_span(start(&safe(&row.text), room).bold());
+                }
+                _ => line.push_span(start(&safe(&row.text), room)),
+            }
+            if !about.is_empty() {
+                line.push_span(" ".repeat((gap + 2).saturating_sub(line.width()).max(1)));
+                let about = start(&safe(&about), width.saturating_sub(line.width()));
+                line.push_span(about.fg(if on { AMBER } else { MUTED }));
+            }
+            let line = if on {
+                selected_row(line, width, display)
+            } else {
+                line
+            };
+            (i, line)
+        };
+        self.rows.iter().enumerate().map(row).collect()
+    }
+
+    pub fn height(&self, width: usize) -> u16 {
         const SHOWN: usize = 8;
         let rows = match self.kind {
-            Kind::Commands => self.rows.len(),
+            Kind::Commands | Kind::Shortcuts | Kind::Models => self.rows.len(),
+            _ if self.numbered() => self.body(width, DisplayOptions::default()).len(),
             _ => self.rows.len().min(SHOWN),
         };
         let title = self.title(Language::English).is_some();
-        rows.max(1) as u16 + 2 + u16::from(title)
+        u16::try_from(rows.max(1) + 2 + usize::from(title)).unwrap_or(u16::MAX)
     }
 
     fn keys(&self, l: Language) -> [&'static str; 4] {
@@ -89,6 +218,56 @@ impl List {
                 "Enter Esc",
                 "Esc",
             ],
+            Kind::Answers => [
+                l.text(
+                    "↑↓ Select   Enter Answer   Esc Stop the task",
+                    "↑↓ 选择   Enter 回答   Esc 停止任务",
+                ),
+                "↑↓  Enter  Esc",
+                "Enter Esc",
+                "Esc",
+            ],
+            Kind::Shortcuts => [
+                l.text(
+                    "↑↓ Scroll   Esc Close   or just keep typing",
+                    "↑↓ 滚动   Esc 关闭   也可以直接输入",
+                ),
+                "↑↓  Esc",
+                "↑↓ Esc",
+                "Esc",
+            ],
+            Kind::Models | Kind::Efforts | Kind::Modes | Kind::Sessions | Kind::Plan => [
+                l.text(
+                    "↑↓ Select   Enter Choose   Esc Close",
+                    "↑↓ 选择   Enter 确定   Esc 关闭",
+                ),
+                "↑↓  Enter  Esc",
+                "Enter Esc",
+                "Esc",
+            ],
+        }
+    }
+
+    /// What to say when there is nothing to choose, and the word for counting.
+    fn words(&self, l: Language) -> (&'static str, &'static str) {
+        match self.kind {
+            Kind::Commands => (
+                l.text("No matching commands", "无匹配命令"),
+                l.text("command", "个命令"),
+            ),
+            Kind::Files => (
+                l.text("No matching files", "无匹配文件"),
+                l.text("file", "个文件"),
+            ),
+            Kind::Earlier | Kind::Undo => (
+                l.text("No matching messages", "无匹配消息"),
+                l.text("message", "条消息"),
+            ),
+            Kind::Sessions => (
+                l.text("No matching sessions", "没有匹配的会话"),
+                l.text("session", "个会话"),
+            ),
+            _ => ("", ""),
         }
     }
 
@@ -103,55 +282,37 @@ impl List {
             rows -= 1;
             lines.push(Line::from(start(title, width)).fg(AMBER).bold());
         }
-        let first = (self.selected + 1).saturating_sub(rows);
-        for (i, text) in self.rows.iter().enumerate().skip(first).take(rows) {
-            let on = i == self.selected;
-            let marker = if on { "❯ " } else { "  " };
-            let mut line = Line::from(marker.bold());
-            match self.kind {
-                Kind::Commands => {
-                    let about = command::find(text).map_or("", |c| l.text(c.about.0, c.about.1));
-                    let gap = if width >= 70 { 18 } else { 13 };
-                    line.push_span(format!("/{text:<gap$}").bold());
-                    line.push_span(about.fg(if on { AMBER } else { MUTED }));
-                }
-                // The end of a path says more than its start.
-                Kind::Files => line.push_span(clipped(&safe(text), width.saturating_sub(2))),
-                Kind::Earlier | Kind::Undo => {
-                    line.push_span(start(&safe(text), width.saturating_sub(2)));
-                }
-            }
-            if on {
-                line.push_span(" ".repeat(width.saturating_sub(line.width())));
-                line = line.fg(AMBER);
-                if display.theme == Theme::Dark {
-                    line = line.bg(Color::Rgb(58, 44, 34));
-                } else {
-                    line = line.reversed();
-                }
-            }
-            lines.push(line);
-        }
+        let body = self.body(width, display);
+        let first = if self.kind == Kind::Shortcuts {
+            self.selected.min(body.len().saturating_sub(rows))
+        } else {
+            // Show the whole selected entry if possible.
+            let end = body.iter().rposition(|(i, _)| *i == self.selected);
+            let start = body.iter().position(|(i, _)| *i == self.selected);
+            let first = end.map_or(0, |end| (end + 1).saturating_sub(rows));
+            first.min(start.unwrap_or_default())
+        };
+        lines.extend(
+            body.into_iter()
+                .skip(first)
+                .take(rows)
+                .map(|(_, line)| line),
+        );
+        let (nothing, noun) = self.words(l);
         if self.rows.is_empty() && rows > 0 {
-            let note = match self.kind {
-                _ if self.loading => l.text("Loading…", "正在读取…"),
-                Kind::Commands => l.text("No matching commands", "无匹配命令"),
-                Kind::Files => l.text("No matching files", "无匹配文件"),
-                Kind::Earlier | Kind::Undo => l.text("No matching messages", "无匹配消息"),
+            let note = if self.loading {
+                l.text("Loading…", "正在读取…")
+            } else {
+                nothing
             };
             lines.push(Line::from(note).fg(MUTED));
         }
         if area.height > 1 {
             lines.push(Line::from("─".repeat(width)).fg(RULE));
         }
-        let noun = match self.kind {
-            Kind::Commands => l.text("command", "个命令"),
-            Kind::Files => l.text("file", "个文件"),
-            Kind::Earlier | Kind::Undo => l.text("message", "条消息"),
-        };
         let plural = l == Language::English && self.rows.len() != 1;
         let end = if plural { "s" } else { "" };
-        let count = format!("{} {noun}{end}", self.rows.len());
+        let mut count = format!("{} {noun}{end}", self.rows.len());
         let [long, middle, short, least] = self.keys(l);
         let keys = match width {
             58.. => long,
@@ -159,11 +320,9 @@ impl List {
             13.. => short,
             _ => least,
         };
-        let count = if width > keys.width() + count.width() {
-            count
-        } else {
-            String::new()
-        };
+        if noun.is_empty() || width <= keys.width() + count.width() {
+            count.clear();
+        }
         let gap = width.saturating_sub(keys.width() + count.width());
         lines.push(Line::from(vec![
             keys.into(),

@@ -35,7 +35,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         Status::Watch | Status::StoppingReview => vec![],
         Status::Reviewing => vec![("Esc", ("stop review", "停止审查"))],
         Status::Question | Status::Approval => {
-            vec![("Enter", ("answer", "回复")), ("Esc", ("stop", "停止"))]
+            vec![("Enter", ("answer", "回答")), ("Esc", ("back", "返回"))]
         }
         Status::Attached => vec![
             ("Enter", ("send with text", "随文本发送")),
@@ -46,8 +46,8 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
                 ("Enter", ("send", "发送")),
                 ("/", ("commands", "命令")),
                 ("/model", ("", "")),
-                ("/review", ("", "")),
-                ("F4", ("中文", "English")),
+                ("Shift+Tab", ("mode", "权限")),
+                ("?", ("shortcuts", "快捷键")),
             ];
             if view.images {
                 keys.push(("F6", ("paste image", "粘贴图片")));
@@ -135,7 +135,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
 
 /// The cells left of the draft and the width of its rows. The last cell stays
 /// free for the cursor.
-fn columns(width: usize) -> (usize, usize) {
+pub(crate) fn columns(width: usize) -> (usize, usize) {
     let margin = if width > 3 { 2 } else { 0 };
     (margin, width.saturating_sub(margin + 1).max(1))
 }

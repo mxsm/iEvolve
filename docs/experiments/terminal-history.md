@@ -30,7 +30,7 @@ The test shows a scripted task in the terminal that runs it. It needs no model, 
 cargo test -p ievolve-tui --lib a_long_task -- --ignored --nocapture
 ```
 
-1. Type `yes` to allow the edit. The lines from 1 to 2000 follow, then a step that takes three seconds.
+1. Press `y` to allow the edit. The lines from 1 to 2000 follow, then a step that takes three seconds.
 2. Change the size of the window during the output and afterwards. Open and close the transcript with F3.
 3. Scroll back. Each number appears once, and only one input area is at the end.
 4. Press Ctrl+C. The input area disappears and the lines stay. Set `IEVOLVE_TRIAL_PANIC=1` before the test to make it panic at this point.

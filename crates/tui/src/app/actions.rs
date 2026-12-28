@@ -1,8 +1,11 @@
 //! What each key or command does.
-use super::{App, Page, START_PLAN};
-use crate::{Language, command::Intent, history::Transcript, packs, worker::Worker};
+use super::{
+    App, Page,
+    choices::{Asked, Picker},
+};
+use crate::{command::Intent, history::Transcript, packs, worker::Worker};
 use ievolve_core::AgentEvent;
-use ievolve_runtime::{PROFILES, Picture, PlanState, SessionMode, Submission, select};
+use ievolve_runtime::{Picture, PlanState, SessionMode, Submission, select};
 
 impl App {
     pub(super) fn images_supported(&self) -> Result<(), String> {
@@ -103,6 +106,8 @@ impl App {
                     | Intent::Previous
                     | Intent::Next
                     | Intent::Search
+                    | Intent::NextMode
+                    | Intent::Shortcuts
             )
         {
             return Err("image_attached".into());
@@ -158,26 +163,12 @@ impl App {
                 let lang = &mut self.options.display.language;
                 *lang = target.unwrap_or_else(|| lang.switched());
             }
-            Intent::Models => {
-                self.chat.push_localized("Model",
-                    "Use /model <name> [effort] to switch.".into(),
-                    "输入 /model <name> [effort] 切换模型。".into());
-                for p in PROFILES {
-                    let profile = |l: Language| format!(
-                        "{}  ·  {}  ·  {} {}\n{}  ·  {}  ·  {}\n{}  {}",
-                        p.name,
-                        p.destination,
-                        p.context,
-                        l.text("tokens", "词元"),
-                        if p.tools { l.text("tools", "支持工具") } else { l.text("no tools", "不支持工具") },
-                        if p.images { l.text("images", "支持图片") } else { l.text("no images", "不支持图片") },
-                        p.edit_format,
-                        l.text("Effort", "推理强度"),
-                        p.efforts.join(", ")
-                    );
-                    self.chat.push_localized("Model", profile(Language::English), profile(Language::Chinese));
-                }
+            Intent::Models if self.watch || self.worker.is_some() => {
+                return Err("session_busy".into());
             }
+            Intent::Models => self.open_models(),
+            Intent::NextMode => self.next_mode(),
+            Intent::Shortcuts => self.picker = Some(Picker::Shortcuts(0)),
             Intent::Mode(mode) => self.change_mode(mode),
             Intent::Plan(goal) => {
                 self.change_mode(Some(SessionMode::Plan));
@@ -193,10 +184,11 @@ impl App {
                 if self.watch || self.worker.is_some() || self.prompt.is_some() {
                     return Err("invalid_submission".into());
                 }
-                if !matches!(self.plan, PlanState::Proposed(_)) {
+                let PlanState::Proposed(plan) = &self.plan else {
                     return Err("no_pending_plan".into());
-                }
-                self.begin(START_PLAN.into(), false, true)?;
+                };
+                self.chat.push(format!("Plan  {plan}"));
+                self.offer_plan();
             }
             Intent::Model(name, effort) => {
                 let selection = select(&name, effort.as_deref()).map_err(|e| e.code)?;
@@ -212,16 +204,7 @@ impl App {
             }
             Intent::Next => self.recall.next(&mut self.input),
             Intent::Search => self.recall.start_search(&mut self.input),
-            Intent::ToggleReview => {
-                if let Some(decision) = self.prompt.as_mut().and_then(|p| p.decision.as_mut()) {
-                    decision.toggle();
-                }
-            }
             Intent::Scroll(n) => {
-                if let Some(decision) = self.prompt.as_ref().and_then(|p| p.decision.as_ref()) {
-                    decision.scroll(n);
-                    return Ok(());
-                }
                 self.scroll = self.scroll.saturating_add_signed(n);
                 return Ok(());
             }
@@ -253,22 +236,14 @@ impl App {
                 }
                 if let Some(prompt) = self.prompt.take() {
                     self.input = prompt.saved;
+                    if let Asked::Approval(_, reply) = prompt.asked {
+                        // The task may have ended already.
+                        let _ = reply.send(ievolve_runtime::ApprovalReply::Stop);
+                    }
                 }
                 if !self.queue.is_empty() {
                     self.queue.clear();
                     self.save_queue()?;
-                }
-            }
-            Intent::Answer(text) => {
-                let unreadable = self.prompt.as_ref().is_some_and(|prompt| {
-                    prompt.approval && prompt.decision.as_ref().is_none_or(|d| !d.readable.get())
-                });
-                if unreadable && ievolve_runtime::ApprovalReply::typed(&text).allows() {
-                    return Ok(());
-                }
-                if let Some(prompt) = self.prompt.take() {
-                    self.input = prompt.saved;
-                    prompt.reply.send(text).map_err(|_| "prompt_expired")?;
                 }
             }
             Intent::Undo(n) => {

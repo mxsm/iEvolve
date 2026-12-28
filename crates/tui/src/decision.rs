@@ -69,27 +69,96 @@ impl Details {
     }
 }
 
+/// What the user can decide about one action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choice {
+    Once,
+    Session,
+    Refuse,
+    Stop,
+}
+
 pub(crate) struct Decision {
     pub file: Option<ReplacementPreview>,
     pub details: Details,
     pub command: Option<Command>,
+    /// Whether the user can allow the same action for the whole session.
+    session: bool,
+    pub selected: usize,
+    /// The user writes a reason for refusing.
+    pub explaining: bool,
     pub full: bool,
     pub position: Cell<Option<usize>>,
     pub readable: Cell<bool>,
     pub cache: RefCell<Option<(usize, crate::Language, Review)>>,
 }
 impl Decision {
-    pub fn new(file: Option<ReplacementPreview>, details: Details) -> Self {
+    /// Without the choice for the session, the action always needs a decision.
+    /// Then Enter alone must not allow it.
+    pub fn new(file: Option<ReplacementPreview>, details: Details, session: bool) -> Self {
         Self {
             file,
             details,
             command: None,
+            session,
+            selected: usize::from(!session),
+            explaining: false,
             full: false,
             position: Cell::new(None),
             readable: Cell::new(false),
             cache: RefCell::default(),
         }
     }
+    pub fn choices(&self) -> &'static [Choice] {
+        use Choice::*;
+        if self.session {
+            &[Once, Session, Refuse, Stop]
+        } else {
+            &[Once, Refuse, Stop]
+        }
+    }
+
+    /// The choice for a letter or a number.
+    pub fn choice(&self, key: char) -> Option<Choice> {
+        let choices = self.choices();
+        let choice = match key {
+            'y' | 'Y' => Choice::Once,
+            'a' | 'A' => Choice::Session,
+            'n' | 'N' => Choice::Refuse,
+            '1'..='9' => *choices.get(key as usize - '1' as usize)?,
+            _ => return None,
+        };
+        choices.contains(&choice).then_some(choice)
+    }
+
+    pub fn labels(&self, l: crate::Language, short: bool) -> Vec<&'static str> {
+        // Some requests save a permission, and their text says so.
+        let action = self.file.is_some() || self.command.is_some();
+        let label = |choice: &Choice| match (choice, short || !action) {
+            (Choice::Once, _) if !self.session && !action => l.text("Allow (y)", "允许 (y)"),
+            (Choice::Once, _) => l.text("Allow once (y)", "允许这一次 (y)"),
+            (Choice::Session, true) => l.text("Allow in this session (a)", "本次会话都允许 (a)"),
+            (Choice::Session, false) if self.file.is_some() => l.text(
+                "Allow, and do not ask again for this file in this session (a)",
+                "允许，本次会话里改这个文件不再询问 (a)",
+            ),
+            (Choice::Session, false) => l.text(
+                "Allow, and do not ask again for this exact command in this session (a)",
+                "允许，本次会话里完全相同的命令不再询问 (a)",
+            ),
+            (Choice::Refuse, true) => l.text("Do not allow (n)", "不允许 (n)"),
+            (Choice::Refuse, false) => l.text(
+                "Do not allow, and let the agent try something else (n)",
+                "不允许，让它换个办法 (n)",
+            ),
+            (Choice::Stop, _) => l.text(
+                "Stop and explain what to do (Esc)",
+                "停下来，我来说怎么做 (Esc)",
+            ),
+        };
+        self.choices().iter().map(label).collect()
+    }
+
     pub fn toggle(&mut self) {
         if self.file.is_some() || self.command.is_some() {
             self.full = !self.full;
@@ -163,5 +232,34 @@ impl Command {
             background,
             text,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Language::English;
+
+    #[test]
+    fn the_words_match_what_an_answer_covers() {
+        let command = || Command {
+            check: false,
+            background: false,
+            proxy: false,
+            text: "git push".into(),
+        };
+        // A request that saves a permission is not allowed only once.
+        let mut decision = Decision::new(None, Details::default(), false);
+        assert_eq!(decision.labels(English, false)[0], "Allow (y)");
+        decision.command = Some(command());
+        let labels = decision.labels(English, false);
+        assert_eq!(labels[0], "Allow once (y)");
+        assert!(labels.len() == 3 && labels.iter().all(|label| !label.contains("(a)")));
+        assert_eq!(decision.choices()[decision.selected], Choice::Refuse);
+        let mut decision = Decision::new(None, Details::default(), true);
+        decision.command = Some(command());
+        assert!(decision.labels(English, false)[1].contains("this exact command"));
+        assert_eq!(decision.choice('4'), Some(Choice::Stop));
+        assert_eq!(decision.choice('5'), None);
     }
 }

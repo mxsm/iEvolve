@@ -151,11 +151,11 @@ impl Status {
     }
     pub fn prompt(self, lang: Language) -> Option<&'static str> {
         match self {
-            Self::Approval => Some(lang.text(
-                "Approval · type yes to allow or no with a reason",
-                "授权 · 输入 yes 允许，或输入 no 并说明原因",
+            // Nothing that the user answers here allows an action.
+            Self::Question => Some(lang.text(
+                "The model asks · an answer grants no permission",
+                "模型提问 · 回答不会批准任何操作",
             )),
-            Self::Question => Some(lang.text("Question · enter an answer", "提问 · 输入回答")),
             _ => None,
         }
     }

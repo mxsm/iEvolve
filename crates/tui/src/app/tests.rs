@@ -1,9 +1,11 @@
 use super::editing::Again;
 use super::events::interrupts_intro;
 use super::*;
+use crate::list::{Kind, Row};
 use crate::{DisplayOptions, Language, command::Intent, history};
 use crossterm::event::Event;
-use ievolve_runtime::{LaunchOptions, PROFILES, select};
+use ievolve_runtime::{ApprovalReply, LaunchOptions, PROFILES, select};
+use std::sync::mpsc::Sender;
 
 #[test]
 fn initial_console_events_do_not_skip_the_welcome_frames() {
@@ -113,7 +115,7 @@ fn a_mode_change_waits_for_the_next_message() -> Result<(), Box<dyn std::error::
 fn auto_mode_needs_a_working_sandbox() -> Result<(), Box<dyn std::error::Error>> {
     let checked = |app: &mut App, result| -> Result<(), Box<dyn std::error::Error>> {
         let (tx, rx) = std::sync::mpsc::channel();
-        app.sandbox = Sandbox::Checking(rx);
+        app.sandbox = Sandbox::Checking(rx, modes::Next::Command);
         assert!(!app.sandbox_checked());
         tx.send(result)?;
         assert!(app.sandbox_checked());
@@ -129,7 +131,7 @@ fn auto_mode_needs_a_working_sandbox() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(app.mode_label(), "auto");
     // Another choice replaces one that still waits.
     let (tx, rx) = std::sync::mpsc::channel();
-    app.sandbox = Sandbox::Checking(rx);
+    app.sandbox = Sandbox::Checking(rx, modes::Next::Command);
     app.handle(Intent::Mode(Some(SessionMode::Plan)))?;
     let _ = tx.send(None);
     assert!(!app.sandbox_checked());
@@ -189,14 +191,13 @@ fn late_steering_precedes_the_fifo_and_questions_restore_the_draft()
     app.input.cursor = "草".len();
     app.input.pasted = true;
     let (reply, rx) = std::sync::mpsc::channel();
-    app.prompt = Some(Prompt {
-        decision: None,
-        reply,
-        approval: false,
-        saved: std::mem::take(&mut app.input),
-    });
+    let asked = Asked::Question(Question::new(vec![]), reply);
+    app.prompt = Some(Prompt::new(asked, std::mem::take(&mut app.input)));
     assert_eq!(app.status(), Status::Question);
-    app.handle(Intent::Answer("yes".into()))?;
+    for key in "yes".chars().map(event::KeyCode::Char) {
+        assert!(app.prompt_key(key.into())?);
+    }
+    app.prompt_key(event::KeyCode::Enter.into())?;
     assert_eq!(rx.recv()?, "yes");
     assert!(app.input.pasted && app.input.text == "草稿" && app.input.cursor == "草".len());
     Ok(())
@@ -215,14 +216,7 @@ fn language_switch_keeps_drafts_and_never_answers_an_approval()
     app.input.text = "你好 test".into();
     app.input.cursor = "你好".len();
     let (reply, rx) = std::sync::mpsc::channel();
-    app.prompt = Some(Prompt {
-        approval: true,
-        decision: Some(decision::Decision::new(None, Default::default())),
-        reply,
-        saved: std::mem::take(&mut app.input),
-    });
-    app.input.text = "ye".into();
-    app.input.cursor = 2;
+    app.prompt = Some(approval(reply, false, std::mem::take(&mut app.input)));
     let mut key = KeyEvent::from(KeyCode::F(4));
     assert!(app.language_shortcut(key));
     key.kind = KeyEventKind::Repeat;
@@ -232,10 +226,10 @@ fn language_switch_keeps_drafts_and_never_answers_an_approval()
     assert!(!app.language_shortcut(KeyEvent::new(KeyCode::F(4), KeyModifiers::ALT)));
     assert_eq!(app.options.display.language, Language::Chinese);
     assert_eq!(app.status(), Status::Approval);
-    assert!(rx.try_recv().is_err() && app.input.text == "ye" && app.input.cursor == 2);
+    assert!(rx.try_recv().is_err());
     assert!(!app.accepts_key(KeyCode::Enter.into()));
-    app.handle(Intent::Answer("no".into()))?;
-    assert_eq!(rx.recv()?, "no");
+    app.decide(ApprovalReply::Refuse(None))?;
+    assert_eq!(rx.recv()?, ApprovalReply::Refuse(None));
     assert_eq!(app.input.text, "你好 test");
     assert_eq!(app.input.cursor, "你好".len());
     Ok(())
@@ -245,21 +239,18 @@ fn language_switch_keeps_drafts_and_never_answers_an_approval()
 fn unreadable_approval_never_grants_permission() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = app()?;
     let (reply, rx) = std::sync::mpsc::channel();
-    app.prompt = Some(Prompt {
-        approval: true,
-        decision: Some(decision::Decision::new(None, Default::default())),
-        reply,
-        saved: Editor::default(),
-    });
-    for ch in "yes".chars() {
+    app.prompt = Some(approval(reply, true, Editor::default()));
+    for ch in "y1a".chars() {
         assert!(!app.accepts_key(crossterm::event::KeyCode::Char(ch).into()));
     }
     assert!(!app.accepts_key(crossterm::event::KeyCode::Enter.into()));
     assert!(app.accepts_key(crossterm::event::KeyCode::Esc.into()));
-    app.handle(Intent::Answer("yes".into()))?;
-    assert!(rx.try_recv().is_err() && app.prompt.is_some());
-    app.handle(Intent::Answer("no".into()))?;
-    assert_eq!(rx.recv()?, "no");
+    for reply in [ApprovalReply::Once, ApprovalReply::Session] {
+        app.decide(reply)?;
+        assert!(rx.try_recv().is_err() && app.prompt.is_some());
+    }
+    app.decide(ApprovalReply::Refuse(None))?;
+    assert_eq!(rx.recv()?, ApprovalReply::Refuse(None));
     Ok(())
 }
 #[test]
@@ -286,6 +277,267 @@ fn a_page_takes_its_keys_and_leaves_the_task_alone() -> Result<(), Box<dyn std::
     Ok(())
 }
 
+fn approval(reply: Sender<ApprovalReply>, session: bool, saved: Editor) -> Prompt {
+    let decision = crate::decision::Decision::new(None, Default::default(), session);
+    Prompt::new(Asked::Approval(Box::new(decision), reply), saved)
+}
+
+/// Open an approval that is on the screen and accepts keys.
+fn ask(app: &mut App, session: bool) -> std::sync::mpsc::Receiver<ApprovalReply> {
+    let (reply, rx) = std::sync::mpsc::channel();
+    let prompt = approval(reply, session, std::mem::take(&mut app.input));
+    if let Some(decision) = prompt.decision() {
+        decision.readable.set(true);
+    }
+    app.prompt = Some(prompt);
+    settle(app);
+    rx
+}
+
+/// Show the open choice and let the keyboard rest.
+fn settle(app: &App) {
+    let now = Instant::now();
+    if let Some(gate) = app.gate() {
+        gate.drawn(now);
+        assert!(gate.rest(now + std::time::Duration::from_secs(1)));
+    }
+}
+
+#[test]
+fn each_choice_sends_its_reply_and_returns_the_draft() -> Result<(), Box<dyn std::error::Error>> {
+    use ApprovalReply::*;
+    use event::KeyCode::{Char, Down, Enter, Esc, Tab, Up};
+    let mut app = app()?;
+    app.input.set("draft 草稿".into(), false);
+    for (session, keys, expected) in [
+        (true, vec![Enter], Once),
+        (true, vec![Char('y')], Once),
+        (true, vec![Char('1')], Once),
+        (true, vec![Char('a')], Session),
+        (true, vec![Down, Enter], Session),
+        (true, vec![Char('n')], Refuse(None)),
+        (true, vec![Char('3')], Refuse(None)),
+        (true, vec![Up, Enter], Stop),
+        (true, vec![Esc], Stop),
+        // Enter alone refuses what always needs a decision.
+        (false, vec![Enter], Refuse(None)),
+        (false, vec![Char('2')], Refuse(None)),
+        (
+            false,
+            vec![Char('a'), Char('4'), Char('x'), Up, Enter],
+            Once,
+        ),
+        (false, vec![Char('3')], Stop),
+        (false, vec![Tab, Enter], Refuse(None)),
+        (
+            false,
+            vec![Tab, Char('不'), Char('y'), Enter],
+            Refuse(Some("不y".into())),
+        ),
+        // Esc leaves the reason first.
+        (true, vec![Tab, Char('x'), Esc, Char('y')], Once),
+    ] {
+        let rx = ask(&mut app, session);
+        assert_eq!(app.status(), Status::Approval);
+        let last = keys.len() - 1;
+        for (i, key) in keys.iter().enumerate() {
+            assert!(rx.try_recv().is_err());
+            assert!(!app.discards((*key).into(), Instant::now()));
+            assert!(app.prompt_key((*key).into())?);
+            assert_eq!(app.prompt.is_some(), i < last, "{keys:?}");
+        }
+        assert_eq!(rx.try_recv()?, expected, "{keys:?}");
+        assert_eq!(app.input.text, "draft 草稿");
+    }
+    Ok(())
+}
+
+#[test]
+fn early_keys_and_pastes_never_decide() -> Result<(), Box<dyn std::error::Error>> {
+    use event::{
+        KeyCode::{Char, Enter, Esc},
+        KeyEvent, KeyEventKind, KeyModifiers,
+    };
+    use std::time::Duration;
+    let mut app = app()?;
+    let rx = ask(&mut app, true);
+    let now = Instant::now();
+    let gate = |app: &App, now| {
+        if let Some(gate) = app.gate() {
+            gate.close();
+            gate.drawn(now);
+        }
+    };
+    gate(&app, now);
+    let late = now + Duration::from_secs(5);
+    for key in [Enter, Char('y'), Char('1'), Esc] {
+        assert!(app.discards(key.into(), late));
+    }
+    // Stopping always works.
+    let stop = KeyEvent::new(Char('c'), KeyModifiers::CONTROL);
+    assert!(!app.discards(stop, late) && !app.prompt_key(stop)?);
+    let at = late + Duration::from_millis(500);
+    assert!(app.gate().is_some_and(|gate| gate.rest(at)));
+    assert!(!app.discards(Enter.into(), at));
+    // A held key repeats. Only a new press decides.
+    let held = KeyEvent::new_with_kind(Char('y'), KeyModifiers::NONE, KeyEventKind::Repeat);
+    assert!(app.prompt_key(held)? && rx.try_recv().is_err());
+    app.paste("y");
+    assert!(app.prompt.is_some() && rx.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_question_takes_an_option_or_other_text() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Char, Down, Enter, Esc, Up};
+    let mut app = app()?;
+    app.input.set("draft".into(), false);
+    let options = || vec!["cents".to_owned(), "yes".to_owned()];
+    for (options, keys, expected) in [
+        (options(), vec![Enter], "cents"),
+        (options(), vec![Char('2')], "yes"),
+        (options(), vec![Char('9'), Down, Enter], "yes"),
+        (options(), vec![Up, Enter, Enter, Char('é'), Enter], "é"),
+        (options(), vec![Char('3'), Char('2'), Enter], "2"),
+        (options(), vec![Char('n'), Char('o'), Enter], "no"),
+        (options(), vec![Char('x'), Esc, Enter], "cents"),
+        (
+            vec![],
+            vec![Enter, Char(' '), Enter, Char('1'), Enter],
+            " 1",
+        ),
+    ] {
+        let (reply, rx) = std::sync::mpsc::channel();
+        let asked = Asked::Question(Question::new(options), reply);
+        app.prompt = Some(Prompt::new(asked, std::mem::take(&mut app.input)));
+        settle(&app);
+        assert_eq!(app.status(), Status::Question);
+        for key in keys {
+            assert!(rx.try_recv().is_err() && app.prompt_key(key.into())?);
+        }
+        assert_eq!(rx.try_recv()?, expected);
+        assert_eq!(app.input.text, "draft");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_finished_plan_offers_three_ways_on() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Char, Enter, Esc};
+    let mut app = app()?;
+    app.options.launch.choose(SessionMode::Plan);
+    app.plan = PlanState::Proposed("1. Fix the cart".into());
+    app.input.set("later".into(), false);
+    app.handle(Intent::ApprovePlan)?;
+    // The plan is on the screen again, and the safer way is selected.
+    assert!(!app.chat.lines.is_empty());
+    let list = app.list().ok_or("no list")?;
+    assert_eq!(
+        (list.kind, list.rows.len(), list.selected),
+        (Kind::Plan, 3, 1)
+    );
+    assert!(!list.ready && app.discards(Enter.into(), Instant::now()));
+    settle(&app);
+    // Letters stay out of the draft while the choice is open.
+    assert!(app.list_key(Char('x').into()));
+    assert!(app.list_key(Esc.into()) && app.picker.is_none());
+    assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
+    assert_eq!(app.input.text, "later");
+    // Without a sandbox, the plan waits for another choice.
+    app.sandbox = Sandbox::Checking(
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(Some(Fault::Python))?;
+            rx
+        },
+        modes::Next::Plan,
+    );
+    assert!(app.sandbox_checked() && app.worker.is_none());
+    assert_eq!(app.list().map(|list| list.selected), Some(1));
+    assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
+    Ok(())
+}
+
+#[test]
+fn going_through_the_modes_skips_auto_without_a_sandbox() -> Result<(), Box<dyn std::error::Error>>
+{
+    use SessionMode::*;
+    let mut app = app()?;
+    app.options.launch.choose(Ask);
+    app.sandbox = Sandbox::Ready;
+    for expected in [Auto, Plan, ReadOnly, Ask] {
+        app.handle(Intent::NextMode)?;
+        assert_eq!(app.options.launch.session_mode(), expected);
+    }
+    let checking = |fault: Option<Fault>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = tx.send(fault);
+        Sandbox::Checking(rx, modes::Next::Mode)
+    };
+    app.sandbox = checking(None);
+    assert!(app.hint().is_some());
+    // The next press does not wait for the check.
+    app.handle(Intent::NextMode)?;
+    assert_eq!(app.options.launch.session_mode(), Plan);
+    assert!(app.hint().is_none() && app.chat.lines.is_empty());
+    app.options.launch.choose(Ask);
+    app.sandbox = checking(Some(Fault::Wsl));
+    assert!(app.sandbox_checked());
+    assert_eq!(app.options.launch.session_mode(), Plan);
+    assert_eq!(app.chat.lines.len(), 1);
+    // The reason is given once.
+    app.options.launch.choose(Ask);
+    app.handle(Intent::NextMode)?;
+    assert_eq!(app.options.launch.session_mode(), Plan);
+    assert_eq!(app.chat.lines.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn models_modes_and_keys_come_as_lists() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Char, Down, Enter, Esc, Up};
+    let mut app = app()?;
+    let kind = |app: &App| app.list().map(|list| list.kind);
+    app.handle(Intent::Models)?;
+    let list = app.list().ok_or("no list")?;
+    let current = app.options.selection.clone().ok_or("no model")?;
+    assert_eq!(list.rows[list.selected].text, current.model);
+    assert!(app.list_key(Enter.into()));
+    let list = app.list().ok_or("no list")?;
+    assert_eq!(list.kind, Kind::Efforts);
+    assert_eq!(list.rows[list.selected].text, current.effort);
+    // This project has no permission for the cloud, so nothing changes.
+    app.list_key(Up.into());
+    app.list_key(Enter.into());
+    assert!(app.list().is_none() && app.options.selection == Some(current));
+    assert_eq!(app.chat.lines.len(), 1);
+    // A local model has one effort and needs no second list.
+    app.handle(Intent::Models)?;
+    let local = PROFILES.len() - 1;
+    while app.list().is_some_and(|list| list.selected != local) {
+        app.list_key(Down.into());
+    }
+    app.list_key(Enter.into());
+    assert!(app.list().is_none());
+    assert_eq!(app.options.selection, Some(select("qwen3:1.7b", None)?));
+    app.handle(Intent::Mode(None))?;
+    assert_eq!(kind(&app), Some(Kind::Modes));
+    let before = app.options.launch.session_mode();
+    app.list_key(Down.into());
+    app.list_key(Esc.into());
+    assert!(kind(&app).is_none() && app.options.launch.session_mode() == before);
+    // The keys close when the user goes on typing.
+    app.handle(Intent::Shortcuts)?;
+    assert_eq!(kind(&app), Some(Kind::Shortcuts));
+    assert!(app.list_key(Down.into()) && kind(&app).is_some());
+    assert!(!app.list_key(Char('x').into()) && kind(&app).is_none());
+    // Somebody who watches cannot choose anything.
+    app.watch = true;
+    assert_eq!(app.handle(Intent::Models), Err("session_busy".into()));
+    assert!(app.list().is_none());
+    Ok(())
+}
+
 fn sent(texts: &[&str]) -> Vec<ievolve_runtime::Submission> {
     let sent = |text: &&str| ievolve_runtime::Submission {
         text: (*text).into(),
@@ -301,7 +553,7 @@ fn press(app: &mut App, code: event::KeyCode) -> Result<Intent, String> {
     }
     let intent = app
         .input
-        .key_with_skills(key, app.worker.is_some(), false, false, false, |_| false);
+        .key_with_skills(key, app.worker.is_some(), false, false, |_| false);
     match intent {
         intent @ (Intent::Previous | Intent::Next | Intent::Search) => {
             app.handle(intent)?;
@@ -368,7 +620,7 @@ fn earlier_messages_return_without_losing_the_draft() -> Result<(), Box<dyn std:
     };
     search(&mut app, "CART fix")?;
     let list = app.list().ok_or("no list")?;
-    assert_eq!(list.rows, ["fix the cart"]);
+    assert_eq!(list.rows, [Row::from("fix the cart".to_owned())]);
     press(&mut app, Esc)?;
     assert_eq!(app.input.text, "/plan next!");
     search(&mut app, "购物")?;
@@ -396,7 +648,10 @@ fn a_reference_completes_a_project_file() -> Result<(), Box<dyn std::error::Erro
         }
         Ok(())
     };
-    let rows = |app: &App| app.list().map(|list| list.rows).unwrap_or_default();
+    let rows = |app: &App| {
+        let rows = app.list().map(|list| list.rows).unwrap_or_default();
+        rows.into_iter().map(|row| row.text).collect::<Vec<_>>()
+    };
     write(&mut app, "看@cart")?;
     assert_eq!(rows(&app), ["src/cart.js", "cart.test.js"]);
     press(&mut app, Down)?;
@@ -425,15 +680,8 @@ fn a_reference_completes_a_project_file() -> Result<(), Box<dyn std::error::Erro
     // An approval never shows a list or takes its keys.
     write(&mut app, "@ca")?;
     let (reply, _rx) = std::sync::mpsc::channel();
-    app.prompt = Some(Prompt {
-        approval: true,
-        decision: None,
-        reply,
-        saved: Editor::default(),
-    });
+    app.prompt = Some(approval(reply, false, Editor::default()));
     assert!(app.list().is_none() && !app.list_key(Enter.into()));
-    let newline = event::KeyEvent::new(Enter, event::KeyModifiers::SHIFT);
-    assert!(!app.accepts_key(newline));
     Ok(())
 }
 
@@ -493,12 +741,7 @@ fn restored_queue_never_steals_drafts_or_answers_a_prompt() -> Result<(), Box<dy
     assert!(!app.restored_queue_key(KeyCode::Esc.into())?);
     app.input.text.clear();
     let (reply, rx) = std::sync::mpsc::channel();
-    app.prompt = Some(Prompt {
-        approval: true,
-        decision: None,
-        reply,
-        saved: Editor::default(),
-    });
+    app.prompt = Some(approval(reply, false, Editor::default()));
     assert!(!app.restored_queue_key(KeyCode::Tab.into())?);
     assert!(!app.restored_queue_key(KeyCode::Enter.into())?);
     assert!(rx.try_recv().is_err());
@@ -563,17 +806,13 @@ fn model_listing_and_invalid_changes_never_replace_the_selected_model()
     let mut app = app()?;
     assert_eq!(app.options.selection, Some(Selection::default()));
     app.handle(Intent::Models)?;
-    let list = app
-        .chat
-        .lines
-        .iter()
-        .filter_map(history::Entry::as_line)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(PROFILES.iter().all(|p| list.contains(p.name)));
-    assert!(list.contains("search_replace"));
-    assert!(list.contains("images"));
-    assert!(list.contains("tools"));
+    let list = app.list().ok_or("no list")?;
+    let row = |p: &ievolve_runtime::ModelProfile| list.rows.iter().find(|row| row.text == p.name);
+    for profile in PROFILES {
+        let row = row(profile).ok_or("missing model")?;
+        assert_eq!(row.about.contains("images"), profile.images);
+        assert!(row.about.contains(&profile.context.to_string()));
+    }
     assert!(
         app.handle(Intent::Model("qwen3:1.7b".into(), Some("medium".into())))
             .is_err()
@@ -592,8 +831,8 @@ fn model_listing_and_invalid_changes_never_replace_the_selected_model()
 }
 
 /// Shows a long scripted task in the terminal that runs this test. Allow the
-/// edit, change the window size, open F3 and scroll back. Ctrl+C ends it, or
-/// makes it panic if `IEVOLVE_TRIAL_PANIC` is set.
+/// edit, change the window size, open F3 and scroll back. Ctrl+C twice ends it,
+/// or makes it panic if `IEVOLVE_TRIAL_PANIC` is set.
 /// `docs/experiments/terminal-history.md` lists what to look for.
 #[test]
 #[ignore = "needs a person or a script at the terminal"]

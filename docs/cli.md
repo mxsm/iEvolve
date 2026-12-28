@@ -20,7 +20,7 @@ Run `ievolve --help` for the list of commands and `ievolve <command> --help` for
 | `ievolve` | Open the interactive interface. |
 | `ievolve "Fix the empty cart"` | Open the interface and send the prompt. A prompt that starts with `/` runs as a [slash command](#interactive-terminal). |
 | `ievolve -c` | Continue the latest session in this project. `ievolve resume --last` does the same. |
-| `ievolve resume` | [List the sessions](#find-a-session) of this project. |
+| `ievolve resume` | [Choose a session](#find-a-session) of this project. |
 | `ievolve resume <session-id>` | Open the interface on an earlier session. `ievolve -r <session-id>` does the same. |
 | `ievolve exec "Explain the cart"` | [Run one task](#run-one-task-from-a-script) and print the answer. `ievolve -p` and `ievolve e` do the same. |
 | `ievolve exec resume <session-id> "Continue"` | Send a follow-up without the interface. |
@@ -56,7 +56,7 @@ Commands that change permissions or delete something show what will happen and a
 
 ### Find a session
 
-`ievolve resume` lists the latest 20 sessions with the start of their ID, their age and the beginning of the first message. Secrets stay masked in the titles. `(exec)` marks a session that began without the interface. Reviews, subagents and sessions without a message are left out. Add `--all` to include the other [recent projects](#inspect-and-resume-a-session).
+`ievolve resume` opens a list of the sessions with their age and the beginning of the first message. Type to filter it, choose with ↑ and ↓ and press Enter to open one. Options such as `--permission-mode ask` apply to the chosen session. Secrets stay masked in the titles. `(exec)` marks a session that began without the interface. Reviews, subagents and sessions without a message are left out. Add `--all` to include the other [recent projects](#inspect-and-resume-a-session).
 
 ```sh
 ievolve resume
@@ -65,7 +65,7 @@ ievolve -c "Now add a test"
 ievolve exec resume --last "Summarize the changes"
 ```
 
-Commands that take a session accept its first characters, at least four. If several sessions match, the command lists them and does nothing. Without a terminal, `ievolve resume` prints the list and exits with 2.
+Commands that take a session accept its first characters, at least four. If several sessions match, the command lists them and does nothing. Without a terminal, `ievolve resume` prints the latest 20 sessions with the start of their ID and exits with 2.
 
 A session that another terminal is using is never taken over. The interface follows it, and other commands suggest `ievolve watch`.
 
@@ -142,7 +142,7 @@ Upgrading a project gives existing sessions at least 30 more days from the upgra
 
 ## Keep session evidence
 
-The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.
+The first interactive run in a project asks whether to save evidence. Only an explicit choice to allow it enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.
 
 ```sh
 ievolve evidence status
@@ -155,7 +155,7 @@ ievolve evidence off
 
 Run these commands at the project root. Enabling requires confirmation at a terminal. Turning it off stops new writes immediately and leaves existing evidence available until expiry. Search and export print one JSON object per line. Protect any redirected output yourself.
 
-Evidence includes original goals, requirements, corrections, denied requests, verification results and later edits to files that the agent changed. At an approval prompt, type `no` followed by an optional reason. Only `yes` approves. Prefix a correction with `Correction:` or `更正`. Corrections, later edits and a passing check after a failure are marked important. Bracketed terminal pastes keep their outside origin even when edited or queued. A shell argument has no clipboard metadata. Treat multiline input and messages of 1,024 characters or more as outside content too.
+Evidence includes original goals, requirements, corrections, denied requests, verification results and later edits to files that the agent changed. At an approval, press Tab to refuse with a reason. In `ievolve exec`, type `no` followed by an optional reason. Prefix a correction with `Correction:` or `更正`. Corrections, later edits and a passing check after a failure are marked important. Bracketed terminal pastes keep their outside origin even when edited or queued. A shell argument has no clipboard metadata. Treat multiline input and messages of 1,024 characters or more as outside content too.
 
 At the start of each run, iEvolve compares the files that the agent changed in the last 30 days with their content after the agent or the last comparison. The differences are saved as one entry of kind `edit` for each session that made the original changes. iEvolve cannot tell who made an edit. It can come from you, a formatter, Git or another tool, so its source is `project` and never your words. Undo, other iEvolve sessions and changes accepted from another agent do not count as edits. Neither do ignored files, changed line endings and anything that happened while collection was off. Files over 1 MiB, other than UTF-8 text or with a private key are named without their content.
 
@@ -329,7 +329,7 @@ Use `ievolve --lang en` for English or `ievolve --lang zh-CN` for Simplified Chi
 
 When the language changes, the CLI requests a synchronized redraw of the header, transcript, prompt, shortcuts and cursor. Terminals without synchronized updates can still display intermediate changes.
 
-The interface translates built-in controls and local status messages. Paths, code, model replies, command output, skill descriptions, error codes and the literal approval word `yes` keep their original spelling. Switching languages sends no message to the model and grants no permission.
+The interface translates built-in controls and local status messages. Paths, code, model replies, command output, skill descriptions and error codes keep their original spelling. Switching languages sends no message to the model and grants no permission.
 
 Use `ievolve --lang zh-CN --theme dark --motion off` for Simplified Chinese controls, a dark background and static indicators. Defaults are `--lang en --theme terminal --motion full`. The terminal theme inherits your background. Choose `--theme mono` to remove color. Each option accepts one value and can appear once.
 
@@ -368,10 +368,12 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | Ctrl+G | Change the draft in the program from `VISUAL` or `EDITOR`. |
 | Ctrl+A / Ctrl+E | Go to the start or end of the line, like Home and End. |
 | Ctrl+W, Ctrl+U, Ctrl+K | Delete the word before the cursor, or the line before or after it. |
-| `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
-| `/permissions` | Show the permission mode. Add `ask`, `auto`, `plan` or `read-only` to change it. During a run the new mode applies to the next message. |
+| `/model` | While idle, choose a model and then its reasoning effort from a list. `/model qwen3:1.7b` or `/model gpt-6.2-sol low` changes them directly. |
+| `/permissions` | Choose the permission mode from a list. Add `ask`, `auto`, `plan` or `read-only` to change it. During a run the new mode applies to the next message. |
 | `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. |
-| `/plan approve` | While idle, review the finished plan and [confirm it](#plan-before-editing) to start work. |
+| Shift+Tab | Change the permission mode in the order ask, auto, plan, read-only. The last row shows it. During a run it applies to the next message. Auto is skipped if the sandbox does not work. |
+| `?` | With an empty draft, list the shortcuts. Any other key closes the list and keeps its meaning. |
+| `/plan approve` | While idle, show the finished plan again and [choose how to start](#plan-before-editing). |
 | `/lang` | While idle, toggle the interface language or set it directly with `/lang en` or `/lang zh-CN`. Like other built-ins, this command takes precedence over a skill named `lang`. |
 | `/remember TEXT` | Confirm a project requirement. |
 | `/skills` | Show commands, skills and which definition wins a name conflict. |
@@ -422,7 +424,26 @@ Approval keeps a short excerpt of the current request above the change or comman
 
 A file approval can include the pending replacement path and a private preview from the controller. This data belongs to the current decision only. Observers and replay receive the ordinary event stream.
 
-Type exactly `yes` to approve a displayed request. Other submitted answers decline it. The answer field is separate from any unsent draft. Background commands appear with a handle and a short program label. Their lifetime ends with the run.
+### Answer an approval
+
+An approval shows the whole command or change and these choices:
+
+1. **Allow once** (`y`).
+2. **Allow, and do not ask again in this session** (`a`). It covers only the exact same command with the same arguments and folder, or later edits of the same file. The permission is kept in memory. It ends when you open the session again or change the permission mode, and after a refusal or a command with an unknown result.
+3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason.
+4. **Stop and explain what to do** (Esc). The task stops, and completed work stays.
+
+Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal.
+
+A key that you pressed for something else cannot decide. The choices accept keys once they are on the screen and the keyboard has rested for half a second. Until then, nothing looks selected. Pasted text never decides. Ctrl+C always stops the task.
+
+If a change does not fit, the line below it says how many lines are hidden. PgUp and PgDn scroll it.
+
+A question from the model has its own heading and color. Choose a suggestion or write another answer. An answer grants no permission. Somebody who watches a session sees requests and questions but no choices.
+
+Your unsent draft comes back afterwards.
+
+Background commands appear with a handle and a short program label. Their lifetime ends with the run.
 
 Run `ievolve -c` from the same directory to continue the latest session, or [find an earlier one](#find-a-session). Add a prompt at the end to send it as soon as the interface opens. If another terminal owns the session, the new terminal follows it in watch mode and cannot approve or change anything. Ownership spans idle time. Exit and reopen the watcher after the controller closes to take control.
 
@@ -1281,7 +1302,7 @@ Use `ievolve exec resume --json <session-id> "Continue the task"` in the same pr
 | `edit` or `write` | iEvolve compares the file with the saved before and after hashes. A match records whether the change took effect without writing again. A conflicting version needs your review. |
 | `shell`, `process` or `run_check` | iEvolve shows changes since the snapshot preceding the operation and asks you to review the current state. |
 
-For a conflict or interrupted command, review the changes in an interactive terminal. Type exactly `yes` to accept the current state and continue. This leaves the files as they are and does not run the operation again. Any other answer or an unavailable terminal leaves the operation pending. You can resume later to review it again.
+For a conflict or interrupted command, review the changes in an interactive terminal. Allow the request to accept the current state and continue. In `ievolve exec`, type exactly `yes`. This leaves the files as they are and does not run the operation again. Any other answer or an unavailable terminal leaves the operation pending. You can resume later to review it again.
 
 Background jobs stop when iEvolve exits. On resume the model learns that those jobs are no longer running and receives any saved results still awaiting delivery.
 
@@ -1302,9 +1323,9 @@ ievolve exec resume --json <session-id> --approve-plan "Start with the first ste
 
 Plan mode defaults to automatic inspection in a read-only sandbox. To require confirmation for commands as well, use `--plan --permission-mode ask`. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
 
-In the interface, use `/plan`. When the plan is ready, `/plan approve` shows it for confirmation and starts work in ask mode, or in auto mode if that was selected before planning. Send a message to revise the plan. Choose another mode with `/permissions` to leave it without approval. Reopening a session with an unfinished plan returns to plan mode.
+In the interface, use `/plan`. When the plan is ready, choose whether to start with automatic edits and commands, start and approve each one, or keep changing the plan. Send a message to revise it. `/plan approve` shows the plan and the choice again. Choose another mode with `/permissions` to leave it without approval. Reopening a session with an unfinished plan returns to plan mode.
 
-`Plan`, `Question` and `ApprovalRequested` are JSON events. The CLI prompts on standard error when both it and standard input are terminals. Only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
+`Plan`, `Question` and `ApprovalRequested` are JSON events. `ievolve exec` prompts on standard error when both it and standard input are terminals. There, only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
 
 ## Run commands in a read-only sandbox
 

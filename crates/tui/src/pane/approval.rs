@@ -2,6 +2,7 @@
 use super::editor;
 use crate::{
     Theme,
+    decision::Decision,
     history::{Entry, entry_rows},
     motion::AMBER,
     status::header,
@@ -19,7 +20,7 @@ use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn retry_context(
     lines: &[Entry],
-    decision: &crate::decision::Decision,
+    decision: &Decision,
     l: crate::Language,
     width: usize,
 ) -> Option<String> {
@@ -109,13 +110,27 @@ pub(crate) fn approval(
     buf: &mut Buffer,
     view: &View<'_>,
     area: Rect,
-    decision: &crate::decision::Decision,
+    decision: &Decision,
 ) -> Option<Position> {
     let l = view.display.language;
     let w = usize::from(area.width);
     let row = |y, h| Rect::new(area.x, y, area.width, h);
     let bottom = area.bottom();
-    let can_read = w >= 32 && area.height >= 10;
+    // Every choice stays readable. Shorten the words before the request.
+    let labels = |short| decision.labels(l, short);
+    let list = |labels: Vec<&'static str>| {
+        let selected = (view.ready && !decision.explaining).then_some(decision.selected);
+        crate::list::choices(labels, selected, w, view.display)
+    };
+    let mut choices = list(labels(false));
+    // A pane has no header and is only as tall as it needs.
+    let around = if view.inline { 8 } else { 14 };
+    if w < 50 || choices.len() + around > usize::from(area.height) {
+        choices = list(labels(true));
+    }
+    // The rule, the question and the keys, and three rows of the request.
+    let fixed = choices.len() + 3;
+    let can_read = w >= 32 && usize::from(area.height) >= fixed + 3;
     decision.readable.set(can_read);
     if !can_read {
         let message = l.text(
@@ -134,7 +149,7 @@ pub(crate) fn approval(
         );
         return None;
     }
-    let wide = w >= 70 && area.height >= 18;
+    let wide = w >= 70 && usize::from(area.height) >= around + 4;
     let file = decision.file.as_ref();
     let command = decision.command.as_ref().filter(|_| file.is_none());
     let mut cache = decision.cache.borrow_mut();
@@ -154,43 +169,22 @@ pub(crate) fn approval(
         *cache = Some((w, l, doc));
     }
     let review = cache.as_ref().map(|(_, _, doc)| doc);
-    let keys = if wide {
-        l.text(
-            "Enter Submit    PgUp/PgDn Scroll    Esc Stop",
-            "Enter 提交    PgUp/PgDn 滚动    Esc 停止",
-        )
+    let note = if !wide {
+        None
+    } else if command.is_some() {
+        Some(l.text(
+            "If you refuse, later commands ask one by one.",
+            "拒绝后，之后的命令会逐条询问。",
+        ))
+    } else if file.is_some() {
+        Some(l.text(
+            "Verification commands require a separate decision.",
+            "验证命令将单独请求批准。",
+        ))
     } else {
-        "Enter  PgUp/PgDn  Esc"
+        None
     };
-    let mut hints = Line::from(keys).fg(MUTED);
-    if let Some(doc) = review {
-        let hint = if decision.full {
-            l.text("  F2 Diff", "  F2 差异")
-        } else if doc.stats.is_none() {
-            "  F2"
-        } else {
-            l.text("  F2 Full", "  F2 原文")
-        };
-        hints.push_span(hint.fg(AQUA));
-    }
-    if command.is_some() {
-        let toggle = if decision.full {
-            l.text("F2 Command", "F2 命令")
-        } else {
-            l.text("F2 Raw", "F2 原文")
-        };
-        if !wide {
-            hints = Line::from(
-                l.text("Enter  PgUp/Dn  Esc", "Enter  PgUp/Dn  Esc")
-                    .fg(MUTED),
-            );
-        }
-        hints.push_span(format!("  {toggle}").fg(AQUA));
-    }
-    put(buf, hints, row(bottom - 1, 1));
-    put(buf, Line::from("─".repeat(w)).fg(RULE), row(bottom - 2, 1));
-    let cursor = editor(buf, view, row(bottom - 3, 1), AMBER);
-    let split = bottom - if wide { 8 } else { 6 };
+    let split = bottom - (fixed + usize::from(note.is_some())) as u16;
     put(buf, Line::from("─".repeat(w)).fg(AMBER), row(split, 1));
     let question = if let Some(file) = file {
         let path = clipped(&safe(&file.path), w.saturating_sub(26));
@@ -224,45 +218,26 @@ pub(crate) fn approval(
         ask.push_span(waiting.fg(AMBER));
     }
     put(buf, ask, row(split + 1, 1));
-    let note = if wide {
-        l.text(
-            " grants this request only. Anything else declines.",
-            " 仅批准本次操作，其他回答均拒绝。",
-        )
+    let mut next = split + 2;
+    if let Some(note) = note {
+        put(buf, Line::from(note).fg(MUTED), row(next, 1));
+        next += 1;
+    }
+    let cursor = if decision.explaining {
+        let title = l.text(
+            "Why not? Enter sends, Esc goes back.",
+            "为什么不允许？Enter 提交原因，Esc 返回。",
+        );
+        put(buf, Line::from(crate::text::start(title, w)), row(next, 1));
+        editor(buf, view, row(next + 1, bottom - next - 2), AMBER)
     } else {
-        l.text(" only to allow", " 才允许")
+        // Show where the next key goes, also to screen readers.
+        let selected = choices.iter().position(|(i, _)| *i == decision.selected);
+        let y = next + selected.unwrap_or_default() as u16;
+        let rows: Vec<_> = choices.into_iter().map(|(_, line)| line).collect();
+        put(buf, Paragraph::new(rows), row(next, bottom - next - 1));
+        Position::new(area.x, y)
     };
-    put(
-        buf,
-        Line::from(vec![
-            l.text("Type ", "手动输入 ").fg(MUTED),
-            "yes".fg(AMBER).bold(),
-            note.fg(MUTED),
-        ]),
-        row(split + 2, 1),
-    );
-    if wide && command.is_some() {
-        put(
-            buf,
-            Line::from(l.text(
-                "Declining covers this command. Later commands ask one by one.",
-                "拒绝只针对这条命令，之后的命令会逐条询问。",
-            ))
-            .fg(MUTED),
-            row(split + 3, 1),
-        );
-    }
-    if wide && file.is_some() {
-        put(
-            buf,
-            Line::from(l.text(
-                "Verification commands require a separate decision.",
-                "验证命令将单独请求批准。",
-            ))
-            .fg(MUTED),
-            row(split + 3, 1),
-        );
-    }
     let mut top = area.y;
     if wide && !view.inline {
         if let Some(first) = header(view, w).into_iter().next() {
@@ -374,22 +349,6 @@ pub(crate) fn approval(
         .get()
         .unwrap_or_default()
         .min(total.saturating_sub(height));
-    if command.is_some() {
-        let mut flags = Vec::new();
-        if command.is_some_and(|c| c.proxy) {
-            flags.push(l.text("Download proxy", "下载代理").to_string());
-        }
-        if total > height {
-            flags.push(format!("{}–{}/{}", start + 1, start + height, total));
-        }
-        if !flags.is_empty() {
-            put(
-                buf,
-                Line::from(flags.join(" · ")).fg(AMBER).bold(),
-                row(split, 1),
-            );
-        }
-    }
     let mut rows = match review {
         Some(doc) => {
             let (offset, rows) = doc.viewport(decision.position.get(), height);
@@ -406,6 +365,53 @@ pub(crate) fn approval(
                 .collect()
         }
     };
+    let offset = decision.position.get().unwrap_or_default();
+    let hidden = total.saturating_sub(offset + height);
+    let mut flags = Vec::new();
+    if command.is_some_and(|c| c.proxy) {
+        flags.push(l.text("Download proxy", "下载代理").to_string());
+    }
+    if offset > 0 {
+        flags.push(format!("↑ {offset}"));
+    }
+    if hidden > 0 {
+        let lines = match (l, hidden) {
+            (crate::Language::Chinese, n) => format!("↓ 还有 {n} 行 · PgDn"),
+            (_, 1) => "↓ 1 more line · PgDn".into(),
+            (_, n) => format!("↓ {n} more lines · PgDn"),
+        };
+        flags.push(lines);
+    }
+    if !flags.is_empty() {
+        let text = format!("{} ", crate::text::start(&flags.join(" · "), w - 1));
+        put(buf, Line::from(text).fg(AMBER).bold(), row(split, 1));
+    }
+    let mut keys = vec![
+        ("↑↓", l.text("Select", "选择")),
+        ("Enter", l.text("Confirm", "确定")),
+    ];
+    if total > height {
+        keys.push(("PgUp/PgDn", l.text("Scroll", "滚动")));
+    }
+    if let Some(doc) = review {
+        let label = match (decision.full, doc.stats) {
+            (true, _) => l.text("Diff", "差异"),
+            (false, None) => "",
+            (false, Some(_)) => l.text("Full", "原文"),
+        };
+        keys.push(("F2", label));
+    } else if command.is_some() {
+        let label = if decision.full {
+            l.text("Command", "命令")
+        } else {
+            l.text("Raw", "原文")
+        };
+        keys.push(("F2", label));
+    }
+    if !decision.explaining {
+        keys.push(("Tab", l.text("Refuse with a reason", "写明拒绝原因")));
+        put(buf, key_line(&keys, w), row(bottom - 1, 1));
+    }
     if view.display.theme == Theme::Dark {
         for line in &mut rows {
             if matches!(line.style.fg, Some(AQUA | FAILURE)) {
@@ -420,4 +426,27 @@ pub(crate) fn approval(
     }
     put(buf, Paragraph::new(rows), row(top, split - top));
     Some(cursor)
+}
+
+/// The keys with their meaning, or fewer words if they do not fit.
+fn key_line(keys: &[(&'static str, &'static str)], width: usize) -> Line<'static> {
+    let line = |keys: &[(&'static str, &'static str)], words: bool| {
+        let mut line = Line::default();
+        for (key, label) in keys {
+            if line.width() > 0 {
+                line.push_span(if words { "   " } else { "  " });
+            }
+            line.push_span((*key).fg(AQUA));
+            if words && !label.is_empty() {
+                line.push_span(format!(" {label}").fg(MUTED));
+            }
+        }
+        line
+    };
+    let long = line(keys, true);
+    if long.width() <= width {
+        long
+    } else {
+        line(keys, false)
+    }
 }

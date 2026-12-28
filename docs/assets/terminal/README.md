@@ -5,7 +5,7 @@ Run `ievolve --lang zh-CN --theme dark --permission-mode ask` in a project that 
 | State | What to inspect |
 | --- | --- |
 | [Commands](commands-96.png) | The 16×14 pixel mark, real model and mode, inline completion and filtered count |
-| [File approval](approval-96.png) and [40-column review](approval-40.png) | Numbered additions and removals, fixed decision, F2 full text and independent scrolling |
+| [File approval](approval-96.png) and [40-column review](approval-40.png), with the typed answer that later became a list | Numbered additions and removals, fixed decision, F2 full text and independent scrolling |
 | [Final report](verified-96.png) and [40-column report](verified-40.png) | A failed attempt, one final check, its command, net line counts and the current undo target |
 | [Task playback](task.gif) | Waiting, tools, streamed text, a pending write, a failed check, repair and verification |
 | [Full motion](full.gif) and [motion off](off.gif) | Intro, the 150 ms delay, spinner, whole seconds and the transition to stopping |
