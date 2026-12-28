@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Language::{Chinese, English},
-    transcript::Entry,
+    history::Entry,
 };
 use ievolve_runtime::pack::Version;
 

@@ -1,0 +1,240 @@
+//! The loop that draws the screen and reads the keyboard.
+use super::App;
+#[cfg(feature = "learning")]
+use crate::packs;
+use crate::{
+    Motion, Status,
+    app::Sandbox,
+    command::Intent,
+    history,
+    keymap::{self, Action},
+    motion, terminal, view,
+};
+use crossterm::event::{self, Event};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+impl App {
+    pub(crate) fn screen(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
+        let mut dirty = true;
+        let mut prior = None;
+        let mut handoff = motion::Handoff::default();
+        let mut last_caption = None;
+        let mut displayed_language = self.options.display.language;
+        let mut last_jobs = Vec::new();
+        let mut size = terminal.size()?;
+        #[cfg(feature = "learning")]
+        packs::notices::startup(&mut self.chat, self.watch, || {
+            self.client.pack_notices(&self.options.project)
+        });
+        #[cfg(feature = "learning")]
+        let idle = if self.watch {
+            None
+        } else {
+            self.client.idle_worker(&self.options.project).ok()
+        };
+        loop {
+            dirty |= self.drain(size.width);
+            dirty |= self.sandbox_checked();
+            let now = Instant::now();
+            let status = self.status();
+            #[cfg(feature = "learning")]
+            if let Some(worker) = &idle {
+                worker.update(&self.options.project, status == Status::Ready);
+            }
+            let running = status == Status::Running && self.scroll == 0;
+            let animate = self.options.display.motion == Motion::Full;
+            let tool = if status == Status::Running {
+                self.chat.lines.iter().rev().find_map(|row| match row {
+                    history::Entry::Tool(t) => t.active_since(),
+                    _ => None,
+                })
+            } else {
+                None
+            };
+            if matches!(status, Status::Ready | Status::Editing | Status::Stopping) {
+                handoff = motion::Handoff::default();
+            }
+            let caption = if matches!(status, Status::Approval | Status::Question) {
+                handoff.pause();
+                (self.phase, false)
+            } else {
+                handoff.sample(now, self.phase, tool)
+            };
+            dirty |= last_caption != Some(caption);
+            last_caption = Some(caption);
+            let focus = tool
+                .or_else(|| self.last_delta.map(motion::reply_focus))
+                .or(self.focus);
+            // Terminal setup can take longer than the welcome animation.
+            if prior.is_none() && self.options.id.is_none() && !self.watch && animate {
+                self.clock = motion::Clock::open(now);
+            }
+            let mut motion = self.clock.frame(now, animate, focus, running);
+            motion.hide_tool = !caption.1;
+            let stage = (status == Status::Running).then(|| {
+                if let Some(id) = tool.filter(|_| caption.1) {
+                    motion::Stage::Tool(id)
+                } else if self.last_delta.is_some() {
+                    motion::Stage::Reply
+                } else {
+                    motion::Stage::Phase(caption.0)
+                }
+            });
+            let seconds = self.clock.stage_seconds(now, stage);
+            if running {
+                motion.stage_seconds = seconds;
+            }
+            let deadline = self.clock.deadline(now, animate, focus, running);
+            let jobs = self
+                .worker
+                .as_ref()
+                .map(|w| w.control.jobs())
+                .unwrap_or_default();
+            if dirty || prior != Some(motion) || last_jobs != jobs {
+                dirty = false;
+                prior = Some(motion);
+                last_jobs = jobs;
+                let mode = self.mode_label();
+                let path = self.options.project.to_string_lossy();
+                let project = path.strip_prefix(r"\\?\").unwrap_or(&path);
+                let model = self
+                    .options
+                    .selection
+                    .as_ref()
+                    .map(|s| {
+                        let target = if s.local() { "local" } else { "OpenAI" };
+                        format!("{} · {} · {target}", s.model, s.effort)
+                    })
+                    .unwrap_or_default();
+                terminal::present_frame(
+                    terminal,
+                    displayed_language,
+                    view::View {
+                        project,
+                        model: &model,
+                        session: self.options.id.as_deref(),
+                        mode: &mode,
+                        status: self.status(),
+                        undo: self.chat.undo_message(),
+                        decision: self.prompt.as_ref().and_then(|p| p.decision.as_ref()),
+                        phase: caption.0,
+                        streaming: self.last_delta.is_some(),
+                        menu: if matches!(self.status(), Status::Editing) {
+                            self.input.menu()
+                        } else {
+                            None
+                        },
+                        lines: &self.chat.lines,
+                        input: &self.input.text,
+                        cursor: self.input.cursor,
+                        jobs: &last_jobs,
+                        motion,
+                        queued: self.queue.len(),
+                        display: self.options.display,
+                        images: self
+                            .options
+                            .selection
+                            .as_ref()
+                            .and_then(|s| ievolve_runtime::profile(&s.model).ok())
+                            .is_some_and(|p| p.images),
+                        attached: self.pictures.len(),
+                        scroll: self.scroll,
+                        audit: self.audit,
+                    },
+                )?;
+                displayed_language = self.options.display.language;
+            }
+            let delay = if self.worker.is_some() || matches!(self.sandbox, Sandbox::Checking(_)) {
+                Duration::from_millis(25)
+            } else {
+                Duration::from_secs(30)
+            };
+            let delay = deadline.map_or(delay, |time| {
+                delay.min(time.saturating_duration_since(Instant::now()))
+            });
+            if !event::poll(delay)? {
+                continue;
+            }
+            let event = event::read()?;
+            // Windows can report buffer dimensions rather than the viewport.
+            let resized = matches!(event, Event::Resize(..));
+            let actual = if resized { terminal.size()? } else { size };
+            if interrupts_intro(&event, actual != size) {
+                self.clock.skip_intro();
+                dirty = true;
+            }
+            if resized {
+                size = actual;
+                dirty = true;
+            }
+            match event {
+                Event::Key(key) if self.language_shortcut(key) => continue,
+                Event::Key(key) if self.accepts_key(key) => {
+                    match self.restored_queue_key(key) {
+                        Ok(true) => continue,
+                        Err(code) => {
+                            self.show_error(&code);
+                            continue;
+                        }
+                        Ok(false) => {}
+                    }
+                    if keymap::action(key) == Some(Action::Details)
+                        && key.kind == event::KeyEventKind::Press
+                        && self.prompt.is_none()
+                        && !self.reviewing()
+                        && !self.chat.lines.is_empty()
+                    {
+                        self.audit = !self.audit;
+                        self.scroll = 0;
+                        continue;
+                    }
+                    // A review accepts only scrolling, quit and cancellation.
+                    let read_only = self.watch
+                        || (self.reviewing() && keymap::action(key) != Some(Action::Escape));
+                    let intent = self.input.key_with_skills(
+                        key,
+                        self.worker.is_some(),
+                        self.prompt.is_some(),
+                        read_only,
+                        !self.pictures.is_empty(),
+                        |name| self.client.is_skill(&self.options.project, name),
+                    );
+                    if intent == Intent::Quit {
+                        return Ok(());
+                    }
+                    let intent = match intent {
+                        Intent::Scroll(delta) if size.height < 18 && self.prompt.is_none() => {
+                            Intent::Scroll(delta.signum())
+                        }
+                        other => other,
+                    };
+                    if let Err(code) = self.handle(intent) {
+                        self.show_error(&code);
+                    }
+                }
+                // Pasted text can never submit, approve or dismiss a prompt.
+                Event::Paste(s) if self.prompt.is_none() && !self.watch && !self.reviewing() => {
+                    let text = s
+                        .replace(['\n', '\r', '\t'], " ")
+                        .replace(char::is_control, "");
+                    self.input.pasted = true;
+                    self.input.text.insert_str(self.input.cursor, &text);
+                    self.input.cursor += text.len();
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(super) fn interrupts_intro(event: &Event, changed_size: bool) -> bool {
+    match event {
+        Event::Key(key) => key.kind != event::KeyEventKind::Release,
+        Event::Paste(_) => true,
+        Event::Resize(..) => changed_size,
+        _ => false,
+    }
+}

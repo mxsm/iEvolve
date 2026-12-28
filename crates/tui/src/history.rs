@@ -1,5 +1,10 @@
+//! Everything that happened in the session, in order.
+mod rows;
 use ievolve_core::{AgentEvent, Check, CheckResult, Effect, Verdict};
 use ievolve_runtime::CommandUpdate;
+#[cfg(test)]
+pub(crate) use rows::timing;
+pub(crate) use rows::{entry_rows, report_lines};
 use std::{
     borrow::Cow,
     collections::HashMap,

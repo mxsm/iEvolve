@@ -1,5 +1,5 @@
 use super::{benefit, valid_id};
-use crate::{Language, Transcript};
+use crate::{Language, history::Transcript};
 use ievolve_runtime::pack::{INACTIVE_DAYS, PackNotice, QUIET_TRIGGERS};
 use std::borrow::Cow;
 

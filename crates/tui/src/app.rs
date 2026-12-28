@@ -1,0 +1,566 @@
+//! The state of the interface and how work changes it.
+mod actions;
+mod events;
+mod modes;
+use crate::{
+    Options, Status,
+    composer::Editor,
+    decision, display,
+    history::Transcript,
+    keymap::{self, Action},
+    motion, view,
+    worker::{Notice, Run, Worker},
+};
+use crossterm::event;
+use ievolve_core::AgentEvent;
+use ievolve_runtime::{
+    CloudAccess, Fault, Picture, PlanState, Selection, SessionApprovals, SessionMode, Submission,
+};
+use std::{
+    collections::VecDeque,
+    sync::mpsc::{Receiver, Sender, TryRecvError},
+    time::Instant,
+};
+
+struct Prompt {
+    decision: Option<decision::Decision>,
+    saved: Editor,
+    approval: bool,
+    reply: Sender<String>,
+}
+
+/// Automatic mode needs a working sandbox. A check takes about a second, so it
+/// runs beside the interface.
+#[derive(Default)]
+enum Sandbox {
+    #[default]
+    Unknown,
+    Checking(Receiver<Option<Fault>>),
+    Ready,
+}
+
+/// Sent when the user accepts a plan. The plan itself is already in the session.
+const START_PLAN: &str = "Start work on the approved plan.";
+
+pub(crate) struct App {
+    clock: motion::Clock,
+    focus: Option<Instant>,
+    phase: ievolve_runtime::Phase,
+    last_delta: Option<Instant>,
+    pictures: Vec<Picture>,
+    /// The mode of the running message. The next one uses the launch options.
+    turn: Option<SessionMode>,
+    plan: PlanState,
+    approvals: SessionApprovals,
+    sandbox: Sandbox,
+    options: Options,
+    client: CloudAccess,
+    watch: bool,
+    worker: Option<Worker>,
+    chat: Transcript,
+    input: Editor,
+    prompt: Option<Prompt>,
+    queue: VecDeque<Submission>,
+    deletion: Option<ievolve_runtime::Deletion>,
+    scroll: usize,
+    audit: bool,
+}
+
+impl App {
+    /// Open a session for someone at the terminal.
+    pub(crate) fn launch(client: CloudAccess, mut options: Options) -> Result<Self, String> {
+        // A message can go out as soon as the interface opens. Check first.
+        let fault = (options.launch.session_mode() == SessionMode::Auto)
+            .then(ievolve_runtime::sandbox_fault);
+        if let Some(Some(_)) = fault {
+            options.launch.choose(SessionMode::Ask);
+        }
+        let mut app = Self::open(client, options)?;
+        match fault {
+            Some(Some(fault)) => app.auto_unavailable(fault),
+            Some(None) => app.sandbox = Sandbox::Ready,
+            None => {}
+        }
+        // Register at the interactive entry point, outside worker and replay paths.
+        let _ = app.client.remember_project(&app.options.project);
+        Ok(app)
+    }
+
+    fn open(client: CloudAccess, mut options: Options) -> Result<Self, String> {
+        let pictures = std::mem::take(&mut options.pictures);
+        let mut app = Self {
+            clock: motion::Clock::default(),
+            focus: None,
+            phase: ievolve_runtime::Phase::Working,
+            last_delta: None,
+            pictures,
+            turn: None,
+            plan: PlanState::None,
+            approvals: SessionApprovals::default(),
+            sandbox: Sandbox::Unknown,
+            client,
+            options,
+            watch: false,
+            worker: None,
+            chat: Default::default(),
+            input: Default::default(),
+            prompt: None,
+            queue: Default::default(),
+            deletion: None,
+            scroll: 0,
+            audit: false,
+        };
+        if let Some(id) = app.options.id.as_deref() {
+            let project = &app.options.project;
+            match app.client.claim(project, Some(id)) {
+                Ok((owner, _)) => app.client = owner,
+                Err(e) if e.code == "session_busy" => app.watch = true,
+                Err(e) => return Err(e.code),
+            }
+            let mut after = 0;
+            for update in app.client.events(project, id, 0).map_err(|e| e.code)? {
+                after = update.sequence;
+                app.chat.apply_shared(update.event);
+            }
+            if app.watch {
+                if app.options.selection.is_some()
+                    || app.options.prompt.is_some()
+                    || !app.pictures.is_empty()
+                {
+                    return Err("session_busy".into());
+                }
+                app.worker = Some(Worker::watch(app.client.follow(project, id, after)));
+            } else {
+                app.queue = app.client.pending(project, id).map_err(|e| e.code)?.into();
+                if !app.queue.is_empty() {
+                    app.chat.push_localized("Queued",
+                        "Saved messages are waiting. With an empty draft, press Tab to send or Esc to discard.".into(),
+                        "有已保存的排队消息。输入框为空时按 Tab 发送，按 Esc 取消。".into());
+                }
+            }
+            match app.options.selection.take() {
+                Some(selection) => app.change_model(selection)?,
+                None => app.refresh_model()?,
+            }
+            if !app.watch {
+                app.resume_plan()?;
+            }
+        } else {
+            let selection = app.options.selection.get_or_insert_default();
+            app.client = app.client.with_model(selection.clone());
+        }
+        if !app.pictures.is_empty() {
+            app.images_supported()?;
+        }
+        Ok(app)
+    }
+
+    fn refresh_model(&mut self) -> Result<(), String> {
+        let id = self.options.id.as_deref().ok_or("session_missing")?;
+        let selection = self
+            .client
+            .session_model(&self.options.project, id)
+            .map_err(|e| e.code)?;
+        if !self.watch {
+            self.client = self.client.clone().with_model(selection.clone());
+        }
+        self.options.selection = Some(selection);
+        Ok(())
+    }
+
+    fn change_model(&mut self, selection: Selection) -> Result<(), String> {
+        if self.watch || self.worker.is_some() {
+            return Err("session_busy".into());
+        }
+        let summary = self
+            .client
+            .switch_model(
+                &self.options.project,
+                self.options.id.as_deref(),
+                selection.clone(),
+                self.options.launch.mode,
+            )
+            .map_err(|e| e.code)?;
+        self.options.selection = Some(selection);
+        if let Some(summary) = summary {
+            self.chat.apply(AgentEvent::Compacted { summary });
+        }
+        Ok(())
+    }
+
+    fn save_queue(&self) -> Result<(), String> {
+        if let Some(id) = self.options.id.as_deref()
+            && !self.watch
+        {
+            let pending = Vec::from(self.queue.clone());
+            self.client
+                .replace_pending(&self.options.project, id, &pending)
+                .map_err(|e| e.code)?;
+        }
+        Ok(())
+    }
+
+    fn restored_queue_key(&mut self, key: event::KeyEvent) -> Result<bool, String> {
+        if self.watch
+            || self.worker.is_some()
+            || self.prompt.is_some()
+            || !self.pictures.is_empty()
+            || self.queue.is_empty()
+            || !self.input.text.is_empty()
+            || key.kind != event::KeyEventKind::Press
+            || !key.modifiers.is_empty()
+        {
+            return Ok(false);
+        }
+        let old = self.queue.clone();
+        let next = match keymap::action(key) {
+            Some(Action::Escape) => {
+                self.queue.clear();
+                None
+            }
+            Some(Action::Tab) => self.queue.pop_front(),
+            _ => return Ok(false),
+        };
+        if let Err(error) = self.save_queue() {
+            self.queue = old;
+            return Err(error);
+        }
+        if let Some(entry) = next
+            && let Err(error) = self.send(entry.text, entry.pasted)
+        {
+            self.queue = old;
+            self.save_queue()?;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    /// Submit the prompt from the command line as if the user had typed it.
+    pub(crate) fn submit_prompt(&mut self) {
+        let Some(text) = self.options.prompt.take() else {
+            return;
+        };
+        self.clock.skip_intro();
+        self.input = Editor::default();
+        self.input.cursor = text.len();
+        self.input.text = text;
+        let intent = self.input.key_with_skills(
+            event::KeyEvent::from(event::KeyCode::Enter),
+            false,
+            false,
+            false,
+            false,
+            |name| self.client.is_skill(&self.options.project, name),
+        );
+        if let Err(code) = self.handle(intent) {
+            self.show_error(&code);
+        }
+    }
+
+    fn send(&mut self, goal: String, pasted: bool) -> Result<(), String> {
+        self.begin(goal, pasted, false)
+    }
+
+    fn begin(&mut self, goal: String, pasted: bool, approve_plan: bool) -> Result<(), String> {
+        let project = self.options.project.clone();
+        if self.options.id.is_none() {
+            let (owner, id) = self.client.claim(&project, None).map_err(|e| e.code)?;
+            self.client = owner;
+            self.options.id = Some(id);
+        }
+        let id = self.options.id.clone().ok_or("session_missing")?;
+        if !approve_plan && self.options.launch.plan.is_none() && self.plan != PlanState::None {
+            self.client.leave_plan(&project, &id).map_err(|e| e.code)?;
+            self.plan = PlanState::None;
+        }
+        self.turn = Some(if approve_plan {
+            self.options.launch.mode.into()
+        } else {
+            self.options.launch.session_mode()
+        });
+        self.chat.pending_goal = Some(goal.clone());
+        self.phase = ievolve_runtime::Phase::Working;
+        self.last_delta = None;
+        self.clock.start(Instant::now());
+        self.focus = None;
+        self.worker = Some(Worker::start(Run {
+            pasted,
+            pictures: std::mem::take(&mut self.pictures),
+            client: self.client.clone(),
+            project,
+            id,
+            launch: self.options.launch.clone(),
+            approve_plan,
+            approvals: self.approvals.clone(),
+            goal,
+            record: self.options.record.take(),
+        }));
+        Ok(())
+    }
+
+    fn show_error(&mut self, code: &str) {
+        let (label, en, zh) = match code {
+            "project_consent_required" => (
+                "Error",
+                "Run ievolve egress allow openai in this project first.",
+                "请先在本项目中运行 ievolve egress allow openai。",
+            ),
+            "credential_unavailable" => (
+                "Error",
+                "Import a credential with ievolve login --from-file <path>.",
+                "请用 ievolve login --from-file <path> 导入凭据。",
+            ),
+            "interrupted" => ("Stopped", "Completed work was kept.", "已保留完成的工作。"),
+            "image_attached" => (
+                "Error",
+                "Press Esc to remove the attached image first.",
+                "请先按 Esc 移除已附图片。",
+            ),
+            _ => {
+                let english = ievolve_runtime::model_hint(code);
+                let chinese = display::error_hint_zh(code);
+                let message = |hint: Option<&str>| {
+                    hint.map_or_else(|| code.to_owned(), |s| format!("{code}  {s}"))
+                };
+                self.chat
+                    .push_localized("Error", message(english), message(chinese.or(english)));
+                return;
+            }
+        };
+        self.chat.push_localized(label, en.into(), zh.into());
+    }
+
+    fn reviewing(&self) -> bool {
+        self.worker.as_ref().is_some_and(Worker::reviewing)
+    }
+
+    fn finish(&mut self, result: Result<(), String>) {
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
+        self.clock.stop();
+        self.focus = None;
+        self.chat.finish();
+        if worker.reviewing() {
+            if let Err(code) = result {
+                self.show_error(&code);
+            }
+            return;
+        }
+        if let Some(prompt) = self.prompt.take() {
+            self.input = prompt.saved;
+        }
+        self.chat.pending_goal = None;
+        self.turn = None;
+        let failed = result.is_err();
+        if self.options.launch.plan.is_some() && !self.watch {
+            if let Err(code) = self.refresh_plan() {
+                self.show_error(&code);
+            } else if self.plan == PlanState::None {
+                // The user approved the plan during this message.
+                self.options.launch.plan = None;
+            } else if !failed {
+                self.explain_plan();
+            }
+        }
+        let previous = self.queue.clone();
+        let next = self.next_goal(&worker.control, result);
+        drop(worker);
+        if self.queue != previous
+            && let Err(code) = self.save_queue()
+        {
+            self.queue = previous;
+            self.show_error(&code);
+            return;
+        }
+        if let Some(goal) = next
+            && let Err(code) = self.send(goal.text, goal.pasted)
+        {
+            self.show_error(&code);
+        }
+    }
+
+    fn next_goal(
+        &mut self,
+        control: &ievolve_runtime::Control,
+        result: Result<(), String>,
+    ) -> Option<Submission> {
+        if let Err(e) = result {
+            self.show_error(&e);
+            if ievolve_runtime::model_hint(&e).is_some() {
+                let pending = control.take_pending().len() + self.queue.len();
+                self.queue.clear();
+                if pending > 0 {
+                    let noun = if pending == 1 { "message" } else { "messages" };
+                    self.chat.push_localized(
+                        "Stopped",
+                        format!("{pending} queued {noun} left unsent."),
+                        format!("队列中有 {pending} 条消息未发送。"),
+                    );
+                }
+                return None;
+            }
+        }
+        if self.watch || control.cancelled() {
+            self.queue.clear();
+            return None;
+        }
+        // Enter may race the final provider reply. Preserve that message
+        // ahead of Tab submissions even if the run has just finished.
+        for pending in control.take_pending().into_iter().rev() {
+            // Steering was already recorded on entry. Never promote a
+            // delayed paste to a user requirement.
+            self.queue.push_front(Submission {
+                text: pending,
+                pasted: true,
+            });
+        }
+        self.queue.pop_front()
+    }
+
+    fn drain(&mut self, width: u16) -> bool {
+        let mut old_height = None;
+        let mut changed = false;
+        while let Some(worker) = &self.worker {
+            let notice = worker.rx.try_recv();
+            if !matches!(notice, Err(TryRecvError::Empty)) {
+                if !changed && self.scroll > 0 {
+                    old_height = Some(view::history_rows(
+                        &self.chat.lines,
+                        width,
+                        self.options.display,
+                        self.audit,
+                    ));
+                }
+                changed = true;
+            }
+            match notice {
+                Ok(Notice::LineStats(message, stats)) => self.chat.line_stats(message, stats),
+                Ok(Notice::Command(update)) => self.chat.command(update),
+                Ok(Notice::Waited(delay)) => self.chat.waited(delay),
+                Ok(Notice::Phase(phase)) => {
+                    if phase == ievolve_runtime::Phase::Verifying {
+                        self.chat.begin_check();
+                    }
+                    self.phase = phase;
+                    self.focus = Some(Instant::now());
+                    self.last_delta = None;
+                }
+                Ok(Notice::Output(u, at)) => {
+                    self.last_delta =
+                        matches!(&u.event, AgentEvent::Text(_) | AgentEvent::Thinking(_))
+                            .then_some(at);
+                    if self.watch
+                        && matches!(
+                            u.event,
+                            AgentEvent::Session { .. }
+                                | AgentEvent::Rewound { .. }
+                                | AgentEvent::Compacted { .. }
+                        )
+                        && let Err(code) = self.refresh_model()
+                    {
+                        self.show_error(&code);
+                    }
+                    // The session now holds the requirements of this message.
+                    if matches!(u.event, AgentEvent::Acceptance(_)) {
+                        self.options.launch.requirements_saved();
+                    }
+                    if self.watch {
+                        self.chat.apply_shared(u.event);
+                    } else {
+                        self.chat.apply_live(u.event, at);
+                    }
+                }
+                Ok(Notice::Prompt {
+                    approval,
+                    reply,
+                    preview,
+                    details,
+                    command,
+                }) => {
+                    if !worker.reviewing() && !worker.control.cancelled() {
+                        self.focus = None;
+                        self.prompt = Some(Prompt {
+                            decision: approval.then(|| {
+                                let mut decision = decision::Decision::new(preview, details);
+                                decision.command = command;
+                                decision
+                            }),
+                            approval,
+                            reply,
+                            saved: std::mem::take(&mut self.input),
+                        });
+                        self.scroll = 0;
+                    }
+                }
+                Ok(Notice::End(result)) => self.finish(result),
+                Err(TryRecvError::Disconnected) => self.finish(Err("worker_failed".into())),
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if self.scroll > 0
+            && let Some(old) = old_height
+        {
+            let height =
+                view::history_rows(&self.chat.lines, width, self.options.display, self.audit);
+            self.scroll = self
+                .scroll
+                .saturating_add(height)
+                .saturating_sub(old)
+                .min(height);
+        }
+        changed
+    }
+
+    fn status(&self) -> Status {
+        if self.watch {
+            Status::Watch
+        } else if let Some(prompt) = &self.prompt {
+            if prompt.approval {
+                Status::Approval
+            } else {
+                Status::Question
+            }
+        } else if let Some(w) = &self.worker {
+            match (w.reviewing(), w.control.cancelled()) {
+                (true, false) => Status::Reviewing,
+                (true, true) => Status::StoppingReview,
+                (false, true) => Status::Stopping,
+                (false, false) => Status::Running,
+            }
+        } else if !self.pictures.is_empty() {
+            Status::Attached
+        } else if self.input.text.is_empty() {
+            Status::Ready
+        } else {
+            Status::Editing
+        }
+    }
+
+    // This is a display action even when the editor is locked for review.
+    fn language_shortcut(&mut self, key: event::KeyEvent) -> bool {
+        if keymap::action(key) != Some(Action::Language) || key.kind != event::KeyEventKind::Press {
+            return false;
+        }
+        let lang = &mut self.options.display.language;
+        *lang = lang.switched();
+        true
+    }
+
+    fn accepts_key(&self, key: crossterm::event::KeyEvent) -> bool {
+        let action = keymap::action(key);
+        if self.status() == Status::Stopping && matches!(action, Some(Action::Enter | Action::Tab))
+        {
+            return false;
+        }
+        if let Some(d) = self.prompt.as_ref().and_then(|p| p.decision.as_ref())
+            && !d.readable.get()
+        {
+            return matches!(action, Some(Action::Escape | Action::Quit));
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,371 @@
+use super::events::interrupts_intro;
+use super::*;
+use crate::{DisplayOptions, Language, command::Intent, history};
+use crossterm::event::Event;
+use ievolve_runtime::{LaunchOptions, PROFILES, select};
+
+#[test]
+fn initial_console_events_do_not_skip_the_welcome_frames() {
+    use event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    assert!(interrupts_intro(&Event::Key(enter), false));
+    enter.kind = KeyEventKind::Release;
+    assert!(!interrupts_intro(&Event::Key(enter), false));
+    assert!(!interrupts_intro(&Event::Resize(96, 26), false));
+    assert!(interrupts_intro(&Event::Resize(80, 24), true));
+    assert!(interrupts_intro(&Event::Paste("draft".into()), false));
+}
+
+fn app() -> Result<App, Box<dyn std::error::Error>> {
+    Ok(App::open(
+        CloudAccess::system()?,
+        Options {
+            display: DisplayOptions::default(),
+            project: "project".into(),
+            id: None,
+            prompt: None,
+            selection: None,
+            launch: LaunchOptions::default(),
+            pictures: vec![],
+            record: None,
+        },
+    )?)
+}
+
+#[test]
+fn a_startup_prompt_is_submitted_once_like_typed_text() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let start = |text: &str| -> Result<App, Box<dyn std::error::Error>> {
+        let mut app = app()?;
+        app.options.project = temp.path().join("missing");
+        app.options.prompt = Some(text.into());
+        app.submit_prompt();
+        assert!(app.options.prompt.is_none());
+        Ok(app)
+    };
+    let app = start("/lang zh-CN")?;
+    assert_eq!(app.options.display.language, Language::Chinese);
+    assert!(app.input.text.is_empty() && app.chat.lines.is_empty());
+    // An unknown command stays in the draft and never reaches the model.
+    let app = start("/unknown")?;
+    assert_eq!(app.input.text, "/unknown");
+    assert!(app.worker.is_none() && !app.chat.lines.is_empty());
+    // A message is sent at once. This project does not exist.
+    let app = start("修复空购物车")?;
+    assert!(app.input.text.is_empty() && app.worker.is_none());
+    assert!(!app.chat.lines.is_empty());
+    let mut app = self::app()?;
+    app.submit_prompt();
+    assert!(app.chat.lines.is_empty() && app.worker.is_none());
+    Ok(())
+}
+
+#[test]
+fn review_never_takes_over_the_conversation_or_queues_another_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_runtime::ReviewTarget;
+    let temp = tempfile::tempdir()?;
+    for id in [None, Some("current".to_owned())] {
+        let mut app = app()?;
+        app.options.project = temp.path().join("missing");
+        app.options.id = id.clone();
+        app.options.record = Some(temp.path().join("review.json"));
+        app.options.launch.choose(SessionMode::Auto);
+        app.handle(Intent::Review(ReviewTarget::Working))?;
+        assert_eq!(app.status(), Status::Reviewing);
+        assert!(app.options.record.is_none());
+        assert!(app.chat.pending_goal.is_none());
+        assert_eq!(app.options.id, id);
+        assert!(app.handle(Intent::Steer("next".into())).is_err());
+        assert!(app.handle(Intent::Queue("next".into())).is_err());
+        assert!(app.queue.is_empty());
+        app.handle(Intent::Stop)?;
+        assert_eq!(app.status(), Status::StoppingReview);
+        assert!(app.worker.as_ref().is_some_and(|w| w.control.cancelled()));
+        app.finish(Err("interrupted".into()));
+        assert_eq!(app.status(), Status::Ready);
+        assert_eq!(app.options.id, id);
+        assert_eq!(app.options.launch.session_mode(), SessionMode::Auto);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_mode_change_waits_for_the_next_message() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    app.handle(Intent::Mode(Some(SessionMode::Ask)))?;
+    assert_eq!(app.mode_label(), "ask");
+    // The running message keeps the options that it started with.
+    let running = app.options.launch.clone();
+    app.turn = Some(SessionMode::Ask);
+    app.handle(Intent::Mode(Some(SessionMode::ReadOnly)))?;
+    assert_eq!(app.mode_label(), "ask → read-only");
+    assert_eq!(running.session_mode(), SessionMode::Ask);
+    app.turn = None;
+    assert_eq!(app.mode_label(), "read-only");
+    app.handle(Intent::Mode(None))?;
+    assert_eq!(app.mode_label(), "read-only");
+    Ok(())
+}
+
+#[test]
+fn auto_mode_needs_a_working_sandbox() -> Result<(), Box<dyn std::error::Error>> {
+    let checked = |app: &mut App, result| -> Result<(), Box<dyn std::error::Error>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.sandbox = Sandbox::Checking(rx);
+        assert!(!app.sandbox_checked());
+        tx.send(result)?;
+        assert!(app.sandbox_checked());
+        Ok(())
+    };
+    let mut app = app()?;
+    app.handle(Intent::Mode(Some(SessionMode::Ask)))?;
+    let shown = app.chat.lines.len();
+    checked(&mut app, Some(Fault::Bubblewrap))?;
+    assert_eq!(app.mode_label(), "ask");
+    assert_eq!(app.chat.lines.len(), shown + 1);
+    checked(&mut app, None)?;
+    assert_eq!(app.mode_label(), "auto");
+    // Another choice replaces one that still waits.
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.sandbox = Sandbox::Checking(rx);
+    app.handle(Intent::Mode(Some(SessionMode::Plan)))?;
+    let _ = tx.send(None);
+    assert!(!app.sandbox_checked());
+    assert_eq!(app.mode_label(), "plan");
+    Ok(())
+}
+
+#[test]
+fn a_plan_needs_a_proposal_before_approval() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    for plan in [PlanState::None, PlanState::Drafting] {
+        app.plan = plan;
+        assert_eq!(
+            app.handle(Intent::ApprovePlan),
+            Err("no_pending_plan".into())
+        );
+    }
+    app.handle(Intent::Plan(None))?;
+    assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
+    assert!(app.worker.is_none());
+    Ok(())
+}
+
+#[test]
+fn clipboard_is_explicit_and_never_read_for_text_only_profiles()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    app.attach(|| ievolve_runtime::Picture::rgba(1, 1, vec![255; 4]).map_err(|e| e.code))?;
+    assert_eq!(app.status(), Status::Attached);
+    app.handle(Intent::ClearDraft)?;
+    assert_eq!(app.status(), Status::Ready);
+    app.options.selection = Some(select("qwen3:1.7b", None)?);
+    assert_eq!(
+        app.attach(|| panic!("must not access clipboard")),
+        Err("images_unsupported".into())
+    );
+    Ok(())
+}
+#[test]
+fn late_steering_precedes_the_fifo_and_questions_restore_the_draft()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    let control = ievolve_runtime::Control::default();
+    control.steer("late".into());
+    app.handle(Intent::Queue("one".into()))?;
+    app.handle(Intent::Queue("two".into()))?;
+    assert_eq!(
+        app.next_goal(&control, Ok(())),
+        Some(Submission {
+            text: "late".into(),
+            pasted: true
+        })
+    );
+    assert_eq!(app.next_goal(&control, Ok(())), Some("one".into()));
+    assert_eq!(app.next_goal(&control, Ok(())), Some("two".into()));
+    app.input.text = "草稿".into();
+    app.input.cursor = "草".len();
+    app.input.pasted = true;
+    let (reply, rx) = std::sync::mpsc::channel();
+    app.prompt = Some(Prompt {
+        decision: None,
+        reply,
+        approval: false,
+        saved: std::mem::take(&mut app.input),
+    });
+    assert_eq!(app.status(), Status::Question);
+    app.handle(Intent::Answer("yes".into()))?;
+    assert_eq!(rx.recv()?, "yes");
+    assert!(app.input.pasted && app.input.text == "草稿" && app.input.cursor == "草".len());
+    Ok(())
+}
+
+#[test]
+fn language_switch_keeps_drafts_and_never_answers_an_approval()
+-> Result<(), Box<dyn std::error::Error>> {
+    use event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut app = app()?;
+    app.handle(Intent::Language(Some(Language::Chinese)))?;
+    assert_eq!(app.options.display.language, Language::Chinese);
+    app.handle(Intent::Language(None))?;
+    assert_eq!(app.options.display.language, Language::English);
+    assert!(app.worker.is_none() && app.chat.lines.is_empty() && app.options.id.is_none());
+    app.input.text = "你好 test".into();
+    app.input.cursor = "你好".len();
+    let (reply, rx) = std::sync::mpsc::channel();
+    app.prompt = Some(Prompt {
+        approval: true,
+        decision: Some(decision::Decision::new(None, Default::default())),
+        reply,
+        saved: std::mem::take(&mut app.input),
+    });
+    app.input.text = "ye".into();
+    app.input.cursor = 2;
+    let mut key = KeyEvent::from(KeyCode::F(4));
+    assert!(app.language_shortcut(key));
+    key.kind = KeyEventKind::Repeat;
+    assert!(!app.language_shortcut(key));
+    key.kind = KeyEventKind::Release;
+    assert!(!app.language_shortcut(key));
+    assert!(!app.language_shortcut(KeyEvent::new(KeyCode::F(4), KeyModifiers::ALT)));
+    assert_eq!(app.options.display.language, Language::Chinese);
+    assert_eq!(app.status(), Status::Approval);
+    assert!(rx.try_recv().is_err() && app.input.text == "ye" && app.input.cursor == 2);
+    assert!(!app.accepts_key(KeyCode::Enter.into()));
+    app.handle(Intent::Answer("no".into()))?;
+    assert_eq!(rx.recv()?, "no");
+    assert_eq!(app.input.text, "你好 test");
+    assert_eq!(app.input.cursor, "你好".len());
+    Ok(())
+}
+
+#[test]
+fn unreadable_approval_never_grants_permission() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    let (reply, rx) = std::sync::mpsc::channel();
+    app.prompt = Some(Prompt {
+        approval: true,
+        decision: Some(decision::Decision::new(None, Default::default())),
+        reply,
+        saved: Editor::default(),
+    });
+    for ch in "yes".chars() {
+        assert!(!app.accepts_key(crossterm::event::KeyCode::Char(ch).into()));
+    }
+    assert!(!app.accepts_key(crossterm::event::KeyCode::Enter.into()));
+    assert!(app.accepts_key(crossterm::event::KeyCode::Esc.into()));
+    app.handle(Intent::Answer("yes".into()))?;
+    assert!(rx.try_recv().is_err() && app.prompt.is_some());
+    app.handle(Intent::Answer("no".into()))?;
+    assert_eq!(rx.recv()?, "no");
+    Ok(())
+}
+#[test]
+fn restored_queue_never_steals_drafts_or_answers_a_prompt() -> Result<(), Box<dyn std::error::Error>>
+{
+    use event::KeyCode;
+    let mut app = app()?;
+    app.queue.push_back("retained".into());
+    app.input.text = "draft".into();
+    assert!(!app.restored_queue_key(KeyCode::Tab.into())?);
+    assert!(!app.restored_queue_key(KeyCode::Esc.into())?);
+    app.input.text.clear();
+    let (reply, rx) = std::sync::mpsc::channel();
+    app.prompt = Some(Prompt {
+        approval: true,
+        decision: None,
+        reply,
+        saved: Editor::default(),
+    });
+    assert!(!app.restored_queue_key(KeyCode::Tab.into())?);
+    assert!(!app.restored_queue_key(KeyCode::Enter.into())?);
+    assert!(rx.try_recv().is_err());
+    app.prompt = None;
+    assert_eq!(app.queue.len(), 1);
+    assert!(app.restored_queue_key(KeyCode::Esc.into())?);
+    assert!(app.queue.is_empty());
+    Ok(())
+}
+
+#[test]
+fn cancellation_never_leaks_a_late_submission_into_the_next_run()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    let control = ievolve_runtime::Control::default();
+    control.cancel();
+    app.queue.push_back("late".into());
+    assert!(app.next_goal(&control, Ok(())).is_none());
+    assert!(
+        app.next_goal(&ievolve_runtime::Control::default(), Ok(()))
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unavailable_model_stops_queued_and_in_flight_messages()
+-> Result<(), Box<dyn std::error::Error>> {
+    for code in ["model_unavailable", "ollama_unavailable", "model_not_found"] {
+        let mut app = app()?;
+        let control = ievolve_runtime::Control::default();
+        control.steer("follow up".into());
+        app.queue.push_back("queued".into());
+        assert_eq!(app.next_goal(&control, Err(code.into())), None);
+        assert!(app.queue.is_empty());
+        assert!(control.take_pending().is_empty());
+        assert!(
+            app.chat
+                .lines
+                .iter()
+                .filter_map(history::Entry::as_line)
+                .collect::<Vec<_>>()
+                .join("")
+                .contains(code)
+        );
+        assert!(
+            app.chat
+                .lines
+                .iter()
+                .filter_map(history::Entry::as_line)
+                .collect::<Vec<_>>()
+                .join("")
+                .contains("Stopped")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn model_listing_and_invalid_changes_never_replace_the_selected_model()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = app()?;
+    assert_eq!(app.options.selection, Some(Selection::default()));
+    app.handle(Intent::Models)?;
+    let list = app
+        .chat
+        .lines
+        .iter()
+        .filter_map(history::Entry::as_line)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(PROFILES.iter().all(|p| list.contains(p.name)));
+    assert!(list.contains("search_replace"));
+    assert!(list.contains("images"));
+    assert!(list.contains("tools"));
+    assert!(
+        app.handle(Intent::Model("qwen3:1.7b".into(), Some("medium".into())))
+            .is_err()
+    );
+    assert_eq!(app.options.selection, Some(Selection::default()));
+    app.watch = true;
+    assert!(
+        app.handle(Intent::Model("qwen3:1.7b".into(), None))
+            .is_err()
+    );
+    assert_eq!(app.options.selection, Some(Selection::default()));
+    app.watch = false;
+    app.handle(Intent::Model("qwen3:1.7b".into(), None))?;
+    assert_eq!(app.options.selection, Some(select("qwen3:1.7b", None)?));
+    Ok(())
+}
