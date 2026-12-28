@@ -22,6 +22,15 @@ pub struct Turn {
 }
 
 impl Recording {
+    /// Check that the recording is complete and consistent before it is replayed.
+    ///
+    /// `model`, `effort` and `date` must not be empty, and there must be at least one turn.
+    /// Each request must have the same model and effort as the recording. Each turn must
+    /// contain exactly one [`ModelEvent::Finished`], as its last event.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::Replay`] with a description of the first check that fails.
     pub fn validate(&self) -> Result<(), ModelError> {
         if self.model.is_empty()
             || self.effort.is_empty()
