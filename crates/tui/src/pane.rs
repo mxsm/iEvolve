@@ -67,7 +67,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
         && !matches!(view.status, Status::Approval | Status::Question)
     {
         keys.push((
-            "F3",
+            "Ctrl+T",
             if view.audit {
                 ("summary", "摘要")
             } else {

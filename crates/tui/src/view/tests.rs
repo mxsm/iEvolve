@@ -31,6 +31,7 @@ fn sample<'a>() -> View<'a> {
         display: Default::default(),
         scroll: 0,
         audit: false,
+        changes: None,
         inline: false,
     }
 }
@@ -171,7 +172,8 @@ fn completed_audit_is_expandable_without_hiding_failures() -> io::Result<()> {
         )?;
         assert_eq!(text.contains("escaped request"), audit);
         assert_eq!(text.contains("123 in"), audit);
-        assert!(text.contains("keep me") && text.contains("check failed") && text.contains("F3"));
+        assert!(text.contains("keep me") && text.contains("check failed"));
+        assert!(text.contains("Ctrl+T"));
         assert_eq!(
             history_rows(&lines, 96, Default::default(), audit),
             if audit { 4 } else { 2 }
@@ -1309,7 +1311,7 @@ fn final_report_keeps_the_first_failure_and_counts_the_last_check_only() -> io::
             ..sample()
         },
     )?;
-    assert!(live.contains("+1  -1"), "{live}");
+    assert!(live.contains("+1 -1"), "{live}");
     let (small, _) = screen(
         40,
         12,
@@ -1606,4 +1608,178 @@ fn an_approval_in_the_pane_shows_the_request_and_the_question() {
     };
     let (_, cursor) = pane(&view, &[], 30, 9);
     assert!(cursor.is_none() && !decision.readable.get());
+}
+
+/// A call with everything that a live session knows about it.
+fn worked() -> crate::history::Transcript {
+    use ievolve_core::{AgentEvent::*, Effect};
+    use ievolve_runtime::{ReplacementPreview, ToolUpdate};
+    let mut chat = crate::history::Transcript::default();
+    let now = std::time::Instant::now();
+    chat.apply(Checkpoint { message: 1 });
+    let calls = [
+        ("read", vec![Effect::Read("cart.js".into())]),
+        ("write", vec![Effect::Write("cart.js".into())]),
+        ("shell", vec![Effect::Unknown]),
+    ];
+    for (name, effects) in calls {
+        let id = name.to_owned();
+        let started = ToolStarted {
+            id: id.clone(),
+            name: id.clone(),
+            effects,
+        };
+        chat.apply_live(started, now);
+        match name {
+            "write" => chat.tool(ToolUpdate::Edited {
+                id: id.clone(),
+                files: vec![ReplacementPreview {
+                    path: "cart.js".into(),
+                    before: Some("a\r\nold 旧\r\nz\r\n".into()),
+                    after: "a\r\nnew 新\u{1b}[2J\r\nz\r\n".into(),
+                }],
+            }),
+            "shell" => {
+                chat.tool(ToolUpdate::Started {
+                    id: id.clone(),
+                    command:
+                        "npm test -- --test-name-pattern 'empty cart' --reporter spec\necho 完成"
+                            .into(),
+                });
+                chat.tool(ToolUpdate::Finished {
+                    id: id.clone(),
+                    output: (3..=9).map(|n| format!("ok {n} \u{202e}测试\n")).collect(),
+                    hidden: 2,
+                    exit: Some(1),
+                    ok: false,
+                    elapsed: std::time::Duration::from_secs(2),
+                });
+            }
+            _ => {}
+        }
+        let ok = name != "shell";
+        chat.apply_live(
+            ToolFinished { id, ok },
+            now + std::time::Duration::from_secs(2),
+        );
+    }
+    chat
+}
+
+fn rows_of(chat: &crate::history::Transcript, w: usize, d: DisplayOptions, all: bool) -> String {
+    chat.lines
+        .iter()
+        .flat_map(|entry| entry_rows(entry, w, d, all))
+        .map(|row| {
+            assert!(row.width() <= w, "{w}: {row}");
+            row.to_string().trim_end().to_owned() + "\n"
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_shows_its_command_result_and_changed_lines() {
+    use crate::{Language, Screen};
+    for language in [Language::English, Language::Chinese] {
+        let l = language;
+        for width in [40, 80, 96, 120] {
+            let display = |screen| DisplayOptions {
+                language,
+                screen,
+                ..Default::default()
+            };
+            let mut chat = worked();
+            let full = rows_of(&chat, width, display(Screen::Full), false);
+            let page = rows_of(&chat, width, display(Screen::Full), true);
+            let mut printed: String = chat
+                .settle(width, display(Screen::Scrollback), false)
+                .iter()
+                .map(|row| row.to_string().trim_end().to_owned() + "\n")
+                .collect();
+            // The report below a printed edit says whether it was verified.
+            let note = format!(" · {}", l.text("pending verification", "待验证"));
+            printed = printed.replace('\n', " ").replace("  ", "");
+            let same = full.replace(&note, "").replace('\n', " ").replace("  ", "");
+            if width >= 80 {
+                assert_eq!(printed, same);
+            }
+            for text in [&full, &page] {
+                assert!(text.contains(l.text("Read cart.js", "读取 cart.js")));
+                assert!(text.contains("+1 -1") && text.contains("2.0s"), "{text}");
+                assert!(text.contains("  2 - old 旧") && text.contains("  2 + new 新"));
+                assert!(text.contains(l.text("Run npm test", "执行 npm test")));
+                assert!(text.contains(l.text("exit 1", "退出码 1")) && text.contains("ok 9"));
+                assert!(!text.contains('\u{1b}') && !text.contains('\u{202e}'));
+                assert!(!text.contains(r"\r\n"));
+            }
+            // Two lines were never received and two more are on the page.
+            assert!(full.contains(l.text("4 earlier lines", "前面还有 4 行")));
+            assert!(!full.contains("ok 4") && !full.contains("echo"));
+            assert!(page.contains("ok 3") && page.contains("echo 完成"));
+            assert!(page.contains(l.text("2 earlier lines", "更早的 2 行")));
+        }
+    }
+}
+
+#[test]
+fn a_resumed_call_shows_only_what_the_session_saved() {
+    use ievolve_core::AgentEvent::*;
+    let mut chat = crate::history::Transcript::default();
+    let id = || "a".to_owned();
+    let effects = vec![ievolve_core::Effect::Unknown];
+    chat.apply_shared(ToolStarted {
+        id: id(),
+        name: "shell".into(),
+        effects,
+    });
+    chat.apply_shared(ToolFinished { id: id(), ok: true });
+    for all in [true, false] {
+        let text = rows_of(&chat, 80, Default::default(), all);
+        assert_eq!(text, "├─ ✓  shell · Unknown effect\n");
+    }
+}
+
+#[test]
+fn the_page_of_changes_scrolls_and_never_hides_an_approval() -> io::Result<()> {
+    use crate::changes::{Changes, FileChange};
+    let file = |path: &str, lines: usize| {
+        FileChange::new(&ievolve_runtime::ReplacementPreview {
+            path: path.into(),
+            before: None,
+            after: (1..=lines).map(|n| format!("line {n}.\n")).collect(),
+        })
+    };
+    let page = Changes::sample(vec![file("src/购物车.js", 30), file("b.js", 500)], 1);
+    for l in [crate::Language::English, crate::Language::Chinese] {
+        for (w, h) in [(40, 12), (80, 24), (120, 40)] {
+            let show = |decision: Option<&crate::decision::Decision>| {
+                let mut view = sample();
+                view.display.language = l;
+                view.changes = Some(&page);
+                view.decision = decision;
+                if decision.is_some() {
+                    view.status = Status::Approval;
+                }
+                screen(w, h, view)
+            };
+            page.top.set(0);
+            let (text, backend) = show(None)?;
+            assert!(text.contains("src/购物车.js") && text.contains("  1 + line 1."));
+            assert!(text.contains(l.text("Esc Close", "Esc 关闭")) && !backend.cursor_visible());
+            assert!(w < 80 || text.contains("+530 -0"));
+            page.top.set(usize::MAX);
+            let (text, _) = show(None)?;
+            assert!(
+                text.contains(l.text("1 more changed", "另有 1 个文件")),
+                "{text}"
+            );
+            assert!(text.contains(l.text("100 more changed lines", "另有 100 行改动")));
+            page.scroll(-3);
+            assert_ne!(show(None)?.0, text);
+            let decision = crate::decision::Decision::new(None, Default::default());
+            let (text, _) = show(Some(&decision))?;
+            assert!(text.contains("yes") && !text.contains("line 1."));
+        }
+    }
+    Ok(())
 }

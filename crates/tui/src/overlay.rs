@@ -227,6 +227,42 @@ pub(crate) fn review(
     view
 }
 
+/// The added and removed lines with their numbers in the new and old text.
+/// Large files return every line, first the old ones.
+pub(crate) fn changed(before: &str, after: &str) -> Vec<(char, usize, String)> {
+    // Name the line endings only if they are part of the change.
+    let endings = |s: &str| (s.contains("\r\n"), s.replace("\r\n", "").contains('\n'));
+    let mark = !before.is_empty() && !after.is_empty() && endings(before) != endings(after);
+    let line = |raw: &str| {
+        let body = raw.strip_suffix('\n').unwrap_or(raw);
+        let (body, ending) = match body.strip_suffix('\r') {
+            Some(body) if mark => (body, r"\r\n"),
+            Some(body) => (body, ""),
+            None => (body, ""),
+        };
+        escaped(body) + ending
+    };
+    match diff(before, after) {
+        Some(edits) => edits
+            .into_iter()
+            .filter_map(|(kind, number, raw)| match kind {
+                Kind::Add => Some(('+', number, line(raw))),
+                Kind::Remove => Some(('-', number, line(raw))),
+                _ => None,
+            })
+            .collect(),
+        None => {
+            let all = |sign, text: &str| {
+                text.split_inclusive('\n')
+                    .enumerate()
+                    .map(|(i, raw)| (sign, i + 1, line(raw)))
+                    .collect::<Vec<_>>()
+            };
+            [all('-', before), all('+', after)].concat()
+        }
+    }
+}
+
 // Escapes must be distinguishable from their literal spellings in the proposed file.
 pub(crate) fn escaped(raw: &str) -> String {
     let body = raw.trim_end_matches(' ');

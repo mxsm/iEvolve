@@ -63,6 +63,22 @@ fn options() -> SessionOptions<'static> {
     }
 }
 
+#[derive(Default)]
+struct Written(std::sync::Mutex<Vec<[String; 4]>>);
+impl crate::User for Written {
+    fn tool(&self, update: crate::ToolUpdate) {
+        let crate::ToolUpdate::Edited { id, files } = update else {
+            return;
+        };
+        if let Ok(mut seen) = self.0.lock() {
+            seen.extend(files.into_iter().map(|file| {
+                let before = file.before.unwrap_or_default();
+                [id.clone(), file.path, before, file.after]
+            }));
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs the installed sandbox and helper"]
 async fn terminal_and_editor_obey_the_same_refusal_and_undo_the_same_message() -> Result {
@@ -114,12 +130,25 @@ async fn terminal_and_editor_obey_the_same_refusal_and_undo_the_same_message() -
     .await;
     complete(&server).await;
     let mut events = vec![];
+    let watcher = Written::default();
+    let live = SessionOptions {
+        user: Some(&watcher),
+        ..options()
+    };
     access
-        .run(&root, "message to undo", options(), |e| {
+        .run(&root, "message to undo", live, |e| {
             events.push(e);
             Ok(())
         })
         .await?;
+    // Only files that were written are reported, with their exact text.
+    let written = watcher.0.lock().map_err(|_| "lock")?.clone();
+    let expected = [
+        ("f", "code", "one\r\ntwo\n", "safe\r\ntwo\n"),
+        ("g", "note", "hi\r\n", "world"),
+    ]
+    .map(|v| [v.0, v.1, v.2, v.3].map(str::to_owned));
+    assert_eq!(written, expected);
     assert_eq!(fs::read(root.join("deploy/code"))?, original);
     assert_eq!(fs::read(root.join("code"))?, b"safe\r\ntwo\n");
     assert_eq!(fs::read(root.join("note"))?, b"world");

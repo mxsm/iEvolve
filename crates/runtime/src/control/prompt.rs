@@ -1,7 +1,6 @@
 use super::Lease;
 use crate::{
-    ApprovalReply, CloudAccess, CommandUpdate, LineStats, Offer, Phase, Picture, SessionOptions,
-    User,
+    ApprovalReply, CloudAccess, LineStats, Offer, Phase, Picture, SessionOptions, ToolUpdate, User,
 };
 use ievolve_core::{AgentEvent, RunError};
 use std::{path::Path, sync::atomic::Ordering};
@@ -64,8 +63,8 @@ impl User for PromptUser<'_> {
         self.user.phase(phase);
     }
 
-    fn command(&self, update: CommandUpdate) {
-        self.user.command(update);
+    fn tool(&self, update: ToolUpdate) {
+        self.user.tool(update);
     }
 
     fn wants_line_stats(&self) -> bool {

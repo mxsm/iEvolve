@@ -9,6 +9,7 @@ mod conversation;
 mod equipment;
 mod knowledge;
 mod lines;
+pub(crate) use lines::displayed;
 mod management;
 mod monitor;
 mod pages;

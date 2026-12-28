@@ -40,6 +40,7 @@ pub(crate) struct View<'a> {
     pub display: DisplayOptions,
     pub scroll: usize,
     pub audit: bool,
+    pub changes: Option<&'a crate::changes::Changes>,
     /// The conversation is above this view, in the history of the terminal.
     pub inline: bool,
 }
@@ -340,6 +341,12 @@ fn render(buf: &mut Buffer, mut area: Rect, view: &View<'_>) -> Option<Position>
         && let Some(d) = view.decision
     {
         return approval(buf, view, area, d);
+    }
+    if let Some(changes) = view.changes
+        && view.status != Status::Question
+    {
+        changes.draw(buf, area, view);
+        return None;
     }
     let (bottom, cursor) = controls(buf, area, view);
     let width = usize::from(area.width);

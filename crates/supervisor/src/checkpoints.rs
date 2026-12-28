@@ -78,6 +78,13 @@ impl History {
         self.target(self.timeline.messages.len()).ok()
     }
 
+    /// Compare the first message with the present. If something else changed
+    /// the files in between, start after that and return true as well.
+    pub(super) fn session_snapshots(&self) -> (Option<(String, String)>, bool) {
+        let barrier = self.timeline.barrier;
+        (self.target(barrier + 1).ok(), barrier > 0)
+    }
+
     // A supplemental check can fail after a read, before any file changes.
     #[cfg(feature = "learning")]
     pub(super) fn owns_pack_snapshot(&self, message: usize, snapshot: &str) -> bool {

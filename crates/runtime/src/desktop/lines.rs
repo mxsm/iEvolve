@@ -117,6 +117,14 @@ pub(super) fn terminal_lines(
     Ok(page)
 }
 
+/// The text of one output as a terminal shows it. Removing control codes can
+/// join a credential that they had split, so mask the result again.
+pub(crate) fn displayed(output: &str) -> String {
+    terminal_lines(&[output.to_owned()], 0, usize::MAX)
+        .map(|page| page.rows.join("\n"))
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

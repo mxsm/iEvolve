@@ -67,11 +67,11 @@ pub(crate) fn report_lines(
         let mut file = Line::from(name.to_string().bold());
         let stats = report.stats.iter().find(|s| s.path == *path);
         if let Some(stat) = stats {
-            file.push_span(format!("   +{}", stat.added).fg(AQUA));
-            file.push_span(format!("  -{}", stat.removed).fg(FAILURE));
+            file.push_span(format!("  +{}", stat.added).fg(AQUA));
+            file.push_span(format!(" -{}", stat.removed).fg(FAILURE));
         }
         if report.changed.len() == 1 && title.width() + file.width() + 2 <= width {
-            title.push_span(" ".repeat(width - title.width() - file.width()));
+            title.push_span("  ");
             title.spans.extend(file.spans);
         } else if file.width() <= width {
             paths.push(file);
@@ -80,7 +80,7 @@ pub(crate) fn report_lines(
             if let Some(stat) = stats {
                 paths.push(Line::from(vec![
                     format!("+{}", stat.added).fg(AQUA),
-                    format!("  -{}", stat.removed).fg(FAILURE),
+                    format!(" -{}", stat.removed).fg(FAILURE),
                 ]));
             }
         }
@@ -168,6 +168,177 @@ pub(crate) fn timing(
     )
 }
 
+/// Lines of output and changed lines under a finished call. The transcript
+/// page has the rest.
+const OUTPUT: usize = 5;
+const CHANGED: usize = 8;
+const FILES: usize = 5;
+/// The indent of rows below a call.
+const INDENT: &str = "      ";
+
+/// What a call does, on one line if possible.
+fn call(tool: &super::Tool, l: crate::Language) -> String {
+    if let Some(command) = tool.command.as_ref().filter(|c| !c.text.is_empty()) {
+        let verb = match tool.name.as_str() {
+            "shell" => l.text("Run", "执行"),
+            name => name,
+        };
+        return format!("{} {}", safe(verb), command.text);
+    }
+    if tool.effects.is_empty() {
+        return safe(&tool.name).into_owned();
+    }
+    let effects = tool
+        .effects
+        .iter()
+        .map(|e| effect(e, l))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if tool.effects.contains(&ievolve_core::Effect::Unknown) {
+        format!("{} · {effects}", safe(&tool.name))
+    } else {
+        effects
+    }
+}
+
+fn tool_rows(
+    tool: &super::Tool,
+    width: usize,
+    display: DisplayOptions,
+    audit: bool,
+) -> Vec<Line<'static>> {
+    let l = display.language;
+    let mut rows = Vec::new();
+    let (mark, color) = match tool.ok {
+        Some(true) => ("✓", AQUA),
+        Some(false) => ("×", FAILURE),
+        None if tool.active_since().is_some() => ("●", AMBER),
+        None => ("○", MUTED),
+    };
+    let title = format!("├─ {mark}");
+    let ran = tool.command.as_ref().is_some_and(|c| !c.text.is_empty());
+    let mut facts = Line::default();
+    if let ([edit], false) = (tool.edits.as_slice(), ran) {
+        edit.count(&mut facts);
+    }
+    // Printed rows cannot drop this note later. There, the report follows.
+    if tool.pending_check && display.screen == crate::Screen::Full {
+        let note = l.text("pending verification", "待验证");
+        facts.push_span(format!(" · {note}"));
+    }
+    let result = tool.command.as_ref().and_then(|c| c.result.as_ref());
+    if let Some(exit) = result.and_then(|r| r.exit).filter(|code| *code != 0) {
+        facts.push_span(format!(" · {} {exit}", l.text("exit", "退出码")).fg(FAILURE));
+    }
+    if let Some(duration) = tool.elapsed {
+        facts.push_span(format!(" · {}", timing(duration, tool.wait, l)).fg(MUTED));
+    }
+    let what = call(tool, l);
+    let mut lines = what.lines();
+    let first = lines.next().unwrap_or_default();
+    let room = width.saturating_sub(title.width() + 2);
+    if ran && !audit {
+        // Keep the start of the command and the facts on one line.
+        let more = if lines.next().is_some() { " …" } else { "" };
+        let left = room.saturating_sub(facts.width() + more.len());
+        let left = if left < 16 {
+            room - more.len().min(room)
+        } else {
+            left
+        };
+        let text = crate::text::start(&safe(first), left.max(1)) + more;
+        labeled(&mut rows, width, &title, &text, color);
+    } else {
+        labeled(&mut rows, width, &title, &what, color);
+    }
+    if facts.width() > 0 {
+        match rows.last_mut() {
+            Some(row) if row.width() + facts.width() <= width => row.spans.extend(facts.spans),
+            _ => {
+                let text = facts.to_string();
+                let text = text.trim_start_matches([' ', '·']);
+                let indent = if width < 24 { "" } else { INDENT };
+                for part in crate::text::wrap(text, width.saturating_sub(indent.len()).max(1)) {
+                    rows.push(Line::from(format!("{indent}{part}")).fg(MUTED));
+                }
+            }
+        }
+    }
+    // A row under the call. The first one is connected to it.
+    let start = rows.len();
+    let mut body = |line: Line<'static>| {
+        let gutter = if rows.len() == start {
+            "   └─ "
+        } else {
+            INDENT
+        };
+        let mut spans = vec![gutter.fg(MUTED)];
+        let style = line.style;
+        spans.extend(line.spans.into_iter().map(|span| span.patch_style(style)));
+        rows.push(Line::from(spans));
+    };
+    let room = width.saturating_sub(INDENT.len()).max(1);
+    if let Some(result) = result {
+        let output: Vec<_> = result.output.lines().collect();
+        let first = if audit {
+            0
+        } else {
+            output.len().saturating_sub(OUTPUT)
+        };
+        let hidden = result.hidden + first;
+        if hidden > 0 {
+            let note = match (audit, l) {
+                (true, crate::Language::English) => {
+                    format!("… {hidden} earlier lines were not kept")
+                }
+                (true, crate::Language::Chinese) => format!("… 更早的 {hidden} 行没有保留"),
+                (false, crate::Language::English) => format!("… {hidden} earlier lines · Ctrl+T"),
+                (false, crate::Language::Chinese) => format!("… 前面还有 {hidden} 行 · Ctrl+T"),
+            };
+            for part in crate::text::wrap(&note, room) {
+                body(Line::from(part.to_owned()).fg(MUTED));
+            }
+        }
+        for line in &output[first..] {
+            let line = safe(line);
+            if audit {
+                for part in crate::text::wrap(&line, room) {
+                    body(Line::from(part.to_owned()));
+                }
+            } else {
+                body(Line::from(crate::text::start(&line, room)));
+            }
+        }
+    }
+    let files = if audit { usize::MAX } else { FILES };
+    for edit in tool.edits.iter().take(files) {
+        // The first line already names the file that an edit tool changed.
+        if ran || tool.edits.len() > 1 {
+            body(edit.title());
+            if !audit {
+                continue;
+            }
+        }
+        let (lines, hidden) = edit.rows(room, (!audit).then_some(CHANGED));
+        for line in lines {
+            body(line);
+        }
+        if hidden > 0 {
+            let page = if audit { "/diff" } else { "Ctrl+T" };
+            let note = format!("{} · {page}", crate::changes::more(hidden, l));
+            body(Line::from(crate::text::start(&note, room)).fg(MUTED));
+        }
+    }
+    if let Some(more) = tool.edits.len().checked_sub(files).filter(|n| *n > 0) {
+        let note = match l {
+            crate::Language::English => format!("… {more} more files · Ctrl+T"),
+            crate::Language::Chinese => format!("… 另有 {more} 个文件 · Ctrl+T"),
+        };
+        body(Line::from(note).fg(MUTED));
+    }
+    rows
+}
+
 fn reply_title(entry: &Entry, l: crate::Language) -> &'static str {
     if matches!(entry, Entry::Thinking(_)) {
         l.text("Thinking", "思考")
@@ -237,24 +408,21 @@ pub(crate) fn entry_rows(
                 _ => label,
             };
             labeled(&mut rows, width, key, &text.render(l), color);
+            if !audit && label == "Summary" && rows.len() > OUTPUT + 1 {
+                let hidden = rows.len() - OUTPUT;
+                rows.truncate(OUTPUT);
+                rows.push(
+                    Line::from(match l {
+                        crate::Language::English => format!("… {hidden} more rows · Ctrl+T"),
+                        crate::Language::Chinese => format!("… 另有 {hidden} 行 · Ctrl+T"),
+                    })
+                    .fg(MUTED),
+                );
+            }
         }
         Entry::User { message, goal } => {
-            let id = format!("#{message}");
             let text = goal.as_deref().unwrap_or_default();
-            if !text.is_empty()
-                && !text.contains('\n')
-                && safe(text).width() + id.width() + 5 <= width
-            {
-                let gap = width - safe(text).width() - id.width() - 3;
-                rows.push(Line::from(vec![
-                    "❯  ".fg(AMBER).bold(),
-                    safe(text).into_owned().bold(),
-                    " ".repeat(gap).into(),
-                    id.fg(MUTED),
-                ]));
-            } else {
-                labeled(&mut rows, width, &format!("❯ {id}"), text, AMBER);
-            }
+            labeled(&mut rows, width, &format!("❯ #{message}"), text, AMBER);
             if display.theme == Theme::Dark {
                 for row in &mut rows {
                     row.style = row.style.bg(Color::Rgb(34, 36, 42));
@@ -327,50 +495,7 @@ pub(crate) fn entry_rows(
             }
         }
         Entry::Summary(report) => rows = report_lines(report, width, l),
-        Entry::Tool(tool) => {
-            let (mark, color) = match tool.ok {
-                Some(true) => ("✓", AQUA),
-                Some(false) => ("×", FAILURE),
-                None if tool.active_since().is_some() => ("●", AMBER),
-                None => ("○", MUTED),
-            };
-            let command = tool.command.as_ref().filter(|c| !c.text.is_empty());
-            let text = if let Some(command) = command {
-                let line = command.text.lines().next().unwrap_or_default();
-                format!("{} · {}", safe(&tool.name), safe(line))
-            } else if tool.effects.is_empty() {
-                safe(&tool.name).into_owned()
-            } else {
-                let effects = tool
-                    .effects
-                    .iter()
-                    .map(|e| effect(e, l))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                if tool.effects.contains(&ievolve_core::Effect::Unknown) {
-                    format!("{} · {effects}", safe(&tool.name))
-                } else {
-                    effects
-                }
-            };
-            let text = if tool.pending_check {
-                format!("{text} · {}", l.text("pending verification", "待验证"))
-            } else {
-                text
-            };
-            labeled(&mut rows, width, &format!("├─ {mark}"), &text, color);
-            if let Some(duration) = tool.elapsed {
-                let time = timing(duration, tool.wait, l);
-                if let Some(line) = rows.first_mut()
-                    && line.width() + time.width() < width
-                {
-                    line.push_span(" ".repeat(width - line.width() - time.width()));
-                    line.push_span(time.fg(MUTED));
-                } else if !tool.wait.is_zero() {
-                    labeled(&mut rows, width, "", &time, MUTED);
-                }
-            }
-        }
+        Entry::Tool(tool) => rows = tool_rows(tool, width, display, audit),
     }
     rows
 }

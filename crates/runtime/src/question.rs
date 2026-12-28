@@ -952,7 +952,7 @@ impl CloudAccess {
                         if let Err(e)=output_event(None) {control.cancel();break Err(e)}
                     },
                     Some(update)=reports.recv()=>{
-                        if let Some(user)=options.user {user.command(update);}
+                        if let Some(user)=options.user {user.tool(update);}
                     }
                     Some(prompt)=inbox.recv()=>{
                         let offer=crate::Offer{preview:prompt.preview.as_ref(),session:prompt.session};
@@ -972,7 +972,7 @@ impl CloudAccess {
         // The run can finish before the last report was read.
         while let Ok(update) = reports.try_recv() {
             if let Some(user) = options.user {
-                user.command(update);
+                user.tool(update);
             }
         }
         tokio::task::spawn_blocking(move || commands.shutdown())
