@@ -152,7 +152,7 @@ export function Shared({ projects, route, prefs, error, refresh }: {
   const [notice, report] = useState('');
   const project = projects.find(p => p.id === selected)?.id ?? projects[0]?.id;
   const page = route.path;
-  const scoped = page === '/settings/learning' || page === '/settings/project' || page === '/settings/model';
+  const scoped = page === '/settings/learning' || page === '/settings/project' || page === '/settings/model' || page === '/settings/data';
   return <main className="page settings-page knowledge scroll" data-ready>
     <header className="page-head"><h1>{route.title}</h1>
       {scoped && project && <select aria-label={t('nav.project')} value={project} onChange={e => choose(e.target.value)}>
@@ -181,7 +181,7 @@ function Details({ page, prefs, report, project, refresh }: {
     <h2 className="h2">{t('settings.diagnosis')}</h2>
     <p>{t('settings.profilePath')}</p><code>{data.directory}</code>
     <p>{data.bytes === null ? t('settings.unknown') : t('settings.bytes', { value: data.bytes })}</p>
-    <p className="mute small">{t('settings.manualUpdate')}</p>
+    {project ? <Updates key={project} project={project} version={String(version)} reload={reload}/> : <p>{t('nav.noProjects')}</p>}
     <Button onClick={reload}>{t('memory.reload')}</Button>
   </section> : <>
     <Editor key={prefs.revision} profile={prefs} page={page} data={data} report={report}/>
@@ -189,4 +189,26 @@ function Details({ page, prefs, report, project, refresh }: {
     {project ? <ProjectOptions page={page} project={project} key={project} refresh={() => { reload(); refresh(); }}/> :
       <p>{t('settings.blocked')}</p>}
   </>;
+}
+
+function Updates({ project, version, reload }: { project: string; version: string; reload: () => void }) {
+  const t = useT();
+  const view = useView('updates', {project}, version);
+  const state = view.snapshot?.data;
+  if (!state) return <p role="status">{t(view.error ? 'settings.loadFailed' : 'common.loading')}</p>;
+  const allowed = state.configured && state.authorized;
+  return <div data-desktop-updates>
+    <h2 className="h2">{t('settings.updateHeading')} · {state.current}</h2>
+    {state.failed && <p role="alert">{t('settings.updateFail')}</p>}
+    <p className="mute small">{t(!state.configured ? 'settings.manualUpdate' : !state.authorized ? 'settings.updateAccess' : 'settings.updateSource')}</p>
+    {(state.enabled || allowed) && <Decisions project={project} refresh={reload}>{act => <>
+      <label className="actions"><input type="checkbox" checked={state.enabled} onChange={e =>
+        act({type:'updates', project, op:e.target.checked ? 'enable' : 'disable'})}/>{t('settings.updateAuto')}</label>
+      {allowed && <div className="actions">
+        <Button onClick={() => act({type:'updates', project, op:'check'})}>{t('settings.updateCheck')}</Button>
+        {state.available && <Button onClick={() => act({type:'updates', project, op:'install'})}>
+          {t('settings.updateInstall', {version:state.available})}</Button>}
+      </div>}
+    </>}</Decisions>}
+  </div>;
 }

@@ -12,7 +12,7 @@ const values = {model:'gpt-6-luna', effort:'none', maxMicros:null, executor:'nat
   queue:false, closeToTray:true, notifyApproval:true, notifyCompletion:true, notifyFailure:true,
   theme:'system', size:100, reduceMotion:false};
 
-function start(page: string, allowImport: boolean) {
+function start(page: string, allowImport: boolean, authorized = false) {
   setLanguage('en');
   location.hash = page;
   const invoke = vi.fn(async (command: string, args: Record<string, unknown>) => {
@@ -21,6 +21,7 @@ function start(page: string, allowImport: boolean) {
     const data: Record<string, unknown> = {
       projects:[{id:'shop', name:'Shop', available:true, sessions:[]}],
       preferences:{revision:'user', values},
+      updates:{configured:true,authorized,enabled:true,current:'0.1.0',available:'0.1.1',failed:false},
       home:{carried:[],criteria:[],revision:'home'},
       userData:{directory:'data', bytes:'800', available:true, importedAt:null,
         profiles:[{name:'gpt-6-luna', efforts:['none','low'], context:'1050000', tools:true, images:true, destination:'openai', results:null}]},
@@ -70,4 +71,19 @@ test('plain Enter cannot send when Ctrl+Enter is required',async()=>{
   expect(invoke.mock.calls.some(([cmd])=>cmd==='act')).toBe(false);
   await user.keyboard('{Control>}{Enter}{/Control}');
   await waitFor(()=>expect(invoke.mock.calls.some(([cmd])=>cmd==='act')).toBe(true));
+});
+
+test('revoked access still allows disabling checks and never offers to install',async()=>{
+  const invoke=start('#/settings/data',false);
+  const toggle=await screen.findByRole('checkbox',{name:/check for desktop updates/i});
+  expect(screen.queryByRole('button',{name:/install/i})).toBeNull();
+  expect(invoke.mock.calls.some(([cmd])=>cmd==='act')).toBe(false);
+  await userEvent.click(toggle);
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'updates',project:'shop',op:'disable'}}));
+});
+
+test('installation requests carry no download address, version, signature or path',async()=>{
+  const invoke=start('#/settings/data',false,true);
+  await userEvent.click(await screen.findByRole('button',{name:/review installation/i}));
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'updates',project:'shop',op:'install'}}));
 });

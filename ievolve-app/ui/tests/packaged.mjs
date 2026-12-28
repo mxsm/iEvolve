@@ -371,6 +371,12 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(JSON.parse(await readFile(prefsFile, 'utf8')).notifyFailure, false);
   await page.locator('a[href="#/settings/data"]').click();
   await page.locator('[data-profile]').waitFor();
+  await page.locator('[data-desktop-updates]').waitFor();
+  assert.equal(await page.locator('[data-desktop-updates] button').count(), 0);
+  const update = await page.evaluate(project => window.__TAURI_INTERNALS__.invoke('act', {
+    action: { type: 'updates', op: 'check', project },
+  }), id);
+  assert.ok(['update_blocked','update_unconfigured'].includes(update.reason.code));
   await writeFile(prefsFile, JSON.stringify({ ...saved, modifiedEnter: previous === 'modified' }));
   await page.locator('a[href="#/settings/general"]').first().click();
   await page.waitForFunction(value => document.querySelector('main [data-settings-form] select')?.value === value, previous);

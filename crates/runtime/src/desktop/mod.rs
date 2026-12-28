@@ -19,6 +19,7 @@ mod programs;
 mod prompts;
 mod session;
 mod settings;
+mod updates;
 pub use access::*;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
@@ -37,6 +38,7 @@ pub(crate) use prompts::Dialog;
 pub use prompts::Prompts;
 pub use session::*;
 pub use settings::*;
+pub use updates::*;
 
 #[cfg(test)]
 mod bindings;
@@ -136,6 +138,10 @@ pub enum Action {
         id: String,
     },
     Setup(SetupOperation),
+    Updates {
+        project: String,
+        op: UpdateStep,
+    },
     ChooseProject {},
     InspectSandbox {},
     FinishSetup {
@@ -365,6 +371,7 @@ pub struct Views {
     pub project_settings: (KnowledgeArgs, ProjectSettings),
     pub setup: ((), SetupData),
     pub onboarding: ((), Onboarding),
+    pub updates: (KnowledgeArgs, UpdateView),
     pub errors: ((), ErrorData),
     pub packs: ((), Vec<Pack>),
     pub memory: ((), MemoryData),

@@ -197,6 +197,12 @@ fn refused(code: &str) -> Refusal {
     }
 }
 
+pub fn check_for_updates() {
+    tauri::async_runtime::spawn(async {
+        let _ = worker(|d| d.startup_update()).await;
+    });
+}
+
 async fn worker<T: Send + 'static>(
     task: impl FnOnce(Desktop) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
@@ -228,6 +234,7 @@ pub enum Request {
     Projects,
     Preferences,
     Onboarding,
+    Updates(KnowledgeArgs),
     UserData,
     ProjectSettings(KnowledgeArgs),
     PreviewPick(KnowledgeArgs),
@@ -253,6 +260,7 @@ pub enum View {
     Projects(Snapshot<Vec<Project>>),
     Preferences(Box<Snapshot<SharedPreferences>>),
     Onboarding(Snapshot<Onboarding>),
+    Updates(Snapshot<ievolve_runtime::desktop::UpdateView>),
     UserData(Box<Snapshot<UserData>>),
     ProjectSettings(Box<Snapshot<ProjectSettings>>),
     PreviewPick(Box<Snapshot<Option<ievolve_runtime::desktop::PreviewElement>>>),
@@ -312,6 +320,9 @@ pub async fn load_view<R: Runtime>(
         Request::Projects => {
             let inbox = approvals.inner().clone();
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
+        }
+        Request::Updates(args) => {
+            worker(move |d| d.updates(&args.project).map(View::Updates)).await
         }
         Request::Onboarding => worker(|d| d.onboarding().map(View::Onboarding)).await,
         Request::Preferences => {
@@ -462,6 +473,31 @@ pub async fn act<R: Runtime>(
     });
     worker(move |desktop| {
         let gate = host.state::<Dispatch>();
+        if let Action::Updates { project, op } = action {
+            let desktop = desktop.with_prompts(inbox);
+            if op == ievolve_runtime::desktop::UpdateStep::Install {
+                let mut closing = gate.0.try_write().map_err(|_| refused("session_busy"))?;
+                if *closing || !desktop.tray()?.data.is_empty() {
+                    return Err(refused("session_busy"));
+                }
+                return Ok(desktop
+                    .update_action(&project, op, |package| {
+                        crate::updates::schedule(&host.config().identifier, package)
+                            .map_err(|_| refused("update_failed"))?;
+                        *closing = true;
+                        (host.state::<Exit<R>>().0)(&host);
+                        Ok(())
+                    })
+                    .unwrap_or_else(|reason| ActionResult::Refused { reason }));
+            }
+            let closing = gate.0.try_read().map_err(|_| refused("session_busy"))?;
+            if *closing {
+                return Err(refused("session_busy"));
+            }
+            return Ok(desktop
+                .update_action(&project, op, |_| Err(refused("update_failed")))
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }));
+        }
         // Changing the desktop-wide boundary must exclude simultaneous launches.
         if matches!(action, Action::FinishSetup { .. }) {
             let closing = gate.0.try_write().map_err(|_| refused("session_busy"))?;

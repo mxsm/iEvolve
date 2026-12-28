@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct UserPreferences {
     pub startup: super::StartupMode,
+    pub update_project: Option<String>,
     pub model: String,
     pub effort: String,
     pub max_micros: Option<u32>,
@@ -28,6 +29,7 @@ impl Default for UserPreferences {
         let choice = crate::Selection::default();
         Self {
             startup: super::StartupMode::Initial,
+            update_project: None,
             model: choice.model,
             effort: choice.effort,
             max_micros: None,
@@ -198,7 +200,11 @@ impl Desktop {
         revision: &str,
         values: UserPreferences,
     ) -> Result<ActionResult, Refusal> {
-        if self.preferences()?.data.values.startup != values.startup {
+        let saved = self.preferences()?.data.values;
+        if saved.update_project != values.update_project {
+            return Err(refused("update_blocked"));
+        }
+        if saved.startup != values.startup {
             return Err(refused("setup_read_only"));
         }
         self.save_preferences(revision, values)

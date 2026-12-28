@@ -7,6 +7,7 @@ mod notifications;
 mod preview;
 mod startup;
 mod tray;
+mod updates;
 
 use main_window::{APPROVAL, MAIN, SPLASH, TRAY};
 use startup::Step;
@@ -55,6 +56,7 @@ fn main() -> Result<(), tauri::Error> {
             main_window::create(app, TRAY)?;
             tray::create(app)?;
             startup::advance(app, Step::Created);
+            commands::check_for_updates();
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {
@@ -247,6 +249,7 @@ mod tests {
                 for request in [
                     json!({"view":"preferences"}),
                     json!({"view":"onboarding"}),
+                    json!({"view":"updates","args":{"project":"private"}}),
                     json!({"view":"userData"}),
                     json!({"view":"previewPick","args":{"project":"private"}}),
                     json!({"view":"projectSettings","args":{"project":"private"}}),

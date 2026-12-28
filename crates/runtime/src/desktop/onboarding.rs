@@ -145,6 +145,7 @@ impl Desktop {
         if matches!(
             action,
             Action::Interrupt { .. }
+                | Action::Updates { .. }
                 | Action::InspectSandbox {}
                 | Action::FinishSetup { .. }
                 | Action::ChooseProject {}

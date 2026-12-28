@@ -1,11 +1,13 @@
 // Run from the workspace root. Build a unique application so the smoke test
 // cannot select an existing installation, profile or single-instance mutex.
 import assert from 'node:assert/strict';
+import { generateTestIdentity, signChannel } from './channel.mjs';
+import { copyFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, isAbsolute } from 'node:path';
 import { bridges, executables, payload, root, verifyBridge, nsisImage } from './tools.mjs';
 
 assert.equal(process.platform, 'win32');
@@ -20,7 +22,13 @@ const home = join(test, 'data');
 const config = join(test, 'bundle.json');
 const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const node = process.execPath;
-const quiet = { cwd: root, windowsHide: true };
+const signed = process.argv.includes('--signed');
+const signing = join(test, 'signed');
+const build = { ...process.env };
+for (const key of ['IEVOLVE_UPDATE_PUBLIC_KEY', 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PATH', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD']) {
+  delete build[key];
+}
+const quiet = { cwd: root, windowsHide: true, env: build };
 const env = { ...process.env, IEVOLVE_HOME: home, IEVOLVE_TEST_INSTALL: folder,
   IEVOLVE_TEST_IDENTIFIER: identifier };
 const data = join(home, 'keep.txt');
@@ -42,6 +50,13 @@ function owned() {
 }
 
 function exercise() {
+  if (signed) {
+    if (process.env.IEVOLVE_UPDATE_TEST_TARGET) {
+      assert.ok(isAbsolute(process.env.IEVOLVE_UPDATE_TEST_TARGET), 'Use an absolute test build directory');
+    }
+    mkdirSync(signing);
+    build.IEVOLVE_UPDATE_PUBLIC_KEY = generateTestIdentity(signing,build);
+  }
   const target = JSON.parse(execFileSync('cargo', ['metadata','--no-deps','--locked','--format-version','1'], quiet)).target_directory;
   const release = join(target, 'release');
   const base = JSON.parse(readFileSync(join(root, 'ievolve-app/tauri.conf.json')));
@@ -87,6 +102,28 @@ function exercise() {
   execFileSync(cli, ['sandbox','check'],command);
   console.log('Verified installed binaries, license and Linux helpers. The installed CLI passed the sandbox check.');
   execFileSync(node,[npm, '--prefix', ui, 'run', 'test:packaged'],{cwd:test,env,stdio:'inherit',windowsHide:true});
+  if (signed) {
+    // Build a second version under this same test identity. Neither artifact is distributable.
+    const [major,minor,patch] = base.version.split('.');
+    const version = [major,minor,Number(patch)+1].join('.');
+    writeFileSync(config, JSON.stringify({productName,identifier,version,bundle:{publisher:productName}}));
+    execFileSync(node,[npm,'--prefix','ievolve-app/ui','exec','--','tauri','build','--config',config,'--','--locked'],
+      {...quiet,stdio:'inherit'});
+    const image = join(signing,'ievolve-setup.exe');
+    copyFileSync(join(release,'bundle/nsis',productName+'_'+version+'_x64-setup.exe'),image);
+    execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-File',join(root,'ievolve-app/packaging/test-certificate.ps1'),image],
+      {...quiet,stdio:'inherit'});
+    signChannel(signing,version,build);
+    rmSync(join(signing,'update'));
+    const check = {...build,IEVOLVE_UPDATE_TEST:test};
+    if (process.env.IEVOLVE_UPDATE_TEST_TARGET) check.CARGO_TARGET_DIR = process.env.IEVOLVE_UPDATE_TEST_TARGET;
+    delete check.IEVOLVE_UPDATE_PUBLIC_KEY;
+    execFileSync('cargo',['test','--locked','--offline','-p','ievolve-app','--features','learning','--bin','ievolve-app',
+      'updates::tests::signed_installation_and_recovery','--','--ignored','--exact','--nocapture'],{...quiet,env:check,stdio:'inherit'});
+    assert.ok(owned());
+    assert.equal(hash(join(folder,'ievolve-app.exe')),createHash('sha256').update(nsisImage(readFileSync(join(release,'ievolve-app.exe')))).digest('hex'));
+    console.log('Rejected altered signatures, preserved the working installation after failure and installed the signed test version.');
+  }
 }
 
 try {

@@ -30,6 +30,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
+    pub(super) updates: Arc<Mutex<super::updates::LastCheck>>,
     pub(super) readiness: Arc<Mutex<super::Onboarding>>,
     pub(super) max_micros: Option<u32>,
     notify: Option<Arc<dyn Fn(tray::Notification) + Send + Sync>>,

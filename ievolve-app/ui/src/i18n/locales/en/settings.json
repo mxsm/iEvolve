@@ -1,4 +1,11 @@
 {
+  "updateAuto": "Check for desktop updates on launch",
+  "updateCheck": "Check now",
+  "updateInstall": "Review installation of {{version}}",
+  "updateFail": "Update failed. The current version is still installed.",
+  "updateAccess": "Allow github.com and release-assets.githubusercontent.com in this project's outbound settings to check for updates.",
+  "updateHeading": "Desktop updates",
+  "updateSource": "Checks use this project's outbound permissions and appear in its connection log. Installation needs separate approval.",
   "modifiedHint": "Describe your task. Ctrl+Enter to send.",
   "queueHelp": "{{key}} to queue, Tab to steer, Esc to stop",
   "runningHelp": "{{key}} to steer, Tab to queue, Esc to stop",

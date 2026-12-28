@@ -383,6 +383,12 @@ Only the main window can read settings or change them. Send `configure` with the
 
 For `projectSetting` pass `project`, `revision` and a single `change`. Use `recall` or `learning` with `enabled`, `folders` with `paths`, or `importKey` with no fields. Poll `knowledgeReview` for a host decision. Learning enablement, global sandbox folders and credential replacement require review. Import uses a host-supplied native picker and rechecks project authorization before dispatch. Never accept credential contents, provider responses or a source path through IPC. Settings cannot grant egress, change project criteria or enable automatic writes.
 
+### Signed Windows updates
+
+The main window requests `updates` with a recent project ID. It sees the current version, signing configuration, outbound eligibility, automatic check state, latest available version and failure flag. The `updates` action accepts only a project ID and an operation (`enable`, `disable`, `check` or `install`). Ordinary preference edits cannot change `updateProject`. Enabling and installing require runtime-generated reviews. A native startup check has no installation callback.
+
+The runtime fetches the GitHub Releases descriptor from a fixed path and checks current authorization and audit availability at each HTTPS hop. It accepts at most four requests per download, 16 KiB of metadata and 128 MiB of installer data. Both signatures bind the file name and version. A Windows x64 installer must be newer than the running version. A verified package can reach the installation worker only while task dispatch is locked and the tray is idle. The webview has no updater plugin permission.
+
 ### Setup, settings and errors
 
 The main window calls `inspectSandbox` with no arguments. The runtime clears its previous result and tests a disposable fixture. The `onboarding` view returns four booleans in order (desktop write blocked, SSH read blocked, network blocked, project edit permitted) or a prerequisite failure. No probe input, path, result or system command comes from the renderer. `chooseProject` opens the native folder picker and updates the recent list without authorizing the provider.

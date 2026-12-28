@@ -47,6 +47,11 @@ export class RuntimeBackend implements Backend {
       }
       const result = await this.invoke('act', { action }) as Result;
       if (result.kind === 'stale' && action.type === 'start') this.changed('home');
+      if (action.type === 'updates') {
+        this.changed('updates');
+        this.changed('preferences');
+        this.changed('projectAccess');
+      }
       if (action.type === 'inspectSandbox') this.changed('onboarding');
       if ((action.type === 'configure' || action.type === 'finishSetup') && result.kind !== 'refused') {
         this.changed('preferences');

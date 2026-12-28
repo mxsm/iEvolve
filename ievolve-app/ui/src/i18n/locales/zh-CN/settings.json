@@ -1,4 +1,11 @@
 {
+  "updateAuto": "启动时自动检查桌面版更新",
+  "updateCheck": "立即检查",
+  "updateInstall": "审核安装 {{version}}",
+  "updateFail": "更新失败，当前版本仍然可用。",
+  "updateAccess": "如需检查更新，请在此项目的外发设置中允许 github.com 和 release-assets.githubusercontent.com。",
+  "updateHeading": "桌面版更新",
+  "updateSource": "检查更新会使用此项目的外发权限，并记入外发记录。安装需要另行确认。",
   "modifiedHint": "描述任务，按 Ctrl+Enter 发送。",
   "queueHelp": "{{key}} 排队，Tab 插话，Esc 停止",
   "runningHelp": "{{key}} 插话，Tab 排队，Esc 停止",

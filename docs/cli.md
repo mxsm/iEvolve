@@ -31,6 +31,12 @@ Choose a model and open a folder with the system picker. Opening a folder regist
 
 Choose **Use read-only mode** even if the sandbox is unavailable. The desktop remembers this across launches and restricts tasks to native reads and planning. It blocks editing, command execution, external workers and continuations of writable tasks. To change this, open **View startup checks**, select a project and choose **Start** after all four checks pass. Review the change in the approval card. Normal per-task permissions, sandbox checks and project consent still apply. The terminal has its own task permissions.
 
+### Control desktop updates
+
+Local builds without an update public key cannot check or install updates. In a configured build, open **Settings → Data & updates** and select a project. In its outbound settings, allow both `github.com` and `release-assets.githubusercontent.com` only if you want to contact GitHub Releases. Local-only projects cannot send update requests. Each attempt appears as `desktop_update` in that project's connection log.
+
+Automatic checks start off. Choose **Check now** for one check or approve **Check for desktop updates on launch** to use that project's permissions on startup. Only one project can sponsor automatic checks at a time. Uncheck the option to stop them, even after revoking network access. A check retrieves signed metadata. Installation requires a separate decision with the exact version in the prompt. Close the installed CLI before proceeding. The desktop exits after handing a verified installer to the update worker. Reopen the app manually. A failed validation leaves the current installation untouched.
+
 ## Keep session evidence
 
 The first interactive run in a project asks whether to save evidence. Only an exact `yes` enables collection. Skipping the prompt leaves it off. Noninteractive runs cannot opt in. This choice is separate from provider access and the encrypted recovery journal.

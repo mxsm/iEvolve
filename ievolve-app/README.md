@@ -39,6 +39,14 @@ Quit the app from the tray and close any installed CLI sessions before removing 
 
 Run `node --test ievolve-app/packaging/tools.test.mjs` for payload checks. On a Windows machine with WSL2, Bubblewrap and Python 3, `npm --prefix ievolve-app/ui run test:installer` builds a separately identified app, rejects a nonempty target, installs in a temporary directory, checks installed files, runs the sandbox check and the packaged desktop suite, and uninstalls that copy. It checks preservation of a separate profile and an unrelated file. This is a same-machine test. Clean Windows setup still needs separate verification.
 
+### Exercise signed updates locally
+
+With the Windows SDK signing tools and PowerShell 7 installed, run `npm --prefix ievolve-app/ui run test:installer -- --signed`. This adds a second isolated build, creates a disposable code-signing certificate and a separate temporary Tauri key, signs a test installer and exercises the native update worker. No certificate is installed in a trust store. The test checks altered input, a busy installation, continued operation of the previous CLI and replacement with the next test build. Test artifacts are never release inputs.
+
+A distribution build needs a real Windows signing identity and the public part of a separate Tauri signing key in `IEVOLVE_UPDATE_PUBLIC_KEY` at compile time. Keep private signing material in encrypted CI secrets. The default build ships without a key. For an authorized production release, sign the installer with Authenticode first and stage it as `ievolve-setup.exe` in an empty directory. With the Tauri signing secret available only to that step, run `node ievolve-app/packaging/channel.mjs <staging-directory>`. The script requires a trusted Windows signature. It generates the signed descriptor `desktop-windows-x64.json`. The runtime expects these two assets on the latest GitHub release tagged `desktop-v<version>`. This repository does not publish them automatically.
+
+The worker checks the staged image digest under a read lock before invoking NSIS. It checks every installed payload path, copies the managed files to temporary storage and restores them after an installer error. It leaves unrelated files and shared state alone. This covers a returned failure. A machine losing power or a disk becoming unwritable during restoration may still require manual repair.
+
 ## Tray and alerts
 
 [Track desktop work](../docs/cli.md#follow-tasks-in-the-tray) from the tray when the main window is hidden. The host requests Windows alerts for approvals and task outcomes. The tray shows live controllers without access to project history. Quitting with active work requires a native decision. Closing the main window leaves active work alone.
