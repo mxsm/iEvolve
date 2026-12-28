@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 mod catalog;
+mod client;
 mod lines;
 mod management;
 mod monitor;
@@ -9,6 +10,7 @@ mod pages;
 mod session;
 mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
+pub use client::Desktop;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
@@ -109,6 +111,9 @@ pub enum ActionResult {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
+    ForgetProject {
+        id: String,
+    },
     Setup(SetupOperation),
     Settings(SettingsOperation),
     Error(ErrorOperation),

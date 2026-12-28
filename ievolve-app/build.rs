@@ -9,6 +9,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "show_approval",
         "dismiss",
         "quit",
+        "load_view",
+        "act",
+        "follow_session",
+        "approve",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))?;
     Ok(())

@@ -1,6 +1,6 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The desktop pages use in-memory examples (#5). No execution kernel is connected. Display language, appearance and startup preferences are stored locally.
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). The pages still use in-memory examples (#5). Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 

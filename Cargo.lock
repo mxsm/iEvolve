@@ -1977,6 +1977,9 @@ dependencies = [
 name = "ievolve-app"
 version = "0.1.0"
 dependencies = [
+ "ievolve-runtime",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",

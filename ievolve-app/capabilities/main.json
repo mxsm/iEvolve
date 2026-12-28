@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Main window controls, first paint and approval panel",
+  "description": "Window controls, project views, session updates, actions and approvals",
   "windows": ["main"],
   "permissions": [
     "core:window:allow-close",
@@ -11,6 +11,10 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-internal-toggle-maximize",
     "allow-ui-ready",
-    "allow-show-approval"
+    "allow-show-approval",
+    "allow-load-view",
+    "allow-act",
+    "allow-follow-session",
+    "allow-approve"
   ]
 }

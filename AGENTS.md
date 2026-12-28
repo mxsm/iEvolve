@@ -45,7 +45,7 @@ npm --prefix ievolve-app/ui exec -- tauri build
 
 ## Desktop app architecture
 
-The app has two halves. The Rust shell (`ievolve-app/src`) owns the windows and startup. The React UI (`ievolve-app/ui/src`) renders every page. In this phase all page data is sample data inside the UI, and the shell has no command that touches files, tools, or the network.
+The Rust shell (`ievolve-app/src`) owns the windows, startup and access to the runtime. The React UI (`ievolve-app/ui/src`) renders every page. Keep project work off the UI thread. Only the main window can read project data or invoke general actions. The approval and tray windows can fetch the current approval and answer via `approve`. Never accept approval text, commands or paths from a webview as authority.
 
 **Windows and permissions.** The desktop app defines four windows in `tauri.conf.json`:
 

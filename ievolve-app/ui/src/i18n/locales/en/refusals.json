@@ -13,6 +13,10 @@
     "follow": "Follow session"
   },
   "codes": {
+    "runtime_unavailable": "The task service is unavailable.",
+    "window_denied": "This window cannot perform that action.",
+    "operation_unavailable": "This action is unavailable.",
+    "project_catalog_unavailable": "Could not read recent projects.",
     "invalid_skill": "Enter a valid name, purpose and steps.",
     "skill_name_taken": "This name is already taken.",
     "local_only": "This project is local only.",

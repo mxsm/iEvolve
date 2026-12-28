@@ -8,6 +8,7 @@ import { refusalText, useT } from '../../i18n';
 import './overview.css';
 
 const labels = {
+  idle: 'common.statusStopped',
   now: 'common.statusNow', ask: 'common.statusAsk', bad: 'nav.bad', term: 'monitor.fromTerminal', done: 'nav.completed',
 } as const;
 

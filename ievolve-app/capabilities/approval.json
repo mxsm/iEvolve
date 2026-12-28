@@ -6,6 +6,8 @@
   "permissions": [
     "core:window:allow-start-dragging",
     "allow-dismiss",
-    "allow-show-main"
+    "allow-show-main",
+    "allow-load-view",
+    "allow-approve"
   ]
 }

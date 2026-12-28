@@ -13,6 +13,10 @@
     "follow": "跟踪会话"
   },
   "codes": {
+    "runtime_unavailable": "内核暂时不可用。",
+    "window_denied": "此窗口无权执行该操作。",
+    "operation_unavailable": "暂时无法执行该操作。",
+    "project_catalog_unavailable": "无法读取最近打开的项目。",
     "invalid_skill": "请输入有效的名称、用途和步骤。",
     "skill_name_taken": "这个名称已被使用。",
     "local_only": "当前只允许本机使用。",

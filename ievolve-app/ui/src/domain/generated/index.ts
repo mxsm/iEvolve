@@ -8,7 +8,7 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "memory" } & MemoryOperation | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "comment", id: string, file: number, line: number, text: string, scene?: string, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, project: string, who: ExecutorId, mode: GrantMode, } | { "type": "message", id: string, text: string, queue: boolean, } | { "type": "queue", id: string, send: boolean, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
@@ -138,7 +138,7 @@ export type PreflightCriterion = { name: string, from: string, how: string, mark
 
 export type PreflightMark = "you" | "mem" | "folder";
 
-export type Project = { name: string, sessions: Array<SessionSummary>, };
+export type Project = { id?: string, available?: boolean, name: string, sessions: Array<SessionSummary>, };
 
 export type Proof = { state: ProofState, title: string, text: string, };
 
@@ -208,7 +208,7 @@ export type SkillOrigin = "builtin" | "user" | "project";
 
 export type Snapshot<T> = { seq: Sequence, data: T, };
 
-export type Status = "now" | "ask" | "bad" | "term" | "done";
+export type Status = "idle" | "now" | "ask" | "bad" | "term" | "done";
 
 export type StepIcon = "eye" | "edit" | "ok" | "bad" | "now";
 

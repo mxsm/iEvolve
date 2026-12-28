@@ -17,6 +17,7 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
         .manage(startup::Startup::default())
         .manage(tray::Language::default())
         .manage(commands::Exit(exit))
+        .manage(commands::Approvals::default())
         .invoke_handler(tauri::generate_handler![
             commands::ui_ready,
             commands::show_splash,
@@ -25,6 +26,10 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
             commands::show_approval,
             commands::dismiss,
             commands::quit,
+            commands::load_view,
+            commands::act,
+            commands::follow_session,
+            commands::approve,
         ])
 }
 
@@ -87,6 +92,15 @@ mod tests {
         page: &str,
         body: InvokeBody,
     ) -> Result<(), String> {
+        response(window, cmd, page, body).map(|_| ())
+    }
+
+    fn response(
+        window: &WebviewWindow<MockRuntime>,
+        cmd: &str,
+        page: &str,
+        body: InvokeBody,
+    ) -> Result<tauri::ipc::InvokeResponseBody, String> {
         let request = InvokeRequest {
             cmd: cmd.into(),
             callback: CallbackFn(0),
@@ -96,9 +110,7 @@ mod tests {
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
         };
-        get_ipc_response(window, request)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        get_ipc_response(window, request).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -152,7 +164,8 @@ mod tests {
         let approval = WebviewWindowBuilder::new(&app, "approval", Default::default()).build()?;
         let splash = WebviewWindowBuilder::new(&app, "splash", Default::default()).build()?;
         let tray = WebviewWindowBuilder::new(&app, "tray", Default::default()).build()?;
-        for window in [&main, &other, &approval, &splash, &tray] {
+        let preview = WebviewWindowBuilder::new(&app, "preview", Default::default()).build()?;
+        for window in [&main, &other, &approval, &splash, &tray, &preview] {
             for (cmd, labels) in [
                 ("ui_ready", &["main"][..]),
                 ("show_splash", &["splash"]),
@@ -161,15 +174,32 @@ mod tests {
                 ("show_approval", &["main", "tray"]),
                 ("dismiss", &["approval", "tray"]),
                 ("quit", &["tray"]),
+                ("load_view", &["main", "approval", "tray"]),
+                ("follow_session", &["main"]),
+                ("act", &["main"]),
+                ("approve", &["main", "approval", "tray"]),
                 ("plugin:window|show", &[]),
                 ("plugin:window|destroy", &[]),
                 ("plugin:webview|create_webview_window", &[]),
             ] {
                 for page in [APP, "https://example.com"] {
-                    let result = call(window, cmd, page);
+                    let body = match cmd {
+                        "load_view" => serde_json::json!({"request":{"view":"approval"}}),
+                        "follow_session" => serde_json::json!({"id":"invalid", "after":0}),
+                        "act" => serde_json::json!({"action":{"type":"interrupt","id":"unknown"}}),
+                        "approve" => {
+                            serde_json::json!({"answer":{"id":"s","request":"r","digest":"d","allow":true}})
+                        }
+                        _ => serde_json::json!({}),
+                    };
+                    let result = invoke(window, cmd, page, InvokeBody::Json(body));
                     let allowed = page == APP && labels.contains(&window.label());
                     assert!(
-                        if allowed {
+                        if allowed && cmd == "follow_session" {
+                            result
+                                .as_ref()
+                                .is_err_and(|e| e.contains("session_missing"))
+                        } else if allowed {
                             result.is_ok()
                         } else {
                             result.as_ref().is_err_and(|e| e.contains("not allowed"))
@@ -178,6 +208,48 @@ mod tests {
                         window.label()
                     );
                 }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_host_can_supply_an_approval_and_auxiliary_windows_cannot_list_projects() -> Outcome
+    {
+        use serde_json::{Value, json};
+        const APP: &str = "http://tauri.localhost";
+        let app = super::configure(mock_builder(), |_| {}).build(tauri::generate_context!())?;
+        for label in ["approval", "tray", "main"] {
+            let window = WebviewWindowBuilder::new(&app, label, Default::default()).build()?;
+            let send = |cmd, params| response(&window, cmd, APP, InvokeBody::Json(params));
+            if label != "main" {
+                let error = send(
+                    "load_view",
+                    json!({"request":{"view":"projects"},"label":"main"}),
+                )
+                .err()
+                .ok_or("catalog exposed")?;
+                assert!(error.contains("main_window_required"));
+            }
+            let request = json!({"request":{"view":"approval"}});
+            let snapshot: Value = send("load_view", request)?.deserialize()?;
+            assert_eq!(snapshot, json!({"seq":0,"data":null}));
+            let mut answer = json!({"id":"s","request":"r","digest":"d","allow":true});
+            let stale: Value = send("approve", json!({"answer":answer}))?.deserialize()?;
+            assert_eq!(stale, json!({"kind":"stale"}));
+            answer["command"] = "untrusted".into();
+            assert!(send("approve", json!({"answer":answer})).is_err());
+            if label == "main" {
+                answer["type"] = "approve".into();
+                let refused: Value = send("act", json!({"action":answer}))?.deserialize()?;
+                assert_eq!(refused["kind"], "refused");
+                assert!(
+                    send(
+                        "follow_session",
+                        json!({"id":"s","after":9007199254740992_u64})
+                    )
+                    .is_err()
+                );
             }
         }
         Ok(())

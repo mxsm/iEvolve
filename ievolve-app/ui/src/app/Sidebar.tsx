@@ -11,7 +11,8 @@ function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
     href={href(item.route ?? `/session/${item.id}`)}>
     <span className="slot">{item.status === 'term'
       ? <span className="c-term"><Icon name="term" size={15}/><span className="sr">{t('nav.terminal')}</span></span>
-      : item.status === 'done' ? <span className="sr">{t('nav.completed')}</span> : <Mark label kind={item.status}/>}</span>
+      : item.status === 'idle' ? <><Mark kind="idle"/><span className="sr">{t('common.statusStopped')}</span></>
+        : item.status === 'done' ? <span className="sr">{t('nav.completed')}</span> : <Mark label kind={item.status}/>}</span>
     <span className="clip grow">{item.name}</span>
     {item.when && <span className="count">{item.when}</span>}
   </a>;

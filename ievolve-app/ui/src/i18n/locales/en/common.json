@@ -25,6 +25,7 @@
   "statusNow": "Running",
   "statusAsk": "Waiting for you",
   "statusIdle": "Not yet checked",
+  "statusStopped": "Stopped",
   "checks_one": "{{passed}} passed, {{running}} in progress, {{total}} check in total",
   "checks_other": "{{passed}} passed, {{running}} in progress, {{total}} checks in total",
   "states": "Screen states",

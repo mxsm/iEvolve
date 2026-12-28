@@ -269,6 +269,13 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'forgetProject') {
+      const index = this.projects.findIndex(project => (project.id ?? project.name) === action.id);
+      if (index < 0) return { kind: 'stale' };
+      this.projects.splice(index, 1);
+      this.listeners.forEach(refresh => refresh('projects'));
+      return { kind: 'done' };
+    }
     if (action.type === 'error' || action.type === 'setup' || action.type === 'settings') {
       const result = action.type === 'error' ? this.errors.act(action) :
         action.type === 'setup' ? this.setup.act(action) : this.settings.act(action);

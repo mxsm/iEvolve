@@ -1,11 +1,17 @@
-//! Everything the web UI may ask the shell to do. No command touches files, tools
-//! or the network. A new command also has to be listed in `build.rs` and granted
-//! to a window in `capabilities/`.
+//! The shell checks each caller and delegates project operations to the runtime.
 
+use ievolve_runtime::{
+    CloudAccess, Refusal,
+    desktop::{
+        Action, ActionResult, ApprovalRequest, Desktop, Project, Sequence, SessionEvent, Snapshot,
+    },
+};
+use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, mpsc};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 
 use crate::{
-    main_window::{self, APPROVAL, SPLASH, TRAY},
+    main_window::{self, APPROVAL, MAIN, SPLASH, TRAY},
     startup::{self, Step},
     tray,
 };
@@ -57,4 +63,196 @@ pub struct Exit<R: Runtime>(pub fn(&AppHandle<R>));
 #[tauri::command]
 pub fn quit<R: Runtime>(app: AppHandle<R>, exit: State<'_, Exit<R>>) {
     (exit.0)(&app);
+}
+
+fn refused(code: &str) -> Refusal {
+    Refusal {
+        code: code.to_owned(),
+        details: Default::default(),
+    }
+}
+
+async fn worker<T: Send + 'static>(
+    task: impl FnOnce(Desktop) -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let access = CloudAccess::system().map_err(|_| refused("runtime_unavailable"))?;
+        task(Desktop::new(access))
+    })
+    .await
+    .map_err(|_| refused("runtime_unavailable"))?
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "view",
+    content = "args",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Request {
+    Projects,
+    Approval,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum View {
+    Projects(Snapshot<Vec<Project>>),
+    Approval(Box<Snapshot<Option<ApprovalRequest>>>),
+}
+
+#[derive(Default)]
+pub struct Approvals(Mutex<Vec<(ApprovalRequest, mpsc::Sender<bool>)>>);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    id: String,
+    request: String,
+    digest: String,
+    allow: bool,
+}
+
+fn prompt_window(label: &str) -> Result<(), Refusal> {
+    if matches!(label, MAIN | APPROVAL | TRAY) {
+        Ok(())
+    } else {
+        Err(refused("window_denied"))
+    }
+}
+
+#[tauri::command]
+pub async fn load_view<R: Runtime>(
+    window: WebviewWindow<R>,
+    request: Request,
+    approvals: State<'_, Approvals>,
+) -> Result<View, Refusal> {
+    prompt_window(window.label())?;
+    match request {
+        Request::Approval => {
+            let entries = approvals
+                .0
+                .lock()
+                .map_err(|_| refused("runtime_unavailable"))?;
+            Ok(View::Approval(Box::new(Snapshot {
+                seq: Sequence::try_from(0).map_err(refused)?,
+                data: entries.first().map(|(request, _)| request.clone()),
+            })))
+        }
+        _ if window.label() != MAIN => Err(refused("main_window_required")),
+        Request::Projects => worker(|desktop| desktop.projects().map(View::Projects)).await,
+    }
+}
+
+#[tauri::command]
+pub async fn act<R: Runtime>(
+    window: WebviewWindow<R>,
+    action: Action,
+) -> Result<ActionResult, Refusal> {
+    if window.label() != MAIN {
+        return Err(refused("main_window_required"));
+    }
+    if matches!(action, Action::Approve { .. }) {
+        return Ok(ActionResult::Refused {
+            reason: refused("approval_required"),
+        });
+    }
+    worker(move |desktop| Ok(desktop.act(action))).await
+}
+
+#[tauri::command]
+pub async fn follow_session<R: Runtime>(
+    window: WebviewWindow<R>,
+    id: String,
+    after: Sequence,
+) -> Result<Option<SessionEvent>, Refusal> {
+    if window.label() != MAIN {
+        return Err(refused("main_window_required"));
+    }
+    worker(move |desktop| desktop.follow(&id, after)).await
+}
+
+#[tauri::command]
+pub async fn approve<R: Runtime>(
+    window: WebviewWindow<R>,
+    approvals: State<'_, Approvals>,
+    answer: Answer,
+) -> Result<ActionResult, Refusal> {
+    prompt_window(window.label())?;
+    let mut entries = approvals
+        .0
+        .lock()
+        .map_err(|_| refused("runtime_unavailable"))?;
+    // Only Rust can create a pending request. Take it under the same lock
+    // that matches all three identifiers, before notifying its waiter.
+    let Some(index) = entries.iter().position(|(prompt, _)| {
+        prompt.session == answer.id && prompt.id == answer.request && prompt.digest == answer.digest
+    }) else {
+        return Ok(ActionResult::Stale);
+    };
+    let (_, sender) = entries.remove(index);
+    if sender.send(answer.allow).is_err() {
+        return Ok(ActionResult::Stale);
+    }
+    Ok(ActionResult::Done { session: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::test::mock_builder;
+
+    #[test]
+    fn a_prompt_can_only_be_consumed_once_across_windows() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let app = crate::configure(mock_builder(), |_| {}).build(tauri::generate_context!())?;
+        let open =
+            |label| tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build();
+        let main = open(MAIN)?;
+        let panel = open(APPROVAL)?;
+        let pending = app.state::<Approvals>();
+        let (sender, receiver) = mpsc::channel();
+        let request = ApprovalRequest {
+            id: "request".into(),
+            digest: "bound".into(),
+            session: "task".into(),
+            who: "native".into(),
+            task: "review".into(),
+            title: "check".into(),
+            short: "run".into(),
+            facts: vec![],
+            claim: String::new(),
+        };
+        pending
+            .0
+            .lock()
+            .map_err(|_| "lock failed")?
+            .push((request, sender));
+        let submit = |window, digest: &str, allow| {
+            tauri::async_runtime::block_on(approve(
+                window,
+                app.state(),
+                Answer {
+                    id: "task".into(),
+                    request: "request".into(),
+                    digest: digest.into(),
+                    allow,
+                },
+            ))
+        };
+        assert!(matches!(
+            submit(main.clone(), "changed", true)?,
+            ActionResult::Stale
+        ));
+        assert!(receiver.try_recv().is_err());
+        assert!(matches!(
+            submit(panel, "bound", false)?,
+            ActionResult::Done { .. }
+        ));
+        assert!(!receiver.try_recv()?);
+        assert!(matches!(submit(main, "bound", true)?, ActionResult::Stale));
+        assert!(receiver.try_recv().is_err());
+        Ok(())
+    }
 }

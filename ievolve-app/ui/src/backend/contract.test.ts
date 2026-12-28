@@ -3,6 +3,17 @@ import type { Action, Backend } from './contract';
 import { SampleBackend } from './mock/sample';
 
 function contract(create: () => Backend) {
+  test('forgetting a project removes only that entry and cannot be applied twice', async () => {
+    const backend = create();
+    const { data } = await backend.load('projects', {});
+    const project = data[0];
+    if (!project) throw new Error('Expected a recent project');
+    const action = { type: 'forgetProject', id: project.id ?? project.name } as const;
+    expect(await backend.act(action)).toEqual({ kind: 'done' });
+    expect((await backend.load('projects', {})).data).toEqual(data.slice(1));
+    expect(await backend.act(action)).toEqual({ kind: 'stale' });
+  });
+
   async function request(backend: Backend): Promise<Extract<Action, { type: 'approve' }>> {
     const { data } = await backend.load('session', { id: 'tokio' });
     const item = data.items.find(item => item.kind === 'approval');

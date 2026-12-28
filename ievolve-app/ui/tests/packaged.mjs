@@ -16,13 +16,14 @@ const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' 
 const exe = fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
 const grants = {
   main: [
+    'load_view', 'act', 'follow_session', 'approve',
     'ui_ready', 'show_approval', 'plugin:window|close', 'plugin:window|minimize',
     'plugin:window|is_maximized', 'plugin:window|start_dragging',
     'plugin:window|toggle_maximize', 'plugin:window|internal_toggle_maximize',
   ],
   splash: ['show_splash', 'splash_finished'],
-  tray: ['show_main', 'show_approval', 'dismiss', 'quit'],
-  approval: ['show_main', 'dismiss', 'plugin:window|start_dragging'],
+  tray: ['show_main', 'show_approval', 'dismiss', 'quit', 'load_view', 'approve'],
+  approval: ['show_main', 'dismiss', 'plugin:window|start_dragging', 'load_view', 'approve'],
 };
 const commands = [...new Set(Object.values(grants).flat()),
   'plugin:window|set_title', 'plugin:window|show', 'plugin:webview|create_webview_window'];
@@ -121,6 +122,21 @@ async function checkPermissions(page, label) {
   }, denied);
   results.forEach((message, i) => assert.match(message, /not allowed/i, label + ' ' + denied[i] + ' ' + message));
   console.log(label, 'rejected', denied.join(', '));
+  if (label === 'tray' || label === 'approval') {
+    const result = await page.evaluate(async () => {
+      const { invoke } = window.__TAURI_INTERNALS__;
+      const request = await invoke('load_view', { request: { view: 'approval' } });
+      const catalog = await invoke('load_view', { request: { view: 'projects' }, label: 'main' })
+        .then(() => 'allowed', error => error.code);
+      const reply = await invoke('approve', {
+        answer: { id: 'missing', request: 'expired', digest: 'wrong', allow: true },
+      });
+      return { request, catalog, reply };
+    });
+    assert.equal(result.catalog, 'main_window_required');
+    assert.deepEqual(result.request, { seq: 0, data: null });
+    assert.deepEqual(result.reply, { kind: 'stale' });
+  }
 }
 
 async function checkLiteral(page, selector, expected) {

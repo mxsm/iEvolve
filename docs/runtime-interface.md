@@ -237,7 +237,21 @@ Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memorie
 
 The [desktop module](../crates/runtime/src/desktop/mod.rs) owns the serialized page types, requests, snapshots, events and results. The sample backend uses the [generated TypeScript](../ievolve-app/ui/src/domain/generated/index.ts). Follow the [generation instructions](../ievolve-app/README.md#update-the-desktop-types) whenever these types change. The client keeps its generic method signatures and sample scene selector in `backend/contract.ts`.
 
-The tables cover all 16 keys in `Views` and all 43 action variants, counting each distinct `type` and `op` pair once. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. No row implies that a desktop command or permission has been added.
+The tables cover all 16 keys in `Views` and the actions in `Action`. **Partial** means the runtime supports part of the operation and the last column identifies the missing pieces. **Unavailable** means there is no corresponding operation. The shell grants only the operations listed below.
+
+### Desktop commands
+
+The shell embeds the runtime. Only local application pages with explicit capabilities can invoke commands. The handler checks the caller's webview label and moves project work to a blocking worker.
+
+| Command | Callers | Result |
+| --- | --- | --- |
+| `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
+| `load_view` | Main, approval and tray | A request with `view: "approval"` returns only the first pending Rust prompt or null. |
+| `follow_session` | Main | Pass the route as `id` and the last applied sequence as `after`. A single poll returns null or a `changed` event with the newest committed sequence. Reload the snapshot on change. A future cursor is invalid. |
+| `act` | Main | Send `action` with `type: "forgetProject"` and the project `id`. A missing entry is stale. Unsupported operations and approvals are refused. |
+| `approve` | Main, approval and tray | The only accepted `answer` fields are the session `id`, `request` ID, `digest` and boolean `allow`. A match consumes a pending prompt exactly once. Unknown, changed or expired requests are stale. |
+
+The splash and unregistered windows have none of these grants. Project paths, commands and approval text are never accepted as approval parameters. The sample pages still run independently. Live prompt production and the UI adapter are pending.
 
 ### Backend methods
 
@@ -292,7 +306,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | `Acceptance` lists configured checks before edits. The pre-start preview from project and text, sample prompt, source labels and carried items are unavailable. |
-| `projects` | Partial | `project_catalog()` provides named projects and session IDs, creation times and activity. Page routing and the shell adapter are pending. |
+| `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A stopped session is idle, which makes no claim about check results. |
 | `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts. Missing fields include command history, queued messages, preview and panel state. |
 | `diff` | Partial | `SessionPages::diff` supplies paged lines by file index. Line annotations are pending. |
 | `output` | Available | `SessionPages::output` pages plain terminal output. |

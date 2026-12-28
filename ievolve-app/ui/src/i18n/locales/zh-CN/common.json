@@ -25,6 +25,7 @@
   "statusNow": "正在做",
   "statusAsk": "等你决定",
   "statusIdle": "还不确定",
+  "statusStopped": "已停下",
   "checks_other": "通过 {{passed}} 项，检查中 {{running}} 项，共 {{total}} 项",
   "states": "界面状态",
   "home": "首页",

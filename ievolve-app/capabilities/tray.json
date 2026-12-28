@@ -3,5 +3,5 @@
   "identifier": "tray",
   "description": "Dismiss the panel, open a task or approval and quit the app",
   "windows": ["tray"],
-  "permissions": ["allow-dismiss", "allow-show-main", "allow-show-approval", "allow-quit"]
+  "permissions": ["allow-dismiss", "allow-show-main", "allow-show-approval", "allow-quit", "allow-load-view", "allow-approve"]
 }
