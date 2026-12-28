@@ -40,6 +40,24 @@ impl Picture {
         let rgba = RgbaImage::from_raw(width as u32, height as u32, bytes).ok_or_else(invalid)?;
         Self::from_pixels(DynamicImage::ImageRgba8(rgba))
     }
+    /// Read an image that the user named directly. It can be outside the
+    /// project, so never pass a path from a model or a project file.
+    pub fn file(path: &Path) -> Result<Self, RunError> {
+        use std::io::Read;
+        const MAX: u64 = 4 * 1024 * 1024;
+        // Opening a pipe or a device could wait forever.
+        if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX) {
+            return Err(invalid());
+        }
+        let mut data = vec![];
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX + 1).read_to_end(&mut data))
+            .map_err(|_| invalid())?;
+        if data.len() as u64 > MAX {
+            return Err(invalid());
+        }
+        decode(&data)
+    }
     fn from_pixels(image: DynamicImage) -> Result<Self, RunError> {
         // Composite before resizing. Fully transparent pixels must not reveal hidden text.
         let mut rgba = image.into_rgba8();
@@ -79,12 +97,15 @@ pub(super) fn load(root: &Directory, path: &str) -> Result<Picture, RunError> {
     if !image_path(path) {
         return Err(invalid());
     }
-    let data = scan::image(root, path).map_err(|_| invalid())?;
-    let format = image::guess_format(&data).map_err(|_| invalid())?;
+    decode(&scan::image(root, path).map_err(|_| invalid())?)
+}
+
+fn decode(data: &[u8]) -> Result<Picture, RunError> {
+    let format = image::guess_format(data).map_err(|_| invalid())?;
     if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
         return Err(invalid());
     }
-    let reader = || ImageReader::with_format(Cursor::new(data.as_slice()), format);
+    let reader = || ImageReader::with_format(Cursor::new(data), format);
     let (w, h) = reader().into_dimensions().map_err(|_| invalid())?;
     dimensions(w as usize, h as usize)?;
     let mut input = reader();
@@ -138,6 +159,10 @@ mod tests {
         fs::write(p.join("huge.jpg"), vec![0; 4 * 1024 * 1024 + 1])?;
         for path in ["bad.png", "huge.jpg", "outside.gif", "../red.png"] {
             assert!(project_image(p, path).is_err());
+        }
+        assert!(Picture::file(&p.join("red.png"))?.url() == pic.url());
+        for path in ["bad.png", "huge.jpg", "missing.png", "."] {
+            assert!(Picture::file(&p.join(path)).is_err());
         }
         Ok(())
     }

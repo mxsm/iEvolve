@@ -1,6 +1,6 @@
 use crate::{
-    args::{Events, Model, Open, Review, SessionId, Target, Task, TaskMode, Undo, usage},
-    confirm,
+    args::{Events, Launch, Mode, Model, Open, Review, SessionId, Target, Task, Undo, usage},
+    confirm, doctor,
     input::{self, Prompt},
     interactive,
     output::{Printer, write_line},
@@ -8,7 +8,7 @@ use crate::{
     sessions,
 };
 use ievolve_runtime::{
-    Action, CloudAccess, Control, DEFAULT_LIMITS, PermissionMode, ReviewTarget, Selection,
+    Action, CloudAccess, Control, LaunchOptions, PermissionMode, Picture, ReviewTarget, Selection,
     SessionOptions, desktop::UserPreferences,
 };
 use std::{
@@ -124,24 +124,32 @@ fn explain(code: &str) {
 }
 
 pub(super) fn open(project: &Project, id: Option<&str>, open: &Open) -> Result<(), Box<dyn Error>> {
-    if let Some(output) = open.record.path() {
+    if let Some(output) = open.launch.record.path() {
         validate_record(output, &project.root)?;
     }
     let client = project.client()?;
     let prefs = client.preferences()?;
-    let mut options = interface(project.root.clone(), id, open, &prefs);
-    options.selection = selection(&open.model, &client, &prefs, &project.root, id)?;
+    let mut options = interface(
+        project.root.clone(),
+        id,
+        open,
+        &prefs,
+        client.interface_mode()?,
+    )?;
+    options.pictures = pictures(&open.launch)?;
+    options.selection = selection(&open.launch.model, &client, &prefs, &project.root, id)?;
     ievolve_tui::open(client, options)
 }
 
-/// Command-line options win over saved preferences.
+/// Command-line options win over saved preferences. A resumed session starts
+/// read-only, so a preference cannot raise its permissions.
 fn interface(
     project: PathBuf,
     id: Option<&str>,
     open: &Open,
     prefs: &UserPreferences,
-) -> ievolve_tui::Options {
-    use ievolve_runtime::desktop::GrantMode;
+    mode: PermissionMode,
+) -> Result<ievolve_tui::Options, clap::Error> {
     use ievolve_tui::{Motion, Theme};
     let theme = if prefs.theme == "dark" {
         Theme::Dark
@@ -153,14 +161,14 @@ fn interface(
     } else {
         Motion::default()
     };
-    let mode = if id.is_none() && matches!(prefs.mode, GrantMode::Each) {
-        PermissionMode::Ask
+    let mode = if id.is_none() {
+        mode
     } else {
         PermissionMode::ReadOnly
     };
-    let mut limits = DEFAULT_LIMITS;
-    limits.usd_micros = prefs.cap(open.max_usd.unwrap_or(limits.usd_micros));
-    ievolve_tui::Options {
+    let mut launch = choices(&open.launch, mode, false)?;
+    launch.limits.usd_micros = prefs.cap(launch.limits.usd_micros);
+    Ok(ievolve_tui::Options {
         display: ievolve_tui::DisplayOptions {
             language: open.lang.unwrap_or_default(),
             theme: open.theme.unwrap_or(theme),
@@ -170,10 +178,68 @@ fn interface(
         id: id.map(Into::into),
         prompt: open.prompt.clone(),
         selection: None,
-        mode: open.permission_mode.map_or(mode, Into::into),
-        limits,
-        record: open.record.path().map(Into::into),
+        launch,
+        pictures: vec![],
+        record: open.launch.record.path().map(Into::into),
+    })
+}
+
+/// Combine the options of a task with the mode that applies without them.
+fn choices(
+    flags: &Launch,
+    default: PermissionMode,
+    approve_plan: bool,
+) -> Result<LaunchOptions, clap::Error> {
+    let planning = flags.plan || flags.permission_mode == Some(Mode::Plan);
+    let chosen = match flags.permission_mode {
+        Some(Mode::ReadOnly) => Some(PermissionMode::ReadOnly),
+        Some(Mode::Ask) => Some(PermissionMode::Ask),
+        Some(Mode::Auto) => Some(PermissionMode::Auto),
+        Some(Mode::Plan) | None => None,
+    };
+    let mode = chosen.unwrap_or(match default {
+        PermissionMode::ReadOnly if planning || approve_plan => PermissionMode::Ask,
+        mode => mode,
+    });
+    if approve_plan && (planning || mode == PermissionMode::ReadOnly) {
+        return Err(usage(
+            "--approve-plan needs --permission-mode ask or auto to carry out the plan",
+        ));
     }
+    // Planning runs its commands in a read-only sandbox, so it can go ahead.
+    let plan = planning.then(|| chosen.unwrap_or(PermissionMode::Auto));
+    if !flags.deny_write.is_empty() && plan.unwrap_or(mode) == PermissionMode::ReadOnly {
+        return Err(usage(
+            "--deny-write needs --permission-mode ask or auto. This task cannot change files",
+        ));
+    }
+    Ok(LaunchOptions {
+        mode,
+        plan,
+        discard_changes: false,
+        denied: flags.deny_write.clone(),
+        checks: flags.check.clone(),
+        remove_checks: flags.remove_check.clone(),
+        without_packs: flags.without_packs,
+        limits: flags.limits.resolve(),
+    })
+}
+
+/// Read the files that the user attached on the command line.
+fn pictures(flags: &Launch) -> Result<Vec<Picture>, Box<dyn Error>> {
+    flags
+        .image
+        .iter()
+        .map(|path| {
+            Picture::file(path).map_err(|error| {
+                usage(format!(
+                    "Cannot attach {path:?}. Use a PNG or JPEG up to 4 MiB, 4096 pixels per side and 8 megapixels ({})",
+                    error.code
+                ))
+                .into()
+            })
+        })
+        .collect()
 }
 
 pub(super) fn validate_record(output: &Path, project: &Path) -> Result<(), Box<dyn Error>> {
@@ -191,55 +257,30 @@ pub(super) fn validate_record(output: &Path, project: &Path) -> Result<(), Box<d
 }
 
 /// Build the options of a task that runs without the interface.
-fn task_options<'a>(
-    id: Option<&'a str>,
-    task: &'a Task,
+fn task_options(
+    task: &Task,
     approve_plan: bool,
     prompt: &Prompt,
-) -> Result<SessionOptions<'a>, clap::Error> {
+) -> Result<LaunchOptions, clap::Error> {
     // A review runs in isolation. Never hand the text to an agent instead.
     if prompt.text.split_whitespace().next() == Some("/review") {
         return Err(usage(
             "exec cannot start a review. Use ievolve review with --branch and --base or --commit",
         ));
     }
-    let plan = task.plan || task.permission_mode == Some(TaskMode::Plan);
-    let mode = match task.permission_mode {
-        Some(TaskMode::ReadOnly) => PermissionMode::ReadOnly,
-        Some(TaskMode::Ask) => PermissionMode::Ask,
-        Some(TaskMode::Auto | TaskMode::Plan) => PermissionMode::Auto,
-        None if plan || task.sandbox => PermissionMode::Auto,
-        None if approve_plan => PermissionMode::Ask,
-        None => PermissionMode::ReadOnly,
-    };
-    if approve_plan && (plan || mode == PermissionMode::ReadOnly) {
-        return Err(usage(
-            "--approve-plan needs --permission-mode ask or auto to carry out the plan",
-        ));
-    }
-    let writes = if !task.sandbox && mode != PermissionMode::ReadOnly {
-        ievolve_runtime::Writes::Project {
-            denied: task.deny_write.clone(),
-        }
-    } else if task.deny_write.is_empty() {
-        ievolve_runtime::Writes::Disabled
-    } else {
+    if task.sandbox && !task.launch.deny_write.is_empty() {
         return Err(usage(
             "--deny-write needs --permission-mode ask or auto. This task cannot change files",
         ));
+    }
+    let default = if task.sandbox {
+        PermissionMode::Auto
+    } else {
+        PermissionMode::ReadOnly
     };
-    Ok(SessionOptions {
-        id,
-        writes,
-        checks: task.check.clone(),
-        remove_checks: task.remove_check.clone(),
-        limits: task.limits.resolve(),
-        record: task.record.path(),
-        mode,
-        plan,
-        approve_plan,
-        user: interactive::user(prompt.piped),
-    })
+    let mut launch = choices(&task.launch, default, approve_plan)?;
+    launch.discard_changes = task.sandbox;
+    Ok(launch)
 }
 
 fn review_target(review: &Review) -> Result<ReviewTarget, clap::Error> {
@@ -273,25 +314,35 @@ pub(super) async fn run(
     approve_plan: bool,
 ) -> Result<(), Box<dyn Error>> {
     let prompt = input::prompt(task.prompt.as_deref(), task.no_stdin)?;
-    task_options(None, task, approve_plan, &prompt)?;
+    let mut launch = task_options(task, approve_plan, &prompt)?;
+    let pictures = pictures(&task.launch)?;
     let id = session
         .map(|target| sessions::find(&project.root, target))
         .transpose()?;
     let id = id.as_deref();
-    let mut options = task_options(id, task, approve_plan, &prompt)?;
     let printer = Printer::new(&task.output, confirm::attended() && !prompt.piped)?;
     let client = project.client()?;
     let prefs = client.preferences()?;
-    options.limits.usd_micros = prefs.cap(options.limits.usd_micros);
-    let mut control = Control::default().from_command();
-    if task.without_packs {
-        control = control.without_packs();
+    launch.limits.usd_micros = prefs.cap(launch.limits.usd_micros);
+    if launch.session_mode() == ievolve_runtime::SessionMode::Auto
+        && let Some(fault) = ievolve_runtime::sandbox_fault()
+    {
+        let (problem, fix) = doctor::explain(fault);
+        eprintln!("Auto mode is unavailable. {problem}. {fix} This task can only read files.");
     }
+    let user = interactive::user(prompt.piped, pictures);
+    let options = SessionOptions {
+        id,
+        record: task.launch.record.path(),
+        user: user.as_deref(),
+        ..launch.turn(approve_plan)
+    };
+    let control = launch.control(Control::default().from_command());
     let action = Action::Run {
         goal: &prompt.text,
         options,
     };
-    let selection = selection(&task.model, &client, &prefs, &project.root, id)?;
+    let selection = selection(&task.launch.model, &client, &prefs, &project.root, id)?;
     execute(project, client, selection, action, control, printer).await
 }
 
@@ -424,22 +475,24 @@ mod tests {
             return Err("expected a task".into());
         };
         Ok(match *exec {
-            Exec::New(task) => check(&task, task_options(None, &task, false, &typed())?),
+            Exec::New(task) => check(&task, task_options(&task, false, &typed())?.turn(false)),
             Exec::Resume(follow) => {
-                let Some(Target::Session(id)) = follow.target() else {
-                    return Err("expected a session".into());
-                };
-                let id = Some(id.as_str());
-                check(
-                    &follow.task,
-                    task_options(id, &follow.task, follow.approve_plan, &typed())?,
-                )
+                assert!(matches!(follow.target(), Some(Target::Session(_))));
+                let launch = task_options(&follow.task, follow.approve_plan, &typed())?;
+                check(&follow.task, launch.turn(follow.approve_plan))
             }
         })
     }
 
     fn opened(flags: &[&str], prefs: &UserPreferences) -> Result<ievolve_tui::Options> {
-        Ok(interface("project".into(), None, &cli(flags)?.open, prefs))
+        let open = cli(flags)?.open;
+        Ok(interface(
+            "project".into(),
+            None,
+            &open,
+            prefs,
+            PermissionMode::Ask,
+        )?)
     }
 
     #[test]
@@ -448,7 +501,7 @@ mod tests {
         let prefs = UserPreferences::default();
         let defaults = opened(&[], &prefs)?;
         assert_eq!(defaults.display, Default::default());
-        assert_eq!(defaults.mode, PermissionMode::ReadOnly);
+        assert_eq!(defaults.launch.mode, PermissionMode::Ask);
         assert!(defaults.prompt.is_none());
         let flags = [
             ["--lang", "zh-CN"],
@@ -479,7 +532,7 @@ mod tests {
         let prefs = UserPreferences::default();
         let options = opened(&["--mode", "ask", "Fix the empty cart"], &prefs)?;
         assert_eq!(options.prompt.as_deref(), Some("Fix the empty cart"));
-        assert_eq!(options.mode, PermissionMode::Ask);
+        assert_eq!(options.launch.mode, PermissionMode::Ask);
         let args = cli(&["resume", SESSION, "Continue", "--max-usd", "0.5"])?;
         let Some(Command::Resume(resume)) = args.command else {
             return Err("expected a session".into());
@@ -488,10 +541,76 @@ mod tests {
             return Err("expected a session".into());
         };
         let id = Some(id.as_str());
-        let options = interface("project".into(), id, &resume.open, &prefs);
+        let mode = PermissionMode::Ask;
+        let options = interface("project".into(), id, &resume.open, &prefs, mode)?;
         assert_eq!(options.id.as_deref(), Some(SESSION));
         assert_eq!(options.prompt.as_deref(), Some("Continue"));
-        assert_eq!(options.limits.usd_micros, 500_000);
+        assert_eq!(options.launch.limits.usd_micros, 500_000);
+        Ok(())
+    }
+
+    #[test]
+    fn a_task_option_means_the_same_in_the_interface() -> Result {
+        let prefs = UserPreferences::default();
+        for flags in [
+            &["--mode", "ask"][..],
+            &["--mode", "auto", "--deny-write", "deploy"],
+            &["--mode", "read-only"],
+            &["--permission-mode", "plan"],
+            &["--plan"],
+            &["--plan", "--mode", "ask"],
+            &[
+                "--mode",
+                "ask",
+                "--check",
+                "Tests=true",
+                "--remove-check",
+                "Lint",
+            ],
+            &["--mode", "ask", "--without-packs"],
+            &["--mode", "ask", "--max-turns", "3", "--max-seconds", "9"],
+            &["--mode", "ask", "--max-tokens", "9", "--max-usd", "0.1"],
+        ] {
+            let command = cli(&[&["exec"], flags, &["goal"]].concat())?.command;
+            let Some(Command::Exec(exec)) = command else {
+                return Err("expected a task".into());
+            };
+            let Exec::New(task) = *exec else {
+                return Err("expected a new task".into());
+            };
+            let given = task_options(&task, false, &typed())?;
+            assert_eq!(opened(flags, &prefs)?.launch, given, "{flags:?}");
+        }
+        let denied = ["--mode", "read-only", "--deny-write", "deploy"];
+        assert!(opened(&denied, &prefs).is_err());
+        assert!(requested(false, &denied, |_, _| ()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn attached_images_are_read_before_anything_starts() -> Result {
+        let dir = tempfile::tempdir()?;
+        let bad = dir.path().join("bad.png");
+        std::fs::write(&bad, "not an image")?;
+        let bad = bad.to_str().ok_or("path")?;
+        for prefix in [&[][..], &["exec"]] {
+            let args = [prefix, &["-i", bad, "goal"]].concat();
+            let cli = cli(&args)?;
+            let launch = match &cli.command {
+                None => &cli.open.launch,
+                Some(Command::Exec(exec)) => match &**exec {
+                    Exec::New(task) => &task.launch,
+                    Exec::Resume(_) => return Err("expected a new task".into()),
+                },
+                _ => return Err("expected a task".into()),
+            };
+            let Err(error) = pictures(launch) else {
+                return Err("expected an error".into());
+            };
+            assert!(error.is::<clap::Error>());
+            assert!(error.to_string().contains("bad.png"));
+        }
+        assert!(cli(&["-i", "a.png", "-i", "b.png", "-i", "c.png"]).is_err());
         Ok(())
     }
 
@@ -544,7 +663,7 @@ mod tests {
                 return Err("expected a task".into());
             };
             match *exec {
-                Exec::New(task) => Ok(task_options(None, &task, false, &prompt).is_ok()),
+                Exec::New(task) => Ok(task_options(&task, false, &prompt).is_ok()),
                 Exec::Resume(_) => Err("expected a new task".into()),
             }
         };
@@ -570,9 +689,9 @@ mod tests {
         ] {
             let chosen = |model: &Model| explicit_model(model, "gpt-6-luna");
             for selection in [
-                requested(false, flags, |task, _| chosen(&task.model))??,
-                requested(true, flags, |task, _| chosen(&task.model))??,
-                chosen(&cli(flags)?.open.model)?,
+                requested(false, flags, |task, _| chosen(&task.launch.model))??,
+                requested(true, flags, |task, _| chosen(&task.launch.model))??,
+                chosen(&cli(flags)?.open.launch.model)?,
             ] {
                 assert_eq!(
                     selection
@@ -596,7 +715,7 @@ mod tests {
         let client = CloudAccess::system()?;
         let chosen = |flags: &[&str], session| {
             selection(
-                &cli(flags)?.open.model,
+                &cli(flags)?.open.launch.model,
                 &client,
                 &prefs,
                 Path::new("missing"),
@@ -625,8 +744,8 @@ mod tests {
         let saved = opened(&[], &prefs)?;
         assert_eq!(saved.display.motion, ievolve_tui::Motion::Off);
         assert_eq!(saved.display.theme, ievolve_tui::Theme::Dark);
-        assert_eq!(saved.mode, PermissionMode::Ask);
-        assert_eq!(saved.limits.usd_micros, 100);
+        assert_eq!(saved.launch.mode, PermissionMode::Ask);
+        assert_eq!(saved.launch.limits.usd_micros, 100);
         let explicit = opened(
             &[
                 "--motion",
@@ -641,12 +760,18 @@ mod tests {
             &prefs,
         )?;
         assert_eq!(explicit.display, Default::default());
-        assert_eq!(explicit.mode, PermissionMode::ReadOnly);
-        assert_eq!(explicit.limits.usd_micros, 1);
+        assert_eq!(explicit.launch.mode, PermissionMode::ReadOnly);
+        assert_eq!(explicit.launch.limits.usd_micros, 1);
         // A resumed session keeps its own mode, so a preference cannot raise it.
         let open = cli(&[])?.open;
-        let resumed = interface("project".into(), Some(SESSION), &open, &prefs);
-        assert_eq!(resumed.mode, PermissionMode::ReadOnly);
+        let resumed = interface(
+            "project".into(),
+            Some(SESSION),
+            &open,
+            &prefs,
+            PermissionMode::Ask,
+        )?;
+        assert_eq!(resumed.launch.mode, PermissionMode::ReadOnly);
         Ok(())
     }
 
@@ -679,7 +804,7 @@ mod tests {
                 "unsupported_model",
             ),
         ] {
-            let Err(error) = explicit_model(&cli(&flags)?.open.model, current) else {
+            let Err(error) = explicit_model(&cli(&flags)?.open.launch.model, current) else {
                 return Err("expected a usage error".into());
             };
             assert_eq!(error.exit_code(), 2);
@@ -772,16 +897,17 @@ mod tests {
         for resume in [false, true] {
             let flags = ["--without-packs", "--mode", "ask"];
             requested(resume, &flags, |task, options| {
-                assert!(task.without_packs);
+                assert!(task.launch.without_packs);
                 assert_eq!(task.prompt.as_deref(), Some("goal"));
-                assert_eq!(options.id, resume.then_some(SESSION));
                 assert_eq!(options.mode, PermissionMode::Ask);
             })?;
-            assert!(!requested(resume, &[], |task, _| task.without_packs)?);
+            assert!(!requested(resume, &[], |task, _| task
+                .launch
+                .without_packs)?);
             let duplicate = ["--without-packs", "--without-packs"];
             assert!(requested(resume, &duplicate, |_, _| ()).is_err());
         }
-        assert!(cli(&["--without-packs"]).is_err());
+        assert!(cli(&["--without-packs"])?.open.launch.without_packs);
         Ok(())
     }
 

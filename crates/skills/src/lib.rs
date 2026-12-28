@@ -42,6 +42,8 @@ pub const COMMANDS: &[&str] = &[
     "model",
     #[cfg(feature = "learning")]
     "packs",
+    "permissions",
+    "plan",
     "remember",
     "review",
     "skills",

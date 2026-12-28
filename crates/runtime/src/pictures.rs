@@ -2,6 +2,14 @@ use crate::{Selection, User};
 use ievolve_core::RunError;
 use std::path::Path;
 
+const LIMIT: usize = 2;
+
+fn too_many() -> RunError {
+    RunError {
+        code: "image_limit".into(),
+    }
+}
+
 pub(crate) fn attachments(
     project: &Path,
     goal: &str,
@@ -10,11 +18,14 @@ pub(crate) fn attachments(
 ) -> Result<Vec<String>, RunError> {
     let mut images = Vec::new();
     let supported = crate::profile(&selection.model)?.images;
-    if let Some(pic) = user.and_then(User::picture) {
+    for picture in user.map(User::pictures).unwrap_or_default() {
         if !supported {
             return Err(unsupported());
         }
-        images.push(pic.url().to_owned());
+        if images.len() >= LIMIT {
+            return Err(too_many());
+        }
+        images.push(picture.url().to_owned());
     }
     // Never interpret file references copied from untrusted pasted text.
     if !user.is_some_and(User::pasted) {
@@ -26,10 +37,8 @@ pub(crate) fn attachments(
             if !supported {
                 return Err(unsupported());
             }
-            if images.len() >= 2 {
-                return Err(RunError {
-                    code: "image_limit".into(),
-                });
+            if images.len() >= LIMIT {
+                return Err(too_many());
             }
             images.push(
                 ievolve_tools::project_image(project, path)?

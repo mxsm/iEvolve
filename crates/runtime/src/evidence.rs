@@ -330,6 +330,12 @@ impl User for Collector<'_> {
         }
     }
 
+    fn command(&self, update: crate::CommandUpdate) {
+        if let Some(user) = self.user {
+            user.command(update);
+        }
+    }
+
     fn wants_line_stats(&self) -> bool {
         self.user.is_some_and(User::wants_line_stats)
     }

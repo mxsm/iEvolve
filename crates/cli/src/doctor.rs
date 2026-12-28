@@ -106,6 +106,12 @@ fn access(settings: Option<Settings>) -> Finding {
     }
 }
 
+/// What is wrong with the sandbox, and how to repair it.
+pub(super) fn explain(fault: Fault) -> (String, &'static str) {
+    let finding = sandbox(Err(fault));
+    (finding.text, finding.fix.unwrap_or_default())
+}
+
 fn sandbox(result: Result<Assessment, Fault>) -> Finding {
     match result {
         Ok(result) if result.passed() => {

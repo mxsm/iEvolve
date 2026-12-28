@@ -145,6 +145,8 @@ enum Record {
     PlanApproved {
         seen: String,
     },
+    /// The user chose to work without approving a plan.
+    PlanLeft,
     Refused {
         effects: Vec<Effect>,
     },
@@ -531,7 +533,7 @@ impl History {
             }
             Record::PlanStarted => self.plan = Plan::Drafting,
             Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
-            Record::PlanApproved { .. } => self.plan = Plan::Inactive,
+            Record::PlanApproved { .. } | Record::PlanLeft => self.plan = Plan::Inactive,
             Record::Sent { request, body } => {
                 self.unreported.clear();
                 self.guarded_recovery = self.hooks_enabled;
@@ -832,6 +834,11 @@ impl Session {
     /// Consume the current proposal once, without normalizing the displayed text.
     pub fn approve_plan(&mut self, seen: &str) -> Result<(), RunError> {
         self.append(Record::PlanApproved { seen: seen.into() })
+    }
+
+    /// Stop planning without approving anything.
+    pub fn leave_plan(&mut self) -> Result<(), RunError> {
+        self.append(Record::PlanLeft)
     }
 
     /// Commit the sanitized intent before dispatch. Do not execute on error.

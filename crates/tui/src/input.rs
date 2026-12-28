@@ -1,5 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ievolve_runtime::{BUILTIN_COMMANDS, ReviewTarget};
+use ievolve_runtime::{BUILTIN_COMMANDS, ReviewTarget, SessionMode};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -33,6 +33,11 @@ pub enum Intent {
     Models,
     Language(Option<crate::Language>),
     Model(String, Option<String>),
+    /// Show the modes, or choose one for the next message.
+    Mode(Option<SessionMode>),
+    /// Plan, optionally starting with this message.
+    Plan(Option<String>),
+    ApprovePlan,
     Scroll(isize),
     Send(String),
     Steer(String),
@@ -51,8 +56,18 @@ impl Editor {
             return None;
         }
         // Command names come from the runtime. Only their order is local.
-        const ORDER: [&str; 10] = [
-            "model", "memory", "remember", "review", "skills", "packs", "compact", "undo", "fork",
+        const ORDER: [&str; 12] = [
+            "model",
+            "permissions",
+            "plan",
+            "memory",
+            "remember",
+            "review",
+            "skills",
+            "packs",
+            "compact",
+            "undo",
+            "fork",
             "lang",
         ];
         let mut names: Vec<_> = BUILTIN_COMMANDS
@@ -157,10 +172,14 @@ impl Editor {
                 }
                 let trimmed = self.text.trim();
                 if trimmed.starts_with('/') {
-                    if !eligible || key.code == Tab {
-                        return Intent::Invalid;
-                    }
-                    let mut intent = command(trimmed);
+                    // A mode change waits for the next message, so a running
+                    // task does not have to stop for it.
+                    let waits = running && !attached && !self.pasted && key.code == Enter;
+                    let mut intent = match command(trimmed) {
+                        intent @ (Intent::Mode(_) | Intent::Plan(_)) if eligible || waits => intent,
+                        _ if !eligible || key.code == Tab => return Intent::Invalid,
+                        intent => intent,
+                    };
                     if intent == Intent::Invalid
                         && let Some(name) = trimmed
                             .split_whitespace()
@@ -276,6 +295,22 @@ fn command(text: &str) -> Intent {
             (Some(tag), None) => crate::Language::parse(tag)
                 .map_or(Intent::Invalid, |lang| Intent::Language(Some(lang))),
             _ => Intent::Invalid,
+        };
+    }
+    if command == Some("/permissions") {
+        return match (words.next(), words.next()) {
+            (None, _) => Intent::Mode(None),
+            (Some(name), None) => {
+                SessionMode::parse(name).map_or(Intent::Invalid, |mode| Intent::Mode(Some(mode)))
+            }
+            _ => Intent::Invalid,
+        };
+    }
+    if command == Some("/plan") {
+        return match text["/plan".len()..].trim() {
+            "" => Intent::Plan(None),
+            "approve" => Intent::ApprovePlan,
+            goal => Intent::Plan(Some(goal.into())),
         };
     }
     if command == Some("/model") {
@@ -408,6 +443,7 @@ mod tests {
         let mut input = Editor::default();
         idle(&mut input, Char('/'));
         idle(&mut input, Char('p'));
+        idle(&mut input, Char('a'));
         assert_eq!(
             input.menu().is_some_and(|m| m.names.contains(&"packs")),
             cfg!(feature = "learning")
@@ -418,7 +454,7 @@ mod tests {
             if cfg!(feature = "learning") {
                 "/packs"
             } else {
-                "/p"
+                "/pa"
             }
         );
     }
@@ -432,6 +468,8 @@ mod tests {
             Some(crate::input::Menu {
                 names: vec![
                     "model",
+                    "permissions",
+                    "plan",
                     "memory",
                     "remember",
                     "review",
@@ -449,7 +487,7 @@ mod tests {
         idle(&mut input, Up);
         assert_eq!(
             input.menu().map(|m| m.selected),
-            Some(8 + usize::from(cfg!(feature = "learning")))
+            Some(10 + usize::from(cfg!(feature = "learning")))
         );
         idle(&mut input, Char('m'));
         idle(&mut input, Down);
@@ -472,6 +510,54 @@ mod tests {
         assert!(input.menu().is_none());
         idle(&mut input, Char('4'));
         assert_eq!(idle(&mut input, Enter), Intent::Undo(4));
+    }
+
+    #[test]
+    fn mode_commands_work_during_a_task_but_never_from_a_paste() {
+        for (text, expected) in [
+            ("/permissions", Intent::Mode(None)),
+            ("/permissions auto", Intent::Mode(Some(SessionMode::Auto))),
+            (
+                "/permissions read-only",
+                Intent::Mode(Some(SessionMode::ReadOnly)),
+            ),
+            ("/plan", Intent::Plan(None)),
+            (
+                "/plan Find the  cause",
+                Intent::Plan(Some("Find the  cause".into())),
+            ),
+        ] {
+            let again = press(text, Enter, false, false, false);
+            assert_eq!(again, expected);
+            assert_eq!(press(text, Enter, true, false, false), expected);
+            assert_eq!(press(text, Tab, true, false, false), Intent::Invalid);
+            assert_eq!(press(text, Enter, true, false, true), Intent::None);
+            assert_eq!(
+                press(text, Enter, true, true, false),
+                Intent::Answer(text.into())
+            );
+            for running in [false, true] {
+                let mut pasted = Editor {
+                    text: text.into(),
+                    pasted: true,
+                    ..Default::default()
+                };
+                let intent = pasted.key(Enter.into(), running, false, false);
+                assert_eq!(intent, Intent::Invalid);
+            }
+        }
+        assert_eq!(
+            press("/plan approve", Enter, false, false, false),
+            Intent::ApprovePlan
+        );
+        // Approval needs the finished proposal, so it cannot wait in a queue.
+        assert_eq!(
+            press("/plan approve", Enter, true, false, false),
+            Intent::Invalid
+        );
+        for text in ["/permissions unsafe", "/permissions ask auto"] {
+            assert_eq!(press(text, Enter, false, false, false), Intent::Invalid);
+        }
     }
 
     #[test]

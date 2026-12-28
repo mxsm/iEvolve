@@ -750,6 +750,11 @@ impl Changes {
         let original = BTreeMap::from_iter(staged.iter().cloned());
         self.snapshot(&[])?;
         self.session()?.command_started(call)?;
+        let started = commands.command_begins(&call.call_id, command, &key);
+        let done = |output: ToolOutput, applied: &[Replacement]| {
+            commands.command_ends(&call.call_id, &output, started);
+            self.finish(call, output, applied)
+        };
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         let cancelled = || commands.control.cancelled();
         let result = if let Some(proxy) = proxy {
@@ -773,11 +778,11 @@ impl Changes {
             )
         };
         if commands.control.cancelled() {
-            self.finish(call, failure("Command interrupted."), &[])?;
+            done(failure("Command interrupted."), &[])?;
             return Err(error("interrupted"));
         }
         let Ok((result, changes)) = result else {
-            return self.finish(call, failure("The sandbox could not run the command."), &[]);
+            return done(failure("The sandbox could not run the command."), &[]);
         };
         let unsupported = result.unsupported;
         let mut output = update(result, false);
@@ -785,29 +790,32 @@ impl Changes {
         // The command ran. Keep its result visible when no change is saved.
         let withheld = |reason: &str| failure(&format!("{reason}\n{}", output.output));
         if unsupported {
-            return self.finish(
-                call,
-                withheld("The command ran, but none of its file changes were saved. Only new or edited text files can be saved. Deleted, renamed, linked and binary files cannot. Command result"),
+            return done(
+                withheld(
+                    "The command ran, but none of its file changes were saved. Only new or edited text files can be saved. Deleted, renamed, linked and binary files cannot. Command result",
+                ),
                 &[],
             );
         }
         let Some(replacements) = self.replacements(changes, &original, collect, &key)? else {
-            return self.finish(
-                call,
-                withheld("The command ran, but its file changes are unsupported or stale and none were saved. Read the files again. Command result"),
+            return done(
+                withheld(
+                    "The command ran, but its file changes are unsupported or stale and none were saved. Read the files again. Command result",
+                ),
                 &[],
             );
         };
         if !self.publish(&replacements, &key)? {
-            let result = self.finish(
-                call,
-                withheld("The command ran, but its file changes were refused or stale. Check the project before continuing. Command result"),
+            let result = done(
+                withheld(
+                    "The command ran, but its file changes were refused or stale. Check the project before continuing. Command result",
+                ),
                 &[],
             )?;
             commands.ensure_running()?;
             return Ok(result);
         }
-        self.finish(call, output, &replacements)
+        done(output, &replacements)
     }
 }
 

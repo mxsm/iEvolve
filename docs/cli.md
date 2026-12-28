@@ -277,7 +277,7 @@ Each log line has a Unix timestamp, kind (`openai`, `ollama`, `command`, `mcp`, 
 
 ## Attach a picture
 
-Type a project-relative image reference as a separate word, for example `ievolve exec --json "What color is @screens/button.png ?"`. Use forward slashes and paths without spaces for this shorthand. In the terminal UI, press **F6** or **Ctrl+V** while idle to attach a clipboard image. Some terminals intercept Ctrl+V. Check for **image attached**, type a question and press Enter to send. Esc clears the draft. Pasting another picture replaces the first. Text received as bracketed paste cannot attach files or answer a prompt.
+Type a project-relative image reference as a separate word, for example `ievolve exec --json "What color is @screens/button.png ?"`. Use forward slashes and paths without spaces for this shorthand. In the terminal UI, press **F6** or **Ctrl+V** while idle to attach a clipboard image. Some terminals intercept Ctrl+V. To attach a file from any folder, use `--image`, as in `ievolve -i design.png "Build this page"`. Repeat it for a second image. It works for `exec` too. Check for **image attached**, type a question and press Enter to send. Esc clears the draft and its images. Text received as bracketed paste cannot attach files or answer a prompt.
 
 The model can request a PNG or JPEG with `read`. Each such request needs approval, including in auto mode. The same project file checks apply to direct references and tool reads. Ignored files, links and paths outside the project are blocked. Files are capped at 4 MiB. Pixel dimensions are limited to 4096 per side and 8 million pixels total. A message can attach up to two images. The runtime composites transparency on white and creates a new JPEG of at most 1280 pixels per side and 64 KiB. Small details may be lost.
 
@@ -303,7 +303,7 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
-All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. The terminal accepts a single clipboard image with text for profiles that support images. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
+All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. Profiles that support images accept up to two per message. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.
 
@@ -335,7 +335,9 @@ Use `ievolve --lang zh-CN --theme dark --motion off` for Simplified Chinese cont
 
 A fresh session shows the project, selected model, effort, provider and permission mode. The large atom appears when space allows. Narrow and monochrome terminals use a text heading. After the first message or when resuming, look below the compact heading for the session ID. The compact mark uses a single text cell with a gap before the name. Monochrome layouts and headers under 40 cells omit the mark. Watchers have no input cursor.
 
-After granting access, run `ievolve` to start in read-only mode, or `ievolve "Where is the parser defined?"` to send the first message right away. Use `ievolve --permission-mode ask --max-usd 0.25` for interactive changes. The optional `--permission-mode auto` has the same permission boundaries as a JSON run. Each new run has its own limits.
+After granting access, run `ievolve` to open the interface, or `ievolve "Where is the parser defined?"` to send the first message right away. A new session asks before each edit and command. If you saved a default permission mode in the desktop preferences, the interface uses it. A resumed session starts in read-only mode unless you pass `--permission-mode`. Each new run has its own limits.
+
+The interface accepts the same options as `ievolve exec` for the model, permission mode, images, protected paths, checks, packs and usage limits. For example, `ievolve --permission-mode ask --check "Tests=npm test" --deny-write deploy --max-usd 0.25` applies them to each message. Checks are saved with the session after the first message that uses them.
 
 Type `/` in an idle draft to see the built-in commands. Type a prefix to filter, use ↑ and ↓ to choose, then press Enter or Tab to fill the draft. The menu footer shows both completion keys and gives them priority over the command count on narrow screens. Review arguments before sending. Enter still submits a complete command. Esc closes the menu and keeps the draft. Submitting `/` after Esc lists skills. Pasting, attaching an image, answering a prompt, watching or running a task disables completion.
 
@@ -345,6 +347,9 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | Tab | Queue a separate run after this one finishes. Multiple messages keep their order. |
 | Esc | Stop the request and current command, discard queued instructions and keep completed work. |
 | `/model` | List profiles. Use `/model qwen3:1.7b` or `/model gpt-6.2-sol low` while idle to change the selection. |
+| `/permissions` | Show the permission mode. Add `ask`, `auto`, `plan` or `read-only` to change it. During a run the new mode applies to the next message. |
+| `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. |
+| `/plan approve` | While idle, review the finished plan and [confirm it](#plan-before-editing) to start work. |
 | `/lang` | While idle, toggle the interface language or set it directly with `/lang en` or `/lang zh-CN`. Like other built-ins, this command takes precedence over a skill named `lang`. |
 | `/remember TEXT` | Confirm a project requirement. |
 | `/skills` | Show commands, skills and which definition wins a name conflict. |
@@ -360,10 +365,10 @@ Type `/` in an idle draft to see the built-in commands. Type a prefix to filter,
 | F3 | Toggle the full transcript outside prompts and Git review. The summary hides approval payloads, usage and successful check output, retains failures and shows commands in the final report. Switching views returns to the latest row. |
 | PgUp / PgDn | Scroll through earlier output or a long approval request. |
 | F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
-| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A second paste replaces it. Esc clears the draft and image. |
+| F6 or Ctrl+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
 | Ctrl+C | Close this terminal client. The controller stops its own run. |
 
-The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live tools and checks separate time waiting for approval from the remaining work, including sandbox setup. Where no separate wait is available, including replay, the recorded duration is labeled as a total. The run clock still measures wall time.
+The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. The controller shows the first line of each command beside its tool. This detail goes only to the terminal that runs the task, with credentials masked. It is not saved, and JSON events and watchers never receive it. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live tools and checks separate time waiting for approval from the remaining work, including sandbox setup. Where no separate wait is available, including replay, the recorded duration is labeled as a total. The run clock still measures wall time.
 
 Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
 
@@ -1250,9 +1255,13 @@ Background jobs stop when iEvolve exits. On resume the model learns that those j
 
 ## Permissions and plans
 
-`exec` and `exec resume` accept `--permission-mode read-only` (default), `ask`, `auto` or `plan`. The first three expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection.
+The interface, `exec` and `exec resume` accept `--permission-mode read-only`, `ask`, `auto` or `plan`. `exec` defaults to read-only. The interface [asks by default](#interactive-terminal) and can change the mode with `/permissions`. Files in the project cannot change it. The first three modes expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. An unavailable sandbox restricts the run to file inspection. The interface checks the sandbox before it enters auto mode. If the check fails, it explains why and keeps the current mode. `exec` prints the reason on standard error.
 
 Refusing a command or an edit covers that action only. The agent learns that you declined it and may propose something else. A repeat of the exact command in the same message is refused without asking. After a refusal, every command in the session needs its own approval, even in auto mode, because one shell action can be written in many ways. Another edit of the same file asks again too. A session that refused commands in an earlier version still refuses all of them. To rule out commands entirely, use `--permission-mode read-only`.
+
+### Plan before editing
+
+Plan mode reads files and proposes a plan. Project writes are refused.
 
 ```sh
 ievolve exec --json --permission-mode plan "Plan how to verify the parser"
@@ -1260,6 +1269,8 @@ ievolve exec resume --json <session-id> --approve-plan "Start with the first ste
 ```
 
 Plan mode defaults to automatic inspection in a read-only sandbox. To require confirmation for commands as well, use `--plan --permission-mode ask`. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
+
+In the interface, use `/plan`. When the plan is ready, `/plan approve` shows it for confirmation and starts work in ask mode, or in auto mode if that was selected before planning. Send a message to revise the plan. Choose another mode with `/permissions` to leave it without approval. Reopening a session with an unfinished plan returns to plan mode.
 
 `Plan`, `Question` and `ApprovalRequested` are JSON events. The CLI prompts on standard error when both it and standard input are terminals. Only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
 

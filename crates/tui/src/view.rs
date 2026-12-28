@@ -27,6 +27,8 @@ pub(crate) struct View<'a> {
     pub phase: ievolve_runtime::Phase,
     pub streaming: bool,
     pub images: bool,
+    /// Images that go with the draft.
+    pub attached: usize,
     pub menu: Option<crate::input::Menu>,
     pub lines: &'a [Entry],
     pub input: &'a str,
@@ -155,6 +157,7 @@ fn welcome(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
     let permission = match view.mode {
         "ask" => l.text("ask · confirm each action", "ask · 逐次确认"),
         "auto" => l.text("auto · automatic", "auto · 自动"),
+        "plan" => l.text("plan · propose first", "plan · 先出计划"),
         _ => l.text("read-only · no edits", "read-only · 只读"),
     };
     for (i, key, value) in [
@@ -604,7 +607,11 @@ fn entry_rows(
                 None if tool.active_since().is_some() => ("●", AMBER),
                 None => ("○", MUTED),
             };
-            let text = if tool.effects.is_empty() {
+            let command = tool.command.as_ref().filter(|c| !c.text.is_empty());
+            let text = if let Some(command) = command {
+                let line = command.text.lines().next().unwrap_or_default();
+                format!("{} · {}", safe(&tool.name), safe(line))
+            } else if tool.effects.is_empty() {
                 safe(&tool.name).into_owned()
             } else {
                 let effects = tool
@@ -919,6 +926,8 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
     for (i, &name) in menu.names.iter().enumerate().skip(first).take(rows) {
         let description = match name {
             "model" => l.text("Switch model and reasoning effort", "切换模型与推理强度"),
+            "permissions" => l.text("Change permissions", "修改权限模式"),
+            "plan" => l.text("Plan before editing", "先出计划，再改文件"),
             "lang" => l.text("Switch language · en / zh-CN", "切换语言 · en / zh-CN"),
             "memory" => l.text("View project memory", "查看项目记忆"),
             #[cfg(feature = "learning")]
@@ -933,7 +942,7 @@ fn commands(frame: &mut Frame<'_>, area: Rect, menu: &crate::input::Menu, displa
         };
         let on = i == menu.selected;
         let marker = if on { "❯ " } else { "  " };
-        let gap = if width >= 70 { 18 } else { 11 };
+        let gap = if width >= 70 { 18 } else { 13 };
         let mut line = Line::from(vec![
             format!("{marker}/{name:<gap$}").bold(),
             description.fg(if on { AMBER } else { MUTED }),
@@ -1251,8 +1260,8 @@ fn approval(
     if wide && command.is_some() {
         frame.render_widget(
             Line::from(l.text(
-                "Declining blocks further commands in this session.",
-                "拒绝后，本会话将不再执行命令。",
+                "Declining covers this command. Later commands ask one by one.",
+                "拒绝只针对这条命令，之后的命令会逐条询问。",
             ))
             .fg(MUTED),
             row(split + 3, 1),
@@ -1479,9 +1488,13 @@ fn render(frame: &mut Frame<'_>, view: View<'_>) -> Option<Position> {
         if view.status == Status::Attached && bottom > area.y {
             bottom -= 1;
             frame.render_widget(
-                Line::from(lang.text("▣ 1 image attached", "▣ 已附 1 张图片"))
-                    .fg(AMBER)
-                    .bold(),
+                Line::from(match (view.attached, lang) {
+                    (1, crate::Language::English) => "▣ 1 image attached".into(),
+                    (n, crate::Language::English) => format!("▣ {n} images attached"),
+                    (n, crate::Language::Chinese) => format!("▣ 已附 {n} 张图片"),
+                })
+                .fg(AMBER)
+                .bold(),
                 split(bottom, 1),
             );
         }
@@ -1580,6 +1593,7 @@ mod tests {
             jobs: &[],
             queued: 0,
             images: true,
+            attached: 1,
             menu: None,
             display: Default::default(),
             scroll: 0,
@@ -2047,7 +2061,7 @@ mod tests {
                     );
                     if w >= 40 {
                         assert!(
-                            commands.contains("❯ /memory")
+                            commands.contains("❯ /permissions")
                                 && commands.contains("/review")
                                 && commands.contains(&format!(
                                     "{} ",

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 async fn a_clipboard_picture_becomes_image_input_but_never_evidence_text() -> Result {
     struct Owner(crate::Picture);
     impl crate::User for Owner {
-        fn picture(&self) -> Option<&crate::Picture> {
-            Some(&self.0)
+        fn pictures(&self) -> &[crate::Picture] {
+            std::slice::from_ref(&self.0)
         }
         fn approve(
             &self,

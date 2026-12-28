@@ -30,11 +30,69 @@ pub struct LineStats {
     pub removed: usize,
 }
 
+/// What a sandboxed command did, for the active controller only. It is masked
+/// and never enters the journal, `AgentEvent` or an observer's view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandUpdate {
+    Started {
+        /// The same ID as in the tool events.
+        id: String,
+        command: String,
+    },
+    Finished {
+        id: String,
+        /// The end of the output.
+        output: String,
+        /// How many earlier lines are missing from `output`.
+        hidden: usize,
+        exit: Option<i64>,
+        ok: bool,
+        elapsed: std::time::Duration,
+    },
+}
+
+impl CommandUpdate {
+    const LINES: usize = 400;
+    const BYTES: usize = 32 * 1024;
+
+    /// Describe a masked tool result.
+    pub(crate) fn finished(
+        id: &str,
+        result: &ievolve_core::ToolOutput,
+        elapsed: std::time::Duration,
+    ) -> Self {
+        // Some results start with a note for the model.
+        let body = result.output.find('{').map(|at| &result.output[at..]);
+        let parsed = body.and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+        let exit = parsed.as_ref().and_then(|v| v["exit"].as_i64());
+        let text = parsed
+            .as_ref()
+            .and_then(|v| v["output"].as_str())
+            .unwrap_or(&result.output)
+            .trim_end();
+        let mut start = text.ceil_char_boundary(text.len().saturating_sub(Self::BYTES));
+        if start > 0 {
+            start += text[start..].find('\n').map_or(0, |n| n + 1);
+        }
+        let kept: Vec<_> = text[start..].lines().collect();
+        let first = kept.len().saturating_sub(Self::LINES);
+        Self::Finished {
+            id: id.into(),
+            output: kept[first..].join("\n"),
+            hidden: text[..start].lines().count() + first,
+            exit,
+            ok: result.ok,
+            elapsed,
+        }
+    }
+}
+
 /// The person at a trusted client. Return None from either method if nobody is
 /// present. An answer to a question can never approve an action.
 pub trait User: Send + Sync {
-    fn picture(&self) -> Option<&crate::Picture> {
-        None
+    /// Images to send with this message.
+    fn pictures(&self) -> &[crate::Picture] {
+        &[]
     }
     /// Only real controllers with a trusted prompt should opt into setup.
     fn interactive(&self) -> bool {
@@ -45,6 +103,8 @@ pub trait User: Send + Sync {
     }
     /// Report progress without waiting for input or granting permission.
     fn phase(&self, _phase: Phase) {}
+    /// Report a command without waiting for input or granting permission.
+    fn command(&self, _update: CommandUpdate) {}
     /// Opt into a bounded comparison of the two private snapshots.
     fn wants_line_stats(&self) -> bool {
         false

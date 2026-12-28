@@ -20,7 +20,7 @@ fn terminal_json(text: String) -> String {
 
 pub(super) fn output(project: &Path, command: &Pack) -> Result<String, Box<dyn Error>> {
     if matches!(command, Pack::Approve(_) | Pack::Confirm(_))
-        && super::interactive::user(false).is_none()
+        && super::interactive::user(false, vec![]).is_none()
     {
         return Err("An interactive terminal is required for pack approval.".into());
     }
