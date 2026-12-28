@@ -10,9 +10,9 @@ pub struct DisplayOptions {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Screen {
     /// The whole terminal, which returns to its earlier content on exit.
-    #[default]
     Full,
     /// The history of the terminal, where it stays after exit.
+    #[default]
     Scrollback,
 }
 

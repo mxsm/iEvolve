@@ -100,6 +100,9 @@ fn missing_consent_stops_run_without_output_or_project_changes() -> std::io::Res
             err.contains("project_consent_required") && err.contains("egress allow openai"),
             "{err}"
         );
+        // Earlier forms name the current one, and never on standard output.
+        assert_eq!(err.matches("Note: ").count(), 1, "{err}");
+        assert!(err.starts_with("Note: ") && err.contains("`ievolve exec"));
         assert_eq!(project.path().read_dir()?.count(), 0);
         assert_eq!(home.path().read_dir()?.count(), 0);
     }
@@ -120,8 +123,10 @@ fn session_commands_reject_traversal_bad_ids_and_invalid_arguments() -> std::io:
         assert!(output.stdout.is_empty(), "{args:?}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains(message), "{args:?} {error}");
-        // Only an argument mistake exits with 2.
-        let expected = if error.starts_with("error: ") { 2 } else { 1 };
+        // Only an argument mistake exits with 2. A note about an earlier form
+        // can come before it.
+        let mistake = error.lines().any(|line| line.starts_with("error: "));
+        let expected = if mistake { 2 } else { 1 };
         assert_eq!(output.status.code(), Some(expected), "{args:?} {error}");
         Ok(())
     };

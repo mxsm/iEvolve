@@ -14,30 +14,69 @@ pub(super) fn globals(args: &[OsString]) -> usize {
 }
 
 pub(super) fn rewrite(args: Vec<OsString>) -> Vec<OsString> {
-    let (leading, rest) = args.split_at(globals(&args));
+    current(&args).map_or(args, |(args, _)| args)
+}
+
+/// What to use from now on. It is fixed text, because arguments can hold
+/// private paths and prompts.
+pub(super) fn note(args: &[OsString]) -> Option<String> {
+    let (_, forms) = current(args)?;
+    let (old, new) = forms?;
+    Some(format!(
+        "Note: `{old}` still works, but the current form is `{new}`."
+    ))
+}
+
+type Forms = (&'static str, &'static str);
+
+/// The arguments in the current form, and both forms if the command changed.
+fn current(args: &[OsString]) -> Option<(Vec<OsString>, Option<Forms>)> {
+    let (leading, rest) = args.split_at(globals(args));
     let [command, rest @ ..] = rest else {
-        return args;
+        return None;
     };
     let json = rest.first().is_some_and(|arg| arg == "--json");
-    let rewritten = match command.to_str() {
+    let (rewritten, forms) = match command.to_str() {
         // Leave other uses of the word to the parser, which rejects them.
-        Some("tui") if rest.first().is_none_or(|arg| dashed(arg)) => interface(rest),
-        Some("run") if json => {
-            review(rest).unwrap_or_else(|| words(&["exec", "--no-stdin"], guarded(rest)))
-        }
-        Some("run") => words(&["exec"], rest.to_vec()),
-        Some("resume") if json => words(&["exec", "resume", "--no-stdin"], guarded(rest)),
+        Some("tui") if rest.first().is_none_or(|arg| dashed(arg)) => match interface(rest) {
+            Some(resumed) => (
+                resumed,
+                Some(("ievolve tui --session", "ievolve resume <session-id>")),
+            ),
+            None => (rest.to_vec(), Some(("ievolve tui", "ievolve"))),
+        },
+        Some("run") if json => match review(rest) {
+            Some(review) => (
+                review,
+                Some(("ievolve run --json \"/review\"", "ievolve review --json")),
+            ),
+            None => (
+                words(&["exec", "--no-stdin"], guarded(rest)),
+                Some(("ievolve run --json", "ievolve exec --json")),
+            ),
+        },
+        Some("run") => (
+            words(&["exec"], rest.to_vec()),
+            Some(("ievolve run", "ievolve exec")),
+        ),
+        Some("resume") if json => (
+            words(&["exec", "resume", "--no-stdin"], guarded(rest)),
+            Some(("ievolve resume --json", "ievolve exec resume --json")),
+        ),
         Some("auth") => {
             let rest = match rest {
                 [provider, rest @ ..] if provider == "openai" => rest,
                 rest => rest,
             };
-            words(&["login"], rest.to_vec())
+            (
+                words(&["login"], rest.to_vec()),
+                Some(("ievolve auth openai", "ievolve login")),
+            )
         }
-        Some("agent") if rest.len() > 2 => words(&["agent"], guarded(rest)),
-        _ => return args,
+        Some("agent") if rest.len() > 2 => (words(&["agent"], guarded(rest)), None),
+        _ => return None,
     };
-    [leading.to_vec(), rewritten].concat()
+    Some(([leading.to_vec(), rewritten].concat(), forms))
 }
 
 fn dashed(arg: &OsStr) -> bool {
@@ -49,14 +88,12 @@ fn words(command: &[&str], rest: Vec<OsString>) -> Vec<OsString> {
 }
 
 /// `tui --session ID` becomes `resume ID`. Other options stay the same.
-fn interface(options: &[OsString]) -> Vec<OsString> {
+fn interface(options: &[OsString]) -> Option<Vec<OsString>> {
     let (pairs, _) = options.as_chunks::<2>();
-    let Some(at) = pairs.iter().position(|[flag, _]| flag == "--session") else {
-        return options.to_vec();
-    };
+    let at = pairs.iter().position(|[flag, _]| flag == "--session")?;
     let mut rest = options.to_vec();
     let session = rest.drain(at * 2..at * 2 + 2).skip(1).collect::<Vec<_>>();
-    words(&["resume"], [session, rest].concat())
+    Some(words(&["resume"], [session, rest].concat()))
 }
 
 /// The goal always came last and could start with a dash or match a command.

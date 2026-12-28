@@ -236,6 +236,13 @@ impl App {
             && keymap::action(key) != Some(Action::Interrupt)
     }
 
+    /// Pasted text can become a reason or a written answer. Only Enter sends it.
+    pub(super) fn paste_words(&mut self, text: &str) {
+        if self.prompt.is_some() && self.waiting() == Waiting::Answer {
+            self.input.paste(text.trim_end());
+        }
+    }
+
     /// Answer the running task. Return false for keys that leave the interface.
     pub(super) fn prompt_key(&mut self, key: KeyEvent) -> Result<bool, String> {
         let Some(prompt) = &mut self.prompt else {

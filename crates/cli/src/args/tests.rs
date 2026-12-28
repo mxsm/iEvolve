@@ -182,6 +182,46 @@ fn earlier_command_lines_keep_their_meaning() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn only_earlier_forms_come_with_a_note() -> Result<(), Box<dyn Error>> {
+    let note =
+        |line: &str| legacy::note(&split(line).into_iter().map(Into::into).collect::<Vec<_>>());
+    for (line, new) in [
+        ("tui --lang zh", "`ievolve`"),
+        ("tui --session SESSION", "`ievolve resume <session-id>`"),
+        (
+            "--project .. run --json 'private goal'",
+            "`ievolve exec --json`",
+        ),
+        ("run 'private goal'", "`ievolve exec`"),
+        ("run --json /review", "`ievolve review --json`"),
+        (
+            "resume --json SESSION 'private goal'",
+            "`ievolve exec resume --json`",
+        ),
+        ("auth openai --from-file private", "`ievolve login`"),
+    ] {
+        let text = note(line).ok_or(line)?;
+        assert!(text.contains(new), "{text}");
+        assert!(!text.contains("private"), "{text}");
+    }
+    for line in [
+        "",
+        "'Fix it'",
+        "exec --json 'Fix it'",
+        "resume SESSION",
+        "exec resume --json SESSION 'Go on'",
+        "review --json",
+        "login",
+        "agent codex 'Fix it'",
+        "--mode ask",
+        "-- run --json hi",
+    ] {
+        assert_eq!(note(line), None, "{line}");
+    }
+    Ok(())
+}
+
+#[test]
 fn short_options_mean_the_same_as_commands() -> Result<(), Box<dyn Error>> {
     for (short, long) in [
         ("-p 'Fix it'", "exec 'Fix it'"),
@@ -472,7 +512,17 @@ fn documented(markdown: &str) -> Vec<String> {
         if line.trim_start().starts_with("```") {
             fenced = !fenced;
         } else if fenced {
-            found.extend(line.trim().starts_with("ievolve").then_some(line.trim()));
+            // A command can come after a pipe and write to a file.
+            let line = line.trim();
+            let at = line.find("| ievolve").map_or(0, |at| at + 2);
+            let line = if line.starts_with("ievolve") {
+                line
+            } else {
+                &line[at..]
+            };
+            let end = line.rfind(" > ").filter(|end| !line[*end..].contains('"'));
+            let line = &line[..end.unwrap_or(line.len())];
+            found.extend(line.starts_with("ievolve").then_some(line));
         } else {
             let code = line.split('`').skip(1).step_by(2);
             found.extend(code.filter(|text| text.starts_with("ievolve")));

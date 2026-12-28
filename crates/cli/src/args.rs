@@ -211,7 +211,7 @@ pub(super) struct Open {
     /// Turn animation on or off
     #[arg(long, value_name = "MOTION", value_parser = motion())]
     pub motion: Option<Motion>,
-    /// Keep the conversation in the history of the terminal
+    /// Keep the conversation in the history of the terminal, as by default
     #[arg(long, conflicts_with = "fullscreen")]
     pub no_alt_screen: bool,
     /// Use the whole terminal and restore it on exit
@@ -220,9 +220,10 @@ pub(super) struct Open {
 }
 
 impl Open {
-    /// The flags win over the choice that `/tui` has saved.
+    /// The conversation stays in the history of the terminal, unless a flag or
+    /// the choice that `/tui` has saved says otherwise. Flags win.
     pub(super) fn screen(&self, keeps_history: Option<bool>) -> Screen {
-        let history = !self.fullscreen && keeps_history.unwrap_or(false);
+        let history = !self.fullscreen && keeps_history.unwrap_or(true);
         if self.no_alt_screen || history {
             Screen::Scrollback
         } else {

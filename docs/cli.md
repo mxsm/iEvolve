@@ -105,7 +105,7 @@ A change that no check could verify exits with 1 and explains why, even though t
 
 ### Earlier forms
 
-Existing scripts keep working. iEvolve rewrites these forms before it reads the options:
+Existing scripts keep working at least until version 1.0. iEvolve rewrites these forms before it reads the options and prints a note with the current form on standard error. Standard output does not change.
 
 | Earlier | Now |
 | --- | --- |
@@ -114,9 +114,16 @@ Existing scripts keep working. iEvolve rewrites these forms before it reads the 
 | `ievolve run --json "goal"` | `ievolve exec --json "goal"`. The earlier form does not read standard input. |
 | `ievolve resume --json <session-id> "goal"` | `ievolve exec resume --json <session-id> "goal"` |
 | `ievolve run --json "/review"` | `ievolve review --json` |
+| `ievolve run --json "/review branch <name> <base>"` | `ievolve review --json --branch <name> --base <base>` |
+| `ievolve run --json "/review commit <id>"` | `ievolve review --json --commit <id>` |
 | `ievolve auth openai --from-file <key-file>` | `ievolve login --from-file <key-file>` |
 
-`--mode` remains another name for `--permission-mode`. Scripts that checked for exit code 1 after a wrong argument need to accept 2.
+`--mode` remains another name for `--permission-mode`. These also changed:
+
+- A wrong argument now exits with 2 instead of 1. Scripts that compare with 1 need to accept 2.
+- `ievolve exec` prints only the answer. Add `--json` for the events that `ievolve run --json` prints.
+- The interface leaves the conversation in the terminal. Add `--fullscreen` or use `/tui` for the earlier display.
+- An approval in the interface is a choice from a list instead of a typed `yes`. In `ievolve exec` it is still a typed `yes`.
 
 ## Use the installed Windows command
 
@@ -349,7 +356,7 @@ Run `ievolve` to open the interface, or `ievolve "Where is the parser defined?"`
 
 The interface accepts the same options as `ievolve exec` for the model, permission mode, images, protected paths, checks, packs and usage limits. For example, `ievolve --permission-mode ask --check "Tests=npm test" --deny-write deploy --max-usd 0.25` applies them to each message. Checks are saved with the session after the first message that uses them.
 
-The interface normally uses the whole terminal and restores the earlier content when it closes. `ievolve --no-alt-screen` keeps the conversation in the history of the terminal instead:
+The interface keeps the conversation in the history of the terminal:
 
 - Finished messages, tools and results are printed once, like the output of any command. Scroll, search and copy them with the terminal. They stay there after you quit.
 - Only the draft, the current activity and pending approvals are drawn again. The last row shows the permission mode, the state and the model.
@@ -357,7 +364,7 @@ The interface normally uses the whole terminal and restores the earlier content 
 - Printed rows never change. F4 and `/undo` affect only what is printed afterwards. If the model restarts a reply, a notice says that the text above it was incomplete.
 - When the window becomes narrower, the terminal wraps printed rows by itself. If a long approval request no longer fits after that, its first rows can stay in the history. The [terminal trial](experiments/terminal-history.md) lists other limits.
 
-`/tui` changes between the two at once and saves the choice for the next time. The options `--no-alt-screen` and `--fullscreen` win over the saved choice for one start. Without either, the interface uses the whole terminal for now. The interface also uses it if the terminal cannot report the cursor position, sets `TERM=dumb`, or has fewer than 20 columns or 8 rows. After a conversation, both modes print the command that continues it.
+`ievolve --fullscreen` uses the whole terminal instead and restores the earlier content when it closes, so nothing of the conversation stays on the screen. `/tui` changes between the two at once and saves the choice for the next time. `--fullscreen` and `--no-alt-screen` win over the saved choice for one start. The interface also uses the whole terminal if the terminal cannot report the cursor position, sets `TERM=dumb`, or has fewer than 20 columns or 8 rows. After a conversation, both modes print the command that continues it.
 
 Each finished action takes one line with its file or command and its duration. Up to five lines of output or eight changed lines follow. If there are more, the last row says how many and points to the transcript on Ctrl+T, which keeps up to 400 lines per action. These details stay in the terminal that runs the task. A resumed or watched session shows the names of its tools without commands, output or changed lines.
 
@@ -384,7 +391,7 @@ While a task runs, the menu says what a command would do. Some work at once, som
 | `?` | With an empty draft, list the shortcuts. Any other key closes the list and keeps its meaning. |
 | `!` | [Run a command yourself](#run-a-command-yourself), for example `!npm test`. |
 | Ctrl+T, Ctrl+O or F3 | Open or close the full transcript outside prompts and Git review. It adds approval requests, usage, whole commands, kept output and all changed lines. Esc also closes it, so stopping a task from there takes a second Esc. |
-| PgUp / PgDn | Scroll through earlier output or a long approval request. With `--no-alt-screen`, the terminal scrolls the output. |
+| PgUp / PgDn | Scroll through the transcript or a long approval request. With `--fullscreen`, they also scroll the conversation. Otherwise use the scrolling of the terminal. |
 | F4 | Switch between English and Simplified Chinese. This works in read-only watch mode too. |
 | F6, Ctrl+V or Alt+V | Attach a clipboard image to the idle draft on a compatible model. An attachment indicator appears above the draft. A message can hold two images. Esc clears the draft and its images. |
 
@@ -467,7 +474,7 @@ An approval shows the whole command or change and these choices:
 
 1. **Allow once** (`y`).
 2. **Allow, and do not ask again in this session** (`a`). It covers only the exact same command with the same arguments and folder, or later edits of the same file. The permission is kept in memory. `/permissions` lists it and can end it at once. It also ends when you open the session again or change the permission mode, and after a refusal or a command with an unknown result.
-3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason.
+3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason. You can paste it, and Enter sends it.
 4. **Stop and explain what to do** (Esc). The task stops, and completed work stays.
 
 Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal.

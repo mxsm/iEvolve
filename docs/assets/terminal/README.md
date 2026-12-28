@@ -1,6 +1,22 @@
 # Interactive terminal walkthrough
 
-Run `ievolve --lang zh-CN --theme dark --permission-mode ask` in a project that has a configured model. Opening the command menu does not send a request. To explore it offline, type `/m`, move down to `/memory`, fill it with Tab and clear it with Esc. Use `--lang en` for English labels and `--theme mono` for terminals without color.
+Run `ievolve --lang zh-CN --theme dark --permission-mode ask` in a project. If no model is set up yet, the interface [asks for one](../../cli.md#set-up-in-the-interface). Opening the command menu does not send a request. To explore it offline, type `/m`, move down to `/memory`, fill it with Tab and clear it with Esc. Use `--lang en` for English labels and `--theme mono` for terminals without color.
+
+By default the conversation stays in the history of the terminal. This is what the terminal shows after a run of the real CLI with a scripted model in Windows Terminal. The session has ended, and the shell continues below:
+
+```text
+❯ #1  FIXIT the cart
+├─ ✓  Read cart.js · total 7 ms
+├─ ✓  Write cart.js  +1 -1 · work 3.6s · approval wait 632 ms
+   └─   1 - export function totalCents(cart) {
+        1 + export function totalCents(cart = []) {
+● Model note  An empty cart now works.
+○ Not verified  cart.js  +1 -1
+Error  not_verified
+To continue: ievolve resume 46d247238184592a31cfa267c702ea60
+```
+
+The images below show the display of `ievolve --fullscreen`. They were made before approvals became a list.
 
 | State | What to inspect |
 | --- | --- |

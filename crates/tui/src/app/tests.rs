@@ -389,6 +389,24 @@ fn early_keys_and_pastes_never_decide() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn a_pasted_reason_waits_for_enter() -> Result<(), Box<dyn std::error::Error>> {
+    use event::KeyCode::{Enter, Tab};
+    let mut app = app()?;
+    let rx = ask(&mut app, true);
+    // It is nothing before the user chose to write.
+    app.paste_words("yes\r");
+    assert!(app.input.text.is_empty());
+    app.prompt_key(Tab.into())?;
+    app.paste_words("use another way\r");
+    assert_eq!(app.input.text, "use another way");
+    assert!(rx.try_recv().is_err());
+    app.prompt_key(Enter.into())?;
+    let reason = Some("use another way".into());
+    assert_eq!(rx.try_recv()?, ApprovalReply::Refuse(reason));
+    Ok(())
+}
+
+#[test]
 fn a_question_takes_an_option_or_other_text() -> Result<(), Box<dyn std::error::Error>> {
     use event::KeyCode::{Char, Down, Enter, Esc, Up};
     let mut app = app()?;

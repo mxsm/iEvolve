@@ -1237,6 +1237,7 @@ fn early_claim_cannot_verify_a_write() -> io::Result<()> {
                     lines: &chat.lines,
                     display: DisplayOptions {
                         language: l,
+                        screen: crate::Screen::Full,
                         ..Default::default()
                     },
                     ..sample()

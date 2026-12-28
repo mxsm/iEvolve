@@ -28,6 +28,19 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 [Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md) · [Watch a desktop fix](./docs/experiments/desktop-acceptance.md)
 
+### In the terminal
+
+Run `ievolve` in a project. The first time, it [asks for a model and access](./docs/cli.md#set-up-in-the-interface). The commands work like those of Claude Code and Codex.
+
+| Command | Result |
+| --- | --- |
+| `ievolve "Fix the empty cart"` | Open the interface and send the first message. Type `/help` there for all commands and keys. |
+| `ievolve -c` | Continue the latest session. `ievolve resume` lists earlier ones. |
+| `ievolve exec "Explain the cart"` | Print only the answer, for scripts and pipes. |
+| `ievolve review` | Review the Git changes without editing. |
+
+Scripts with [earlier forms](./docs/cli.md#earlier-forms) such as `ievolve run --json` keep working.
+
 ### Four core capabilities
 
 | Capability | How it helps |

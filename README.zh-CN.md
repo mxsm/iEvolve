@@ -28,6 +28,19 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 
 [安装执行内核，运行第一个任务](./docs/getting-started.md) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md) · [观看桌面版修复实例](./docs/experiments/desktop-acceptance.md)
 
+### 在终端里使用
+
+在项目里运行 `ievolve`。第一次运行时，它会[引导你选择模型并授权](./docs/cli.md#set-up-in-the-interface)。命令的用法和 Claude Code、Codex 一致。
+
+| 命令 | 结果 |
+| --- | --- |
+| `ievolve "修复空购物车"` | 打开界面并发送第一条消息。在界面里输入 `/help` 查看全部命令和按键。 |
+| `ievolve -c` | 接着最近一次会话。用 `ievolve resume` 从列表里选择更早的会话。 |
+| `ievolve exec "介绍一下购物车"` | 只输出答复，适合脚本和管道。 |
+| `ievolve review` | 审查 Git 改动，不修改文件。 |
+
+使用[旧写法](./docs/cli.md#earlier-forms)的脚本仍能运行，例如 `ievolve run --json`。
+
 ### 四项核心能力
 
 | 核心能力 | 它能帮你做什么 |

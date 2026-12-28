@@ -1,6 +1,6 @@
 # Conversation in the history of the terminal
 
-On 2026-12-28, `--no-alt-screen` ran in three terminals on Windows 11 build 26300. A script typed the answers and changed the size of the window. It then compared the whole history of the terminal with the expected 2,000 numbered lines.
+This display became the default after the trial. On 2026-12-28, `--no-alt-screen` ran in three terminals on Windows 11 build 26300. A script typed the answers and changed the size of the window. It then compared the whole history of the terminal with the expected 2,000 numbered lines.
 
 | Terminal | After each size change | Size changes during output | Transcript page and back | After Ctrl+C |
 | --- | --- | --- | --- | --- |
