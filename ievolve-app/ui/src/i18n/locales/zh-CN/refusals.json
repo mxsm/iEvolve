@@ -13,6 +13,11 @@
     "follow": "跟踪会话"
   },
   "codes": {
+    "invalid_mcp_settings": "请检查名称、参数、环境变量名和服务设置。",
+    "mcp_timeout": "服务超时。",
+    "mcp_unavailable": "无法使用此 MCP 服务，请检查项目文件和沙箱。",
+    "mcp_approval_required": "服务设置已变化或需要审批。",
+    "mcp_domain_not_allowed": "项目策略已阻止此 MCP 地址。",
     "executor_missing": "请登记独立的 Linux 程序目录。",
     "executor_config": "请检查 executors.json 中的程序目录。",
     "executor_installation": "请在独立目录里安装支持的程序版本。",

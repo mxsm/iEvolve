@@ -13,6 +13,11 @@
     "follow": "Follow session"
   },
   "codes": {
+    "invalid_mcp_settings": "Check the name, arguments, environment names and server settings.",
+    "mcp_timeout": "The service timed out.",
+    "mcp_unavailable": "Could not use this MCP service. Check the project file and sandbox.",
+    "mcp_approval_required": "The server settings changed or require approval.",
+    "mcp_domain_not_allowed": "Project policy blocks this MCP address.",
     "executor_missing": "Register a dedicated Linux installation.",
     "executor_config": "Check the installation directory in executors.json.",
     "executor_installation": "Install the supported program files in an isolated folder.",

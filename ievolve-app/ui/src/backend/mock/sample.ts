@@ -148,6 +148,7 @@ export class SampleBackend implements Backend {
     compare: () => localizedComparison(this.selected),
     comparison: () => { throw new Error('No isolated runs in the sample client'); },
     knowledge: () => { throw new Error('Use the sample memory and pack views'); },
+    equipment: () => { throw new Error('Use the sample tools view'); },
     knowledgeReview: () => null,
     home: args => this.preflight(args),
     setup: ({ scene }) => this.setup.read(scene),
@@ -327,7 +328,8 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     if (action.type === 'undo' || action.type === 'answer' || action.type === 'proceed' ||
-      action.type === 'manageKnowledge' || action.type === 'compare' || action.type === 'selectResult' || action.type === 'endComparison' ||
+      action.type === 'manageTools' || action.type === 'manageKnowledge' ||
+      action.type === 'compare' || action.type === 'selectResult' || action.type === 'endComparison' ||
       action.type === 'recoverTask' || action.type === 'takeOver' || action.type === 'mapChange') return refused('operation_unavailable');
     const session = this.sessions.get(action.id);
     if (!session) return refused('session_missing');

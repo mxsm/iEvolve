@@ -1,9 +1,9 @@
-import { useEffect, useReducer, useState } from 'react';
-import { useBackend, useView } from '../../backend/context';
-import { ApprovalCard } from '../../components/ApprovalCard';
+import { useReducer, useState } from 'react';
+import { useView } from '../../backend/context';
+import { Decisions, Management } from './Management';
 import { Button } from '../../components/ui';
 import type { KnowledgeChange, MemoryProposal, Project, ProjectKnowledge, ProjectMemory, ProjectPack } from '../../domain/generated';
-import { refusalText, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { Waterline } from './Waterline';
 import './packs.css';
 import './knowledge.css';
@@ -147,61 +147,19 @@ function Versions({ data, submit }: { data: ProjectKnowledge; submit: Submit }) 
 
 function Board({ project, packs }: { project: string; packs: boolean }) {
   const t = useT();
-  const backend = useBackend();
   const [tick, refresh] = useReducer(n => n + 1, 0);
-  const [busy, setBusy] = useState(false);
-  const [status, report] = useState('');
   const { snapshot, error } = useView('knowledge', { project }, String(tick));
-  const [poll, next] = useReducer(n => n + 1, 0);
-  const approval = useView('knowledgeReview', { project }, String(poll));
-  const request = approval.snapshot?.data;
-  useEffect(() => {
-    if (!busy && !request) return;
-    const timer = setTimeout(next, 300);
-    return () => clearTimeout(timer);
-  }, [busy, approval]);
-  useEffect(() => {
-    if (request) document.querySelector('.knowledge .approval-card')?.scrollIntoView?.({ block: 'start' });
-  }, [request?.id]);
-  if (!snapshot) return <p role="status">{error ?? t('common.loading')}</p>;
-  const data = snapshot.data;
-  const submit = async (change: KnowledgeChange) => {
-    if (busy || request) return;
-    setBusy(true);
-    report('');
-    try {
-      const result = await backend.act({ type: 'manageKnowledge', project, revision: data.revision, change });
-      if (result.kind === 'done') report(t('memory.updated'));
-      else if (result.kind === 'stale') report(t('memory.staleReview'));
-      else if (result.reason.code === 'approval_declined') report(t('memory.deny'));
-      else if (result.reason.code === 'pack_review_changed') report(t('memory.staleReview'));
-      else report(refusalText(t, result.reason));
-    } catch { report(t('common.failed')); }
-    finally { setBusy(false); refresh(); next(); }
-  };
-  return <>
-    <div className="actions">
-      <Button size="s" disabled={busy} onClick={refresh}>{t('memory.reload')}</Button>
-      <p role="status">{status || (busy && t('memory.waiting'))}</p>
-    </div>
-    {request && <ApprovalCard key={request.id} request={request} onAnswered={next}/>}
-    <fieldset className="knowledge-controls" disabled={busy || !!request}>
-      {packs ? <Versions data={data} submit={submit}/> : <Memories data={data} submit={submit}/>}
-    </fieldset>
-  </>;
+  return <Decisions project={project} refresh={refresh}>{act => {
+    if (!snapshot) return <p role="status">{error ?? t('common.loading')}</p>;
+    const data = snapshot.data;
+    const submit: Submit = change => act({type: 'manageKnowledge', project, revision: data.revision, change});
+    return packs ? <Versions data={data} submit={submit}/> : <Memories data={data} submit={submit}/>;
+  }}</Decisions>;
 }
 
 export function Knowledge({ projects, packs }: { projects: Project[]; packs: boolean }) {
   const t = useT();
-  const [selected, choose] = useState('');
-  const project = projects.find(p => p.id === selected)?.id ?? projects[0]?.id;
-  return <main className="knowledge page scroll packs">
-    <header className="page-head">
-      <h1>{t(packs ? 'nav.packs' : 'memory.title')}</h1>
-      {project && <select aria-label={t('nav.project')} value={project} onChange={e => choose(e.target.value)}>
-        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>}
-    </header>
-    {project ? <Board key={project} project={project} packs={packs}/> : <p>{t('nav.noProjects')}</p>}
-  </main>;
+  return <Management projects={projects} title={t(packs ? 'nav.packs' : 'memory.title')}>
+    {project => <Board key={project} project={project} packs={packs}/>}
+  </Management>;
 }

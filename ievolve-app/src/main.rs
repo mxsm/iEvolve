@@ -239,6 +239,7 @@ mod tests {
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),
                     json!({"view":"comparison","args":{"project":"private"}}),
+                    json!({"view":"equipment","args":{"project":"private"}}),
                     json!({"view":"knowledge","args":{"project":"private"}}),
                     json!({"view":"knowledgeReview","args":{"project":"private"}}),
                 ] {

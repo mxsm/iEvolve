@@ -313,7 +313,8 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `knowledgeReview` | Available | Main window only. Poll for the pending controller prompt for the selected project while a management action waits. Answer through `approve` with the fresh request ID and digest. |
 | `packs` | Sample | Production uses `knowledge`. A version exposes its stage and selection separately. Always display unproven benefit when `proven` is false. |
 | `memory` | Sample | Production uses `knowledge`. Local rank applies to an empty task. Sharing restrictions apply independently. |
-| `tools` | Partial | MCP status, project grants and tool rules are available. No upgrade information. |
+| `equipment` | Available | Main window only. Pass a recent project ID. Returns executor prerequisites, the fixed exercise, MCP servers and recorded rules without starting an MCP server. |
+| `tools` | Sample | Production reads `equipment`. |
 | `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
 | `overview` | Available | Use `recorded` totals, check completion times, task status, `canInterrupt` and reported input plus output by executor. Older usage events lack timestamps, so totals cover visible sessions. The example client's daily counters are unused. |
 | `evidence` | Available | The delivery page uses the same attempt and file links as the session panel. Match the full requirement and command. Truncated output is marked. A missing receipt never supplies a pass. Unassigned files stay separate. The example client's `delivery` and file removal control are unavailable in production. |
@@ -380,6 +381,10 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 
 ### Memory, tools and access
 
+The main window sends `manageTools` with the project ID, current `equipment.revision` and one [ToolChange](../crates/runtime/src/desktop/equipment.rs). Registration accepts a local argv and environment names or a public HTTPS URL. The host validates the entry, reviews it through `knowledgeReview`, then compares the original file under the workspace lock. No window can supply the target path or approve an entry during registration. Server approval and rule changes also require host-generated reviews. Discovery requires an active grant and retains only tool names and boolean hints for that project and approved configuration. Closing the app discards hints. Only the saved rule controls a call.
+
+A trial accepts a single executor ID. The controller supplies the task, asks for approval and rechecks the preflight revision at launch. A successful start returns a session ID. Follow the session to learn the outcome.
+
 The sample actions come from [management.rs](../crates/runtime/src/desktop/management.rs). Production memory and pack actions use [KnowledgeChange](../crates/runtime/src/desktop/knowledge.rs).
 
 | Action | Coverage | Mapping and gaps |
@@ -391,11 +396,11 @@ The sample actions come from [management.rs](../crates/runtime/src/desktop/manag
 | `memory.delete` | Available | Preview and confirm deletion with the same plan. |
 | `memory.dismiss` | Partial | `ignoreProposal` dismisses one pending suggestion. The desktop has no bulk decision. |
 | `tools.approve` | Available | A controller can approve the exact MCP configuration and select environment names. |
-| `tools.disable` | Partial | Revoke a service grant for the project. |
-| `tools.review` | Partial | Inspect grants and compare user rules with server annotations. |
-| `tools.addService` | Unavailable | No MCP service registration. |
+| `tools.disable` | Covered | `revoke` removes the project service grant and its rules. |
+| `tools.review` | Covered | `discover` lists server hints. `rule` records an independent effect and timeout. |
+| `tools.addService` | Covered | `registerLocal` and `registerRemote` add a reviewed entry to `.mcp.json`. |
 | `tools.addExecutor` | Unavailable | No external executor registration. |
-| `tools.trial` | Unavailable | No executor trial task. |
+| `tools.trial` | Covered | `trial` starts the reviewed exercise through the ordinary session controller. |
 | `tools.upgrade` | Unavailable | No executor upgrade action. |
 | `access.usage` | Unavailable | No skill usage modes. |
 | `access.create` | Unavailable | No skill creation. |

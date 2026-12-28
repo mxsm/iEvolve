@@ -97,7 +97,7 @@ export function Sidebar({ readOnly, projects, route, theme, collapse, forget }: 
       </> : <>
         <h2 className="side-title">{t(titles[section])}</h2>
         {sections[section]
-          .filter(([to]) => !forget || section !== 'manage' || to === '/manage/memory' || to === '/manage/packs')
+          .filter(([to]) => !forget || section !== 'manage' || ['/manage/memory', '/manage/packs', '/manage/mcp', '/manage/executors'].includes(to))
           .map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)} aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
         {section === 'monitor' && !forget && <div className="monitor-counts">
           <h2 className="side-title">{t('nav.status')}</h2>

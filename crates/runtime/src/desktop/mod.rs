@@ -5,6 +5,7 @@ mod catalog;
 mod client;
 mod comparison;
 mod conversation;
+mod equipment;
 mod knowledge;
 mod lines;
 mod management;
@@ -18,11 +19,11 @@ mod settings;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
 pub use comparison::*;
+pub use equipment::*;
 pub use knowledge::*;
 pub use management::*;
 pub use monitor::*;
 pub use pages::SessionPages;
-#[cfg(feature = "learning")]
 pub(crate) use prompts::Dialog;
 pub use prompts::Prompts;
 pub use session::*;
@@ -143,6 +144,11 @@ pub enum Action {
         project: String,
         revision: String,
         change: KnowledgeChange,
+    },
+    ManageTools {
+        project: String,
+        revision: String,
+        change: ToolChange,
     },
     Tools(ToolsOperation),
     Access(AccessOperation),
@@ -312,6 +318,7 @@ pub struct Views {
     pub knowledge: (KnowledgeArgs, ProjectKnowledge),
     #[cfg_attr(test, ts(rename = "knowledgeReview"))]
     pub knowledge_review: (KnowledgeArgs, Option<ApprovalRequest>),
+    pub equipment: (KnowledgeArgs, Equipment),
     pub tools: ((), ToolsData),
     pub access: ((), AccessData),
     pub overview: ((), Overview),

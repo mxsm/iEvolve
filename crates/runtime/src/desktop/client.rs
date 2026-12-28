@@ -295,6 +295,13 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::ManageTools {
+                project,
+                revision,
+                change,
+            } => self
+                .manage_tools(&project, &revision, change)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::ManageKnowledge {
                 project,
                 revision,

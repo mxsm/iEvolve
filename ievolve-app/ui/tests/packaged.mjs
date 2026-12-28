@@ -241,7 +241,14 @@ async function checkCatalog(page, profile, locale) {
   await page.locator('main.knowledge [data-packs-empty]').waitFor();
   assert.equal(await page.locator('main.knowledge .pack-entry').count(), 0);
   assert.equal(await page.locator('a[href="#/manage/skills"]').count(), 0);
-  console.log('Management loaded an empty temporary project without example data');
+  await page.locator('a[href="#/manage/executors"]').click();
+  await page.locator('[data-executor="native"]').waitFor();
+  assert.equal(await page.locator('[data-executor]').count(), 4);
+  assert.equal(await page.locator('[data-executor="native"] [data-exercise]').count(), 0);
+  await page.locator('a[href="#/manage/mcp"]').click();
+  await page.locator('[data-server-form]').waitFor();
+  assert.equal(await page.locator('[data-mcp-service]').count(), 0);
+  console.log('Management loaded an empty temporary project without example data or an unapproved trial');
   await page.locator('a[href="#/monitor"]').click();
   await page.locator('a[href="#/monitor/delivery"]').click();
   await page.locator('main.delivery [role=status]').waitFor();

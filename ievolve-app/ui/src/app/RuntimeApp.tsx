@@ -6,6 +6,7 @@ import { Atom, CheckBars, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
 import { Knowledge } from '../pages/manage/Knowledge';
+import { Equipment } from '../pages/manage/Equipment';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
@@ -48,7 +49,8 @@ export function RuntimeApp() {
   usePreferences();
   const requested = useRoute();
   const monitor = requested.section === 'monitor';
-  const knowledge = requested.path === '/manage/memory' || requested.path === '/manage/packs';
+  const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
+  const knowledge = equipment || requested.path === '/manage/memory' || requested.path === '/manage/packs';
   const route: Route = requested.id || monitor || knowledge ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -78,7 +80,8 @@ export function RuntimeApp() {
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
+      {equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
+        knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :

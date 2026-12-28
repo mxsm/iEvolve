@@ -1,3 +1,4 @@
+mod desktop;
 use super::{CloudAccess, Result, error, failed};
 use crate::egress::Reach;
 use serde::{Deserialize, Serialize};
@@ -156,13 +157,17 @@ pub(super) fn servers(project: &Path) -> std::result::Result<BTreeMap<String, En
     let bytes = ievolve_tools::Project::open(project)
         .and_then(|root| root.current(".mcp.json"))
         .map_err(|_| "it cannot be read")?;
+    parse_servers(bytes.as_deref())
+}
+
+fn parse_servers(bytes: Option<&[u8]>) -> std::result::Result<BTreeMap<String, Entry>, String> {
     let Some(bytes) = bytes else {
         return Ok(BTreeMap::new());
     };
     if bytes.len() > 65536 {
         return Err("it is larger than 64 KiB".into());
     }
-    let file: Value = serde_json::from_slice(&bytes).map_err(|e| {
+    let file: Value = serde_json::from_slice(bytes).map_err(|e| {
         format!(
             "it is not valid JSON at line {}, column {}",
             e.line(),
@@ -393,7 +398,14 @@ impl CloudAccess {
     }
 
     pub fn mcp_approve(&self, p: &Path, plan: &Plan) -> Result<()> {
-        let (before, mut grants) = self.grants(p)?;
+        self.approve_with(p, plan, self.grants(p)?)
+    }
+    fn approve_with(
+        &self,
+        p: &Path,
+        plan: &Plan,
+        (before, mut grants): (Vec<u8>, Grants),
+    ) -> Result<()> {
         let current = self.mcp_plan(
             p,
             &plan.name,
@@ -421,7 +433,17 @@ impl CloudAccess {
         effect: &str,
         seconds: u64,
     ) -> Result<()> {
-        let (before, mut grants) = self.grants(p)?;
+        self.rule_with(p, server, tool, effect, seconds, self.grants(p)?)
+    }
+    fn rule_with(
+        &self,
+        p: &Path,
+        server: &str,
+        tool: &str,
+        effect: &str,
+        seconds: u64,
+        (before, mut grants): (Vec<u8>, Grants),
+    ) -> Result<()> {
         let current = self.mcp_active(p, server)?;
         let grant = grants.get_mut(server).ok_or_else(invalid)?;
         if *grant != current.grant || !identifier(tool) || !(1..=300).contains(&seconds) {

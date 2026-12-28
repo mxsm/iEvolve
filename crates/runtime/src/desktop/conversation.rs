@@ -30,6 +30,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
     comparisons: external::Comparisons,
+    pub(super) discoveries: super::equipment::Discoveries,
     pub(super) reviews: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(super) prompts: super::Prompts,
     pub(super) probes: super::programs::Cache,

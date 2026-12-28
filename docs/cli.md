@@ -976,6 +976,14 @@ With `learning` compiled in, review pending suggestions individually. Save, edit
 
 **Review trial** and **Review activation** open the same review as [the terminal](#approve-and-confirm-a-pack). Inspect the complete version and evaluation, then answer each command request, the acknowledgment of unproven benefit when applicable and the final decision separately. Declining any step leaves the approval unchanged. The app checks the report again before saving. A trial requires three distinct task matches and another interactive decision to become active. Refresh the page after a change from the terminal.
 
+### Try an executor and register an MCP server
+
+In **Manage → Executors**, select the project to see what each agent can read, where it can connect and which limits the host enforces. A missing installation or project grant appears beside the affected agent. **Run trial task** asks for confirmation, then starts a session that names one file in the project. The native session is read-only. An external agent works in a disposable copy with the [usual launch and publication decisions](#choose-a-desktop-executor). Optional memory, pack context and personal checks are omitted. The model can receive project data and paid requests can incur charges.
+
+**Manage → MCP** reads the project's `.mcp.json`. Review the program and argument array or HTTPS address. Enter arguments one per line and use only public text. Specify environment variable names without values. Registration adds one entry after review, preserves existing entries and leaves the server unapproved. Existing configurations with fixed environment values require terminal review.
+
+Choose the variables to share and review the exact configuration and scope. **Discover tools** starts an approved service for discovery. The page separates advertised hints from your recorded effects and timeouts. A hint never grants access. Revoke a server to discard its grant and rules for this project. A separate network grant remains in effect until you revoke it.
+
 ### Compare desktop executors
 
 Open **Monitor → Compare results**. Select a recent project and at least two configured workers from DSH, Pi and Codex. Describe the task. Project checks in `ievolve-checks.json` are mandatory. You can also select personal checks. The comparison requires at least one check.

@@ -145,7 +145,7 @@ fn invalid() -> Refusal {
     refused("invalid_preview")
 }
 
-struct Review<'a>(&'a Desktop, &'a str);
+pub(super) struct Review<'a>(&'a Desktop, &'a str);
 impl Drop for Review<'_> {
     fn drop(&mut self) {
         if let Ok(mut pending) = self.0.tasks.reviews.lock() {
@@ -239,7 +239,20 @@ fn proposals(store: &Store, key: &SecretString) -> Result<Vec<MemoryProposal>> {
 }
 
 impl Desktop {
-    fn knowledge_key(&self) -> Result<SecretString> {
+    pub(super) fn acquire_review<'a>(&'a self, project: &'a str) -> Result<Review<'a>> {
+        if !self
+            .tasks
+            .reviews
+            .lock()
+            .map_err(|_| invalid())?
+            .insert(project.into())
+        {
+            return Err(refused("session_busy"));
+        }
+        Ok(Review(self, project))
+    }
+
+    pub(super) fn knowledge_key(&self) -> Result<SecretString> {
         match self.access.credentials.get(crate::access::NAME) {
             Ok(key) => Ok(key),
             Err(CredentialError::Missing) => Ok("".into()),
@@ -302,16 +315,7 @@ impl Desktop {
         change: KnowledgeChange,
     ) -> Result<ActionResult> {
         let path = self.access.recent_project(project).map_err(reason)?;
-        if !self
-            .tasks
-            .reviews
-            .lock()
-            .map_err(|_| invalid())?
-            .insert(project.into())
-        {
-            return Err(refused("session_busy"));
-        }
-        let _review = Review(self, project);
+        let _review = self.acquire_review(project)?;
         let snapshot = self.knowledge(project)?.data;
         if snapshot.revision != revision {
             return Ok(ActionResult::Stale);

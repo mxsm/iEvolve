@@ -59,3 +59,13 @@
   .executor-map .actions { gap: 5px; }
   .executor-excluded { gap: 6px 12px; }
 }
+
+.service-form { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.service-form label { display: grid; align-content: start; gap: 6px; }
+.service-form textarea { resize: vertical; }
+.knowledge .mcp-review { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.knowledge .mcp-review [type="checkbox"] { padding: 0; }
+.service-rules { overflow-x: auto; }
+.service-rules .table { min-width: 670px; }
+.service-rules input[type="number"] { width: 6em; height: auto; }
+.service-rules th:nth-child(4) { width: 15%; }

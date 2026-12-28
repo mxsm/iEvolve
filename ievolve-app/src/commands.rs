@@ -4,9 +4,9 @@ use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
         Action, ActionResult, ApprovalRequest, ComparisonArgs, ComparisonView, DeliveryEvidence,
-        Desktop, DiffArgs, DiffLine, HomeArgs, KnowledgeArgs, LogLine, Overview, Page, PageArgs,
-        Preflight, Project, ProjectKnowledge, Sequence, SessionArgs, SessionEvent, SessionView,
-        Snapshot,
+        Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Overview, Page,
+        PageArgs, Preflight, Project, ProjectKnowledge, Sequence, SessionArgs, SessionEvent,
+        SessionView, Snapshot,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,7 @@ pub enum Request {
     Overview,
     Evidence(SessionArgs),
     Comparison(ComparisonArgs),
+    Equipment(KnowledgeArgs),
     Knowledge(KnowledgeArgs),
     KnowledgeReview(KnowledgeArgs),
     Home(HomeArgs),
@@ -123,6 +124,7 @@ pub enum View {
     Overview(Box<Snapshot<Overview>>),
     Evidence(Box<Snapshot<DeliveryEvidence>>),
     Comparison(Box<Snapshot<ComparisonView>>),
+    Equipment(Box<Snapshot<Equipment>>),
     Knowledge(Box<Snapshot<ProjectKnowledge>>),
     Home(Snapshot<Preflight>),
     Session(Box<Snapshot<SessionView>>),
@@ -169,6 +171,15 @@ pub async fn load_view<R: Runtime>(
             worker(move |desktop| desktop.with_prompts(inbox).projects().map(View::Projects)).await
         }
         Request::Home(args) => worker(move |desktop| desktop.home(args).map(View::Home)).await,
+        Request::Equipment(args) => {
+            worker(move |desktop| {
+                desktop
+                    .equipment(&args.project)
+                    .map(Box::new)
+                    .map(View::Equipment)
+            })
+            .await
+        }
         Request::Knowledge(args) => {
             worker(move |desktop| {
                 desktop
