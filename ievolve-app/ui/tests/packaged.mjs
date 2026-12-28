@@ -109,16 +109,18 @@ async function checkReply(page) {
     const original = window.fetch;
     const id = 'render-only';
     const name = 'Markup regression';
-    const session = { id, name, status: 'idle' };
+    const session = { id, name, status: 'term' };
+    window.releaseTestSession = () => { session.status = 'idle'; };
     window.fetch = async function (url, init) {
       if (String(url) === 'http://ipc.localhost/load_view') {
         const { request } = JSON.parse(init.body);
         const reply = data => Response.json({ seq: 0, data }, { headers: { 'Tauri-Response': 'ok' } });
         if (request.view === 'projects') return reply([{ id: 'fixture', name, sessions: [session] }]);
         if (request.view === 'session' && request.args.id === id) {
+          const held = session.status === 'term';
           return reply({
-            id, name, who: 'native', running: true, canControl: false, items: [{ kind: 'text', text }],
-            problem: { code: 'terminal', choices: [] },
+            id, name, who: 'native', running: held, canControl: false, canTakeOver: !held, items: [{ kind: 'text', text }],
+            ...(held && { problem: { code: 'terminal', choices: [] } }),
             tabs: ['diff', 'term', 'check', 'plan'], plan: [text],
             files: [{ dir: '', name: 'note', token: 'saved', add: 1, del: 0, count: 1, why: '' }],
             commands: [{ cmd: 'echo sample', state: 'ok', result: '0' }],
@@ -135,7 +137,7 @@ async function checkReply(page) {
       }
       return original.call(this, url, init);
     };
-    window.restoreReader = () => { window.fetch = original; delete window.restoreReader; };
+    window.restoreReader = () => { window.fetch = original; delete window.restoreReader; delete window.releaseTestSession; };
     location.hash = '/session/' + id;
   }, hostile);
   try {
@@ -162,6 +164,14 @@ async function checkReply(page) {
     await held.getByRole('button', { name: /^(Review checks|查看验收)$/ }).click();
     await panel.getByText('Suite', { exact: true }).waitFor();
     console.log('Locked session exposed only the read-only checks panel from the error card');
+    const takeOver = page.getByRole('button', { name: /^(Take over session|接手会话)$/ });
+    assert.equal(await takeOver.count(), 0);
+    await page.evaluate(() => window.releaseTestSession());
+    await takeOver.waitFor();
+    const modes = page.locator('.take-over select');
+    assert.equal(await modes.inputValue(), 'read');
+    assert.deepEqual(await modes.locator('option').evaluateAll(options => options.map(o => o.value)), ['read', 'each']);
+    console.log('Takeover appeared only after terminal release and defaulted to read-only');
     console.log('Verified all four read-only tabs, a separate task verdict and inert untrusted content');
   } finally {
     await page.evaluate(() => { window.restoreReader(); location.hash = '/'; });

@@ -323,7 +323,7 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     if (action.type === 'undo' || action.type === 'answer' || action.type === 'proceed' ||
-      action.type === 'recoverTask' || action.type === 'mapChange') return refused('operation_unavailable');
+      action.type === 'recoverTask' || action.type === 'takeOver' || action.type === 'mapChange') return refused('operation_unavailable');
     const session = this.sessions.get(action.id);
     if (!session) return refused('session_missing');
     if (action.type !== 'approve' && action.type !== 'comment' && session.items.some(item => item.kind === 'approval')) {

@@ -122,6 +122,11 @@ pub enum Action {
     Setup(SetupOperation),
     Settings(SettingsOperation),
     Error(ErrorOperation),
+    TakeOver {
+        id: String,
+        after: Sequence,
+        mode: GrantMode,
+    },
     RecoverTask {
         id: String,
         after: Sequence,

@@ -1,5 +1,8 @@
 {
   "panel": "Session panel",
+  "takeOver": "Take over session",
+  "resumeMode": "Permissions for follow-up messages",
+  "release": "The terminal has released this session. Check unfinished steps locally before sending a new message.",
   "passed": "{{passed, number}} / {{total, number}} passed",
   "stale": "The session changed. Try again.",
   "failed": "The action failed. Try again.",

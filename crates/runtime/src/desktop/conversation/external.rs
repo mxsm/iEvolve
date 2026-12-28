@@ -225,7 +225,7 @@ impl Desktop {
             .insert(
                 id.clone(),
                 Live {
-                    external: true,
+                    exclusive: true,
                     client: client.clone(),
                     control: control.clone(),
                 },
@@ -323,7 +323,7 @@ impl Desktop {
             .insert(
                 id.into(),
                 Live {
-                    external: true,
+                    exclusive: true,
                     client: client.clone(),
                     control: control.clone(),
                 },

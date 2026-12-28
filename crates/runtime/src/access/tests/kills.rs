@@ -47,6 +47,7 @@ enum Point {
 }
 
 use Point::*;
+mod takeover;
 
 // Stratify each ten trials so random sampling cannot miss an entire class.
 const CASES: [(&str, Point); 10] = [

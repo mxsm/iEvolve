@@ -960,6 +960,14 @@ The **Terminal** tab lists recorded commands. Inspect output one page at a time.
 
 When idle, type `/undo N` to return to the checkpoint before message N. The checkpoint shortcut fills in the draft for review. Pasting the command sends ordinary text. A changed conversation requires a fresh checkpoint. A stopped task can have a partial reply. You cannot remove a recent project while a desktop task is active in it.
 
+### Take over a terminal session
+
+Open a terminal session from the project list. Its progress and saved changes remain visible while the terminal owns the session. Only the terminal can answer its prompts. When it releases a native session, choose **Take over session**. Follow-ups default to **Read only**. You can instead choose **Ask every time** to review individual writes and commands. A session previously opened for desktop control keeps its saved permissions.
+
+Takeover uses the saved model and checks. It runs recovery locally without submitting a message, spending a model request or sending queued instructions. An approval left open in the terminal expires. A completed write is checked against its expected content. If the outcome of a command is uncertain, review the command and the changes since the last snapshot. Accept the observed state to record an unknown outcome. Decline to stop and keep the decision pending. Neither choice repeats the command.
+
+After recovery you can send a follow-up. Another client may acquire the session between turns. The runtime checks ownership again for every change.
+
 ### Choose a desktop executor
 
 The native kernel needs no external installation. To enable an [external agent](#external-agents), put its dedicated, absolute Linux program directory in `~/.ievolve/executors.json`. Omit entries you do not use. For example, the following directories would register all three agents.

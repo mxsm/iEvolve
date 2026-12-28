@@ -465,6 +465,9 @@ pub struct SessionScope {
 pub struct SessionData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    pub can_take_over: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub problem: Option<SessionProblem>,
     pub id: String,
     pub project: String,

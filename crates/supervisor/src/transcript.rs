@@ -192,6 +192,7 @@ impl Session {
                     mappings.insert(revision.clone(), *criterion);
                 }
                 if let Record::DesktopScope(value) = record {
+                    failure = None;
                     scope = Some(value.clone());
                 }
                 if let Record::DesktopAgent {

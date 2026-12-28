@@ -188,7 +188,10 @@ impl SessionPages {
 
     fn visible(&self) -> Result<(), RunError> {
         if Store::listed_sessions(&self.root)
-            .map_err(|_| error("session_failed"))?
+            .map_err(|e| match e {
+                ievolve_store::StoreError::Busy => error("session_busy"),
+                _ => error("session_failed"),
+            })?
             .iter()
             .any(|s| s.id == self.id)
         {

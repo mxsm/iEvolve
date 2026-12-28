@@ -1,5 +1,8 @@
 {
   "panel": "会话面板",
+  "takeOver": "接手会话",
+  "resumeMode": "追加消息的权限",
+  "release": "终端已释放会话。接手时会先在本机核对未完成的步骤，之后可以追加消息。",
   "passed": "{{passed, number}} / {{total, number}} 通过",
   "stale": "会话已变更，请重试",
   "failed": "操作失败，请重试。",

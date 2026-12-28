@@ -209,3 +209,25 @@ test('a local handoff shows remaining limits and sends the chosen action only', 
   await user.click(screen.getByRole('button', { name: '用本机内核继续' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'recoverTask', id: 'a', after: 17, choice: 'continue' });
 });
+
+test('a terminal must release its session before takeover and the default is read only', async () => {
+  const act = vi.fn<Backend['act']>().mockResolvedValue({ kind: 'done' });
+  const backend: Backend = { act, load: vi.fn(), follow: vi.fn(), onChanged: vi.fn() };
+  const user = userEvent.setup();
+  const view = (held: boolean) => <BackendContext value={backend}><Conversation
+    readOnly sequence={held ? 1 : 2} session={{
+      id: 'shop', project: 'shop', name: 'A', who: 'native', mode: 'read',
+      running: held, items: [{ kind: 'text', text: 'progress' }], hint: '', usage: '', tabs: [], panelOpen: false,
+      checks: { passed: 0, total: 1, running: 0 }, files: [], commands: [], criteria: [],
+      carried: [], scope: [], canControl: false, canTakeOver: !held,
+      ...(held && { problem: { code: 'terminal', choices: [] } }),
+    }}/>
+  </BackendContext>;
+  const { rerender } = render(view(true));
+  expect(screen.getByText('progress')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: '接手会话' })).toBeNull();
+  rerender(view(false));
+  await user.click(screen.getByRole('button', { name: '接手会话' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'takeOver', id: 'shop', after: 2, mode: 'read' });
+});

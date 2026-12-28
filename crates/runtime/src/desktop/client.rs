@@ -48,8 +48,38 @@ pub(super) fn route(id: &str) -> Result<(&str, &str), Refusal> {
 
 impl Desktop {
     pub fn session(&self, id: &str) -> Result<Snapshot<SessionView>, Refusal> {
+        // A new writer can create or checkpoint the WAL between the two
+        // visibility checks. Read a fresh prefix only for that transient case.
+        for delay in [5, 15, 30] {
+            match self.session_view(id) {
+                Err(error) if error.code == "session_busy" => {
+                    std::thread::sleep(std::time::Duration::from_millis(delay))
+                }
+                result => return result,
+            }
+        }
+        self.session_view(id)
+    }
+
+    fn session_view(&self, id: &str) -> Result<Snapshot<SessionView>, Refusal> {
         let (project, session) = route(id)?;
         let path = self.access.recent_project(project).map_err(reason)?;
+        // Sample ownership first. An idle status must not be paired with a
+        // transcript from before the previous controller released its lease.
+        let projects = self.projects()?;
+        let row = projects
+            .data
+            .iter()
+            .find(|p| p.id.as_deref() == Some(project))
+            .ok_or_else(|| refused("project_missing"))?;
+        if row.available == Some(false) {
+            return Err(refused("session_busy"));
+        }
+        let summary = row
+            .sessions
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| refused("session_missing"))?;
         let pages = self.access.session_pages(&path, session).map_err(reason)?;
         let seq = pages.sequence();
         let mut indices = Vec::new();
@@ -72,21 +102,15 @@ impl Desktop {
             }
             items.push(prompt);
         }
-        let projects = self.projects()?;
-        let row = projects
-            .data
-            .iter()
-            .find(|p| p.id.as_deref() == Some(project))
-            .ok_or_else(|| refused("project_missing"))?;
-        let summary = row
-            .sessions
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or_else(|| refused("session_missing"))?;
         let (pending, token) = pages.pending().map_err(reason)?;
         let running = matches!(summary.status, Status::Now | Status::Term | Status::Ask);
         let panel = pages.panel(running).map_err(reason)?;
         let data = SessionData {
+            can_take_over: Some(
+                matches!(summary.status, Status::Idle)
+                    && pages.transcript.scope.is_none()
+                    && pages.transcript.agent.is_none(),
+            ),
             problem: self.problem(&path, &pages, summary.status.clone()),
             id: id.into(),
             name: summary.name.clone(),
@@ -270,6 +294,9 @@ impl Desktop {
 
     pub fn act(&self, action: Action) -> ActionResult {
         match action {
+            Action::TakeOver { id, after, mode } => self
+                .take_over(&id, after, mode)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::RecoverTask { id, after, choice } => self
                 .recover_task(&id, after, choice)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

@@ -1,6 +1,7 @@
 //! Local context selection and desktop tasks. The shell supplies a
 //! registered project ID and exclusions, never a path, grant or command.
 mod external;
+mod takeover;
 use super::{
     ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, Preflight,
     Selection, Sequence, Snapshot,
@@ -52,7 +53,7 @@ impl Tasks {
 }
 
 struct Live {
-    external: bool,
+    exclusive: bool,
     client: CloudAccess,
     control: Control,
 }
@@ -398,7 +399,7 @@ impl Desktop {
         let mut control = Control::default();
         control.context = Some(task.scope.clone());
         let live = Live {
-            external: false,
+            exclusive: false,
             client: task.client.clone(),
             control: control.clone(),
         };
@@ -453,7 +454,7 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         };
         live.control.cancel();
-        if live.external {
+        if live.exclusive {
             return Ok(done());
         }
         live.client
@@ -527,7 +528,7 @@ impl Desktop {
             .map_err(|_| refused("session_failed"))?;
         let active = tasks.get(id);
         if active.is_some_and(|live| {
-            live.external || live.control.cancelled() || self.tasks.prompts.waiting(id)
+            live.exclusive || live.control.cancelled() || self.tasks.prompts.waiting(id)
         }) {
             return Ok(ActionResult::Stale);
         }
@@ -594,7 +595,7 @@ impl Desktop {
                 .lock()
                 .map_err(|_| refused("session_failed"))?;
             if let Some(live) = tasks.get(id) {
-                if live.external || live.control.cancelled() || self.tasks.prompts.waiting(id) {
+                if live.exclusive || live.control.cancelled() || self.tasks.prompts.waiting(id) {
                     return Ok(ActionResult::Stale);
                 }
                 if queued {
@@ -625,7 +626,7 @@ impl Desktop {
             .lock()
             .map_err(|_| refused("session_failed"))?;
         let active = tasks.get(id);
-        if active.is_some_and(|live| live.external || live.control.cancelled())
+        if active.is_some_and(|live| live.exclusive || live.control.cancelled())
             || (send && self.tasks.prompts.waiting(id))
         {
             return Ok(ActionResult::Stale);

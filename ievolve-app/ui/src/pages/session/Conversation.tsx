@@ -56,6 +56,26 @@ function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; 
   </div>;
 }
 
+function TakeOver({ busy, submit }: { busy: boolean; submit: (mode: 'read' | 'each') => void }) {
+  const t = useT();
+  const [ask, setAsk] = useState(false);
+  return <div className="take-over">
+    <p className="small mute">{t('session.release')}</p>
+    <div className="actions">
+      <label className="small">{t('session.resumeMode')}
+        <select className="btn" disabled={busy} value={ask ? 'each' : 'read'}
+          onChange={event => setAsk(event.currentTarget.value === 'each')}>
+          <option value="read">{t('home.read')}</option>
+          <option value="each">{t('home.each')}</option>
+        </select>
+      </label>
+      <button className="btn primary" disabled={busy} onClick={() => submit(ask ? 'each' : 'read')}>
+        {t('session.takeOver')}
+      </button>
+    </div>
+  </div>;
+}
+
 export function Conversation({ session, onOpen, extra, notice, readOnly, sequence }: Props) {
   const t = useT();
   const executors = { native: t('home.native'), codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: t('nav.compare') };
@@ -193,6 +213,10 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         respond={sequence === undefined ? undefined : choice =>
           void act({ type: 'recoverTask', id, after: sequence, choice })}/></div>}
     </div>
+    {readOnly && session.canTakeOver && sequence !== undefined && !running && <div className="chat-bottom">
+      {error && <p role="alert" className="small c-bad">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
+      <TakeOver key={id} busy={busy} submit={mode => void act({ type: 'takeOver', id, after: sequence, mode })}/>
+    </div>}
     {readOnly && (session.who !== 'native' || session.canInterrupt) && <div className="chat-bottom actions small">
       <span className="grow">{executors[session.who]}</span>
       {error && <p role="alert">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
