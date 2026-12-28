@@ -140,3 +140,15 @@
   .access-source { padding-left: 10px; }
   .access-policies button { padding: 10px; }
 }
+
+.live-skills { min-width: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.live-skills .skill-shelf { overflow-x: auto; padding-inline: 4px; }
+.live-skills .skill-books > div { min-width: max-content; }
+.live-skills .skill-books button { min-width: 54px; }
+.live-skills .skill-directory { min-width: 94px; }
+.live-skills .table { table-layout: fixed; }
+.knowledge .service-form > section { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.knowledge .service-form label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.knowledge .service-form label:has(textarea) { width: 100%; }
+.knowledge .access-map { display: grid; gap: 8px; }
+.knowledge .access-flow:hover { background: transparent; }

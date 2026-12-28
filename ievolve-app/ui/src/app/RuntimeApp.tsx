@@ -7,6 +7,7 @@ import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
 import { Knowledge } from '../pages/manage/Knowledge';
 import { Equipment } from '../pages/manage/Equipment';
+import { Permissions } from '../pages/manage/Permissions';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
@@ -50,7 +51,8 @@ export function RuntimeApp() {
   const requested = useRoute();
   const monitor = requested.section === 'monitor';
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
-  const knowledge = equipment || requested.path === '/manage/memory' || requested.path === '/manage/packs';
+  const permissions = requested.path === '/manage/skills' || requested.path === '/manage/access';
+  const knowledge = requested.section === 'manage';
   const route: Route = requested.id || monitor || knowledge ? requested : { section: 'develop', path: '/', title: t('nav.projects') };
   const [collapsed, collapse] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -80,7 +82,8 @@ export function RuntimeApp() {
         {!session && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
+      {permissions ? <Permissions projects={available} skills={route.path === '/manage/skills'}/> :
+        equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
         knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/compare' ? <Workers projects={available}/> :

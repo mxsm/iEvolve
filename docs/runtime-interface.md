@@ -315,7 +315,8 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `memory` | Sample | Production uses `knowledge`. Local rank applies to an empty task. Sharing restrictions apply independently. |
 | `equipment` | Available | Main window only. Pass a recent project ID. Returns executor prerequisites, the fixed exercise, MCP servers and recorded rules without starting an MCP server. |
 | `tools` | Sample | Production reads `equipment`. |
-| `access` | Partial | The runtime enforces project consent and operation permissions. No inventory of skills, destinations, connection counts or editable policy rules. |
+| `projectAccess` | Available | Main window only. Supply a recent project ID for current skill modes, grants and connection totals by source, domain and outcome. A failed log read sets `logAvailable` to false. |
+| `access` | Sample | Use `projectAccess` for registered projects. |
 | `overview` | Available | Use `recorded` totals, check completion times, task status, `canInterrupt` and reported input plus output by executor. Older usage events lack timestamps, so totals cover visible sessions. The example client's daily counters are unused. |
 | `evidence` | Available | The delivery page uses the same attempt and file links as the session panel. Match the full requirement and command. Truncated output is marked. A missing receipt never supplies a pass. Unassigned files stay separate. The example client's `delivery` and file removal control are unavailable in production. |
 | `comparison` | Available | Main only. Send a registered `project` in `args` to `load_view`. Read executor availability, frozen project checks, optional personal checks and a revision. During a run poll for the current phase, host approval, results and selection. The example client's `compare` view is separate. |
@@ -381,6 +382,10 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 
 ### Memory, tools and access
 
+Send `manageAccess` with the project, current revision and an [AccessChange](../crates/runtime/src/desktop/access.rs). Skill modes apply to canonical projects after resolving name collisions. The automatic directory and model tool omit on-request and disabled definitions. The tool rechecks the mode before reading a skill or its script. The webview receives paths relative to their source and byte counts without skill bodies.
+
+Selecting destinations and enabling unrestricted mode use the terminal disclosure and the interactive `knowledgeReview` channel. A separate decision applies to older eligible memory IDs. Grants use a conditional write under the policy lock. Switch to local-only or revoke a provider or domain directly. Appending a log record leaves the policy revision unchanged. Connection history includes earlier policies. The diagram excludes URLs, query strings and payloads.
+
 The main window sends `manageTools` with the project ID, current `equipment.revision` and one [ToolChange](../crates/runtime/src/desktop/equipment.rs). Registration accepts a local argv and environment names or a public HTTPS URL. The host validates the entry, reviews it through `knowledgeReview`, then compares the original file under the workspace lock. No window can supply the target path or approve an entry during registration. Server approval and rule changes also require host-generated reviews. Discovery requires an active grant and retains only tool names and boolean hints for that project and approved configuration. Closing the app discards hints. Only the saved rule controls a call.
 
 A trial accepts a single executor ID. The controller supplies the task, asks for approval and rechecks the preflight revision at launch. A successful start returns a session ID. Follow the session to learn the outcome.
@@ -402,10 +407,10 @@ The sample actions come from [management.rs](../crates/runtime/src/desktop/manag
 | `tools.addExecutor` | Unavailable | No external executor registration. |
 | `tools.trial` | Covered | `trial` starts the reviewed exercise through the ordinary session controller. |
 | `tools.upgrade` | Unavailable | No executor upgrade action. |
-| `access.usage` | Unavailable | No skill usage modes. |
+| `access.usage` | Covered | `skill` stores automatic, manual or off for an existing skill name. |
 | `access.create` | Unavailable | No skill creation. |
-| `access.policy` | Partial | `configure_egress` supports local, selected and unrestricted project settings. |
-| `access.permit` | Partial | `CloudAccess::set` records explicit project consent for OpenAI. It cannot grant arbitrary hosts or agents access. |
+| `access.policy` | Covered | `local`, `selected` and `unrestricted` update the same policy as `configure_egress`. |
+| `access.permit` | Covered | `revokeProvider` and `revokeDomain` withdraw a project grant. Use `selected` to review a replacement list. |
 
 ## Image input
 

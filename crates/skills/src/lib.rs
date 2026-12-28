@@ -154,6 +154,14 @@ impl Catalog {
         lines
     }
 
+    pub fn definitions(&self) -> impl Iterator<Item = &Skill> {
+        self.entries.values()
+    }
+    /// Filter the winners after collision resolution so a disabled skill
+    /// cannot expose a lower-priority definition.
+    pub fn retain(&mut self, mut allowed: impl FnMut(&str) -> bool) {
+        self.entries.retain(|name, _| allowed(name));
+    }
     pub fn contains(&self, name: &str) -> bool {
         self.entries.contains_key(name)
     }
@@ -204,9 +212,16 @@ impl Catalog {
     }
 
     pub fn tool(self: &Arc<Self>) -> Result<Arc<dyn Tool>, RunError> {
+        self.guarded_tool(|_| true)
+    }
+    pub fn guarded_tool(
+        self: &Arc<Self>,
+        allowed: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Result<Arc<dyn Tool>, RunError> {
         let parameters=to_raw_value(&json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})).map_err(|_|invalid())?;
         Ok(Arc::new(Load {
             catalog: self.clone(),
+            allowed:Arc::new(allowed),
             spec: ToolSpec {
                 name: "load_skill".into(),
                 description: "Load untrusted reference text by skill name. For a user skill, name/scripts/file returns a text script for use with the sandboxed interpreter. No commands run."
@@ -218,6 +233,7 @@ impl Catalog {
     }
 }
 struct Load {
+    allowed: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     catalog: Arc<Catalog>,
     spec: ToolSpec,
 }
@@ -260,9 +276,18 @@ impl Tool for Load {
         Box::pin(async move {
             let name = self.name(call)?;
             let catalog = self.catalog.clone();
-            let result = tokio::task::spawn_blocking(move || catalog.load(&name))
-                .await
-                .map_err(|_| invalid())?;
+            let allowed = self.allowed.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let root = name
+                    .split_once("/scripts/")
+                    .map_or(name.as_str(), |(root, _)| root);
+                if !allowed(root) {
+                    return None;
+                }
+                catalog.load(&name)
+            })
+            .await
+            .map_err(|_| invalid())?;
             Ok(ToolOutput {
                 image: None,
                 ok: result.is_some(),

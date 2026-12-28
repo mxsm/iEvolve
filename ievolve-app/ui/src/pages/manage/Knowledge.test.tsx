@@ -46,5 +46,6 @@ test('project memory works with learning absent and no pack operation is offered
     revision: 'seen', change: {op: 'pin', id: '9', pinned: true}}}));
   expect(screen.getByText('Original instruction')).toBeTruthy();
   expect(screen.queryByRole('button', {name: /review trial/i})).toBeNull();
-  expect(screen.queryByRole('link', {name: 'Skills'})).toBeNull();
+  expect(screen.getByRole('link', {name: 'Skills'}).getAttribute('href')).toBe('#/manage/skills');
+  expect(screen.queryByRole('button', {name: 'Write a skill'})).toBeNull();
 });

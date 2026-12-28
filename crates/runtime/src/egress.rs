@@ -274,3 +274,23 @@ require separate permission. Key detection cannot recognize every secret.
 By default, OpenAI does not use API data for training. Abuse monitoring logs
 may be kept for up to 30 days, with exceptions for legal and safety needs.
 Withdraw permission with 'ievolve egress revoke openai'.";
+
+pub fn egress_disclosure(settings: &Settings) -> String {
+    let mut notice = String::from("Replace this project's existing permissions. ");
+    if settings.openai {
+        notice.push_str(OPENAI_NOTICE);
+    }
+    if settings.search || settings.level == Level::Unrestricted {
+        notice.push_str("\nIf OpenAI is allowed, it can search the public web for individually approved queries. This can disclose project data beyond approved domains. Source paths are logged locally.");
+    }
+    if settings.level == Level::Unrestricted {
+        notice.push_str("Unrestricted mode can request any public domain or supported provider. Each new destination requires approval before its first connection. This covers commands, page requests and remote MCP servers. OpenAI may receive conversations, file contents, project instructions and command output after approval.");
+    }
+    if settings.level == Level::Unrestricted || !settings.domains.is_empty() {
+        notice.push_str("\nAn approved web fetch or command can send an HTTPS GET path and query containing project data through the download proxy. The recipient controls retention. Web fetch paths are logged locally without query strings.");
+        if !settings.domains.is_empty() {
+            notice.push_str(&format!("\nApproved destinations {:?}", settings.domains));
+        }
+    }
+    notice
+}

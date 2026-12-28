@@ -1,5 +1,7 @@
 // Generated from ievolve-runtime by the desktop_bindings test. Do not edit.
 
+export type AccessChange = { "op": "skill", name: string, usage: Usage, } | { "op": "local" } | { "op": "selected", openai: boolean, search: boolean, domains: Array<string>, } | { "op": "unrestricted" } | { "op": "revokeProvider" } | { "op": "revokeDomain", domain: string, };
+
 export type AccessData = { skills: Array<Skill>, directoryTokens: number, policy: Policy, connections: Array<Connection>, rules: Array<AccessRule>, };
 
 export type AccessOperation = { "op": "usage", name: string, usage: Usage, } | { "op": "create", name: string, purpose: string, instructions: string, } | { "op": "policy", policy: Policy, } | { "op": "permit", host: string, agent: string, allow: boolean, };
@@ -8,7 +10,7 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "settings" } & SettingsOperation | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "manageAccess", project: string, revision: string, change: AccessChange, } | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
@@ -174,6 +176,8 @@ export type PreflightMark = "you" | "mem" | "folder";
 
 export type Project = { id?: string, available?: boolean, name: string, sessions: Array<SessionSummary>, };
 
+export type ProjectAccess = { revision: string, policy: Policy, openai: boolean, search: boolean, fetch: boolean, domains: Array<string>, skills: Array<ProjectSkill>, directoryBytes: number, connections: Array<Traffic>, logAvailable: boolean, };
+
 export type ProjectKnowledge = { revision: string, memories: Array<ProjectMemory>, proposals: Array<MemoryProposal>, packs: Array<ProjectPack>, learning: boolean, };
 
 export type ProjectMemory = { id: string, topic: string, scope: string, text: string, cues: Array<string>, status: string, pinned: boolean, local: boolean, rank: number | null, source: string, details: string, evidence: Array<string>, };
@@ -181,6 +185,8 @@ export type ProjectMemory = { id: string, topic: string, scope: string, text: st
 export type ProjectPack = { id: string, title: string, version: number, stage: string, selected: boolean, proven: boolean, skill: string, policy: string, checks: string, origin: string, evaluation: string, review: PackStep | null, rejectable: boolean, };
 
 export type ProjectService = { name: string, command: string, requested: Array<string>, selected: Array<string>, status: McpState, granted: boolean, discovered: boolean, tools: Array<McpEntry>, };
+
+export type ProjectSkill = { name: string, purpose: string, origin: SkillOrigin, path: string, bytes: number | null, usage: Usage, };
 
 export type Proof = { state: ProofState, title: string, text: string, };
 
@@ -276,6 +282,8 @@ export type ToolsData = { executors: Array<Executor>, services: Array<McpService
 
 export type ToolsOperation = { "op": "approve", command: string, granted: Array<string>, } | { "op": "disable" } | { "op": "review" } | { "op": "addService" } | { "op": "addExecutor" } | { "op": "trial", name: string, } | { "op": "upgrade", name: string, };
 
+export type Traffic = { kind: string, domain: string, outcome: string, count: number, };
+
 export type TrailKind = "you" | "mem" | "write" | "ok" | "bad" | "now" | "ask" | "idle";
 
 export type TrailPoint = { time: string,
@@ -286,6 +294,6 @@ x: number, passed: number, kind: TrailKind, title: string, };
 
 export type Usage = "auto" | "manual" | "off";
 
-export type Views = { settings: [null, SettingsData], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
+export type Views = { settings: [null, SettingsData], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 
 export type WorkerBalance = { seconds: number, turns: number, tokens: number, };

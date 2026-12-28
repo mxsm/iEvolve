@@ -2,6 +2,7 @@ use crate::CloudAccess;
 use ievolve_core::{ModelRequest, RunError, Tool};
 pub use ievolve_skills::COMMANDS as BUILTIN_COMMANDS;
 use ievolve_skills::{Catalog, Header, Origin, Skill};
+use ievolve_store::consent::SkillMode;
 use ievolve_tools::SkillFile;
 use std::{path::Path, sync::Arc};
 
@@ -10,14 +11,24 @@ pub(crate) const BUNDLED: &[(&str, &str)] =
 
 impl CloudAccess {
     pub fn skills(&self, project: &Path) -> Vec<String> {
-        self.catalog(project).list()
+        self.available_skills(project).unwrap_or_default().list()
     }
 
     pub fn is_skill(&self, project: &Path, name: &str) -> bool {
-        self.catalog(project).contains(name)
+        self.available_skills(project)
+            .is_ok_and(|c| c.contains(name))
     }
 
-    fn catalog(&self, project: &Path) -> Catalog {
+    fn available_skills(&self, project: &Path) -> Result<Catalog, RunError> {
+        let modes = self.consent.skill_modes(project).map_err(|_| RunError {
+            code: "skill_unavailable".into(),
+        })?;
+        let mut catalog = self.catalog(project);
+        catalog.retain(|name| modes.get(name) != Some(&SkillMode::Off));
+        Ok(catalog)
+    }
+
+    pub(crate) fn catalog(&self, project: &Path) -> Catalog {
         let mut catalog = Catalog::default();
         for &(name, text) in self.bundled_skills {
             if let Some(header) = Header::parse(name, text) {
@@ -61,7 +72,23 @@ impl CloudAccess {
         goal: &str,
         tools: &mut Vec<Arc<dyn Tool>>,
     ) -> Result<Vec<String>, RunError> {
-        let catalog = Arc::new(self.catalog(project));
+        let modes = self.consent.skill_modes(project).map_err(|_| RunError {
+            code: "skill_unavailable".into(),
+        })?;
+        let mut catalog = self.catalog(project);
+        let named = goal
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.strip_prefix('/'))
+            .filter(|name| modes.get(*name) != Some(&SkillMode::Off) && catalog.contains(name))
+            .map(|name| {
+                catalog.load(name).ok_or_else(|| RunError {
+                    code: "skill_unavailable".into(),
+                })
+            })
+            .transpose()?;
+        catalog.retain(|name| modes.get(name).copied().unwrap_or_default() == SkillMode::Auto);
+        let catalog = Arc::new(catalog);
         let mut context = vec![];
         let installed = if let Some(req) = history {
             req.tools.iter().any(|t| {
@@ -75,18 +102,15 @@ impl CloudAccess {
             false
         };
         if installed {
-            tools.push(catalog.tool()?);
-        }
-        if let Some(name) = goal
-            .split_whitespace()
-            .next()
-            .and_then(|s| s.strip_prefix('/'))
-            && catalog.contains(name)
-        {
-            context.push(catalog.load(name).ok_or_else(|| RunError {
-                code: "skill_unavailable".into(),
+            let config = self.consent.clone();
+            let path = project.to_owned();
+            tools.push(catalog.guarded_tool(move |name| {
+                config.skill_modes(&path).is_ok_and(|modes| {
+                    modes.get(name).copied().unwrap_or_default() == SkillMode::Auto
+                })
             })?);
         }
+        context.extend(named);
         Ok(context)
     }
 }

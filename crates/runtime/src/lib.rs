@@ -13,7 +13,7 @@ mod egress;
 #[cfg(feature = "learning")]
 pub mod eval;
 mod evidence;
-pub use egress::{Connection, Level, OPENAI_NOTICE, Settings, domain};
+pub use egress::{Connection, Level, OPENAI_NOTICE, Settings, domain, egress_disclosure};
 pub use evidence::{EVIDENCE_NOTICE, Evidence};
 mod fork;
 mod hooks;

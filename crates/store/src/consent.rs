@@ -42,6 +42,7 @@ pub struct Connection {
 
 mod audit;
 mod mcp;
+pub use mcp::SkillMode;
 #[cfg(test)]
 mod policy_tests;
 mod recent;
@@ -152,6 +153,25 @@ impl ConsentStore {
         settings.validate()?;
         self.update(project, true, |current| {
             current.clone_from(settings);
+            Ok(())
+        })
+    }
+
+    /// Replace only the settings covered by the current review. Removing a
+    /// domain must never upgrade a legacy grant to include memory.
+    pub fn replace_settings(
+        &self,
+        project: &Path,
+        expected: &Settings,
+        next: &Settings,
+        provider_notice: bool,
+    ) -> Result<(), ConsentError> {
+        next.validate()?;
+        self.update(project, provider_notice, |current| {
+            if current != expected {
+                return Err(ConsentError::Invalid);
+            }
+            current.clone_from(next);
             Ok(())
         })
     }

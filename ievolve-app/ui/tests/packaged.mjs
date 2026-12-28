@@ -240,7 +240,13 @@ async function checkCatalog(page, profile, locale) {
   await page.locator('a[href="#/manage/packs"]').click();
   await page.locator('main.knowledge [data-packs-empty]').waitFor();
   assert.equal(await page.locator('main.knowledge .pack-entry').count(), 0);
-  assert.equal(await page.locator('a[href="#/manage/skills"]').count(), 0);
+  await page.locator('a[href="#/manage/skills"]').click();
+  await page.locator('[data-usage="explain-code"]').waitFor();
+  assert.equal(await page.locator('main.knowledge form').count(), 0);
+  await page.locator('a[href="#/manage/access"]').click();
+  await page.locator('main.knowledge [data-policy="local"]').waitFor();
+  assert.equal(await page.locator('main.knowledge [data-connection]').count(), 0);
+  assert.equal(await page.locator('main.knowledge [data-domain]').count(), 0);
   await page.locator('a[href="#/manage/executors"]').click();
   await page.locator('[data-executor="native"]').waitFor();
   assert.equal(await page.locator('[data-executor]').count(), 4);

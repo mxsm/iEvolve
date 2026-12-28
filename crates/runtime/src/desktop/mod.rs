@@ -1,6 +1,7 @@
 //! Data shared with the desktop client.
 use serde::{Deserialize, Serialize};
 
+mod access;
 mod catalog;
 mod client;
 mod comparison;
@@ -16,6 +17,7 @@ mod programs;
 mod prompts;
 mod session;
 mod settings;
+pub use access::*;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
 pub use comparison::*;
@@ -151,6 +153,11 @@ pub enum Action {
         change: ToolChange,
     },
     Tools(ToolsOperation),
+    ManageAccess {
+        project: String,
+        revision: String,
+        change: AccessChange,
+    },
     Access(AccessOperation),
     Pack {
         name: String,
@@ -320,6 +327,8 @@ pub struct Views {
     pub knowledge_review: (KnowledgeArgs, Option<ApprovalRequest>),
     pub equipment: (KnowledgeArgs, Equipment),
     pub tools: ((), ToolsData),
+    #[cfg_attr(test, ts(rename = "projectAccess"))]
+    pub project_access: (KnowledgeArgs, ProjectAccess),
     pub access: ((), AccessData),
     pub overview: ((), Overview),
     pub delivery: ((), Delivery),

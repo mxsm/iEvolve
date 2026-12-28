@@ -750,6 +750,8 @@ These events require no response. They omit question text, commands and evidence
 
 ## Use a skill
 
+[Project skill modes](#manage-skills-and-outbound-access) also apply to native terminal sessions. `/skills` lists available automatic and on-request skills.
+
 Type `/skills` or `/` when idle to list commands and skills, including conflicts. Type `/explain-code totalCents` to use the bundled skill, or `/name task` to invoke one you installed. Pasting a slash command does not invoke it. A shell request can start with the same skill name.
 
 Use the [Agent Skills format](https://agentskills.io/specification). Each folder contains a `SKILL.md` with a YAML header. The name must match the folder. Name and description are required. Put personal skills in `~/.ievolve/skills/` and project skills in `.agents/skills/`. Only an absent project skills directory enables the `.claude/skills/` fallback. Built-in commands and reserved names win, then bundled skills, personal skills and project skills. A skill cannot replace the built-in `/review` command.
@@ -975,6 +977,14 @@ Open **Manage → Memory** and select a recent project. The map shows the local 
 With `learning` compiled in, review pending suggestions individually. Save, edit eligible suggestions or discard them. Open **Manage → Capability packs** to inspect the saved versions, checks, trigger policy and evaluation. A pending draft never runs. Unknown or unproven benefit stays marked. You can reject an eligible version with a reason or disable the selected version for future tasks.
 
 **Review trial** and **Review activation** open the same review as [the terminal](#approve-and-confirm-a-pack). Inspect the complete version and evaluation, then answer each command request, the acknowledgment of unproven benefit when applicable and the final decision separately. Declining any step leaves the approval unchanged. The app checks the report again before saving. A trial requires three distinct task matches and another interactive decision to become active. Refresh the page after a change from the terminal.
+
+### Manage skills and outbound access
+
+In **Manage → Skills**, choose a project and set how the native agent can use each skill. Automatic skills appear in the opening directory. On-request skills load only when you type `/name` at the start of your task. Disabled skills cannot be invoked. Changing a mode also restricts subsequent `load_skill` requests for scripts. An existing conversation retains text already supplied. Open a new session for an updated directory. Book width shows the full reference size in UTF-8 bytes.
+
+In **Manage → Permissions & sharing**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
+
+The connection diagram groups the same rows as `ievolve egress log` by source, destination and outcome. Each row contributes one count. A recorded attempt does not establish that a request succeeded. Refresh to see new records. An unavailable history is labeled separately. Changing a grant preserves earlier activity.
 
 ### Try an executor and register an MCP server
 

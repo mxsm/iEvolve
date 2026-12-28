@@ -13,6 +13,8 @@
     "follow": "跟踪会话"
   },
   "codes": {
+    "invalid_project_access": "请检查域名、提供商和技能名称。",
+    "permissions_unavailable": "无法读取或保存项目权限，请刷新后核对。",
     "invalid_mcp_settings": "请检查名称、参数、环境变量名和服务设置。",
     "mcp_timeout": "服务超时。",
     "mcp_unavailable": "无法使用此 MCP 服务，请检查项目文件和沙箱。",

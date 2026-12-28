@@ -13,6 +13,8 @@
     "follow": "Follow session"
   },
   "codes": {
+    "invalid_project_access": "Check the domains, provider and skill name.",
+    "permissions_unavailable": "Project permissions could not be read or saved. Refresh and check the current scope.",
     "invalid_mcp_settings": "Check the name, arguments, environment names and server settings.",
     "mcp_timeout": "The service timed out.",
     "mcp_unavailable": "Could not use this MCP service. Check the project file and sandbox.",
