@@ -936,6 +936,10 @@ Findings appear in descending severity with a relative path and line number. Del
 
 ## Inspect and resume a session
 
+Opening the interactive terminal adds the project to the local recent list. A JSON run, resume or review adds it after the first committed update. The list keeps the last 64 distinct canonical project paths under the user configuration directory. It includes no task text. Recording a path grants no permissions. A catalog failure leaves the terminal operation available.
+
+Removing a recent project drops its name and path from the list and preserves its sessions, memory and grants. Opening it again registers it again. Read-only observers, evaluation and background practice do not register projects. The desktop pages still use samples while the runtime connection is under development.
+
 The first event of an authorized run gives the session ID. Keep that ID to continue in the same project.
 
 ```sh

@@ -136,6 +136,14 @@ impl CloudAccess {
                 } else {
                     "run"
                 };
+                let prompt = self.prompt_user(project, &options);
+                let options = SessionOptions {
+                    user: prompt
+                        .as_ref()
+                        .map(|p| p as &dyn crate::User)
+                        .or(options.user),
+                    ..options
+                };
                 self.run_numbered(project, goal, options, control, emit)
                     .await
                     .map_err(|e| Refusal::new(e, kind))

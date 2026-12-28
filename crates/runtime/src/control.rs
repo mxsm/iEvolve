@@ -4,12 +4,25 @@ use ievolve_core::RunError;
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicUsize},
 };
+
+mod prompt;
 
 pub(crate) struct Lease {
     path: PathBuf,
     _file: File,
+    prompts: AtomicUsize,
+}
+
+impl Lease {
+    fn new(path: PathBuf, file: File) -> Self {
+        Self {
+            path,
+            _file: file,
+            prompts: AtomicUsize::new(0),
+        }
+    }
 }
 
 impl Drop for Lease {
@@ -29,7 +42,7 @@ fn controller_release_with_duplicated_descriptor() -> std::io::Result<()> {
     file.try_lock()?;
     let _inherited = file.try_clone()?;
     let other = File::open(&path)?;
-    let lease = Arc::new(Lease { path, _file: file });
+    let lease = Arc::new(Lease::new(path, file));
     let owner = lease.clone();
     drop(lease);
     assert!(matches!(
@@ -149,7 +162,7 @@ impl CloudAccess {
         {
             return Err(error("evaluation_session_reserved"));
         }
-        Ok(Arc::new(Lease { path, _file: file }))
+        Ok(Arc::new(Lease::new(path, file)))
     }
 
     /// Keep the returned client alive for the entire interactive session.

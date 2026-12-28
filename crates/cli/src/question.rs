@@ -493,8 +493,15 @@ pub(super) async fn run(
     if flags.without_packs {
         control = control.without_packs();
     }
+    let mut opened = false;
     let result = client
         .act_controlled(&project, request, control, |update| {
+            // Only a foreground terminal request with a committed update
+            // belongs in recent projects. Catalog failures cannot fail a run.
+            if !opened {
+                opened = true;
+                let _ = client.remember_project(&project);
+            }
             write_update(io::stdout().lock(), &update, Output::Event)
         })
         .await;

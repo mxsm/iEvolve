@@ -24,6 +24,8 @@ mod excerpt;
 mod handoff;
 mod holdout;
 pub mod journal;
+mod listing;
+pub use listing::ListedSession;
 pub mod memory;
 mod pack_history;
 #[cfg(feature = "learning")]

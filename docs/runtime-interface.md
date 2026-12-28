@@ -246,9 +246,24 @@ The tables cover all 16 keys in `Views` and all 43 action variants, counting eac
 | `load(view, args)` | Partial | Build a session snapshot from ordered runtime updates for the selected project and session. Return the last sequence actually applied as `Snapshot.seq`. Other views need the data listed below. The optional `scene` selector belongs to the demo. |
 | `act(action)` | Partial | Dispatch supported requests through the runtime. A successful start supplies the session ID. For `kind: "refused"`, pass the runtime `Refusal` as `reason`, including its `code` and string-valued `details`. The UI translates recognized codes and parameters at render time. Unknown codes appear with a generic explanation and no details. Stale choices return `kind: "stale"`. |
 | `follow(id, after, listener)` | Partial | Use `follow` after the last applied sequence to catch up, including events between the initial load and subscription. Apply each update once and emit a session-scoped `changed` notification. The adapter must provide the listener, unsubscribe and reconnect behavior. |
-| `onChanged(listener)` | Unavailable | No global view invalidation feed. A session update only identifies activity in that session. |
+| `onChanged(listener)` | Partial | Await `desktop::Catalog::changed` for project membership, availability, session activity and journal changes. The shell still needs to deliver invalidations to the UI. |
 
 Keep the project and session together when saving a cursor. Construct a `desktop::Sequence` with `try_from` before returning a snapshot or a change event. Construction and deserialization reject integers above 9,007,199,254,740,991 with `sequence_out_of_range`. A `Page.offset` addresses rows within one view and cannot serve as an event cursor. The sample backend's paging and subscription behavior is exercised in [contract.test.ts](../ievolve-app/ui/src/backend/contract.test.ts).
+
+### Recent projects and session ownership
+
+Call `CloudAccess::remember_project(path)` only for a user-selected local directory. The most recent 64 canonical paths are kept in the user configuration directory with the same identifiers used for project state. Names come from the paths. A recent entry is navigation metadata and conveys no authority. `forget_project(id)` removes that entry even after the directory disappears. It leaves project files, grants and history intact. Resolve an ID with `recent_project(id)` immediately before use. Never interpret an ID from a page as a path.
+
+On a blocking worker, call `project_catalog()` and read `Catalog::projects()` for the initial snapshot. Each project includes its ID, name, availability and newest sessions first. Check the availability flag before interpreting an empty list. The reader excludes erased and held-out sessions at the database query, never opens the vault and never recovers the journal. A missing state directory is an empty project. An unsafe path, unreadable state or unsupported schema makes the entry unavailable.
+
+| Activity | Meaning |
+| --- | --- |
+| `Running` | The claimed client has a live journal writer. |
+| `Waiting` | Its controller is answering a live question or approval. A saved prompt alone cannot cause this state. |
+| `Terminal` | Another controller owns the session, including between turns, or an independent writer holds the journal. View it read-only. |
+| `Stopped` | No current work is visible to the owning client, or the session has no owner. Check the actual verdict separately. |
+
+Await `catalog.changed()` and read the refreshed snapshot on success. The reader checks metadata every 250 ms on blocking workers. It coalesces changes, including appends by other processes. Use the last applied event cursor to catch up. The subscription holds only a weak reference to the controller and cannot prolong ownership. A lock probe is advisory. Always use `claim` before taking control.
 
 ### Views
 
@@ -267,7 +282,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `delivery` | Partial | `Acceptance`, `Checked` and `Summary` supply requirements, evidence, changed paths and a verdict. No per-requirement file diffs, extra-change decision or delivery report. |
 | `compare` | Unavailable | No competing candidates, shared benchmark or selected result. |
 | `home` | Partial | `Acceptance` lists configured checks before edits. The pre-start preview from project and text, sample prompt, source labels and carried items are unavailable. |
-| `projects` | Unavailable | Callers provide the project and keep session IDs. No catalog of named projects, sessions, statuses or routes. |
+| `projects` | Partial | `project_catalog()` provides named projects and session IDs, creation times and activity. Page routing and the shell adapter are pending. |
 | `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Missing fields include file counts, command history, queued messages, preview and panel state. |
 | `diff` | Unavailable | `Summary.changed` lists paths. There is no paged line diff by file index, line annotation or addition/deletion count. |
 | `output` | Unavailable | A check result includes its own output. There is no paged terminal transcript by session. |

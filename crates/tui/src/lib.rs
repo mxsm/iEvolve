@@ -913,6 +913,8 @@ pub fn open(client: CloudAccess, options: Options) -> Result<(), Box<dyn std::er
             .into());
     }
     let mut app = App::open(client, options)?;
+    // Register at the interactive entry point, outside worker and replay paths.
+    let _ = app.client.remember_project(&app.options.project);
     let mut terminal = ratatui::try_init()?;
     let result =
         execute!(io::stdout(), EnableBracketedPaste).and_then(|_| app.screen(&mut terminal));

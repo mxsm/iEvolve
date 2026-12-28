@@ -44,7 +44,10 @@ mod audit;
 mod mcp;
 #[cfg(test)]
 mod policy_tests;
+mod recent;
 mod tools;
+
+pub use recent::RecentProject;
 
 fn domain(value: &str) -> bool {
     value.len() <= 253
@@ -220,6 +223,10 @@ impl ConsentStore {
         create: bool,
     ) -> Result<Option<PathBuf>, ConsentError> {
         let (_, id) = self.location(project, false)?;
+        self.project_root(id, create)
+    }
+
+    fn project_root(&self, id: String, create: bool) -> Result<Option<PathBuf>, ConsentError> {
         let projects = self.home.join("projects");
         let root = projects.join(id);
         for path in [&self.home, &projects, &root] {

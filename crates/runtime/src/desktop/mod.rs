@@ -1,10 +1,12 @@
 //! Data shared with the desktop client.
 use serde::{Deserialize, Serialize};
 
+mod catalog;
 mod management;
 mod monitor;
 mod session;
 mod settings;
+pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use management::*;
 pub use monitor::*;
 pub use session::*;
