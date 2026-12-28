@@ -1,12 +1,12 @@
 import type { connectPanel, PanelState } from './windows';
-import type { ApprovalRequest } from '../domain/types';
+import type { ApprovalRequest, TrayTask } from '../domain/generated';
 import type { Snapshot } from './contract';
 import { refreshLanguage } from '../i18n/language';
 import { refused } from './refusal';
 import { RuntimeBackend, type Invoke } from './runtime';
 
-/** Auxiliary views get only the pending Rust prompt, never the session catalog. */
-export function runtimePanel(invoke: Invoke): ReturnType<typeof connectPanel> {
+/** Only the tray reads active controller labels. Neither panel gets the session catalog. */
+export function runtimePanel(invoke: Invoke, kind: 'tray' | 'approval' = 'approval'): ReturnType<typeof connectPanel> {
   const client = new RuntimeBackend(invoke);
   const listeners = new Set<() => void>();
   let state: PanelState | undefined;
@@ -19,11 +19,17 @@ export function runtimePanel(invoke: Invoke): ReturnType<typeof connectPanel> {
     let next: PanelState | undefined;
     try {
       const { data } = await invoke('load_view', { request: { view: 'approval' } }) as Snapshot<ApprovalRequest | null>;
-      next = {
-        readOnly: false,
-        request: data ?? undefined,
-        tasks: data ? [{ id: data.session, project: data.who, name: data.task, status: 'ask' }] : [],
-      };
+      const tasks: PanelState['tasks'] = [];
+      if (kind === 'tray') {
+        const active = await invoke('load_view', { request: { view: 'tray' } }) as Snapshot<TrayTask[]>;
+        for (const { id, project, name, status, comparison } of active.data) {
+          tasks.push({ id, project, name, status, ...(comparison && { route: '/monitor/compare' }) });
+        }
+      }
+      if (data && !tasks.some(row => row.id === data.session)) {
+        tasks.unshift({ id: data.session, project: data.who, name: data.task, status: 'ask' });
+      }
+      next = { readOnly: false, request: data ?? undefined, tasks };
     } catch { /* Drop any old prompt if the host becomes unavailable. */ }
     if (closed || generation !== version) return;
     if (JSON.stringify(next) !== JSON.stringify(state)) {

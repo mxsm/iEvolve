@@ -25,6 +25,22 @@ struct Entry {
 #[derive(Clone, Default)]
 pub(in crate::desktop::conversation) struct Comparisons(Arc<Mutex<HashMap<String, Entry>>>);
 impl Comparisons {
+    pub(in crate::desktop::conversation) fn active(
+        &self,
+    ) -> Result<Vec<(String, String, Control)>> {
+        Ok(self
+            .lock()?
+            .values()
+            .filter(|e| {
+                matches!(
+                    e.view.phase,
+                    ComparisonPhase::Running | ComparisonPhase::Applying
+                )
+            })
+            .map(|e| (e.view.id.clone(), e.prompt.clone(), e.control.clone()))
+            .collect())
+    }
+
     pub(in crate::desktop::conversation) fn contains(&self, project: &str) -> bool {
         self.0.lock().map_or(true, |m| m.contains_key(project))
     }
@@ -215,6 +231,14 @@ impl Desktop {
                         ComparisonPhase::Conflict
                     };
                 });
+                desktop.report(
+                    &run,
+                    if applied {
+                        tray::TaskEvent::Finished
+                    } else {
+                        tray::TaskEvent::Failed
+                    },
+                );
             });
         if spawned.is_err() {
             entry.view.phase = ComparisonPhase::Insufficient;

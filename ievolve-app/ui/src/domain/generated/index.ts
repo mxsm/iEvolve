@@ -302,12 +302,14 @@ export type TrailPoint = { time: string,
  */
 x: number, passed: number, kind: TrailKind, title: string, };
 
+export type TrayTask = { id: string, project: string, name: string, comparison: boolean, status: Status, };
+
 export type Usage = "auto" | "manual" | "off";
 
 export type UserData = { directory: string, bytes: string | null, available: boolean, importedAt: string | null, profiles: Array<ModelDetails>, };
 
-export type UserPreferences = { model: string, effort: string, maxMicros: number | null, executor: ExecutorId, mode: GrantMode, modifiedEnter: boolean, queue: boolean, closeToTray: boolean, theme: string, size: number, reduceMotion: boolean, };
+export type UserPreferences = { model: string, effort: string, maxMicros: number | null, executor: ExecutorId, mode: GrantMode, modifiedEnter: boolean, queue: boolean, closeToTray: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyFailure: boolean, theme: string, size: number, reduceMotion: boolean, };
 
-export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
+export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], setup: [null, SetupData], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 
 export type WorkerBalance = { seconds: number, turns: number, tokens: number, };

@@ -88,6 +88,7 @@ impl Desktop {
             .name("desktop-comparison".into())
             .spawn(move || {
                 let outcome = batch.run(&desktop, workers, &mut runner);
+                let ready = matches!(&outcome, Ok(ComparisonPhase::Ready));
                 let _ = desktop
                     .tasks
                     .comparisons
@@ -102,6 +103,7 @@ impl Desktop {
                             entry.choices.clear();
                         }
                     });
+                desktop.outcome(&batch.id, ready, &batch.control);
             });
         if spawned.is_err() {
             entries.remove(&project);

@@ -40,9 +40,25 @@ pub fn splash_finished<R: Runtime>(app: AppHandle<R>) {
 }
 
 #[tauri::command]
-pub fn show_main<R: Runtime>(window: WebviewWindow<R>) {
+pub fn show_main<R: Runtime>(
+    window: WebviewWindow<R>,
+    route: Option<String>,
+) -> Result<(), Refusal> {
+    let app = window.app_handle();
+    if let Some(route) = route {
+        if window.label() != TRAY || !tray_route(&route, &activity(app)?.data) {
+            return Err(refused("window_denied"));
+        }
+        let main = app
+            .get_webview_window(MAIN)
+            .ok_or_else(|| refused("window_denied"))?;
+        let value = serde_json::to_string(&route).map_err(|_| refused("window_denied"))?;
+        main.eval(format!("location.hash={value}"))
+            .map_err(|_| refused("window_denied"))?;
+    }
     let _ = window.hide();
-    startup::advance(window.app_handle(), Step::Reopen);
+    startup::advance(app, Step::Reopen);
+    Ok(())
 }
 
 #[tauri::command]
@@ -62,9 +78,115 @@ pub fn dismiss<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
 /// The test runtime has no process to exit.
 pub struct Exit<R: Runtime>(pub fn(&AppHandle<R>));
 
+use ievolve_runtime::desktop::TrayTask;
+use std::sync::RwLock;
+static CLIENT: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
+
+#[derive(Default)]
+pub struct Dispatch(RwLock<bool>);
+
+fn activity<R: Runtime>(app: &AppHandle<R>) -> Result<Snapshot<Vec<TrayTask>>, Refusal> {
+    match CLIENT.get() {
+        Some(client) => client
+            .clone()
+            .with_prompts(app.state::<Approvals>().inner().clone())
+            .tray(),
+        None => Ok(Snapshot {
+            seq: Sequence::try_from(0).map_err(refused)?,
+            data: vec![],
+        }),
+    }
+}
+
+fn tray_route(route: &str, active: &[TrayTask]) -> bool {
+    route == "/monitor"
+        || active.iter().any(|task| {
+            if task.comparison {
+                route == "/monitor/compare"
+            } else {
+                route.strip_prefix("/session/") == Some(task.id.as_str())
+            }
+        })
+}
+
 #[tauri::command]
-pub fn quit<R: Runtime>(app: AppHandle<R>, exit: State<'_, Exit<R>>) {
-    (exit.0)(&app);
+pub async fn quit<R: Runtime>(app: AppHandle<R>) -> Result<(), Refusal> {
+    tauri::async_runtime::spawn_blocking(move || exit_if_ready(&app, false))
+        .await
+        .map_err(|_| refused("session_busy"))?
+}
+
+pub fn close_main<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if CloudAccess::system()
+            .ok()
+            .and_then(|access| access.preferences().ok())
+            .is_some_and(|p| !p.close_to_tray)
+        {
+            let _ = exit_if_ready(&app, true);
+        }
+    });
+}
+
+pub fn request_exit<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if exit_if_ready(&app, false).is_err() {
+            startup::advance(&app, Step::Reopen);
+        }
+    });
+}
+
+fn exit_if_ready<R: Runtime>(app: &AppHandle<R>, closing_window: bool) -> Result<(), Refusal> {
+    // Serialize with all operations that can start a controller. Leave an
+    // in-flight management review alone until its native decision returns.
+    let state = app.state::<Dispatch>();
+    let mut exiting = state.0.try_write().map_err(|_| refused("session_busy"))?;
+    if *exiting {
+        return Ok(());
+    }
+    if let Some(client) = CLIENT.get() {
+        let desktop = client
+            .clone()
+            .with_prompts(app.state::<Approvals>().inner().clone());
+        let english = app
+            .state::<tray::Language>()
+            .english
+            .load(std::sync::atomic::Ordering::Acquire);
+        if !desktop.stop_for_exit(|tasks| !closing_window && confirm_exit(tasks, english))? {
+            return Ok(());
+        }
+    }
+    *exiting = true;
+    (app.state::<Exit<R>>().0)(app);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn confirm_exit(tasks: &[TrayTask], english: bool) -> bool {
+    let names = tasks
+        .iter()
+        .map(|row| format!("{} · {}", row.project, row.name))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let question = if english {
+        "Stop these tasks and quit iEvolve?"
+    } else {
+        "停止以下任务并退出 iEvolve？"
+    };
+    rfd::MessageDialog::new()
+        .set_title("iEvolve")
+        .set_description(format!("{question}\n\n{names}"))
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .set_level(rfd::MessageLevel::Warning)
+        .show()
+        == rfd::MessageDialogResult::Yes
+}
+
+#[cfg(not(windows))]
+fn confirm_exit(_: &[TrayTask], _: bool) -> bool {
+    false
 }
 
 fn refused(code: &str) -> Refusal {
@@ -78,7 +200,6 @@ async fn worker<T: Send + 'static>(
     task: impl FnOnce(Desktop) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     tauri::async_runtime::spawn_blocking(move || {
-        static CLIENT: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
         if CLIENT.get().is_none() {
             let access = CloudAccess::system().map_err(|_| refused("runtime_unavailable"))?;
             let _ = CLIENT.set(Desktop::new(access));
@@ -102,6 +223,7 @@ async fn worker<T: Send + 'static>(
     deny_unknown_fields
 )]
 pub enum Request {
+    Tray,
     Projects,
     Preferences,
     UserData,
@@ -125,6 +247,7 @@ pub enum Request {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum View {
+    Tray(Snapshot<Vec<TrayTask>>),
     Projects(Snapshot<Vec<Project>>),
     Preferences(Box<Snapshot<SharedPreferences>>),
     UserData(Box<Snapshot<UserData>>),
@@ -171,6 +294,13 @@ pub async fn load_view<R: Runtime>(
 ) -> Result<View, Refusal> {
     prompt_window(window.label())?;
     match request {
+        Request::Tray if window.label() == TRAY => {
+            let app = window.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || activity(&app).map(View::Tray))
+                .await
+                .map_err(|_| refused("session_busy"))?
+        }
+        Request::Tray => Err(refused("tray_window_required")),
         Request::Approval => Ok(View::Approval(Box::new(Snapshot {
             seq: Sequence::try_from(0).map_err(refused)?,
             data: approvals.approval(),
@@ -327,7 +457,15 @@ pub async fn act<R: Runtime>(
         }
     });
     worker(move |desktop| {
-        let desktop = desktop.with_prompts(inbox);
+        let gate = host.state::<Dispatch>();
+        let closing = gate.0.try_read().map_err(|_| refused("session_busy"))?;
+        if *closing {
+            return Err(refused("session_busy"));
+        }
+        let notifier = host.clone();
+        let desktop = desktop
+            .with_prompts(inbox)
+            .with_notifications(move |event| crate::notifications::send(&notifier, event));
         match action {
             Action::OpenPreview {
                 project,

@@ -15,7 +15,9 @@ async function command(name: string): Promise<void> {
 
 export function quit() { return command('quit'); }
 export function dismiss() { return command('dismiss'); }
-export function showMain() { return command('show_main'); }
+export async function showMain(route?: string) {
+  if (isTauri()) await invoke('show_main', { route });
+}
 export function showApproval() { return command('show_approval'); }
 export function showSplash() { return command('show_splash'); }
 export function splashFinished() { return command('splash_finished'); }

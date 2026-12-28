@@ -32,6 +32,7 @@ tauri-plugin-single-instance.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true
+windows.workspace = true
 
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }

@@ -123,7 +123,7 @@ impl Owner {
         Ok(())
     }
 
-    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<()> {
+    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<bool> {
         self.journal
             .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
             .map_err(io::Error::other)?;
@@ -132,10 +132,10 @@ impl Owner {
             self.journal
                 .desktop_failure("worker_stopped")
                 .map_err(io::Error::other)?;
-            return Ok(());
+            return Ok(false);
         }
         if self.cancelled() || proposal.preview().next().is_none() {
-            return Ok(());
+            return Ok(true);
         }
         let review = publication(&proposal);
         if self.approve(&review) {
@@ -143,13 +143,13 @@ impl Owner {
                 self.journal
                     .desktop_failure("publish_conflict")
                     .map_err(io::Error::other)?;
-                return Ok(());
+                return Ok(false);
             }
             self.emit(AgentEvent::Notice("Proposal applied".into()))?;
         } else {
             self.emit(AgentEvent::Notice("Proposal left unapplied".into()))?;
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -246,6 +246,7 @@ impl Desktop {
             id: id.clone(),
             tasks: self.tasks.clone(),
         };
+        let observer = self.clone();
         std::thread::Builder::new()
             .name("desktop-agent".into())
             .spawn(move || {
@@ -270,6 +271,7 @@ impl Desktop {
                 if result.is_err() {
                     let _ = owner.journal.desktop_failure("worker_unavailable");
                 }
+                observer.outcome(&_running.id, result.unwrap_or(false), &owner.control);
             })
             .map_err(|_| refused("runtime_unavailable"))?;
         Ok(ActionResult::Done { session: Some(id) })
@@ -344,6 +346,7 @@ impl Desktop {
             finished: false,
             tasks: self.tasks.clone(),
         };
+        let observer = self.clone();
         std::thread::Builder::new()
             .name("desktop-recovery".into())
             .spawn(move || {
@@ -356,16 +359,21 @@ impl Desktop {
                     context: Default::default(),
                     agent: ExecutorId::Native,
                 };
-                match client.recover_agent(&path, &receipt, mode, None, &mut owner) {
+                let succeeded = match client.recover_agent(&path, &receipt, mode, None, &mut owner)
+                {
                     Ok(proposal) => {
-                        if owner.complete(&client, proposal).is_err() {
+                        let published = owner.complete(&client, proposal);
+                        if published.is_err() {
                             let _ = owner.journal.desktop_failure("worker_unavailable");
                         }
+                        published.unwrap_or(false)
                     }
                     Err(_) => {
                         let _ = owner.journal.desktop_failure("worker_stopped");
+                        false
                     }
-                }
+                };
+                observer.outcome(&_running.id, succeeded, &owner.control);
             })
             .map_err(|_| refused("runtime_unavailable"))?;
         Ok(done())

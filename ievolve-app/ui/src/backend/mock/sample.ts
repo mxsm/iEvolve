@@ -153,6 +153,7 @@ export class SampleBackend implements Backend {
     projectSettings: () => { throw new Error('Use the sample settings view'); },
     userData: () => { throw new Error('Use the sample settings view'); },
     previewPick: () => null,
+    tray: () => [],
     projectAccess: () => { throw new Error('Use the sample access view'); },
     knowledgeReview: () => null,
     home: args => this.preflight(args),

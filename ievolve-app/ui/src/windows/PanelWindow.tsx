@@ -26,7 +26,7 @@ function TrayTasks({ state, open, approve, live }: {
     { name: 'nav.bad', rows: state.tasks.filter(task => task.status === 'bad' || task.status === 'term') },
   ] as const;
   if (groups.every(group => !group.rows.length)) {
-    return <div className="state-page" role="status"><Mark kind="ok" size={28}/>{t(live ? 'windows.noRequests' : 'windows.noTasks')}</div>;
+    return <div className="state-page" role="status"><Mark kind="ok" size={28}/>{t('windows.noTasks')}</div>;
   }
   return <div className="tray-list scroll">
     <h1 className="sr">{t('windows.progress')}</h1>
@@ -34,7 +34,7 @@ function TrayTasks({ state, open, approve, live }: {
       <h2 className="small">{t(name)} <span className="num">{formatNumber(rows.length)}</span></h2>
       {rows.map(task => {
         const pending = task.id === state.request?.session;
-        const action = pending ? 'windows.review' : task.route === '/monitor/compare' ? 'windows.choose' : task.status === 'term' ? 'windows.takeOver' : 'windows.view';
+        const action = pending ? 'windows.review' : task.route === '/monitor/compare' && !live ? 'windows.choose' : task.status === 'term' ? 'windows.takeOver' : 'windows.view';
         return <button key={task.id} className="tray-task" data-waiting={task.status === 'ask'}
           onClick={() => pending ? approve() : open(task.route ?? `/session/${task.id}`)}>
           {task.status === 'term' ? <span className="c-term"><Icon name="term" size={18}/></span>
@@ -74,8 +74,8 @@ export function PanelWindow({ kind, panel, live }: { kind: 'tray' | 'approval'; 
       return;
     }
     try {
-      if (route) panel.navigate(route);
-      await showMain();
+      if (!live && route) panel.navigate(route);
+      await showMain(live && !approval ? route : undefined);
     } catch { report('windows.openFailed'); }
   }
 
@@ -132,7 +132,7 @@ export function PanelWindow({ kind, panel, live }: { kind: 'tray' | 'approval'; 
           <Button onClick={hide}>{t(request ? 'windows.later' : 'nav.close')}</Button>
         </> : <>
           <Button variant="primary" onClick={() => open()}>{t('windows.open')}</Button>
-          {!live && <Button onClick={() => open('/monitor')}><Icon name="pulse" size={16}/>{t('windows.monitor')}</Button>}
+          <Button onClick={() => open('/monitor')}><Icon name="pulse" size={16}/>{t('windows.monitor')}</Button>
           <span className="grow"/>
           <button className="tool-btn" onClick={() => {
             if (inShell()) void quit().catch(() => report('windows.quitFailed'));

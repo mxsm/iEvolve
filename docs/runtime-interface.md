@@ -309,6 +309,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `settings` | Sample | Production uses the three views below. |
 | `preferences` | Covered | No arguments. Returns validated user defaults and a revision of the file. |
 | `userData` | Covered | No arguments. Local usage, profile location, model capabilities, published scores when available and credential availability and import time. |
+| `tray` | Covered | Tray window only. No arguments. Active desktop session or comparison IDs, project labels, display IDs and waiting or running state. No goals or transcripts. |
 | `previewPick` | Covered | Main only. Pass `project`. Rust reads the current element index from the preview window and returns its tag, text and opaque revision or null. |
 | `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. |
 | `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
@@ -364,6 +365,12 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `manageKnowledge` | Covered | Supply `project`, the current `revision` and one typed change. `reviewPack` starts an interactive review of one version. No caller can pass an approval flag. `delete` needs a separate review of the deletion plan. A worker waits for the answers with the project store closed. |
 | `pack` | Sample | The runtime refuses the sample enable switch. |
 
+### Tray and shutdown
+
+The tray combines `load_view` requests for `tray` and `approval`. Only the latter carries a live approval. The approval window cannot request the task list. A tray call to `show_main` may request the monitor or a route matching an active controller. The shell rejects arbitrary routes. The reduced notification callback carries only a project label and a typed status. Enable or disable events with the three [notification preferences](cli.md#follow-tasks-in-the-tray).
+
+Both quit controls use the same host decision. The shell blocks new starts while reviewing the active list. `Desktop::stop_for_exit` leaves pending messages in place, cancels only its own controllers and waits for them to retire. A busy dispatcher or timeout keeps the process alive. The native close preference applies only when idle. The existing process launcher creates Windows children with `CREATE_NO_WINDOW` and owns their job objects.
+
 ### Local page preview
 
 The shell gives each preview a separate data directory and no command grants. Only Rust reads the approved loopback origin. A sandbox request requires write-and-command review mode and serves a filtered copy of `index.html` over a private pipe. The host strips active resources and attributes before rendering a bounded tree in the bundled preview page. The webview has no network access.
@@ -392,7 +399,7 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 | `setup.project` | Partial | A caller can supply the project directory for a run. There is no persistent project picker. |
 | `setup.learn` | Unavailable | No learning opt-in. |
 | `setup.skip` | Unavailable | No learning preference to skip or store. |
-| `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review, pack evaluation or notifications. Run checks are specified explicitly. |
+| `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review or pack evaluation. Use the shared profile for task notifications. Run checks are specified explicitly. |
 | `settings.select` | Sample | Production selects a supported profile through `configure`. |
 | `settings.retest` | Unavailable | No profile retest action. |
 | `settings.address` | Unavailable | No endpoint editor. |

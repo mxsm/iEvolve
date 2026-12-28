@@ -14,7 +14,7 @@ use crate::{
 
 #[derive(Default)]
 pub struct Language {
-    english: AtomicBool,
+    pub(crate) english: AtomicBool,
 }
 
 impl Language {
@@ -76,7 +76,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => startup::advance(app, Step::Reopen),
-            "quit" => app.exit(0),
+            "quit" => crate::commands::request_exit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

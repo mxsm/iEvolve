@@ -23,6 +23,7 @@ pub use access::*;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
 pub use comparison::*;
+pub use conversation::tray::{Notification, TaskEvent, TrayTask};
 pub use equipment::*;
 pub use knowledge::*;
 pub use management::*;
@@ -344,6 +345,7 @@ pub struct DiffArgs {
 pub struct Views {
     pub settings: ((), SettingsData),
     pub preferences: ((), SharedPreferences),
+    pub tray: ((), Vec<TrayTask>),
     #[cfg_attr(test, ts(rename = "previewPick"))]
     pub preview_pick: (KnowledgeArgs, Option<PreviewElement>),
     #[cfg_attr(test, ts(rename = "userData"))]

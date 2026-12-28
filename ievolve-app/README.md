@@ -25,6 +25,10 @@ The first start compiles all Rust dependencies and takes a few minutes. UI chang
 
 Development uses examples by default. Set `VITE_IEVOLVE_DATA=runtime` for the local development process to use real projects. The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
 
+## Tray and alerts
+
+[Track desktop work](../docs/cli.md#follow-tasks-in-the-tray) from the tray when the main window is hidden. The host requests Windows alerts for approvals and task outcomes. The tray shows live controllers without access to project history. Quitting with active work requires a native decision. Closing the main window leaves active work alone.
+
 ## Preview a local page
 
 The session panel can [open a static project page](../docs/cli.md#preview-a-local-page) in a separate window. The [embedded trial](#reproduce-the-embedded-preview-trial) found that the child webview intercepted clicks on overlapping menus. The separate window has a fresh profile and no command grants. Rust requests the approved local page and renders only its text and structure. The packaged test checks denied commands, inactive resources, element selection and recovery after stopping the server.

@@ -4,6 +4,7 @@ mod external;
 #[cfg(test)]
 mod stopped;
 mod takeover;
+pub(super) mod tray;
 use super::{
     ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, Preflight,
     Selection, Sequence, Snapshot,
@@ -30,6 +31,7 @@ type Result<T> = std::result::Result<T, Refusal>;
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
     pub(super) max_micros: Option<u32>,
+    notify: Option<Arc<dyn Fn(tray::Notification) + Send + Sync>>,
     comparisons: external::Comparisons,
     pub(super) discoveries: super::equipment::Discoveries,
     pub(super) reviews: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -433,13 +435,16 @@ impl Desktop {
             id: key.clone(),
             tasks: self.tasks.clone(),
         };
+        let observer = self.clone();
         std::thread::Builder::new()
             .name("desktop-session".into())
             .spawn(move || {
                 // Keep the desktop owner visible through runtime shutdown and
                 // failure recording, including errors before the first turn.
                 let mut running = running;
-                if let Err(error) = task.run(&mut running, control, message, turn) {
+                let result = task.run(&mut running, &mut control, message, turn);
+                let ok = matches!(result, Ok(true));
+                if let Err(error) = result {
                     // Finish an in-flight interrupt or queue write before
                     // opening the journal. Refuse new inputs during shutdown
                     // without blocking other sessions on this one's writer.
@@ -450,6 +455,7 @@ impl Desktop {
                     }
                     task.failure(error);
                 }
+                observer.outcome(&running.id, ok, &control);
             })
             .map_err(|_| refused("runtime_unavailable"))?;
         Ok(ActionResult::Done { session: Some(key) })
@@ -798,10 +804,10 @@ impl Conversation {
     fn run(
         &self,
         running: &mut Running,
-        mut control: Control,
+        control: &mut Control,
         mut message: Submission,
         mut turn: Turn,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -877,11 +883,17 @@ impl Conversation {
                     user: Some(&dialog),
                 },
             };
+            let mut failed = false;
             runtime.block_on(self.client.act_controlled(
                 &self.path,
                 task,
                 control.clone(),
-                |_| Ok(()),
+                |update| {
+                    if let ievolve_core::AgentEvent::Summary { verdict, .. } = update.event {
+                        failed = verdict == ievolve_core::Verdict::Failed;
+                    }
+                    Ok(())
+                },
             ))?;
             // Serialize the idle transition with Enter/Tab. A late Enter is
             // delivered before the FIFO even if the last reply just finished.
@@ -897,14 +909,14 @@ impl Conversation {
             if control.cancelled() || entries.is_empty() {
                 list.remove(&running.id);
                 running.finished = true;
-                return Ok(());
+                return Ok(!failed);
             }
             message = entries.remove(0);
             self.save(&message, false)?;
             self.client
                 .replace_pending(&self.path, &self.id, &entries)
                 .map_err(reason)?;
-            control = Control::default();
+            *control = Control::default();
             control.context = Some(self.scope.clone());
             list.get_mut(&running.id)
                 .ok_or_else(|| refused("session_failed"))?

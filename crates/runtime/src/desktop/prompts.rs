@@ -12,7 +12,10 @@ use std::{
 pub struct Prompts {
     pending: Arc<Mutex<Vec<Pending>>>,
     notify: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) task_approval: Option<Arc<TaskApproval>>,
 }
+
+type TaskApproval = dyn Fn(&str) + Send + Sync;
 
 struct Pending {
     session: String,
@@ -340,6 +343,9 @@ impl Dialog {
             });
         if approval && let Some(notify) = &self.inbox.notify {
             notify();
+        }
+        if approval && let Some(report) = &self.inbox.task_approval {
+            report(&self.session);
         }
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {

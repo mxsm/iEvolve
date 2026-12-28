@@ -44,3 +44,19 @@ test('sample routes cannot reach the shell and bad sequences fail closed', async
   await expect(client.load('projects', { scene: 'unsafe' })).rejects.toThrow();
   expect(invoke).toHaveBeenCalledExactlyOnceWith('load_view', { request: { view: 'projects' } });
 });
+
+test('the tray gets live status without project, history or action access', async () => {
+  const invoke = vi.fn<Invoke>().mockImplementation(async (_cmd, { request }) => {
+    const view = (request as { view: string }).view;
+    if (view === 'tray') return { seq: 0, data: [{ id: 'live', name: 'session', project: 'cart', status: 'now', comparison: false }] };
+    if (view === 'approval') return { seq: 0, data: null };
+    throw new Error('unexpected view');
+  });
+  const panel = runtimePanel(invoke, 'tray');
+  try {
+    await vi.waitFor(() => expect(panel.getSnapshot()?.tasks[0]?.project).toBe('cart'));
+    await expect(panel.backend.load('session', { id: 'live' })).rejects.toThrow();
+    expect((await panel.backend.act({ type: 'interrupt', id: 'live' })).kind).toBe('refused');
+    expect(invoke.mock.calls.map(([, args]) => (args.request as { view: string }).view).sort()).toEqual(['approval','tray']);
+  } finally { panel.close(); }
+});

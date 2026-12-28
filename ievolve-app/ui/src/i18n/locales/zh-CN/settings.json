@@ -90,6 +90,8 @@
   "reduceMotion": "减少动画",
   "motionHint": "系统已要求减少动画时，始终遵循系统设置。",
   "startupHint": "下次打开应用时生效，播放时按任意键可跳过。",
+  "taskFinished": "任务结束时提醒",
+  "taskFailed": "任务失败时提醒",
   "notifyApproval": "等我决定时提醒",
   "notifyApprovalDescription": "有新的授权请求或需要选择的结果时提醒我。",
   "notifyCompletion": "任务做完时提醒",

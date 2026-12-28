@@ -3,6 +3,7 @@
 
 mod commands;
 mod main_window;
+mod notifications;
 mod preview;
 mod startup;
 mod tray;
@@ -18,6 +19,7 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
         .manage(startup::Startup::default())
         .manage(tray::Language::default())
         .manage(commands::Exit(exit))
+        .manage(commands::Dispatch::default())
         .manage(commands::Approvals::default())
         .manage(preview::State::default())
         .invoke_handler(tauri::generate_handler![
@@ -61,16 +63,12 @@ fn main() -> Result<(), tauri::Error> {
             {
                 let _ = main_window::focus(window.app_handle(), APPROVAL);
             }
-            (MAIN, WindowEvent::CloseRequested { api, .. })
-                if ievolve_runtime::CloudAccess::system()
-                    .ok()
-                    .and_then(|a| a.preferences().ok())
-                    .is_some_and(|p| !p.close_to_tray) =>
-            {
+            (MAIN, WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
-                window.app_handle().exit(0);
+                let _ = window.hide();
+                commands::close_main(window.app_handle());
             }
-            (MAIN | APPROVAL | TRAY, WindowEvent::CloseRequested { api, .. }) => {
+            (APPROVAL | TRAY, WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
                 let _ = window.hide();
             }
@@ -264,6 +262,20 @@ mod tests {
                         .ok_or("monitor exposed")?;
                     assert!(error.contains("main_window_required"));
                 }
+            }
+            let activity = send(
+                "load_view",
+                json!({"request":{"view":"tray"},"label":"tray"}),
+            );
+            if label == "tray" {
+                let empty: Value = activity?.deserialize()?;
+                assert_eq!(empty, json!({"seq":0,"data":[]}));
+            } else {
+                assert!(
+                    activity
+                        .err()
+                        .is_some_and(|e| e.contains("tray_window_required"))
+                );
             }
             let request = json!({"request":{"view":"approval"}});
             let snapshot: Value = send("load_view", request)?.deserialize()?;

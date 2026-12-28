@@ -91,6 +91,16 @@ async function checkPermissions(page, label) {
       return { request, catalog, reply };
     });
     assert.equal(result.catalog, 'main_window_required');
+    const tasks = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', {
+      request: { view: 'tray' }, label: 'tray',
+    }).catch(error => error.code));
+    if (label === 'tray') {
+      assert.deepEqual(tasks, { seq: 0, data: [] });
+      const forged = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_main', {
+        route: '/session/unowned',
+      }).then(() => 'allowed', error => error.code));
+      assert.equal(forged, 'window_denied');
+    } else assert.equal(tasks, 'tray_window_required');
     assert.deepEqual(result.request, { seq: 0, data: null });
     assert.deepEqual(result.reply, { kind: 'stale' });
   }
@@ -207,7 +217,7 @@ async function checkLocale(page, locale) {
   assert.equal(await page.getByText(/^(Sample data|示例数据)$/).count(), 0);
 }
 
-async function checkPreview(page, project) {
+async function checkPreview(page, project, tray, pid) {
   const requests = [];
   let leaked = 0;
   const sink = createServer((_, res) => { leaked++; res.end(); });
@@ -225,6 +235,7 @@ async function checkPreview(page, project) {
       const { data } = await invoke('load_view', { request: { view: 'knowledgeReview', args: { project } } });
       if (data) {
         if (!data.facts.some(f => f.value.includes('127.0.0.1:' + port))) throw new Error('Wrong preview destination');
+        if (allow) await invoke('plugin:window|close');
         await invoke('approve', { answer: { id: data.session, request: data.id, digest: data.digest, allow } });
         return pending;
       }
@@ -240,6 +251,9 @@ async function checkPreview(page, project) {
     assert.deepEqual(requests, []);
     assert.deepEqual(await open(port, true), { kind: 'done' });
     const preview = await findWindow(page.context(), 'preview');
+    nativePanelState(pid, 'iEvolve', '', false);
+    await tray.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_main'));
+    console.log('The host finished a pending request with the native main window hidden.');
     await checkPermissions(preview, 'preview');
     await checkPolicy(preview);
     assert.equal(await preview.locator('main script, img, iframe, input, [onclick]').count(), 0);
@@ -255,6 +269,7 @@ async function checkPreview(page, project) {
     await preview.close();
     await once(server.close(), 'close');
     assert.equal((await open(port, true)).reason.code, 'preview_unavailable');
+    await tray.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_main'));
     assert.equal(leaked, 0);
     console.log('The isolated preview returned only the selected button. A stopped server did not block the project.');
   } finally {
@@ -263,7 +278,7 @@ async function checkPreview(page, project) {
   }
 }
 
-async function checkCatalog(page, profile, locale) {
+async function checkCatalog(page, profile, locale, tray, pid) {
   const project = join(profile, 'recent-folder');
   await mkdir(project, { recursive: true });
   const path = toNamespacedPath(await realpath(project));
@@ -335,6 +350,12 @@ async function checkCatalog(page, profile, locale) {
   await page.locator('main input[type=checkbox]').first().waitFor();
   await page.locator('a[href="#/settings/appearance"]').first().click();
   await settings.waitFor();
+  const notification = settings.locator('input[type=checkbox]').last();
+  assert.equal(await settings.locator('input[type=checkbox]').count(), 4);
+  await notification.uncheck();
+  await settings.locator('button').click();
+  await page.locator('main [role=status]').waitFor();
+  assert.equal(JSON.parse(await readFile(prefsFile, 'utf8')).notifyFailure, false);
   await page.locator('a[href="#/settings/data"]').click();
   await page.locator('[data-profile]').waitFor();
   await writeFile(prefsFile, JSON.stringify({ ...saved, modifiedEnter: previous === 'modified' }));
@@ -348,7 +369,7 @@ async function checkCatalog(page, profile, locale) {
   await page.locator('.side-tabs a[href="#/"]').click();
   await item.waitFor();
   console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');
-  await checkPreview(page, id);
+  await checkPreview(page, id, tray, pid);
   await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
   await item.waitFor({ state: 'detached' });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);
@@ -434,7 +455,7 @@ public class PanelState {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder s, int len);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
   public static bool Matches(uint target, string approval, string tray, bool visible) {
-    bool foundApproval = false, foundTray = false;
+    bool foundApproval = false, foundTray = string.IsNullOrEmpty(tray);
     EnumWindows(delegate(IntPtr hwnd, IntPtr param) {
       uint pid;
       GetWindowThreadProcessId(hwnd, out pid);
@@ -442,7 +463,7 @@ public class PanelState {
       var title = new StringBuilder(256);
       GetWindowText(hwnd, title, 256);
       if (title.ToString() == approval) foundApproval = IsWindowVisible(hwnd) == visible;
-      if (title.ToString() == tray) foundTray = !IsWindowVisible(hwnd);
+      if (!string.IsNullOrEmpty(tray) && title.ToString() == tray) foundTray = !IsWindowVisible(hwnd);
       return true;
     }, IntPtr.Zero);
     return foundApproval && foundTray;
@@ -466,7 +487,7 @@ async function checkPanels(pid, approval, tray, locale, visible) {
     await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
   }
   await approval.getByRole('heading', { name: empty, exact: true }).waitFor();
-  await tray.getByText(empty, { exact: true }).waitFor();
+  await tray.getByText(english ? 'No tasks waiting or running' : '没有等待或正在进行的任务', { exact: true }).waitFor();
   assert.equal(await tray.locator('.tray-task').count(), 0);
   await tray.getByRole('button', { name: english ? 'Quit' : '退出', exact: true }).waitFor();
   assert.equal(await approval.title(), approvalTitle);
@@ -552,7 +573,7 @@ async function run(profile, locale) {
     await checkPanels(child.pid, approval, tray, locale, false);
     await checkPolicy(main);
     await maximize(main, locale);
-    await checkCatalog(main, profile, locale);
+    await checkCatalog(main, profile, locale, tray, child.pid);
     await main.evaluate(() => { location.hash = '/session/order?scene=unsafe'; });
     await main.getByRole('heading', { name: relaunch ? 'No projects yet' : '还没有项目' }).waitFor();
     assert.equal(await main.locator('.reply,.approval-card,.home-shortcuts').count(), 0);

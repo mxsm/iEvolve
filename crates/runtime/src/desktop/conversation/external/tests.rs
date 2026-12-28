@@ -29,7 +29,12 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
             .save(crate::access::NAME, &"example-credential".into())?;
         let project = access.remember_project(&path)?;
         let prompts = Prompts::default();
-        let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
+        let (sender, events) = std::sync::mpsc::channel();
+        let desktop = Desktop::new(access.clone())
+            .with_prompts(prompts.clone())
+            .with_notifications(move |event| {
+                let _ = sender.send(event);
+            });
         let launch = Launch {
             project,
             path: path.clone(),
@@ -102,6 +107,20 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
         }
         assert!(first.is_some());
         assert_eq!(reviewed, valid);
+        let events = events.try_iter().collect::<Vec<_>>();
+        assert!(events.iter().all(|event| event.project == "cart"));
+        assert_eq!(
+            events.first().map(|event| event.event),
+            Some(tray::TaskEvent::Approval)
+        );
+        assert_eq!(
+            events.last().map(|event| event.event),
+            Some(if valid && !conflict {
+                tray::TaskEvent::Finished
+            } else {
+                tray::TaskEvent::Failed
+            })
+        );
         let data = Desktop::new(access).session(&id)?.data.data;
         assert_eq!(data.who, who);
         assert_eq!(data.can_interrupt, Some(false));

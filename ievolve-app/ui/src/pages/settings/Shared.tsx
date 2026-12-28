@@ -117,7 +117,9 @@ function Editor({ profile, page, data, report }: {
           {[90, 100, 110, 125].map(n => <option value={n} key={n}>{n}%</option>)}
         </select></Field>
         <Field title={t('settings.reduceMotion')}><input type="checkbox" checked={draft.reduceMotion} onChange={e => update({ reduceMotion: e.target.checked })}/></Field>
-        <p className="mute small">{t('settings.disabled')}</p>
+        <Field title={t('settings.notifyApproval')}><input type="checkbox" checked={draft.notifyApproval} onChange={e => update({ notifyApproval: e.target.checked })}/></Field>
+        <Field title={t('settings.taskFinished')}><input type="checkbox" checked={draft.notifyCompletion} onChange={e => update({ notifyCompletion: e.target.checked })}/></Field>
+        <Field title={t('settings.taskFailed')}><input type="checkbox" checked={draft.notifyFailure} onChange={e => update({ notifyFailure: e.target.checked })}/></Field>
       </> : model && data && <>
         <Field title={t('settings.choose')}><select value={draft.model} onChange={e => {
           const next = data.profiles.find(p => p.name === e.target.value);

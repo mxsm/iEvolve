@@ -93,6 +93,8 @@
   "reduceMotion": "Reduce motion",
   "motionHint": "iEvolve always respects the system setting for reduced motion.",
   "startupHint": "Takes effect the next time you open the app. Press any key to skip the animation.",
+  "taskFinished": "Notify me when a task finishes",
+  "taskFailed": "Notify me when a task fails",
   "notifyApproval": "Notify me when a decision is needed",
   "notifyApprovalDescription": "Get an alert when you need to grant permission or choose a result.",
   "notifyCompletion": "Notify me when a task passes its checks",

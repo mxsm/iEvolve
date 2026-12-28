@@ -5,7 +5,7 @@ use crate::desktop::{ProjectSetting, Prompts};
 async fn stored_desktop_defaults_apply_to_the_first_request() -> Result {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-settings.json");
-    cart(&path, None).await
+    cart(&path, None, false).await
 }
 
 #[cfg(all(feature = "learning", feature = "live"))]
@@ -17,11 +17,12 @@ async fn record_desktop_settings() -> Result {
     cart(
         Path::new(&path),
         Some(super::super::practice::example_provider),
+        false,
     )
     .await
 }
 
-async fn cart(path: &Path, live: Option<Provider>) -> Result {
+pub(super) async fn cart(path: &Path, live: Option<Provider>, background: bool) -> Result {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
@@ -63,6 +64,12 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
         (access, None)
     };
     let mut desktop = Desktop::new(access.clone()).configured()?;
+    let (send, receive) = std::sync::mpsc::channel();
+    if background {
+        desktop = desktop.with_notifications(move |event| {
+            let _ = send.send(event);
+        });
+    }
     desktop.example(record);
     let goal = TASK.to_owned();
     let preview = desktop
@@ -84,6 +91,19 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
     }) else {
         return Err("start".into());
     };
+    if background {
+        // The task must finish without a renderer driving the event stream.
+        let reported =
+            tokio::task::spawn_blocking(move || receive.recv_timeout(Duration::from_secs(105)))
+                .await??;
+        assert_eq!(
+            reported,
+            crate::desktop::Notification {
+                project: "cart".into(),
+                event: crate::desktop::TaskEvent::Finished
+            }
+        );
+    }
     await_task(&desktop, &id).await?;
     let events = access.events(&project, id.split_once('-').ok_or("session")?.1, 0)?;
     super::prompts::verify_requests(live, &server, &events, path).await?;

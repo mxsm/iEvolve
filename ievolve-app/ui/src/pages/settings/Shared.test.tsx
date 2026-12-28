@@ -9,7 +9,8 @@ import { RuntimeApp } from '../../app/RuntimeApp';
 afterEach(() => { cleanup(); setLanguage('system'); location.hash = ''; });
 
 const values = {model:'gpt-6-luna', effort:'none', maxMicros:null, executor:'native', mode:'read', modifiedEnter:true,
-  queue:false, closeToTray:true, theme:'system', size:100, reduceMotion:false};
+  queue:false, closeToTray:true, notifyApproval:true, notifyCompletion:true, notifyFailure:true,
+  theme:'system', size:100, reduceMotion:false};
 
 function start(page: string, allowImport: boolean) {
   setLanguage('en');

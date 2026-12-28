@@ -12,6 +12,7 @@ mod problems;
 mod prompts;
 mod settings;
 mod takeover;
+mod tray;
 
 const TASK: &str = "Use the read tool once on cart.js. Reply with only the two item property names in source order separated by a space. Do not use other tools.";
 
