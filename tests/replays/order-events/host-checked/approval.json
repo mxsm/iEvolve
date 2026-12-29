@@ -1,0 +1,13 @@
+{
+  "demonstration": true,
+  "action": "approve",
+  "actor": "user",
+  "pack": "regression-5079de4dae5a4dbbcce6f237294f9e26",
+  "version": 1,
+  "content_sha": "fc777d6cee63d569488127889a61836a190ed67065667570d611b8ad6bf51cc1",
+  "report": 1,
+  "report_revision": 33,
+  "command": "python3 -B reader_check.py",
+  "effect_claim": "unproven",
+  "selected": 1
+}

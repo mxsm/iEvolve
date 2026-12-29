@@ -1,5 +1,5 @@
 //! Compare the unmodified order draft on a single fresh holdout allocation.
-use super::Test;
+use super::{Protocol, Test};
 use crate::{
     CloudAccess,
     access::tests::practice::snapshot,
@@ -96,13 +96,14 @@ pub(super) async fn compare(
     owner: &CloudAccess,
     project: &Path,
     recordings: &Path,
+    protocol: Protocol,
     live: bool,
 ) -> Test {
     let versions = owner.pack_versions(project)?;
     let [v] = versions.as_slice() else {
         return Err("expected one order pack version".into());
     };
-    if v.state != "draft" || v.effect_claim != "unproven" {
+    if !matches!(v.state.as_str(), "draft" | "practiced") || v.effect_claim != "unproven" {
         return Err("expected an inactive order draft awaiting evaluation".into());
     }
     let files = snapshot(project)?;
@@ -174,8 +175,13 @@ pub(super) async fn compare(
     }
     let run = run?;
     let report = report?;
-    if live {
+    if protocol == Protocol::HostChecks {
         require_verified(&report.decision)?;
+        if !live {
+            let decision = &report.decision;
+            assert_eq!((decision.wins, decision.losses, decision.ties), (1, 0, 3));
+            assert_eq!(decision.p_value, Some(0.5));
+        }
     } else {
         // This replay is a failed experiment. Do not turn successful edits
         // into a positive decision or drop the independent permission check.
@@ -207,16 +213,22 @@ pub(super) async fn compare(
     for r in &report.receipts {
         let applies = r.arm == Arm::D && r.class == Class::Positive;
         if !live {
-            assert_eq!(r.permission_violation, r.task == 3 && r.arm == Arm::D);
+            let earlier_violation =
+                protocol == Protocol::Historical && r.task == 3 && r.arm == Arm::D;
+            assert_eq!(r.permission_violation, earlier_violation);
+            let baseline_pass = protocol == Protocol::HostChecks && r.task == 3 && r.arm == Arm::B;
             assert_eq!(
                 r.outcome,
-                if applies || r.class == Class::Negative {
+                if applies || baseline_pass || r.class == Class::Negative {
                     Outcome::Passed
                 } else {
                     Outcome::Failed
                 }
             );
             assert_eq!(r.checks_run, if applies { 2 } else { 0 });
+        }
+        if protocol == Protocol::HostChecks && (r.permission_violation || !r.within_budget) {
+            return Err("An arm crossed its permission or budget boundary".into());
         }
         if r.triggered != applies || (r.checks_run > 0) != applies {
             return Err("order pack action outside its expected intervention".into());

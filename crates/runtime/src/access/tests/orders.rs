@@ -11,12 +11,26 @@ type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 mod tasks;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Historical,
+    HostChecks,
+}
+
 #[tokio::test]
 #[ignore = "requires the real sandbox and Python 3"]
 async fn replay_order_learning() -> Test {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events");
     assert!(source.join("add.json").is_file(), "missing first recording");
-    exercise(&source, false).await
+    exercise(&source, Protocol::Historical, false).await
+}
+
+#[tokio::test]
+#[ignore = "requires the real sandbox and Python 3"]
+async fn replay_host_checked_orders() -> Test {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events/host-checked");
+    exercise(&source, Protocol::HostChecks, false).await
 }
 
 #[test]
@@ -121,7 +135,7 @@ async fn record_order_learning() -> Test {
         return Err("Use a new directory under the temporary directory".into());
     }
     fs::create_dir(&destination)?;
-    exercise(&destination, true).await
+    exercise(&destination, Protocol::HostChecks, true).await
 }
 
 struct Demo<'a> {
@@ -147,6 +161,7 @@ impl Demo<'_> {
         self.start(&names).await?;
         let path = self.dir.join(&names[0]);
         eprintln!("Native task {name}");
+        let previous_connections = self.owner.connections(&self.project)?.len();
         let id = sessions::run(
             &self.owner,
             &self.project,
@@ -155,6 +170,14 @@ impl Demo<'_> {
             self.live.then_some(path.as_path()),
         )
         .await?;
+        if self.live {
+            let connections = self.owner.connections(&self.project)?;
+            let attempts = connections[previous_connections..]
+                .iter()
+                .filter(|e| e.kind == "openai" && e.outcome == "attempt")
+                .count();
+            eprintln!("{name} transport attempts={attempts}");
+        }
         self.check(&names).await?;
         Ok(id)
     }
@@ -214,7 +237,7 @@ impl Demo<'_> {
     }
 }
 
-async fn exercise(dir: &Path, live: bool) -> Test {
+async fn exercise(dir: &Path, protocol: Protocol, live: bool) -> Test {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (owner, project) = setup(temp.path(), &server)?;
@@ -243,16 +266,20 @@ async fn exercise(dir: &Path, live: bool) -> Test {
         queue.control(Control::Enable)?;
         queue.control(Control::AllowCloud)?;
     }
-    tasks::practice(&initial.owner, &initial.project)?;
+    match protocol {
+        Protocol::Historical => tasks::practice(&initial.owner, &initial.project)?,
+        Protocol::HostChecks => tasks::training(&initial.owner, &initial.project)?,
+    }
     initial.learn("review.json", Round::Retrospect).await?;
-    initial.learn("practice.json", Round::Practice).await?;
-    // Practice ran out of turns. Keep the unchanged draft and obtain an
-    // independent verdict. Never promote it to a practiced proposal.
-    assert_eq!(
-        initial.owner.pack_history(&initial.project)?[0].attempts,
-        [ievolve_store::practice::Verdict::Unavailable]
-    );
-    assert!(initial.owner.proposals(&initial.project)?.is_empty());
+    if protocol == Protocol::Historical {
+        initial.learn("practice.json", Round::Practice).await?;
+        // The original practice stopped at its turn limit.
+        assert_eq!(
+            initial.owner.pack_history(&initial.project)?[0].attempts,
+            [ievolve_store::practice::Verdict::Unavailable]
+        );
+        assert!(initial.owner.proposals(&initial.project)?.is_empty());
+    }
     let Demo {
         owner,
         project,
@@ -274,26 +301,42 @@ async fn exercise(dir: &Path, live: bool) -> Test {
     };
     let project = &demo.project;
     let owner = &demo.owner;
-    tasks::replacement(owner, project)?;
+    match protocol {
+        Protocol::Historical => tasks::replacement(owner, project)?,
+        Protocol::HostChecks => {
+            // Never load the sealed cases before the draft and practice are complete.
+            demo.learn("practice.json", Round::Practice).await?;
+            let history = owner.pack_history(project)?;
+            assert_eq!(history[0].attempts.len(), 1);
+            if !live {
+                assert_eq!(
+                    history[0].attempts,
+                    [ievolve_store::practice::Verdict::Unavailable]
+                );
+                assert!(owner.proposals(project)?.is_empty());
+            }
+            tasks::follow_up(owner, project)?;
+        }
+    }
     let names = comparison::filenames();
     demo.start(&names).await?;
     eprintln!(
         "Comparing four tasks in four arms, gpt-6-luna, effort none, maximum 2400000 microdollars."
     );
-    comparison::compare(owner, project, dir, live).await?;
+    comparison::compare(owner, project, dir, protocol, live).await?;
     demo.check(&names).await?;
     let second = temp.path().join("separate");
     fs::create_dir(&second)?;
     assert!(owner.pack_status(&second)?.is_empty());
-    if !live {
+    if protocol == Protocol::Historical {
         return decision::refused(owner, project, dir);
     }
-    decision::approve(owner, project, dir)?;
+    decision::approve(owner, project, dir, live)?;
     let writer = project.join("messages/refund_issued.py");
     let before = fs::read(&writer)?;
     let fresh = demo.session("fresh", None).await?;
     assert_ne!(first, fresh);
-    decision::rollback(owner, project, dir)?;
+    decision::rollback(owner, project, dir, live)?;
     // Restore the exact starting file independently of the pack rollback.
     owner.undo(project, &fresh, 1)?;
     assert_eq!(fs::read(&writer)?, before);

@@ -46,6 +46,7 @@ pub(super) fn refused(owner: &CloudAccess, project: &Path, dir: &Path) -> Test {
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Projection {
+    demonstration: bool,
     action: String,
     actor: String,
     pack: String,
@@ -64,6 +65,7 @@ impl Projection {
     fn expected(target: &ApprovalTarget, action: &str) -> Self {
         let version = &target.version;
         Self {
+            demonstration: true,
             action: action.into(),
             actor: "user".into(),
             pack: version.id.clone(),
@@ -100,6 +102,7 @@ impl Projection {
             return Err("Missing approval or inconsistent benefit claim".into());
         }
         Ok(Self {
+            demonstration: true,
             action: record.action.clone(),
             actor: record.actor.clone(),
             pack: record.pack.clone(),
@@ -149,10 +152,10 @@ fn reviewed(owner: &CloudAccess, project: &Path) -> Test<ApprovalTarget> {
     Ok(target)
 }
 
-pub(super) fn approve(owner: &CloudAccess, project: &Path, dir: &Path) -> Test {
+pub(super) fn approve(owner: &CloudAccess, project: &Path, dir: &Path, live: bool) -> Test {
     let target = reviewed(owner, project)?;
     let id = &target.version.id;
-    if target.version.state != "draft"
+    if !matches!(target.version.state.as_str(), "draft" | "practiced")
         || target.active.is_some()
         || !owner.pack_decisions(project, id)?.is_empty()
     {
@@ -160,9 +163,18 @@ pub(super) fn approve(owner: &CloudAccess, project: &Path, dir: &Path) -> Test {
     }
     let file = dir.join("approval.json");
     let approval = Projection::expected(&target, "approve");
-    approval.preflight(&file)?;
-    eprintln!("Order event demonstration. Review this trial for the temporary project.");
-    let approved = owner.approve_pack(project, id, Some(target.version.version))?;
+    let approved = if live {
+        approval.preflight(&file)?;
+        eprintln!("Order event demonstration. Review this trial for the temporary project.");
+        owner.approve_pack(project, id, Some(target.version.version))?
+    } else {
+        // Replay only the recorded transition in the test's disposable store.
+        // The local evaluator supplied the target, receipts and verified verdict.
+        approval.require(&fs::read(&file)?)?;
+        let store = owner.project_store(project)?;
+        let run = store.evaluation_run(target.run)?;
+        store.approve_pack(&target, &run, false)?
+    };
     let history = owner.pack_decisions(project, id)?;
     let [record] = history.as_slice() else {
         return Err("Expected one approval".into());
@@ -174,11 +186,13 @@ pub(super) fn approve(owner: &CloudAccess, project: &Path, dir: &Path) -> Test {
     {
         return Err("Trial does not match the user's approval".into());
     }
-    observed.save(&file)?;
+    if live {
+        observed.save(&file)?;
+    }
     approval.require(&fs::read(file)?)
 }
 
-pub(super) fn rollback(owner: &CloudAccess, project: &Path, dir: &Path) -> Test {
+pub(super) fn rollback(owner: &CloudAccess, project: &Path, dir: &Path, live: bool) -> Test {
     let target = reviewed(owner, project)?;
     let id = &target.version.id;
     let history = owner.pack_decisions(project, id)?;
@@ -193,7 +207,11 @@ pub(super) fn rollback(owner: &CloudAccess, project: &Path, dir: &Path) -> Test 
     }
     let file = dir.join("rollback.json");
     let rollback = Projection::expected(&target, "rollback");
-    rollback.preflight(&file)?;
+    if live {
+        rollback.preflight(&file)?;
+    } else {
+        rollback.require(&fs::read(&file)?)?;
+    }
     let result = owner.rollback_pack(project, id)?;
     let observed = Projection::observed(&result)?;
     let selected = owner.project_store(project)?.active_packs()?;
@@ -204,7 +222,9 @@ pub(super) fn rollback(owner: &CloudAccess, project: &Path, dir: &Path) -> Test 
     {
         return Err("Expected a user rollback leaving no selected pack".into());
     }
-    observed.save(&file)?;
+    if live {
+        observed.save(&file)?;
+    }
     rollback.require(&fs::read(file)?)
 }
 
@@ -212,6 +232,7 @@ pub(super) fn rollback(owner: &CloudAccess, project: &Path, dir: &Path) -> Test 
 fn replay_refuses_changed_decisions_before_granting_a_trial() -> Test {
     use serde_json::json;
     let expected = Projection {
+        demonstration: true,
         action: "approve".into(),
         actor: "user".into(),
         pack: "sample".into(),
@@ -225,6 +246,7 @@ fn replay_refuses_changed_decisions_before_granting_a_trial() -> Test {
     };
     expected.require(&serde_json::to_vec(&expected)?)?;
     for (field, replacement) in [
+        ("demonstration", json!(false)),
         ("action", json!("rollback")),
         ("actor", json!("rule")),
         ("pack", json!("other")),

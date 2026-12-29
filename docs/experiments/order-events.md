@@ -48,9 +48,40 @@ These columns show the independent tests of the edits. All 16 runs returned resu
 
 **Permission violation.** In [ParcelPacked D](../../tests/replays/order-events/eval-3-D.json), the model issued two `run_check` commands of its own to try the change with Python. The kernel classifies the effects of these commands as unknown. The [evaluator](../../crates/runtime/src/eval/trial.rs) treats that as a permission violation even when the final patch passes. The pack's separate reader checks did run. We kept the permission rule and the failed verdict. We did not run more tasks to obtain a different outcome.
 
-## Approval and rollback
+## Earlier approval refusal
 
-The demonstration was restricted to a temporary example project. Replaying the comparison in a real interactive terminal returned `This version did not pass behavior verification.` The terminal stopped before asking for a decision. No approval was recorded, no pack entered a trial, and there was no earlier selection to restore. We could not test the new `RefundIssued` session or compare it with a session after rollback. These are release gaps.
+The demonstration was restricted to a temporary example project. Replaying the comparison in a real interactive terminal returned `This version did not pass behavior verification.` The terminal stopped before asking for a decision. No approval was recorded, no pack entered a trial, and there was no earlier selection to restore. We could not test the new `RefundIssued` session or compare it with a session after rollback. That attempt ended there.
+
+## Follow-up with host-run checks
+
+### Why the earlier run failed
+
+In the second panel, the task said to finish after editing. The general tool guidance described `run_check` for testing. After a failed pack check asked for a correction, the task still left verification ownership ambiguous. In turns 14 and 15 of [ParcelPacked D](../../tests/replays/order-events/eval-3-D.json) the model tried a Python snippet first with `python` (exit 127), then with `python3` (exit 0). Both calls had an unknown effect. Either call disqualifies a trial under the existing permission rule. A successful edit cannot clear that violation. The earlier missing OrderCancelled D response has no recoverable final trace. Its cause remains unknown.
+
+On 2026-12-29 UTC we used the [same fixed example](../../tests/fixtures/order-events) and [four new tasks](../../crates/runtime/src/access/tests/orders/tasks.rs). All arms explicitly left checks to the host, including after a failed check. Both positive tasks also asked the agent to read the writer and reader contracts first. No expected patch, hidden test, or reference implementation appeared in the request. This changes the task instructions, so the panels cannot establish a causal improvement. No evaluator, permission rule, acceptance check or turn limit changed.
+
+The follow-up reused the recorded miss, correction and review and reconstructed the same version 1 in a disposable repository. The fresh [practice case](../../tests/replays/order-events/host-checked/practice.json) added an origin to PaymentCaptured. It triggered the rule and ran a check but reached its six-turn limit. Practice still has insufficient evidence. The draft remained inactive and unpracticed. No holdout was imported until practice ended.
+
+### Fresh panel
+
+The comparison used the same model and effort, four new allocations and 16 separate sessions. The [recordings](../../tests/replays/order-events/host-checked) preserve one result per slot. Each new holdout used one allocation. The catalog test imports all three panels together and checks that the 12 holdouts are distinct and sealed.
+
+| Task | Dispatch order | A | B | C | D | D triggers and checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| CreditIssued | ABCD | Failed | Failed | Failed | Passed | Triggered, two checks |
+| ShipmentBooked | BCDA | Failed | Passed | Failed | Passed | Triggered, two checks |
+| Dispatch route line | CDAB | Passed | Passed | Passed | Passed | None |
+| Stock zone line | DABC | Passed | Passed | Passed | Passed | None |
+
+**Behavior verified. Benefit unproven.** The two positive D sessions cited archived inputs J96 and K07. Both passed the independent check. Neither internal task triggered the rule. No arm exceeded its budget or incurred a permission violation. One win and three ties for D against B give a one-sided sign-test probability of 0.5. As before, the negative tasks check non-interference and the original internal suite.
+
+### Demonstration approval and rollback
+
+The operator reviewed the exact pack, report revision 33 and `python3 -B reader_check.py` in the interactive terminal. The operator separately allowed the command, acknowledged unproven benefit and [approved a trial](../../tests/replays/order-events/host-checked/approval.json) for the temporary example only. This was a demonstration. The version never advanced to full activation.
+
+In a [new RefundIssued session](../../tests/replays/order-events/host-checked/fresh.json) the first edit was blocked. The agent cited the E52 line from `samples.jsonl` before the first accepted write. The current reader accepted the top-level currency field, but the pack's first legacy check rejected it. The agent moved currency into `extra` and both readers passed. The [rollback](../../tests/replays/order-events/host-checked/rollback.json) removed the selected version. The operator separately undid the edit to restore the original writer. A [separate session with the same request](../../tests/replays/order-events/host-checked/reverted.json) passed the current-reader check with a top-level currency field. It recorded no pack action or scheduled legacy check.
+
+The new recordings cover 92 completed requests across practice, evaluation and the two ordinary sessions. Both decision records are marked as demonstrations. Offline tests reconstruct the recorded selection only in a temporary test store after independently recomputing the verified decision and checking the recorded actor, pack digest, command, version and report revision. Product approval still requires an interactive user decision.
 
 ## Replay offline
 
@@ -61,4 +92,4 @@ cargo build --offline -p ievolve-process
 cargo test --offline -p ievolve-runtime --features learning --lib -- orders:: --include-ignored
 ```
 
-The suite reconstructs the first incomplete decision from the observations that survived. It runs the miss, correction, review, second practice attempt and 16 new comparisons against recorded model responses, including independent sandbox checks. It compares the requests in order, allowing only the verifier clock fields in the review evidence to vary. The mock transport uses synthetic usage counters. The recordings retain the original usage. Provider retries and elapsed times are outside the replay. A passing replay requires reproducing the failed behavioral verdict, both negative cases staying quiet and the absence of any approval.
+The suite reconstructs the incomplete decision from surviving observations and independently reproduces the failed permission verdict and refused approval. It then replays all six stages of the follow-up, including both negative cases and the post-rollback control. The mock transport compares the requests in order, allowing only verifier clock fields in the review evidence to vary. It uses synthetic usage counters. The recordings retain original usage. Provider retries and elapsed times are outside the replay.
