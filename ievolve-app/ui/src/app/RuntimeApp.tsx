@@ -36,7 +36,7 @@ export function RuntimeApp() {
   const prefs = useView('preferences', {}, requested.path + version);
   const shared = prefs.snapshot?.data;
   const profile = shared?.values;
-  const theme = useTheme(profile?.theme === 'dark' || profile?.theme === 'light' ? profile.theme : 'system');
+  const theme = useTheme(!profile ? undefined : profile.theme === 'dark' || profile.theme === 'light' ? profile.theme : 'system');
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.size = profile?.size === 90 ? 'small' : profile?.size === 110 ? 'large' : profile?.size === 125 ? 'extra' : 'normal';

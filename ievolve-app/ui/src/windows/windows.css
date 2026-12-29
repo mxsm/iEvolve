@@ -20,24 +20,72 @@
 .panel-window > header > :not(button) { pointer-events: none; }
 .panel-window > footer { min-height: 66px; padding-block: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); }
 .window-alert { padding: 6px 20px; }
+.approval-window {
+  --bg: var(--ws-bg);
+  --ink: var(--ws-ink);
+  --mute: var(--ws-muted);
+  --faint: var(--ws-muted);
+  --line: var(--ws-rule);
+  --line2: var(--ws-line);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-family: "Segoe UI Variable Text", "Segoe UI", var(--sans);
+}
+.approval-window > header { height: 60px; padding-inline: 23px 16px; }
+.approval-window > header .logo { font-size: 21px; letter-spacing: -.6px; }
+.approval-window .icon-btn { border-radius: 50%; }
+.approval-window :is(.chip, .btn) { border-radius: 13px; }
+.approval-window .btn:not(.primary) { background: var(--ws-floating); box-shadow: var(--ws-lift); }
+.approval-window .btn:not(.primary):hover { background: var(--ws-hover); }
 .approval-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  padding: 20px 24px;
+  padding: 19px 24px 18px;
 }
-.approval-context { display: flex; align-items: center; gap: 8px; }
-.approval-body > h1.h2 { font-size: 22px; line-height: 30px; margin: 6px 0 16px; }
-.approval-body .approval-card { padding: 20px 22px; }
-.approval-body .approval-card > h2 + p { margin-top: 5px; }
-.approval-body .approval-card .kv { grid-template-columns: 54px 1fr; }
-.approval-body:lang(en) .approval-card .kv { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); }
-.approval-body .approval-card .claim { margin-block: 16px; }
-:root[data-size="large"] .approval-body:lang(en) .approval-card { padding-block: 15px; }
-:root[data-size="large"] .approval-body:lang(en) .approval-card .claim { margin-block: 11px; }
-.approval-body .approval-card .btn { height: 39px; }
+.approval-context { display: flex; align-items: center; gap: 9px; line-height: 20px; }
+.approval-context .pending { display: inline-flex; gap: 5px; align-items: center; color: var(--ws-accent); }
+.approval-window .approval-body > h1.h2 {
+  font-size: calc(var(--text-size, 14px) + 9px);
+  line-height: 1.4;
+  letter-spacing: -.025em;
+  font-weight: 620;
+  margin: 6px 0 15px;
+}
+.approval-window .approval-card {
+  border: 1px solid var(--ws-line);
+  border-radius: 19px;
+  background: var(--ws-panel);
+  padding: 18px 21px;
+}
+.approval-body .approval-card h2 { font-weight: 600; }
+.approval-body .approval-card > h2 + p { margin-top: 4px; }
+.approval-body .approval-card .kv {
+  grid-template-columns: minmax(54px, max-content) minmax(0, 1fr);
+  gap: 7px 18px;
+  padding-top: 2px;
+}
+.approval-body .approval-card dt { max-width: 135px; }
+.approval-body .approval-card .claim {
+  margin: 14px 0;
+  border-radius: 0 10px 10px 0;
+  border-left: 3px solid var(--ws-purple);
+  background: var(--ws-ghost);
+  padding: 8px 13px;
+}
+.approval-body .claim h3 { color: var(--ws-purple); }
 .approval-body .approval-card code { font-size: .94em; }
-.approval-window > footer { padding-inline: 24px; }
+.approval-body .approval-card .actions:last-child { gap: 10px; margin-top: 14px; }
+.approval-body .approval-card .btn { height: 39px; gap: 12px; }
+.approval-body .approval-card .btn span { font-size: 12px; }
+.approval-body .approval-card [role="status"]:empty { display: none; }
+.approval-window > footer { min-height: 62px; padding-inline: 24px; }
+@media (max-height: 590px) {
+  .approval-window .approval-body { padding-block: 10px; }
+  .approval-body .approval-card { padding-block: 14px; }
+  .approval-body .approval-card .claim { margin-block: 10px; }
+}
+
 .tray-body { flex: 1; min-height: 0; display: flex; }
 .tray-list { flex: 1; padding: 15px 12px; }
 .tray-list section + section { margin-top: 16px; }
@@ -63,7 +111,6 @@
 @media (max-height: 590px) {
   .panel-window > header { height: 46px; }
   .panel-window > footer { min-height: 54px; padding-block: 8px; }
-  .approval-body { padding-block: 12px; }
   .tray-task { min-height: 52px; padding-block: 5px; }
   .tray-list section + section { margin-top: 8px; }
 }

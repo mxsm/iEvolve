@@ -1243,7 +1243,7 @@ To import a key on Windows, choose a project with OpenAI access on the model pag
 
 Closing the main window hides it while a desktop task is running. The task keeps working even with no conversation open. With `closeToTray` turned off, closing an idle window also quits the app.
 
-Click the tray icon for active tasks and pending decisions. Open the associated conversation or comparison from the list. Review approval details in the approval window. To change alerts, open **Settings → Appearance & alerts**. The switches `notifyApproval`, `notifyCompletion` and `notifyFailure` start on. Windows receives only a project label and a status. A finished turn can still have unmet requirements. Check the verification panel for the result. Windows may suppress alerts.
+Click the tray icon for active tasks and pending decisions. Open the associated conversation or comparison from the list. Review approval details in the approval window. Both windows follow the theme selected in the main window. To change alerts, open **Settings → Appearance & alerts**. The switches `notifyApproval`, `notifyCompletion` and `notifyFailure` start on. Windows receives only a project label and a status. A finished turn can still have unmet requirements. Check the verification panel for the result. Windows may suppress alerts.
 
 Choose **Quit** in the panel or the tray menu to stop the desktop app. If tasks are active, a native dialog lists them. Declining keeps them running. Confirming requests cancellation and waits for the controllers to stop. Resume a saved session from the sidebar. An interrupted command never restarts on its own. Terminal sessions keep their own controller. If a settings change or review is still in progress, finish it before quitting.
 
