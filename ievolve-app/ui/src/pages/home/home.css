@@ -133,7 +133,7 @@
 .home-tools .icon-btn { border-radius: 50%; color: var(--ws-sub); }
 .home-tools .home-shortcuts { color: var(--ws-text); }
 .home-dispatch { margin-left: auto; gap: 4px; }
-.home-model { color: var(--ws-sub); max-width: 14em; }
+.home-model { color: var(--ws-sub); max-width: 16em; }
 .home-executor { position: relative; flex-shrink: 0; }
 .home-executor > :first-child, .home-executor > :last-child { position: absolute; pointer-events: none; }
 .home-executor > :first-child { left: 7px; }
@@ -200,7 +200,7 @@
   .home-tools .actions { flex-wrap: nowrap; }
   .home-dispatch { flex: 1; justify-content: flex-end; }
   .home-dispatch:has(.home-model) { flex-basis: 100%; }
-  .home-model { margin-right: auto; }
+  .home-dispatch > :is(.home-model, .model-control) { margin-right: auto; }
   .home-dispatch .menu-wrap { min-width: 0; }
   .home-dispatch .tool-btn { max-width: 100%; }
 }

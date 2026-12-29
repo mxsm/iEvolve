@@ -19,6 +19,7 @@ const TASK: &str = "Use the read tool once on cart.js. Reply with only the two i
 
 fn home(id: &str) -> HomeArgs {
     HomeArgs {
+        model_choice: None,
         who: None,
         project: Some(id.into()),
         text: Some(TASK.into()),
@@ -28,6 +29,7 @@ fn home(id: &str) -> HomeArgs {
 
 fn start(id: &str, revision: &str, omit: Vec<String>) -> Action {
     Action::Start {
+        model_choice: None,
         plan: None,
         project: id.into(),
         text: TASK.into(),

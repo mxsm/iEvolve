@@ -252,6 +252,9 @@ pub enum Action {
     },
     Start {
         text: String,
+        #[serde(rename = "modelChoice", skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(rename = "modelChoice", optional))]
+        model_choice: Option<ModelChoice>,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         plan: Option<bool>,
@@ -315,9 +318,21 @@ pub struct Selection {
     pub omit: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct ModelChoice {
+    pub model: String,
+    pub effort: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct HomeArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub model_choice: Option<ModelChoice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub who: Option<ExecutorId>,

@@ -364,19 +364,23 @@ impl Desktop {
             Action::Start {
                 text,
                 plan,
+                model_choice,
                 project,
                 who,
                 mode: mode @ (GrantMode::Read | GrantMode::Each),
                 selection: Some(selection),
             } => self
-                .start(
-                    project,
-                    text,
-                    selection,
-                    plan.unwrap_or(false),
-                    matches!(mode, GrantMode::Each),
-                    who,
-                )
+                .for_task(who, model_choice)
+                .and_then(|task| {
+                    task.start(
+                        project,
+                        text,
+                        selection,
+                        plan.unwrap_or(false),
+                        matches!(mode, GrantMode::Each),
+                        who,
+                    )
+                })
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Answer {
                 id,

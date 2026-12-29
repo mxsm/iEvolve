@@ -203,6 +203,7 @@ impl Desktop {
         let ask = who != ExecutorId::Native;
         let view = self
             .home(HomeArgs {
+                model_choice: None,
                 project: Some(project.into()),
                 who: Some(who),
                 text: Some(EXERCISE.into()),
