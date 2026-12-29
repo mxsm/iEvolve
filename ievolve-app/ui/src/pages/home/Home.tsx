@@ -127,6 +127,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   }
 
   const model = data?.model ?? (!error ? t('common.loading') : '');
+  const context = t('home.includes', {
+    memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
+  });
   const projectOptions = projects.map(({ name, id }) => ({ key: live && id ? id : name, name }));
   const chooseProject = (name: string) => { location.hash = href('/', { project: name }); };
 
@@ -154,7 +157,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
             {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
           </p>}
         <div className="home-meta">
-          <span><Icon name="desk" size={16}/>{t('home.local')}</span>
+          <span title={t('home.local')}><Icon name="desk" size={16}/><span>{t('home.local')}</span></span>
           <div className="home-project">
             <ChoiceMenu label={t('home.project', { name: projectName })} value={project}
               options={projectOptions}
@@ -162,11 +165,10 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
               onChange={chooseProject}/>
           </div>
           <WorkspaceActions home live={live} readOnly={readOnly}/>
-          {!live && <span><Icon name="branch" size={15}/>main</span>}
-          <button className="tool-btn home-context" aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}>
-            <Icon name="stack" size={16}/>{t('home.includes', {
-              memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
-            })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
+          {!live && <span title="main"><Icon name="branch" size={15}/><span>main</span></span>}
+          <button className="tool-btn home-context" aria-label={context} title={context}
+            aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}>
+            <Icon name="stack" size={16}/><span>{context}</span><Icon name={expanded ? 'down' : 'right'} size={14}/>
           </button>
         </div>
         <div className="home-box">
@@ -197,17 +199,19 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
                   }}><Icon name={icon} size={16}/>{name}</button>)}
               </>}
             </Menu>
-            {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> :
+            {readOnly ? <span className="actions small" title={t('home.readonly')}>
+              <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>
+            </span> :
               <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
                 onChange={next => { setMode(next); if (live && next === 'read') setWho('native'); }}
-                showValue={<><Icon name="shield" size={16}/>{grant}</>}/>}
+                showValue={<><Icon name="shield" size={16}/><span className="home-grant">{grant}</span></>}/>}
             {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
               onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
             <div className="home-dispatch">
               {live && <span className="home-model clip" title={model} role="status">{model}</span>}
               {!readOnly && (live ? <div className="home-executor">
                 {executorIcon}
-                <select className="executor-select" aria-label={t('home.executor', { name: executor })}
+                <select className="executor-select" aria-label={t('home.executor', { name: executor })} title={executor}
                   value={who} disabled={busy || !configured} onChange={event => {
                     const choice = configured?.find(o => o.id === event.target.value);
                     if (!choice || executorProblem(choice.id, choice.reason)) return;
@@ -225,7 +229,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
                 </select>
                 <Icon name="down" size={13}/>
               </div> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who}
-                onChange={setWho} align="right" showValue={<>{executorIcon}{executor}</>}/>)}
+                onChange={setWho} align="right" showValue={<>{executorIcon}<span className="clip">{executor}</span></>}/>)}
               <IconButton icon="plan" size={18} label={t('home.showCriteria')} aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}/>
               <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
                 <Icon name="up" size={20} width={2.5}/>

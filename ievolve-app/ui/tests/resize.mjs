@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { accessibility } from './accessibility.mjs';
+
+export async function checkResizing(browser, origin) {
+  const page = await browser.newPage({ locale: 'en', viewport: { width: 1100, height: 870 } });
+  page.setDefaultTimeout(5000);
+  const divider = page.getByRole('separator', { name: 'Resize sidebar' });
+  const toggle = page.locator('[data-panel-toggle]');
+  const inspector = page.locator('.session-inspector');
+  const resize = (width, height) => page.setViewportSize({ width, height });
+  async function expectWidth(value) {
+    await page.locator(`.sidebar-divider[aria-valuenow="${value}"]`).waitFor();
+    const box = await page.locator('.sidebar').boundingBox();
+    assert.deepEqual(box, { x: 0, y: 0, width: value, height: page.viewportSize().height });
+    assert.equal((await page.locator('.main').boundingBox()).x, value);
+  }
+  async function drag(to) {
+    const box = await divider.boundingBox();
+    await page.mouse.move(box.x + 2, 220);
+    await page.mouse.down();
+    await page.mouse.move(to, 275, { steps: 4 });
+    await page.mouse.up();
+  }
+  try {
+    await page.goto(origin + '/#/session/order');
+    await inspector.waitFor();
+    await expectWidth(240);
+    const draft = page.locator('.chat-box textarea');
+    await draft.fill('Unsent draft');
+    await drag(274);
+    await expectWidth(272);
+    await drag(640);
+    await expectWidth(384);
+    await inspector.waitFor({ state: 'hidden' });
+    await resize(1440, 600);
+    await inspector.waitFor();
+    await expectWidth(384);
+    await resize(480, 600);
+    await expectWidth(240);
+    await inspector.waitFor({ state: 'hidden' });
+    await toggle.click();
+    await inspector.waitFor();
+    assert(await draft.isHidden());
+    await toggle.click();
+    await draft.waitFor();
+    assert.equal(await draft.inputValue(), 'Unsent draft');
+    await accessibility(page, 'compact conversation');
+    await resize(1440, 900);
+    await expectWidth(384);
+    await drag(65);
+    await expectWidth(216);
+    await divider.press('ArrowRight');
+    await expectWidth(224);
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expectWidth(224);
+    await page.reload();
+    await expectWidth(224);
+    await divider.dblclick();
+    await expectWidth(240);
+    await page.goto(origin + '/#/session/tokio');
+    const approval = page.locator('.conversation .approval-card');
+    await approval.waitFor();
+    await page.mouse.move(240, 220);
+    await page.mouse.down();
+    await page.mouse.move(360, 220);
+    await expectWidth(360);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expectWidth(240);
+    await page.keyboard.press('Control+k');
+    await page.locator('.side-box input').waitFor();
+    await divider.press('Escape');
+    await page.locator('.side-box input').waitFor({ state: 'hidden' });
+    assert(await approval.isVisible(), 'Cancelling a resize or search must leave the approval pending');
+    await resize(480, 600);
+    await page.locator('.side-foot a').click();
+    const expand = page.locator('[data-expand-sidebar]');
+    await expand.waitFor();
+    await page.keyboard.press('Control+k');
+    await page.locator('.sidebar-region[data-drawer]').waitFor();
+    await page.locator('.side-box input').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.side-box input').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await expand.waitFor();
+    assert(await expand.evaluate(el => document.activeElement === el));
+    console.log('Verified fixed sidebar steps, compact details, draft retention and saved width');
+  } finally {
+    await page.close();
+  }
+}

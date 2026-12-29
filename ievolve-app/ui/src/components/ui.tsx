@@ -134,7 +134,7 @@ export function Menu({ trigger, label, inline, placement = 'up', align = 'left',
         const at = items.indexOf(document.activeElement as HTMLElement);
         items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
       }}>
-      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} onClick={() => setOpen(!open)}>{trigger}</button>
+      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && <Box id={id} role="menu" aria-label={label} className={`menu ${placement} ${align}`}>{children(close)}</Box>}
     </Box>
   );

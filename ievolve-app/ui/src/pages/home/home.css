@@ -128,6 +128,7 @@
   font-size: var(--small-size, 13px);
 }
 .home-tools .actions { gap: 5px; }
+.home-read { display: none; }
 .home-tools label { cursor: pointer; min-height: 32px; }
 .home-tools input { accent-color: var(--ws-sun); }
 .home-tools .icon-btn { border-radius: 50%; color: var(--ws-sub); }
@@ -171,4 +172,43 @@
   .home-review { margin-bottom: 4px; }
   .home-summary { margin-top: 12px; padding-top: 12px; gap: 18px; }
   .home-summary li { margin-top: 9px; }
+}
+@container main (width < 660px) {
+  .home { padding-inline: clamp(8px, 3cqi, 18px); }
+  .home-meta { gap: 4px; margin-inline: 6px; padding-inline: 7px; flex-wrap: nowrap; }
+  .home-meta > .menu-wrap { margin-left: 0; }
+  .home-meta .home-context > :not(:first-child) { display: none; }
+  .home-project { max-width: 60%; }
+  .home-summary { grid-template-columns: minmax(0, 1fr); }
+
+  /* Anchor wide menus to the row so even the last trigger stays in the pane. */
+  .home-intro h1, .home-meta, .home-tools { position: relative; }
+  .home-body .menu-wrap { position: static; }
+  .home-body .menu { max-width: 100%; }
+  .home-meta .menu, .home-tools .menu { left: 0; }
+  .home-meta > .menu-wrap .menu, .home-tools .menu.right { left: auto; right: 0; }
+}
+@container main (width < 440px) {
+  .home-body { grid-template-rows: minmax(148px, 1fr) auto; }
+  .home-intro { gap: 10px; }
+  .home-intro h1, .home-review h1 { font-size: calc(var(--text-size, 14px) + 4px); }
+  .home-review { padding-inline: 4px; }
+  .home-summary { padding-inline: 0; }
+  .home-meta > span span, .home-grant { display: none; }
+  .home-project { max-width: none; }
+  .home-box { padding: 9px 7px 7px; }
+  .home-tools { gap: 3px; }
+  .home-tools .actions { flex-wrap: nowrap; }
+  .home-dispatch { flex: 1; justify-content: flex-end; }
+  .home-dispatch:has(.home-model) { flex-basis: 100%; }
+  .home-model { margin-right: auto; }
+  .home-dispatch .menu-wrap { min-width: 0; }
+  .home-dispatch .tool-btn { max-width: 100%; }
+}
+@container main (width < 350px) {
+  .home-dispatch .tool-btn > :not(:first-child), .home-tools > span.actions span:first-of-type { display: none; }
+  .home-read { display: inline; }
+  .home-executor > .atom + select { width: 34px; padding-inline: 34px 0; text-overflow: clip; }
+  .home-executor > .atom ~ .icon, .home-executor > .icon:first-child { display: none; }
+  .home-executor > .icon + select { padding-left: 7px; }
 }

@@ -7,6 +7,7 @@ import { WorkspaceTitle } from './Workspace';
 import { SessionPage } from './SessionPage';
 import { Home } from '../pages/home/Home';
 import { Sidebar } from './Sidebar';
+import { useSidebar } from './SidebarLayout';
 import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
 import { ErrorCard } from '../components/ErrorCard';
@@ -41,7 +42,7 @@ export function App() {
   usePreferences();
   const readOnly = useView('setup', {}).snapshot?.data.readOnly;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const [collapsed, collapse] = useState(false);
+  const sidebar = useSidebar(route);
   const Management = route.section === 'manage' ? management[route.path as keyof typeof management] : undefined;
   const { snapshot, error } = useView('projects', { scene: Management && route.scene === 'empty' ? undefined : route.scene });
   const projects = snapshot?.data ?? [];
@@ -57,10 +58,10 @@ export function App() {
     <Setup scene={route.scene}/>
   </div>;
   return <div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
-    <Sidebar projects={projects} route={route} theme={theme} collapsed={collapsed} collapse={collapse}/>
-    <div className="main">
+    <Sidebar projects={projects} route={route} theme={theme} {...sidebar}/>
+    <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>
       <TitleBar>
-        {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
+        {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
         {route.path === '/' && project ? null : route.section === 'develop' ? <WorkspaceTitle heading={heading} readOnly={readOnly}/> :
           <div className="crumbs" data-tauri-drag-region>
             {t(titles[route.section])}<span data-tauri-drag-region>/</span>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { SessionView } from '../backend/contract';
 import { IconButton } from '../components/ui';
@@ -30,10 +30,37 @@ export function Workspace({ session, toolbar, sequence, scene, readOnly, notice,
   const t = useT();
   // A preview or a focused diff should open directly in its detail view.
   const initial = session.preview ? 'preview' : scene === 'large' || scene === 'unsafe' ? 'diff' : 'summary';
-  const [target, open] = useState(initial);
+  const [target, setTarget] = useState(initial);
+  const [view, setView] = useState<'split' | 'chat' | 'details'>('split');
   const root = useRef<HTMLElement>(null);
   const panelFocus = useRef(false);
   const returnTo = useRef<string | null>(null);
+  // The sidebar can change width without a window resize. Retain both drafts
+  // and the selected tab when there is only room for one pane at a time.
+  useLayoutEffect(() => {
+    const workspace = root.current;
+    if (!workspace || typeof ResizeObserver === 'undefined') return;
+    let compact = false;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const narrow = entry.contentRect.width < 760;
+      if (compact === narrow) return;
+      compact = narrow;
+      if (compact && workspace.querySelector('aside:focus-within')) {
+        toolbar?.querySelector<HTMLButtonElement>('[data-panel-toggle]')?.focus();
+      }
+      setView(compact ? 'chat' : 'split');
+    });
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [toolbar]);
+  function open(next: string) {
+    if (view !== 'split') {
+      if (view === 'chat' || !next) panelFocus.current = true;
+      setView(next ? 'details' : 'chat');
+    }
+    if (next || view === 'split') setTarget(next);
+  }
   // Only move focus when the action removes its own button. Transcript and
   // composer actions keep their focus, including when they open the same tab.
   function switchPanel(next: string) {
@@ -44,33 +71,44 @@ export function Workspace({ session, toolbar, sequence, scene, readOnly, notice,
   useLayoutEffect(() => {
     if (!panelFocus.current || !root.current) return;
     panelFocus.current = false;
-    if (target === 'summary') {
+    if (!target || view === 'chat') {
+      toolbar?.querySelector<HTMLButtonElement>('[data-panel-toggle]')?.focus();
+    } else if (target === 'summary') {
       const buttons = root.current.querySelectorAll<HTMLButtonElement>('.session-inspector button');
       const previous = [...buttons].find(button => button.dataset.inspect === returnTo.current);
       (previous ?? buttons[0])?.focus();
-    } else if (target) {
-      root.current.querySelector<HTMLButtonElement>('.session-panel [role=tab][aria-selected=true]')?.focus();
     } else {
-      toolbar?.querySelector<HTMLButtonElement>('[data-panel-toggle]')?.focus();
+      root.current.querySelector<HTMLButtonElement>('.session-panel [role=tab][aria-selected=true]')?.focus();
     }
-  }, [target, toolbar]);
+  }, [target, toolbar, view]);
   const live = sequence !== undefined;
   const { tabs } = session;
   const plan = tabs.includes('plan') ? 'plan' : 'check';
-  const show = target !== '';
-  return <main ref={root} className="with-aside" data-ready>
+  const show = target !== '' && view !== 'chat';
+  return <main ref={root} className="with-aside" data-ready data-details-only={view === 'details' || undefined}
+    onKeyDown={event => {
+      if (view !== 'details' || event.key !== 'Escape' || event.defaultPrevented || event.repeat ||
+          event.nativeEvent.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      open('');
+    }}>
     {toolbar && createPortal(<div className="workspace-tools">
       {(!live || tabs.includes('term')) && <IconButton icon="terminal" label={t('panel.term')}
-        aria-pressed={target === 'term'} onClick={() => open('term')}/>}
+        aria-pressed={show && target === 'term'} onClick={() => open('term')}/>}
       {(!live || tabs.includes(plan)) && <IconButton icon="plan" label={t(`panel.${plan}`)}
-        aria-pressed={target === plan} onClick={() => open(plan)}/>}
-      <IconButton data-panel-toggle icon="panel" label={t('session.panel')} aria-pressed={show} onClick={() => open(show ? '' : 'summary')}/>
+        aria-pressed={show && target === plan} onClick={() => open(plan)}/>}
+      <IconButton data-panel-toggle icon="panel" label={t('session.panel')} aria-pressed={show} onClick={() => open(show ? '' : target || 'summary')}/>
     </div>, toolbar)}
     <h1 className="sr">{session.name}</h1>
-    <Conversation session={session} readOnly={live ? !session.canControl : scene === 'terminal'}
-      sequence={sequence} onOpen={open} notice={notice} extra={extra && (item => extra(item, open))}/>
-    {target === 'summary' ? <Inspector session={session} readOnly={readOnly} onOpen={switchPanel}/> :
-      show && <Panel session={session} sequence={sequence} scene={scene} target={target} onOpen={open}
-        onCollapse={() => switchPanel('summary')} onClose={() => switchPanel('')}/>}
+    {/* Suspend keyboard handlers for hidden approvals and running tasks. */}
+    <Activity mode={view === 'details' ? 'hidden' : 'visible'}>
+      <Conversation session={session} readOnly={live ? !session.canControl : scene === 'terminal'}
+        sequence={sequence} onOpen={open} notice={notice} extra={extra && (item => extra(item, open))}/>
+    </Activity>
+    <Activity mode={view === 'chat' ? 'hidden' : 'visible'}>
+      {target === 'summary' ? <Inspector session={session} readOnly={readOnly} onOpen={switchPanel}/> :
+        target && <Panel session={session} sequence={sequence} scene={scene} target={target} onOpen={open}
+          compact={view === 'details'} onCollapse={() => switchPanel('summary')} onClose={() => switchPanel('')}/>}
+    </Activity>
   </main>;
 }

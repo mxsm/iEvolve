@@ -3,6 +3,7 @@ import { ChoiceMenu, Icon, IconButton, Logo, Mark, Menu } from '../components/ui
 import type { Project, SessionSummary } from '../domain/types';
 import { formatNumber, useT } from '../i18n';
 import { href, sections, titles, type Route } from './routes';
+import { SidebarLayout } from './SidebarLayout';
 import { setTheme, themes, type Theme } from './theme';
 
 function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
@@ -45,15 +46,21 @@ type Props = {
   route: Route;
   theme: Theme;
   collapsed: boolean;
+  drawer: boolean;
   collapse: (value: boolean) => void;
   forget?: Forget;
   onThemeChange?: (value: Theme) => void;
 };
 
-export function Sidebar({ projects, route, theme, collapsed, collapse, forget, onThemeChange }: Props) {
+export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, forget, onThemeChange }: Props) {
   const t = useT();
   const [manage, setManage] = useState(false);
   const [search, setSearch] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  function endSearch() {
+    setSearch(false);
+    searchButton.current?.focus();
+  }
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const sessions = projects.flatMap(p => p.sessions);
@@ -86,13 +93,7 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, forget, o
   if (collapsed) return null;
   const matches = search ? sessions.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
 
-  return <nav className="sidebar" aria-label={t('nav.sidebar')} onKeyDown={event => {
-    if (search && event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) {
-      // Dismissing search must not also reject an approval or interrupt a task.
-      event.preventDefault();
-      setSearch(false);
-    }
-  }}>
+  return <SidebarLayout drawer={drawer} close={() => collapse(true)} dismissSearch={search ? endSearch : undefined}>
     <div className="brand" data-tauri-drag-region>
       <Logo/><span className="grow" data-tauri-drag-region/>
       <IconButton icon="side" size={20} label={t('nav.collapse')} onClick={() => collapse(true)}/>
@@ -102,7 +103,7 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, forget, o
         <a className="side-row" href={newSession} aria-current={path === '/' ? 'page' : undefined}>
           <Icon name="compose" size={20}/><span className="grow">{t('nav.newSession')}</span><span className="count">Ctrl N</span>
         </a>
-        <button className="side-row" onClick={() => { setSearch(true); input.current?.focus(); }}>
+        <button ref={searchButton} className="side-row" onClick={() => { setSearch(true); input.current?.focus(); }}>
           <Icon name="search" size={20}/><span className="grow">{t('nav.search')}</span><span className="count">Ctrl K</span>
         </button>
         <a className="side-row" href={href('/monitor')} aria-current={section === 'monitor' || undefined}>
@@ -129,7 +130,7 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, forget, o
         <div className="side-box">
           <input className="grow" autoFocus ref={input} value={query} placeholder={t('nav.search')} aria-label={t('nav.keywords')}
             onChange={e => setQuery(e.target.value)}/>
-          <IconButton small label={t('nav.closeSearch')} icon="close" onClick={() => setSearch(false)}/>
+          <IconButton small label={t('nav.closeSearch')} icon="close" onClick={endSearch}/>
         </div>
         {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}
         {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
@@ -167,5 +168,5 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, forget, o
         <ChoiceMenu className="icon-btn" align="right" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
           onChange={onThemeChange ?? setTheme} showValue={<span className="theme-symbol"><Icon name="moon"/><Icon name="sun"/></span>}/>}
     </div>
-  </nav>;
+  </SidebarLayout>;
 }

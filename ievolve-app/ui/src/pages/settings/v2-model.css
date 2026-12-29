@@ -82,7 +82,7 @@
     .model-results ul { gap: 0 12px; }
     .model-results li { padding-block: 10px; }
   }
-  @media (max-width: 990px) {
+  @container main (width < 750px) {
     .model-settings { grid-template-columns: minmax(0, 1fr); gap: 28px; }
     .model-settings .options { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
     .model-settings .kv { grid-template-columns: minmax(120px, auto) minmax(0, 1fr); }

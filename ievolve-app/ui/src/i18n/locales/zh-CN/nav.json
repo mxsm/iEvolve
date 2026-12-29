@@ -34,6 +34,8 @@
   "completed": "已完成",
   "noSessions": "还没有会话",
   "sidebar": "侧栏",
+  "resize": "调整侧栏宽度",
+  "resizeHint": "拖动或按左右方向键调整侧栏宽度，双击或按回车恢复默认宽度",
   "collapse": "收起侧栏",
   "expand": "展开侧栏",
   "waiting_other": "{{count, number}} 个任务等你决定",
