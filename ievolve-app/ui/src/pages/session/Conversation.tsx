@@ -8,13 +8,15 @@ import type { Refused } from '../../backend/refusal';
 import type { Action, SessionView } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
 import { TaskProblem } from '../../components/TaskProblem';
-import { Icon, IconButton, Mark } from '../../components/ui';
+import { Atom, Icon, IconButton, Menu } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, refusalText, useT } from '../../i18n';
+import { editsAt, EditSummary, Step, TaskPlan } from './Activity';
 import './conversation.css';
 
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td'];
+const tabIcons = { diff: 'file', term: 'terminal', check: 'task', plan: 'plan', preview: 'eye', log: 'clock' } as const;
 
 // Keep raw HTML as visible text. Links are inert even when the target looks local.
 export const Reply = memo(function Reply({ text }: { text: string }) {
@@ -37,26 +39,6 @@ type Props = {
   extra?: (item: SessionItem) => ReactNode;
 };
 
-function Step({ item, onOpen }: { item: Extract<SessionItem, { kind: 'step' }>; onOpen: Props['onOpen'] }) {
-  const [expanded, setExpanded] = useState(false);
-  const { icon, detail, open } = item;
-  const content = <>
-    {icon === 'eye' || icon === 'edit' ? <Icon name={icon} size={15}/> : <Mark kind={icon} label/>}
-    <span>{item.text.split(/(`[^`]+`)/).map((part, i) =>
-      i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part)}</span>
-    {item.add != null && <span className="stat"><span className="c-ok">+{formatNumber(item.add)}</span><span className="c-bad">−{formatNumber(item.del ?? 0)}</span></span>}
-    {item.tail && <span className="small mute">{item.tail}</span>}
-    {detail && <Icon name={expanded ? 'down' : 'right'} size={14}/>}
-  </>;
-  return <div className="chat-step" data-step={icon}>
-    {detail || (open && onOpen)
-      ? <button className="step-line" aria-expanded={detail ? expanded : undefined}
-          onClick={() => detail ? setExpanded(!expanded) : open && onOpen?.(open)}>{content}</button>
-      : <div className="step-line">{content}</div>}
-    {expanded && <pre className="mono">{detail?.join('\n')}</pre>}
-  </div>;
-}
-
 function TakeOver({ busy, submit }: { busy: boolean; submit: (mode: 'read' | 'each') => void }) {
   const t = useT();
   const [ask, setAsk] = useState(false);
@@ -77,6 +59,14 @@ function TakeOver({ busy, submit }: { busy: boolean; submit: (mode: 'read' | 'ea
   </div>;
 }
 
+function Usage({ text }: { text: string }) {
+  const percent = text.match(/\b(\d{1,3})%/)?.[1];
+  return percent && Number(percent) <= 100
+    ? <span className="chat-usage" role="img" aria-label={text} title={text}
+        style={{ background: `conic-gradient(var(--ws-muted) ${percent}%, var(--ws-line) 0)` }}/>
+    : <span>{text}</span>;
+}
+
 export function Conversation({ session, onOpen, extra, notice, readOnly, sequence }: Props) {
   const t = useT();
   const executors = { native: t('home.native'), codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: t('nav.compare') };
@@ -84,6 +74,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<'session.stale' | 'session.failed' | Refused>();
   const [busy, setBusy] = useState(false);
+  const [settings, setSettings] = useState(false);
   const pending = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -94,24 +85,42 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const { id, items, running, queued } = session;
   const token = session.queueToken ? { token: session.queueToken } : {};
   const awaiting = items.some(item => item.kind === 'approval' || item.kind === 'question');
-  const long = items.length > 100;
+  const last = items.at(-1);
+  const current = last?.kind === 'step' && last.icon === 'now' ? last : undefined;
+  const count = current ? items.length - 1 : items.length;
+  const long = count > 100;
   const virtual = useVirtualizer({
-    count: items.length, enabled: long,
+    count, enabled: long,
     getScrollElement: () => list.current,
-    estimateSize: index => items[index]?.kind === 'user' ? 45 : 25,
-    gap: 14, overscan: 8,
+    estimateSize: index => items[index]?.kind === 'user' ? 51 : items[index - 1]?.kind === 'user' ? 73 : 29,
+    gap: 16, overscan: 8,
   });
   const active = running && !awaiting && !readOnly;
   const defaults = useDefaults();
   const queueFirst = active && !!defaults?.queue;
-  const hint = awaiting ? 'session.pendingHint' : active ? 'session.runningHint'
+  const key = defaults?.modifiedEnter ? 'Ctrl+Enter' : 'Enter';
+  const hint = awaiting ? 'session.pendingHint' : active ? queueFirst ? 'session.queueHint' : 'session.runningHint'
     : items.some(item => item.kind === 'broken' || item.kind === 'recovery') ? 'session.recoveryHint'
     : session.preview ? 'session.previewHint' : 'session.hint';
+  const help = awaiting ? t('session.pendingHelp') : queueFirst || defaults?.modifiedEnter
+    ? t(queueFirst ? 'settings.queueHelp' : active ? 'settings.runningHelp' : 'settings.sendHelp', { key })
+    : t(active ? 'session.runningHelp' : 'session.help');
 
   useLayoutEffect(() => {
     const el = list.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [items, queued, t]);
+
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // Keep the current step visible as a multiline draft grows, unless the reader scrolled up.
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const act = useCallback(async (action: Action) => {
     if (pending.current) return;
@@ -137,16 +146,22 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   }, [backend]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active && !settings) return;
     function interrupt(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing
           || event.keyCode === 229 || composing.current || document.querySelector('dialog[open]')) return;
       event.preventDefault();
+      if (settings) { setSettings(false); return; }
       void act({ type: 'interrupt', id });
+    }
+    // Dismiss the disclosure before a pending approval can handle Escape on the window.
+    if (settings) {
+      document.addEventListener('keydown', interrupt);
+      return () => document.removeEventListener('keydown', interrupt);
     }
     window.addEventListener('keydown', interrupt);
     return () => window.removeEventListener('keydown', interrupt);
-  }, [active, act, id]);
+  }, [active, act, id, settings]);
 
   function send(queue: boolean) {
     if (!draft.trim() || awaiting || composing.current) return;
@@ -170,7 +185,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         {item.quote && <div className="step-line"><Icon name={item.quote.icon}/>{item.quote.label}</div>}
         {item.text}
       </div>;
-      case 'by': return <div className="step-line"><Icon name="agent"/>{item.who}</div>;
+      case 'by': return <div className="chat-author"><Icon name="agent" size={23}/>{item.who}</div>;
       case 'earlier': return <p className="chat-earlier mute small">{item.text}</p>;
       case 'text': return <Reply text={item.text}/>;
       case 'step': return <Step item={item} onOpen={onOpen}/>;
@@ -179,23 +194,60 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         answer={text => act({ type: 'answer', id, request: item.request, digest: item.digest, text })}/>;
       case 'broken': return extra?.(item) ?? <p>{item.run.title}</p>;
       case 'recovery': return extra?.(item) ?? <p>{item.recovery.title}</p>;
-      case 'memory': return <div className="chat-memory card gold">
-        <Mark kind="mem" label/>
-        <div className="grow">
-          <p>{item.text}</p>
+      case 'memory': return <section className="chat-memory">
+        <details>
+          <summary><Icon name="stack" size={17}/>{t('session.projectMemory')}<Icon name="right" size={14}/></summary>
           <p className="small mute">{item.used}</p>
-          <div className="actions">
-            <button className="link gold" disabled={busy} onClick={() => act({ type: 'skipMemory', id, index })}>{t('session.skipMemory')}</button>
-            <button className="link gold" onClick={() => {
-              revision.current++;
-              setDraft(previous => (previous ? previous + '\n' : '') + t('session.correction', { text: item.text }));
-              input.current?.focus();
-            }}>{t('session.correctMemory')}</button>
-          </div>
-        </div>
-      </div>;
+        </details>
+        <p>{item.text}</p>
+        {!readOnly && <div className="actions small">
+          <button disabled={busy} onClick={() => act({ type: 'skipMemory', id, index })}>{t('session.skipMemory')}</button>
+          <button onClick={() => {
+            revision.current++;
+            setDraft(previous => (previous ? previous + '\n' : '') + t('session.correction', { text: item.text }));
+            input.current?.focus();
+          }}>{t('session.correctMemory')}</button>
+        </div>}
+      </section>;
     }
   }
+
+  function author(index: number) {
+    const kind = items[index]?.kind;
+    if (kind === 'user' || kind === 'earlier' || kind === 'by') return null;
+    const previous = items[index - 1];
+    if (previous && previous.kind !== 'user' && previous.kind !== 'earlier') return null;
+    return <div className="chat-author">
+      {session.who === 'native' ? <><Atom size={25}/>iEvolve</> : <><Icon name="agent" size={23}/>{executors[session.who]}</>}
+    </div>;
+  }
+
+  function history() {
+    if (long) return <div style={{ position: 'relative', height: virtual.getTotalSize() }}>
+      {virtual.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtual.measureElement}
+        className="chat-entry" style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
+        {author(row.index)}
+        {renderItem(items[row.index]!, row.index)}
+      </div>)}
+    </div>;
+    const rows = [];
+    for (let index = 0; index < count; index++) {
+      const item = items[index]!;
+      const edits = item.kind === 'step' && item.icon === 'edit' ? editsAt(items, index) : [];
+      rows.push(<div className={'chat-entry entry-' + item.kind} key={index}>
+        {author(index)}
+        {edits.length > 1 ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(item, index)}
+      </div>);
+      if (edits.length > 1) index += edits.length - 1;
+    }
+    return rows;
+  }
+
+  const command = session.commands.find(row => row.state === 'now');
+  const showPlan = !awaiting && !session.problem && (!!session.plan?.length ||
+    (running && !!session.criteria.length && (items.some(item => item.kind === 'step') || session.canControl !== undefined)));
+  const showProceed = session.canControl && session.canProceed && !running && sequence !== undefined;
+  const showUndo = session.canControl && !running && !!session.checkpoint;
 
   return <section className="conversation" aria-label={t('nav.session')}>
     <div ref={list} className="chat-log scroll" role="log" aria-label={t('session.history')} tabIndex={0}
@@ -203,14 +255,14 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
       }}>
-      {long ? <div className="chat-content" style={{ position: 'relative', height: virtual.getTotalSize() }}>
-        {virtual.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtual.measureElement}
-          className="chat-entry" style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
-          {renderItem(items[row.index]!, row.index)}
-        </div>)}
-      </div> : <div className="chat-content">{items.map((item, index) => (
-        <div className={'chat-entry entry-' + item.kind} key={index}>{renderItem(item, index)}</div>
-      ))}{notice}</div>}
+      <div className="chat-content">
+        {history()}
+        {showPlan && <TaskPlan session={session}/>}
+        {current ? <Step item={current} onOpen={onOpen}/> : active && !session.problem &&
+          <Step item={{ kind: 'step', icon: 'now', text: t('session.working'),
+            open: session.tabs.includes('term') ? 'term' : undefined }} command={command?.cmd} onOpen={onOpen}/>}
+        {notice}
+      </div>
       {session.problem && <div className="chat-content"><TaskProblem problem={session.problem}
         busy={busy} review={session.tabs.includes('check') && onOpen ? () => onOpen('check') : undefined}
         respond={sequence === undefined ? undefined : choice =>
@@ -227,14 +279,43 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     </div>}
     {!readOnly && <div className="chat-bottom">
       {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
+      {settings && <section className="chat-settings scroll small" aria-label={t('session.execution')}>
+        <b>{executors[session.who]} · {t(`home.${session.mode}`)}</b>
+        {session.scope.map(({ icon, text }, i) => <p key={i}><Icon name={icon} size={16}/>{text}</p>)}
+        {session.usage && <p>{session.usage}</p>}
+        <p>{help}</p>
+      </section>}
+      {(session.planning || showProceed || showUndo) && <div className="chat-actions actions">
+        {session.planning && <span className="chip small">{t('home.task')}</span>}
+        {showProceed && <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'proceed', id, after: sequence })}>
+          {t('approval.reviewPlan')}
+        </button>}
+        {showUndo && <button className="tool-btn" disabled={busy}
+          onClick={() => {
+            revision.current++;
+            pasted.current = false;
+            setDraft('/undo ' + session.checkpoint);
+            input.current?.focus();
+          }}>
+          /undo {session.checkpoint}
+        </button>}
+      </div>}
       {queued && <div className="chat-queue small">
-        <span className="mute">{t('session.queued')} {session.queueCount && formatNumber(session.queueCount)}</span><span className="grow scroll">{queued}</span>
+        <Icon name="clock" size={15}/>
+        <span className="mute">{t('session.queued')} {!!session.queueCount && formatNumber(session.queueCount)}</span><span className="grow scroll">{queued}</span>
         <button className="tool-btn" disabled={busy || awaiting} onClick={() => act({ type: 'queue', id, send: true, ...token })}>{t('session.sendNow')}</button>
         <IconButton icon="close" label={t('session.cancelQueue')} small disabled={busy} onClick={() => act({ type: 'queue', id, send: false, ...token })}/>
       </div>}
       <div className="chat-box">
-        <textarea aria-label={t('session.message')} value={draft} rows={2} disabled={awaiting}
-          aria-describedby="chat-help" placeholder={t(hint)}
+        {onOpen && session.tabs.length > 0 && <Menu label={t('session.context')} className="icon-btn"
+          trigger={<Icon name="plus" size={20}/>}>
+          {close => session.tabs.map(tab => <button key={tab} role="menuitem" onClick={() => { close(); onOpen(tab); }}>
+            <Icon name={tabIcons[tab]}/>
+            {t(`panel.${tab}`)}
+          </button>)}
+        </Menu>}
+        <textarea aria-label={t('session.message')} value={draft} rows={1} disabled={awaiting}
+          aria-describedby="chat-help" title={help} placeholder={t(hint, { key })}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           onPaste={() => { revision.current++; pasted.current = true; }}
@@ -251,35 +332,25 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
               if (!e.repeat) send(e.key === 'Tab' ? !queueFirst : queueFirst);
             }
           }}/>
-        <div className="chat-tools small">
-          <Icon name="shield" size={16}/><span>{t(`home.${session.mode}`)}</span>
-          {session.planning && <span className="chip small">{t('home.task')}</span>}
-          {session.canControl && session.canProceed && !running && sequence !== undefined &&
-            <button className="tool-btn" disabled={busy} onClick={() => act({ type: 'proceed', id, after: sequence })}>
-              {t('approval.reviewPlan')}
-            </button>}
-          {session.canControl && !running && session.checkpoint &&
-            <button className="tool-btn" disabled={busy}
-              onClick={() => {
-                revision.current++;
-                pasted.current = false;
-                setDraft('/undo ' + session.checkpoint);
-                input.current?.focus();
-              }}>
-              /undo {session.checkpoint}
-            </button>}
-          <span className="grow"/><span>{executors[session.who]}</span>
-          {active && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
-          <button className="send" aria-label={t(queueFirst ? 'settings.queue' : 'session.send')} disabled={busy || awaiting || !draft.trim()} onClick={() => send(queueFirst)}>
-            <Icon name="up" size={19} width={2}/>
-          </button>
-        </div>
+        <IconButton label={t('session.execution')} icon="sliders" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
+        {active && <button type="button" className="chat-stop" aria-label={t('session.interrupt')}
+          title={t('session.interrupt') + ' · Esc'} disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
+        {(!active || draft.trim()) && <button className="send" aria-label={t(queueFirst ? 'settings.queue' : 'session.send')}
+          disabled={busy || awaiting || !draft.trim()} onClick={() => send(queueFirst)}>
+          <Icon name="up" size={21} width={2.4}/>
+        </button>}
       </div>
-      <div className="chat-help small mute">
-        <span id="chat-help">{awaiting ? t('session.pendingHelp') : queueFirst || defaults?.modifiedEnter
-          ? t(queueFirst ? 'settings.queueHelp' : active ? 'settings.runningHelp' : 'settings.sendHelp', { key: defaults?.modifiedEnter ? 'Ctrl+Enter' : 'Enter' })
-          : t(active ? 'session.runningHelp' : 'session.help')}</span>
-        <span>{session.usage}</span>
+      <span id="chat-help" className="sr">{help}</span>
+      <div className="chat-meta">
+        <span className="chat-project" title={session.project}><Icon name="folder" size={16}/><span className="clip">{session.project}</span></span>
+        <span className="chat-local"><Icon name="desk" size={16}/>{t('session.local')}</span>
+        <span className="chat-grant"><Icon name="shield" size={16}/>{t(`home.${session.mode}`)}</span>
+        <span className="chat-runtime">
+          <button aria-expanded={settings} onClick={() => setSettings(!settings)}>
+            {executors[session.who]}<Icon name="down" size={13}/>
+          </button>
+          {session.usage && <Usage text={session.usage}/>}
+        </span>
       </div>
     </div>}
   </section>;

@@ -1,46 +1,97 @@
-.home { display: flex; flex: 1; padding: 26px 26px clamp(26px, calc(38vh - 242px), 100px); }
-.home:has(.expanded) { padding-bottom: 26px; }
-.home-body { margin: auto; width: min(100%, 796px); }
-.home-emblem { height: 200px; position: relative; display: grid; place-items: center; isolation: isolate; }
-.home-emblem::before {
-  content: ''; position: absolute; inset: -80px max(-5%, -24px); z-index: -1;
-  background: radial-gradient(ellipse closest-side, var(--glow), transparent);
+.home {
+  display: flex; flex: 1; padding-block: 24px 100px;
+  color: var(--ws-text); background: var(--ws-bg); font-weight: 430;
 }
-.home-emblem svg { position: absolute; height: 100%; width: 100%; z-index: -1; }
-.home-body h1 { margin: 24px 0 32px; font-size: 33px; font-weight: 700; line-height: 48px; text-align: center; }
+.home:has(.expanded) { padding-bottom: 24px; }
+.home-body { margin: auto; width: min(90%, 825px); }
+/* Render thin lines at the target density to avoid moiré on standard displays. */
+.home-emblem {
+  display: grid; place-items: center; position: relative; isolation: isolate;
+  height: 205px; margin-inline: -1%;
+  background: image-set(url('./orbit-compact-dark.webp') 1.25x, url('./orbit-dark.webp') 4.5x) center / 100% auto no-repeat;
+}
+:root[data-theme='light'] .home-emblem {
+  background-image: image-set(url('./orbit-compact-light.webp') 1.25x, url('./orbit-light.webp') 4.5x);
+}
+.home-emblem::before {
+  content: ''; position: absolute; inset: -80px 1%; z-index: -1;
+  background: radial-gradient(ellipse 46% 53%, color-mix(in srgb, var(--ws-sun) 11%, transparent), transparent);
+}
+.home-emblem .atom { filter: drop-shadow(0 9px 15px color-mix(in srgb, var(--ws-sun) 14%, transparent)); }
+.home-body h1 {
+  margin: 22px 0 37px; text-align: center; font-size: 36px; line-height: 48px;
+  letter-spacing: -.8px; font-weight: 640;
+}
 .home-body.expanded h1 { margin: 0 0 20px; font-size: 26px; line-height: 38px; text-align: left; }
 .home-box {
-  padding: 20px 14px 14px; border: 1px solid var(--line2); border-radius: 22px;
-  background: var(--bg); box-shadow: 0 8px 32px var(--lift);
+  padding: 21px 16px 15px; border: 1px solid var(--ws-edge); border-radius: 27px;
+  background: var(--ws-floating); box-shadow: var(--ws-drop);
 }
-.home-box:focus-within { border-color: var(--mute); }
-.home-box textarea { padding: 3px 7px; height: 88px; font-size: 16px; line-height: 26px; }
-.home-box:has(textarea:focus-visible) { box-shadow: 0 0 0 1px var(--mute), 0 8px 32px var(--lift); }
+.home-box:focus-within { outline: 1.5px solid var(--ws-faint); }
+.home-box textarea {
+  padding: 2px 8px; height: 86px; margin-bottom: 6px;
+  font-size: calc(var(--text-size, 14px) + 3px); line-height: 1.55;
+}
+.home-box textarea::placeholder { color: var(--ws-muted); }
 .home-box textarea:focus-visible { outline: none; }
-.home-tools, .home-meta, .home-meta > span, .home-shortcuts, .home-shortcuts button { display: flex; gap: 8px; align-items: center; }
-.home-tools .send { width: 38px; height: 38px; color: var(--sunink); }
-.executor-select { color: inherit; background: var(--panel); padding: 5px 6px; font: inherit; max-width: 132px; border: 1px solid var(--line); border-radius: 6px; }
+.home-tools, .home-meta, .home-meta > span, .home-shortcuts, .home-shortcuts button {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+}
+.home-tools { gap: 12px; }
+.home-tools .icon-btn { border-radius: 50%; color: var(--ws-sub); }
+.home-tools .icon-btn:first-child { background: var(--ws-hover); }
+.home-tools .tool-btn, .home-tools .executor-select, .home-shortcuts button {
+  gap: 8px; height: auto; padding: 7px 14px; border: 0; border-radius: 25px;
+  font: inherit; font-size: calc(var(--text-size, 14px) + .5px); line-height: 1.55;
+  color: var(--ws-ink); background: var(--ws-hover);
+}
+.home-tools .tool-btn:hover, .home-tools .executor-select:hover, .home-tools .icon-btn:first-child:hover {
+  background: var(--ws-line);
+}
+.home-executor { position: relative; display: flex; align-items: center; }
+.home-executor > :first-child, .home-executor > :last-child { position: absolute; pointer-events: none; }
+.home-executor > :first-child { left: 14px; }
+.home-executor > :last-child { right: 14px; }
+.home-tools .executor-select {
+  appearance: none; field-sizing: content; padding-inline: 41px 35px;
+  max-width: 230px; text-overflow: ellipsis; cursor: pointer;
+}
+.home-tools .executor-select option { background: var(--ws-floating); }
+.home-tools .send { width: 39px; height: 39px; border-radius: 50%; background: var(--ws-sun); color: var(--ws-on); }
 .home-tools .send:disabled { opacity: 1; }
 .home-tools .send:enabled:hover { filter: brightness(1.1); }
-.home-body .menu { width: 220px; }
-.home-meta { flex-wrap: wrap; padding: 10px 9px 0; gap: 18px; }
-.home-meta .tool-btn { color: inherit; }
-.home-meta > button { margin-left: auto; }
-.home-shortcuts { flex-wrap: wrap; justify-content: center; margin-top: 31px; gap: 12px; }
-.home-shortcuts button {
-  justify-content: center; height: 40px; padding: 0 17px; color: var(--soft);
-  border: 1px solid var(--line); border-radius: 22px;
+.home-body .menu {
+  width: 220px; max-height: min(32vh, 360px); overflow: auto; overflow-wrap: anywhere;
+  color: var(--ws-text); background: var(--ws-floating);
 }
-.home-shortcuts button:hover { background: var(--hover); color: var(--ink); }
+.home-meta {
+  margin-top: 10px; padding-inline: 17px; gap: 8px 19px; min-height: 27px;
+  font-weight: 450; font-size: calc(var(--small-size, 13px) + .8px); line-height: 21px;
+  color: var(--ws-muted); overflow-wrap: anywhere;
+}
+.home-meta .menu-wrap { max-width: min(38%, 260px); }
+.home-meta .tool-btn { padding: 3px 0; max-width: 100%; height: auto; color: inherit; font-size: inherit; }
+.home-meta > button { margin-left: auto; padding-inline: 5px; }
+.home-meta > button .icon:first-child { color: var(--ws-purple); }
+.home-shortcuts { justify-content: center; margin-top: 34px; gap: 15px; }
+.home-shortcuts button {
+  padding: 9px 18px; background: var(--ws-glass); box-shadow: var(--ws-lift); border: 1px solid var(--ws-line);
+}
+.home-shortcuts button:hover { background: var(--ws-control); }
+.home-shortcuts button:first-child .icon { color: var(--ws-blue); }
+.home-shortcuts button:nth-child(2) .icon { color: var(--ws-purple); }
+.home-shortcuts button:nth-child(3) .icon { color: var(--ws-green); }
+.home-shortcuts button:nth-child(4) .icon { color: var(--ws-muted); }
 .home-summary {
   display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 20px 8px 0;
-  border-top: 1px solid var(--line); margin-top: 20px; overflow-wrap: anywhere;
+  border-top: 1px solid var(--ws-line); margin-top: 20px; overflow-wrap: anywhere;
 }
 .home-summary li { display: flex; align-items: start; margin-top: 13px; gap: 10px; }
 .home-summary li > svg { margin-top: 3px; }
-.home-summary input[type="checkbox"] { flex-shrink: 0; margin: 4px 0 0; accent-color: var(--sun); }
+.home-summary input[type="checkbox"] { flex-shrink: 0; margin: 4px 0 0; accent-color: var(--ws-sun); }
 .home-summary p { margin-top: 3px; }
 @media (max-height: 760px) {
+  .home { padding-block: 16px 36px; }
   .home-emblem { height: 155px; }
   .home-emblem .atom { width: 118px; height: 118px; }
   .home-body h1 { margin: 12px 0 24px; font-size: 29px; }

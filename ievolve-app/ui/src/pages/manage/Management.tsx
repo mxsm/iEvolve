@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState, type ReactNode } from 'react';
-import { href } from '../../app/routes';
+import { href, useRoute } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import { ApprovalCard } from '../../components/ApprovalCard';
 import { Button } from '../../components/ui';
@@ -12,7 +12,7 @@ export function Management({ projects, title, children }: {
   projects: Project[]; title: string; children: (project: string) => ReactNode;
 }) {
   const t = useT();
-  const [selected, choose] = useState('');
+  const [selected, choose] = useState(useRoute().project ?? '');
   const project = projects.find(p => p.id === selected)?.id ?? projects[0]?.id;
   return <main className="knowledge page scroll packs tools-page">
     <header className="page-head">

@@ -5,14 +5,30 @@ import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
 import { Button, Icon } from '../../components/ui';
 import type { DiffLine } from '../../domain/types';
-import { formatNumber, refusalText, useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
+import { FileStat } from './FileStat';
 import './changes.css';
 
-type FileProps = { id: string; scene?: string; file: number; count: number; token?: string; readOnly?: boolean };
+type FileProps = { id: string; scene?: string; file: number; count: number; token?: string; readOnly?: boolean; rust?: boolean };
 type Selection = { index: number; text: string };
 const size = 200;
 
-function Rows({ id, scene, file, token, readOnly, offset, start, end, select, selected }: FileProps & {
+// Keep code as text nodes. Avoid building thousands of spans for a single generated line.
+function rustLine(text: string) {
+  if (text.length > 2048) return text;
+  const pattern = /(?<comment>\/\/.*)|(?<str>"(?:\\.|[^"\\])*")|\b(?<kw>pub|fn|mut|if|let|Self|struct|impl|return|else|const|use|mod|match|async|await)\b|\b(?<ty>[A-Z]\w*)\b|\b(?<num>\d+)\b|\b(?<fn>\w+)(?=\()/g;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const token of text.matchAll(pattern)) {
+    const kind = Object.keys(token.groups!).find(name => token.groups![name]);
+    parts.push(text.slice(start, token.index), <span key={token.index} className={'diff-' + kind}>{token[0]}</span>);
+    start = token.index + token[0].length;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function Rows({ id, scene, file, token, readOnly, rust, offset, start, end, select, selected }: FileProps & {
   offset: number; start: number; end: number; select: (value: Selection) => void; selected?: number;
 }) {
   const t = useT();
@@ -21,7 +37,8 @@ function Rows({ id, scene, file, token, readOnly, offset, start, end, select, se
   return snapshot.data.rows.slice(start - offset, end - offset).map((row: DiffLine, i) => {
     const index = start + i;
     const className = 'diff-line ' + (row.sign === '+' ? 'add' : row.sign === '-' ? 'del' : '');
-    const content = <><span className="n">{row.n}</span><span className="s">{row.sign}</span><span className="t">{row.text}</span></>;
+    const content = <><span className="n">{row.n}</span><span className="s">{row.sign}</span>
+      <span className="t">{rust ? rustLine(row.text) : row.text}</span></>;
     return row.sign && !readOnly ? <button key={index} className={className} aria-pressed={selected === index}
       title={t('panel.addComment')} onClick={() => select({ index, text: row.note ?? '' })}>{content}</button>
       : <div key={index} className={className}>{content}</div>;
@@ -120,11 +137,11 @@ function Mapping({ session, file, token }: { session: SessionView; file: number;
   </div>;
 }
 
-function FileSection({ session, scene, target, file, count, id }: FileProps & { session: SessionView; target: string }) {
+function FileSection({ session, scene, selectedFile, file, count, id }: FileProps & { session: SessionView; selectedFile: number }) {
   const entry = session.files[file]!;
   const readOnly = session.canControl === false || session.items.some(i => i.kind === 'approval' || i.kind === 'question');
-  const focus = target === 'diff:' + entry.name;
-  const [open, setOpen] = useState(focus || (file < 2 && !target.includes(':')));
+  const focus = selectedFile === file;
+  const [open, setOpen] = useState(focus || (file < 2 && selectedFile < 0));
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!focus) return;
@@ -134,13 +151,14 @@ function FileSection({ session, scene, target, file, count, id }: FileProps & { 
   return <section className="change-file">
     <button ref={ref} className="file-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name={open ? 'down' : 'right'} size={13}/>
+      <Icon name={entry.name.endsWith('.md') ? 'doc' : 'file'} size={17}/>
       <code><span className="mute">{entry.dir}</span>{entry.name}</code>
-      <span className="stat"><span className="c-ok">+{formatNumber(entry.add)}</span><span className="c-bad">−{formatNumber(entry.del)}</span></span>
-      <span className="mute reason">{entry.why}</span>
+      <FileStat add={entry.add} del={entry.del}/>
+      {entry.why && <span className="mute reason">{entry.why}</span>}
     </button>
     {open && entry.token && session.canControl && session.criteria.length > 0 &&
       <Mapping session={session} file={file} token={entry.token}/>}
-    {open && <FileChanges id={id} file={file} count={count} scene={scene} token={entry.token} readOnly={readOnly}/>}
+    {open && <FileChanges id={id} file={file} count={count} scene={scene} token={entry.token} readOnly={readOnly} rust={entry.name.endsWith('.rs')}/>}
   </section>;
 }
 
@@ -148,17 +166,19 @@ export function Changes({ session, scene, target }: { session: SessionView; scen
   const t = useT();
   const linked: ReactNode[] = [];
   const unmatched: ReactNode[] = [];
+  // Inspector targets include the directory. Older transcript links only have a filename.
+  let selectedFile = session.files.findIndex(file => target === 'diff:' + file.dir + file.name);
+  if (selectedFile < 0) selectedFile = session.files.findIndex(file => target === 'diff:' + file.name);
   for (const [index, file] of session.files.entries()) {
     const group = file.token && file.criterion === undefined ? unmatched : linked;
-    group.push(<FileSection key={file.token ?? file.dir + file.name} session={session} scene={scene} target={target}
+    group.push(<FileSection key={file.token ?? file.dir + file.name} session={session} scene={scene} selectedFile={selectedFile}
       id={session.id} file={index} count={file.count}/>);
   }
   return <div className="changes scroll">
-    <div className="change-summary small">{session.diffNote ?? t('panel.allChanges')}
+    <h2 className="change-summary">{session.diffNote ?? t('panel.allChanges')}
       <span className="mute">{t('panel.files', { count: session.files.length })}</span>
-      <span className="c-ok">+{formatNumber(session.files.reduce((n, f) => n + f.add, 0))}</span>
-      <span className="c-bad">−{formatNumber(session.files.reduce((n, f) => n + f.del, 0))}</span>
-    </div>
+      <FileStat add={session.files.reduce((n, f) => n + f.add, 0)} del={session.files.reduce((n, f) => n + f.del, 0)}/>
+    </h2>
     {!session.files.length && <p className="state-page">{t('panel.emptyDiff')}</p>}
     {linked}
     {unmatched.length > 0 && <h3 className="change-summary small">{t('panel.unmatched')}</h3>}

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useView } from '../backend/context';
 import { useT } from '../i18n';
-import { Atom, Button, Icon, IconButton } from '../components/ui';
+import { Atom, Button, IconButton } from '../components/ui';
 import { href, titles, useRoute } from './routes';
+import { WorkspaceTitle } from './Workspace';
 import { SessionPage } from './SessionPage';
 import { Home } from '../pages/home/Home';
 import { Sidebar } from './Sidebar';
@@ -47,15 +48,6 @@ export function App() {
   const project = projects.find(p => route.id ? p.sessions.some(s => s.id === route.id) : p.name === route.project) ?? projects[0];
   const session = project?.sessions.find(s => s.id === route.id);
   const heading = session?.name ?? route.title;
-  useEffect(() => {
-    function shortcut(e: KeyboardEvent) {
-      if (!e.ctrlKey || e.isComposing || e.key.toLowerCase() !== 'n') return;
-      e.preventDefault();
-      location.hash = href('/');
-    }
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, []);
 
   if (States && route.path === '/dev/states' && route.scene === 'errors') {
     return <Suspense fallback={t('common.loading')}><States errorsOnly/></Suspense>;
@@ -64,15 +56,16 @@ export function App() {
     <TitleBar/>
     <Setup scene={route.scene}/>
   </div>;
-  return <div className="app">
-    {!collapsed && <Sidebar readOnly={readOnly} projects={projects} route={route} theme={theme} collapse={() => collapse(true)}/>}
+  return <div className="app" data-workspace={route.section === 'develop' || undefined}>
+    <Sidebar projects={projects} route={route} theme={theme} collapsed={collapsed} collapse={collapse}/>
     <div className="main">
       <TitleBar>
         {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
-        <div className="crumbs" data-tauri-drag-region>
-          {route.section === 'develop' && project ? <><Icon name="folder" size={16}/>{project.name}</> : t(titles[route.section])}
-          <span data-tauri-drag-region>/</span><span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>
-        </div>
+        {route.section === 'develop' ? <WorkspaceTitle heading={heading} readOnly={readOnly}/> :
+          <div className="crumbs" data-tauri-drag-region>
+            {t(titles[route.section])}<span data-tauri-drag-region>/</span>
+            <span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>
+          </div>}
         {route.id && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
         {readOnly && <a className="chip small c-sun" href={href('/setup')}>{t('nav.readOnly')}</a>}
       </TitleBar>
@@ -89,7 +82,7 @@ export function App() {
         route.path === '/monitor' ? <Overview/> :
         route.path === '/monitor/compare' ? <Compare/> :
         route.path === '/monitor/delivery' ? <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/> :
-        route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar}/> :
+        route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar} readOnly={readOnly}/> :
         <Settings tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>}
     </div>
   </div>;

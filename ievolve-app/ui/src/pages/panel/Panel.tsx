@@ -13,6 +13,10 @@ import './panel.css';
 const sampleTabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
 const pageSize = 100;
 
+export function sessionTabs(session: SessionView) {
+  return session.canControl === undefined ? sampleTabs : session.tabs;
+}
+
 type Props = {
   session: SessionView;
   scene?: string;
@@ -20,19 +24,20 @@ type Props = {
   target: string;
   onOpen: (target: string) => void;
   onClose: () => void;
+  onCollapse?: () => void;
 };
 
-export function Panel({ session, scene, sequence, target, onOpen, onClose }: Props) {
+export function Panel({ session, scene, sequence, target, onOpen, onClose, onCollapse }: Props) {
   const t = useT();
   const [wide, setWide] = useState(false);
   const id = useId();
-  const tabs = session.canControl === undefined ? sampleTabs : session.tabs;
+  const tabs = sessionTabs(session);
   const active = tabs.find(key => key === target.split(':')[0]) ??
     (session.preview && tabs.includes('preview') ? 'preview' : tabs[0]);
   if (!active) return null;
   return <aside className="session-panel" data-wide={wide} aria-label={t('panel.details')}>
     <div className="panel-head">
-      <div role="tablist" aria-label={t('panel.tabs')} className="grow" onKeyDown={event => {
+      <div role="tablist" aria-label={t('panel.tabs')} onKeyDown={event => {
         const at = tabs.indexOf(active);
         const next = {
           ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at + tabs.length - 1) % tabs.length,
@@ -47,8 +52,9 @@ export function Panel({ session, scene, sequence, target, onOpen, onClose }: Pro
           aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
           onClick={() => onOpen(tab)}>{t(`panel.${tab}`)}</button>)}
       </div>
-      <IconButton icon={wide ? 'restore' : 'expand'} label={t(wide ? 'panel.restore' : 'panel.expand')} onClick={() => setWide(!wide)}/>
-      <IconButton icon="close" label={t('panel.close')} onClick={onClose}/>
+      <IconButton icon={wide ? 'restore' : 'expand'} size={17} label={t(wide ? 'panel.restore' : 'panel.expand')} onClick={() => setWide(!wide)}/>
+      {onCollapse && <IconButton icon="shrink" size={17} label={t('panel.collapse')} onClick={onCollapse}/>}
+      <IconButton icon="close" size={17} label={t('panel.close')} onClick={onClose}/>
     </div>
     <div className="panel-body" role="tabpanel" id={id} aria-labelledby={id + active}>
       {active === 'diff' && <Changes session={session} scene={scene} target={target}/>}

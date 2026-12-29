@@ -29,6 +29,7 @@
   "showCriteria": "View acceptance criteria",
   "send": "Send task",
   "project": "Project, {{name}}",
+  "local": "Local",
   "includes": "{{memories}} and {{packs}}",
   "memories_one": "{{count, number}} memory",
   "memories_other": "{{count, number}} memories",
