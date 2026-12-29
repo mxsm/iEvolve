@@ -1,2 +1,20 @@
-body { margin: 0; overflow: hidden; background: var(--nav); user-select: none; }
-video, img { width: 100vw; height: 100vh; object-fit: contain; pointer-events: none; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--ws-bg) url('../pages/home/orbit-dark.webp') center / cover no-repeat;
+  user-select: none;
+}
+:root[data-theme='light'] body { background-image: url('../pages/home/orbit-light.webp'); }
+
+/* Composite the existing black-backed movie and its reduced-motion still identically. */
+video, img {
+  width: 100vw;
+  height: 100vh;
+  object-fit: contain;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+:root[data-theme='light'] :is(video, img) {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: multiply;
+}

@@ -10,6 +10,10 @@ async function start() {
   const video = document.querySelector('video');
   const still = document.querySelector<HTMLImageElement>('#still');
   if (!video || !still) return;
+  const theme = localStorage.getItem('theme');
+  document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
+    ? theme
+    : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   const unsubscribe = labelSplash(video, still);
   try {
     const prefs = JSON.parse(localStorage.getItem('appearance') ?? '{}');
