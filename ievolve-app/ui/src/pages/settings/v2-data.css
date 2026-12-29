@@ -1,0 +1,48 @@
+.app[data-screen="/settings/data"] .settings-page {
+  max-width: 1000px;
+  gap: 21px;
+  overflow-wrap: anywhere;
+
+  .page-head { justify-content: space-between; gap: 10px 20px; }
+  .page-head select { max-width: 52%; text-overflow: ellipsis; }
+  > .settings-block {
+    max-width: none; padding: 21px 24px 6px;
+    background: var(--ws-panel); border: 1px solid var(--ws-rule); border-radius: 20px;
+  }
+  .settings-option { border-bottom: 0; }
+  > .settings-block:not(:has(.settings-option)) { padding-bottom: 22px; }
+  > .settings-block:not(:has(.settings-option)) > .h2:first-child {
+    display: flex; align-items: center; gap: 13px; margin-bottom: 13px;
+  }
+  > .settings-block:not(:has(.settings-option)) > .h2:first-child::before {
+    content: ''; flex: none; width: 36px; height: 36px;
+    background: url('../../assets/atom-small.webp') center / contain no-repeat;
+  }
+  > .settings-block:not([data-profile]) > h2 + p:not(.mute) {
+    font-family: var(--disp); font-weight: 570; font-size: 1.15em;
+  }
+  > .settings-block > p.mute { line-height: 1.6; }
+  [data-profile] { gap: 10px; }
+  [data-profile] > .h2:first-child { margin-bottom: 3px; }
+  [data-profile] > p { margin: 0; color: var(--ws-muted); }
+  [data-profile] > code {
+    padding: 11px 14px; border: 1px solid var(--ws-rule); border-radius: 11px;
+    background: var(--ws-bg); color: var(--ws-ink); line-height: 1.6; user-select: text;
+  }
+  [data-profile] > .btn { align-self: flex-end; margin-top: 4px; }
+  [data-desktop-updates] {
+    display: flex; flex-direction: column; gap: 13px;
+    padding-top: 22px; margin-top: 12px; border-top: 1px solid var(--ws-line);
+  }
+  [data-desktop-updates] [role='alert'] { color: var(--ws-red); }
+  [data-desktop-updates] label.actions {
+    flex-wrap: nowrap; justify-content: space-between; padding-block: 13px;
+    border-block: 1px solid var(--ws-rule); font-weight: 520; cursor: pointer;
+  }
+  [data-desktop-updates] label input { order: 1; flex: none; accent-color: var(--ws-sun); }
+  [data-desktop-updates] .knowledge-controls > div.actions { gap: 12px; }
+  @media (max-height: 720px) {
+    [data-profile] { gap: 6px; }
+    [data-desktop-updates] { padding-top: 14px; margin-top: 7px; gap: 9px; }
+  }
+}
