@@ -26,7 +26,7 @@ iEvolve 意为「我在进化」，灵感来自《机械公敌》中的机器人
 
 [会话历史](./docs/cli.md#recovery-history)连续 30 天没有新记录后到期。升级时，已有会话至少再保留 30 天。
 
-[安装执行内核，运行第一个任务](./docs/getting-started.md) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md) · [观看桌面版修复实例](./docs/experiments/desktop-acceptance.md)
+[安装执行内核，运行第一个任务](./docs/getting-started.md) · [在 Windows 上生成命令行压缩包](./docs/cli.md#build-a-windows-cli-archive) · [CLI 指南](./docs/cli.md) · [桌面应用设置](./ievolve-app/README.md) · [观看桌面版修复实例](./docs/experiments/desktop-acceptance.md)
 
 ### 在终端里使用
 

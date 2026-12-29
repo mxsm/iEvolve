@@ -82,6 +82,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ievolve-app/ui/package-lock.json
+      - run: node --test packaging/cli.test.mjs
+        if: runner.os == 'Windows'
       - run: npm ci --prefix ievolve-app/ui
         if: runner.os == 'Windows'
       - run: npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked
