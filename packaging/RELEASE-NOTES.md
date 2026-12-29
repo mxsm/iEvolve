@@ -8,6 +8,8 @@ Learning is compiled in and disabled by default. A saved pack draft cannot run i
 
 **Local model repair of real defects remains unverified.** The release checks used an OpenAI model for the independent repair exercise.
 
-The order example did not complete the six-stage demonstration. A missing result left one comparison inconclusive. A separate comparison violated the effect policy and blocked approval. A new task with the approved version and subsequent rollback remain unverified. Current end-to-end DSH, Codex and Pi trials also lack evidence.
+The [order example](https://github.com/mxsm/iEvolve/blob/main/docs/experiments/order-events.md) now replays all six stages through rollback. One earlier comparison lacked a required result. Another violated the effect policy. A fresh comparison verified behavior. Benefit remains unproven. The operator approved a trial only in the demonstration project.
+
+The external agent checks ran the pinned DSH, Codex and Pi programs with controlled model responses. Current provider availability and authenticated desktop handoff remain unverified.
 
 The full [release record](https://github.com/mxsm/iEvolve/blob/main/docs/experiments/first-release.md) lists all 21 outcomes. Publication remains on hold. This unsigned CLI archive contains no desktop installer.

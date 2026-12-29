@@ -374,6 +374,75 @@ fn hooks_hold_for_an_agent_that_asks_no_permission() -> Test {
 
 #[cfg(feature = "live")]
 #[test]
+#[ignore = "needs the pinned DSH installation and the real sandbox"]
+fn cancelled_dsh_context_never_reaches_the_next_project() -> Test {
+    struct Reader {
+        calls: usize,
+        cancel: bool,
+        marker: &'static str,
+    }
+    impl Controller for Reader {
+        fn progress(&mut self, _: &Value) {}
+        fn approve(&mut self, _: &Value) -> bool {
+            false
+        }
+        fn cancelled(&self) -> bool {
+            self.cancel && self.calls == 2
+        }
+        fn model(&mut self, body: &[u8]) -> (u16, Vec<u8>) {
+            let request = String::from_utf8_lossy(body);
+            if !self.cancel {
+                assert!(!request.contains("first-project-only"));
+            }
+            self.calls += 1;
+            match self.calls {
+                1 => {
+                    assert!(!request.contains(self.marker));
+                    (200, read("a", "/workspace/client.ini"))
+                }
+                2 => {
+                    assert!(request.contains(self.marker));
+                    (200, chunk(json!([])))
+                }
+                _ => panic!("unexpected model request"),
+            }
+        }
+    }
+
+    let folder = std::env::var("IEVOLVE_TEST_DSH")?;
+    for (marker, cancel, stop, status) in [
+        ("first-project-only", true, "cancelled", 137),
+        ("second-project-only", false, "end_turn", 0),
+    ] {
+        let agent = super::super::launch(
+            vec![("client.ini".into(), marker.into())],
+            &folder,
+            Duration::from_secs(60),
+            false,
+            false,
+            false,
+        )?;
+        let mut reader = Reader {
+            calls: 0,
+            cancel,
+            marker,
+        };
+        let attempt = super::super::super::drive(agent, "Read client.ini", &mut reader)?;
+        assert_eq!(reader.calls, 2);
+        assert_eq!(attempt.stop, stop);
+        assert_eq!(attempt.status.status, Some(status));
+        assert!(attempt.changes.is_empty());
+        let cancelled = attempt
+            .trace
+            .iter()
+            .any(|row| row["from"] == "client" && row["message"]["method"] == "session/cancel");
+        assert_eq!(cancelled, cancel);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "live")]
+#[test]
 #[ignore = "needs the pinned DSH installation, no model"]
 fn hooks_hold_for_the_pinned_dsh_release() -> Test {
     let folder = std::env::var("IEVOLVE_TEST_DSH")?;

@@ -166,7 +166,7 @@ Use the [installation instructions](../packaging/INSTALL.md) to verify the archi
 
 ## Release verification
 
-The [first-release checks](experiments/first-release.md) include a packaged repair, privacy tests, process interruption tests and the remaining gaps. A successful offline replay can reproduce a refused action or a failed comparison.
+The [first-release checks](experiments/first-release.md) cover a packaged repair, privacy, process interruptions and external agents. The [order example](experiments/order-events.md#replay-offline) replays the earlier blocked decisions and the subsequent trial through rollback. A successful replay reproduces the recorded outcome, including a refusal or a failed comparison.
 
 ## Recovery history
 

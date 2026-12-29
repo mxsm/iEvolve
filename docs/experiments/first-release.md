@@ -1,6 +1,6 @@
 # First release evidence
 
-**Publication blocked.** Of the 21 priority requirements, 16 have supporting results, one demonstration failed and four have insufficient evidence. The six-stage order demonstration remains incomplete. A passing replay means the recorded outcome was reproduced, including a failure or a refusal. It does not turn that outcome into a successful repair.
+All 21 priority requirements have supporting evidence within the scope below. Publication remains on hold. The [six-stage order demonstration](order-events.md#replay-offline) now replays through rollback. A successful replay also reproduces earlier failures and refusals. The external agent checks used real programs with controlled model responses.
 
 ## Requirement checks
 
@@ -14,19 +14,46 @@
 | R06 | Supported | [Data minimization](#data-minimization) checked collection, redaction, separation, encryption and expiry. A question and repair completed with evidence collection off. |
 | R07 | Supported | The [order review](order-events.md#the-miss-and-the-repair) cites the correction. [Review tests](../../crates/store/src/retrospective.rs) keep unsupported explanations tentative. |
 | R08 | Supported | [Practice](strsim-stage.md) uses a disposable copy. The [order candidate](order-events.md#practice-had-insufficient-evidence) stayed inactive after insufficient practice evidence. |
-| R09 | Demonstration failed | One comparison had a missing run. A separate full comparison breached the effect policy. [Both results](order-events.md#independent-comparison) blocked approval. Benefit remains unproven. |
-| R10 | Insufficient evidence | [Interactive approval](../../crates/runtime/src/pack/approval/tests.rs) and [rollback tests](../../crates/runtime/src/pack/decisions/tests.rs) passed. The demonstration could not approve or restore a version. |
+| R09 | Supported | The [original panels](order-events.md#independent-comparison) still show a missing result and an effect violation. The [fresh panel](order-events.md#fresh-panel) ran 16 sessions. Both positive D runs triggered and passed. Both controls stayed silent. Behavior was verified. Benefit remains unproven. |
+| R10 | Supported | The operator [approved a trial and rolled it back](order-events.md#demonstration-approval-and-rollback) in the example project. The [approval](../../crates/runtime/src/pack/approval/tests.rs) and [decision tests](../../crates/runtime/src/pack/decisions/tests.rs) check the required interactive decisions and version history. |
 | R11 | Supported | [Queue tests](../../crates/store/src/queue.rs) check priority, isolation and stale workers. [Interruption tests](#interruption-and-traceability) cover durable review scheduling. |
-| R12 | Insufficient evidence | [DSH and Codex trials](agents.md), [a Pi recording](../../tests/fixtures/pi/cart.json) and adapter tests exist. The current build lacks fresh end-to-end turns with the three installed agents. |
-| R17 | Insufficient evidence | [Cart recordings](../../crates/runtime/src/access/tests/action_record.rs) exercise actions, evidence, pinning and rollback. The required new order task with and without an approved pack is missing. |
+| R12 | Supported | [Fresh runs](#external-agent-runs) exercised the pinned DSH, Codex and Pi programs with controlled responses. Each executed an edit. The host checked the resulting files. |
+| R17 | Supported | [Action replays](../../crates/runtime/src/access/tests/action_record.rs) cover evidence and pinning. On [RefundIssued](order-events.md#demonstration-approval-and-rollback), the pack blocked a write until a citation and caught an incompatible edit. After rollback and undo, the identical task had no pack actions or scheduled legacy check. |
 | R19 | Supported | The [project policy tests](../../crates/runtime/src/access/tests/egress.rs) and [evaluation boundaries](../../crates/runtime/src/eval/environment.rs) cover local-only restrictions. Revocation stopped the packaged cloud call before transport. |
-| R20 | Insufficient evidence | [Adapter isolation tests](../../crates/runtime/src/agents) and the [earlier comparison](stage-comparison.md) exercise separate workspaces, cancellation and verification. Fresh checks of all three dedicated installations and cleanup are missing. |
+| R20 | Supported | [Fresh runs](#external-agent-runs) covered private profiles, cancellations, refusal and cleanup. [Proposal tests](../../crates/runtime/src/agents/dsh/tests.rs) and the [comparison replay](stage-comparison.md) check the original workspace and independent verification. |
 | R21 | Supported | [Monitoring](../../crates/store/src/packs/tests/monitoring.rs) and [metrics](../../crates/store/src/packs/tests/metrics.rs) exercise limits, false triggers and suspension. [Recorded suspension](../../tests/replays/suspension-cart.json) leaves the pack disabled. |
 | R23 | Supported | The packaged CLI answered a question, planned and waited for approval. [Session tests](../../crates/supervisor/tests/session) cover interruption and recovery. The [desktop exercise](desktop-acceptance.md) checked undo, redo and controller handoff. |
 | R24 | Supported | The CLI identified an [attached example image](../../tests/fixtures/images/red.png). [MCP tests](../../crates/runtime/src/access/tests/mcp.rs) and [network checks](network.md) exercise authorization and refusal. |
 | R25 | Supported | The packaged model loaded a project skill and returned the two words specified only in its body. [Skill tests](../../crates/runtime/src/access/tests/skills.rs) cover discovery and command boundaries. |
 | R26 | Supported | A [read-only child](#current-commands) returned both regression names to the parent. Review preserved the diff. [Delegation tests](../../crates/runtime/src/access/tests/delegation.rs) and the [earlier run](strsim-stage.md) cover isolation and limits. |
 | R27 | Supported | A personal hook blocked a read. The repository hook was ignored and its marker was absent. [Hook tests](../../crates/runtime/src/access/tests/changes/hooks.rs) cover formatting and privilege limits. |
+
+## External agent runs
+
+These checks started the pinned Linux programs in the [real sandbox](../../crates/sandbox/src/agent.rs) with fresh workspaces, private homes and read-only program directories. The host supplied recorded or scripted model responses over private loopback. The programs handled their own tool calls, edits and cancellations. This exercise did not contact a provider or start a local model. Earlier [signed DSH and Codex exchanges](agents.md#signed-follow-up-for-40) and the [Pi example](../../tests/fixtures/pi/cart.json) are separate evidence.
+
+| Program | Observations |
+| --- | --- |
+| DSH 0.3.0-rc.4 on Node 24.24.0 | [Hooks](../../crates/runtime/src/agents/dsh/hooks/tests.rs) withheld a private read. The formatted edit passed verification in a copy. Omitting the formatter blocked acceptance. A separate cancellation test saw the first project's marker after a read, sent `session/cancel` and collected status 137 with no edits. The next turn read the same filename in a fresh copy. Neither request contained the first marker. It exited with status 0. |
+| Codex 0.137.0 | The [app-server exchange](../../crates/runtime/src/agents/codex_trial.rs) and [common adapter](../../crates/runtime/src/agents/codex/tests.rs) reproduced a one-file edit and interrupted an idle request. The approved edit exited with status 0. Cancellation returned 137 without a change. A vetoed patch never requested user approval. [Tool discovery](../../crates/runtime/src/agents/dsh/tools/tests.rs) exposed the three task tools. |
+| Pi 1.12.0 | The [RPC test](../../crates/runtime/src/agents/pi/tests.rs) changed only `sample.txt` after separate read and edit approvals. Its successful turn exited with status 0. Read refusal, edit refusal and cancellation each returned 137 with no changes. The project instruction marker stayed out of every request. |
+
+All seven selected tests passed with zero ignored. The dedicated installations had identical relative paths and file digests before and after the runs. No process held any of the three executables open after collection.
+
+To repeat the checks, prepare the [dedicated program directories](../cli.md#external-agents) and set `IEVOLVE_TEST_DSH`, `IEVOLVE_TEST_CODEX` and `IEVOLVE_TEST_PI` to their absolute Linux paths. Use only the installation steps. These selected tests need no credentials or model server.
+
+```sh
+cargo build --offline --locked -p ievolve-process
+cargo test --offline --locked -p ievolve-runtime --features learning,live --lib -- \
+  cancelled_dsh_context_never_reaches_the_next_project \
+  hooks_hold_for_the_pinned_dsh_release \
+  idle_cancellation_and_real_program_edit_use_the_common_adapter \
+  app_server_replays_the_signed_edit_and_interrupts_an_idle_turn \
+  hooks_hold_for_the_pinned_codex_release \
+  private_codex_server_lists_the_three_task_tools_before_inference \
+  pi_binary_obeys_each_veto_and_cancellation_with_offline_responses \
+  --ignored --test-threads=1
+```
 
 ## Packaged CLI
 
@@ -76,6 +103,8 @@ cargo test --offline -p ievolve-runtime --features learning --lib hundred_random
 cargo test --offline -p ievolve-runtime --features learning --lib -- orders:: real_task:: --include-ignored --test-threads=1
 ```
 
-## What remains
+## Scope and earlier outcomes
 
-The first order comparison has insufficient evidence. The separate panel failed behavior verification despite two wins and two ties. The interactive demonstration stopped before a decision. No new-event trial or post-rollback control ran. The six stages cannot be replayed end to end. Fresh end-to-end turns with the three external agents are also missing. Skipped tests and unavailable runs receive no credit. No offline model repair is claimed.
+The [first panel](order-events.md#independent-comparison) lacks one final trace. The second panel violated the effect policy and blocked approval. Neither result was replaced. The [follow-up](order-events.md#follow-up-with-host-run-checks) used four new holdouts and gave every arm the same instruction to leave checks to the host. Practice still has insufficient evidence. Independent evaluation verified behavior. One win and three ties against the reference arm leave benefit unproven. The interactive approval was a demonstration confined to the example project.
+
+Skipped checks receive no credit. The external agent runs above do not establish current provider availability, authenticated handoff from the desktop or offline model repair of a real defect. No preview or installer was published as part of these checks.
