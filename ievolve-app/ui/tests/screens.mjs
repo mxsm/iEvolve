@@ -144,6 +144,13 @@ async function capture(page, origin, screen, variant, output, file) {
     const names = await motion();
     assert(names.includes('atom-orbit') && names.includes('wave-light') && names.includes('wave-particle'),
       'Expected motion on the atom and waves in ' + file);
+    // The highlight reaches its rightmost position at the end of the first sweep.
+    await emblem.evaluate(node => {
+      const light = node.getAnimations({ subtree: true }).find(a => a.animationName === 'wave-light');
+      light.pause();
+      light.currentTime = light.effect.getTiming().duration;
+    });
+    await checkOverflow(page, file + ' at the end of the wave sweep');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.deepEqual(await motion(), [], 'Reduced motion must stop all decorative animation in ' + file);
     assert(await logo.isVisible() && await emblem.evaluate(node => getComputedStyle(node).backgroundImage.includes('orbit-')),
