@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../backend/context';
 import { SampleBackend } from '../backend/mock/sample';
 import { App } from './App';
+import { useTheme, type Theme } from './theme';
 
 beforeEach(() => vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false })));
 afterEach(() => {
@@ -40,4 +41,14 @@ test('read-only choice survives navigation and disallows simulated writes', asyn
   await waitFor(() => expect(location.hash).toBe('#/settings/general'));
   expect(screen.getByText('只读模式')).toBeTruthy();
   expect((await backend.act({ type: 'resolve', id: 'pay', choice: 0 })).kind).toBe('refused');
+});
+
+test('the main window shares the selected appearance with limited windows after preferences load', () => {
+  localStorage.setItem('theme', 'dark');
+  const { rerender } = renderHook(({ value }: { value?: Theme }) => useTheme(value), { initialProps: { value: undefined as Theme | undefined } });
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  rerender({ value: 'light' });
+  expect(localStorage.getItem('theme')).toBe('light');
+  rerender({ value: 'system' });
+  expect(localStorage.getItem('theme')).toBe('system');
 });

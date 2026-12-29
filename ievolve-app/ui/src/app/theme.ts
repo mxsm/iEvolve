@@ -29,6 +29,10 @@ function subscribe(update: () => void) {
 export function useTheme(override?: Theme) {
   const stored = useSyncExternalStore(subscribe, read);
   const theme = override ?? stored;
+  // Approval and tray windows cannot load general preferences. Share only the display choice.
+  useEffect(() => {
+    if (override && override !== stored) setTheme(override);
+  }, [override, stored]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

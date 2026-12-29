@@ -114,7 +114,7 @@ export function PanelWindow({ kind, panel, live }: { kind: 'tray' | 'approval'; 
             <div className="approval-context small mute">
               <Icon name="folder" size={16}/>
               {state.tasks.find(task => task.id === request.session)?.project}
-              <span>/</span>{t('common.statusAsk')}
+              <span aria-hidden="true">/</span><span className="pending">{t('common.statusAsk')}</span>
             </div>
             <h1 className="h2">{request.task}</h1>
             <ApprovalCard key={request.id} request={request} onAnswered={hide}/>
