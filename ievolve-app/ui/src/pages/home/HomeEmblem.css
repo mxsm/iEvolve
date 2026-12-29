@@ -1,11 +1,67 @@
 .home-emblem {
+  --wave: image-set(url('./orbit-compact-dark.webp') 1.25x, url('./orbit-dark.webp') 4.5x);
   position: relative;
-  width: var(--emblem-size, 74px);
-  aspect-ratio: 1;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: min(846px, 100cqi - 32px, 100vh - 185px);
+  aspect-ratio: 1056 / 258;
+  background: var(--wave) center / 100% auto no-repeat;
   pointer-events: none;
 }
-.home-emblem .atom { width: 100%; height: 100%; }
-.home-emblem svg {
+:root[data-theme='light'] .home-emblem {
+  --wave: image-set(url('./orbit-compact-light.webp') 1.25x, url('./orbit-light.webp') 4.5x);
+}
+.home-emblem::before {
+  content: '';
+  position: absolute;
+  inset: -36% 1%;
+  z-index: -1;
+  background: radial-gradient(ellipse 46% 53%, color-mix(in srgb, var(--ws-sun) 11%, transparent), transparent);
+}
+/* Light travels through the original transparent strands without moving their outline. */
+.home-sheen {
+  position: absolute;
+  inset: 0;
+  mask: var(--wave) center / 100% auto no-repeat;
+}
+.home-sheen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 30%, var(--ws-sun) 44%, var(--atom-glint) 50%, transparent 64%);
+  animation: wave-light 7.2s ease-in-out infinite alternate;
+}
+@keyframes wave-light {
+  from { transform: translateX(-66%); }
+  to { transform: translateX(66%); }
+}
+.home-trails {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  fill: none;
+  stroke: var(--atom-glint);
+  stroke-linecap: round;
+  stroke-width: 5;
+  stroke-dasharray: .12 100;
+  filter: drop-shadow(0 0 3px var(--ws-sun));
+}
+.home-trails path { animation: wave-particle 8s ease-in-out infinite; }
+.home-trails path + path { animation: wave-particle 9.6s ease-in-out -2.8s infinite reverse; }
+@keyframes wave-particle {
+  0% { stroke-dashoffset: 0; opacity: 0; }
+  23%, 77% { opacity: 1; }
+  100% { stroke-dashoffset: -100; opacity: 0; }
+}
+.home-nucleus {
+  position: relative;
+  width: 16.4%;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 6px 12px color-mix(in srgb, var(--ws-sun) 14%, transparent));
+}
+.home-nucleus .atom { width: 100%; height: 100%; }
+.home-nucleus svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -14,15 +70,15 @@
   color: var(--atom-glint);
   filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 4px var(--ws-sun));
 }
-.home-emblem g {
+.home-nucleus g {
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
   animation: atom-orbit 4.8s linear infinite;
 }
-.home-emblem g:nth-child(2) { animation-duration: 5.6s; animation-delay: -1.7s; }
-.home-emblem g:nth-child(3) { animation-duration: 6.4s; animation-delay: -4.2s; }
-.home-emblem circle { fill: currentColor; animation: atom-core 3.2s ease-in-out infinite; }
+.home-nucleus g:nth-child(2) { animation-duration: 5.6s; animation-delay: -1.7s; }
+.home-nucleus g:nth-child(3) { animation-duration: 6.4s; animation-delay: -4.2s; }
+.home-nucleus circle { fill: currentColor; animation: atom-core 3.2s ease-in-out infinite; }
 @keyframes atom-orbit {
   0% { stroke-dashoffset: 0; opacity: .9; }
   25% { opacity: .46; }
@@ -33,7 +89,7 @@
   0%, 100% { opacity: .03; }
   50% { opacity: .24; }
 }
-:root[data-calm='true'] .home-emblem svg { display: none; }
+:root[data-calm='true'] .home-emblem :is(.home-sheen, svg) { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .home-emblem svg { display: none; }
+  .home-emblem :is(.home-sheen, svg) { display: none; }
 }

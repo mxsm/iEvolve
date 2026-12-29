@@ -138,10 +138,16 @@ async function capture(page, origin, screen, variant, output, file) {
   if (screen[0] === 'home') {
     const input = await page.locator('.home-box').boundingBox();
     assert.ok(input && Math.abs(input.y + input.height - height) <= 24, 'Composer is not at the bottom in ' + file);
-    const animated = page.locator('.home-emblem svg');
+    const emblem = page.locator('.home-emblem');
     const logo = page.locator('.home-emblem img');
+    const motion = () => emblem.evaluate(node => node.getAnimations({ subtree: true }).map(a => a.animationName));
+    const names = await motion();
+    assert(names.includes('atom-orbit') && names.includes('wave-light') && names.includes('wave-particle'),
+      'Expected motion on the atom and waves in ' + file);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.ok(await logo.isVisible() && await animated.isHidden(), 'Reduced motion must keep the static atom in ' + file);
+    assert.deepEqual(await motion(), [], 'Reduced motion must stop all decorative animation in ' + file);
+    assert(await logo.isVisible() && await emblem.evaluate(node => getComputedStyle(node).backgroundImage.includes('orbit-')),
+      'Reduced motion must keep the full illustration in ' + file);
     await page.emulateMedia({ reducedMotion: null });
   }
   if (screen[0] === 'monitor') {
