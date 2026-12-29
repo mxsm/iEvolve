@@ -151,6 +151,19 @@ Local builds without an update public key cannot check or install updates. In a 
 
 Automatic checks start off. Choose **Check now** for one check or approve **Check for desktop updates on launch** to use that project's permissions on startup. Only one project can sponsor automatic checks at a time. Uncheck the option to stop them, even after revoking network access. A check retrieves signed metadata. Installation requires a separate decision with the exact version in the prompt. Close the installed CLI before proceeding. The desktop exits after handing a verified installer to the update worker. Reopen the app manually. A failed validation leaves the current installation untouched.
 
+## Build a Windows CLI archive
+
+On Windows x64, use the [source build prerequisites](getting-started.md), Node.js 24 and Windows' built-in `tar.exe`. From the repository root run the packaging checks and build the optimized CLI.
+
+```powershell
+node --test packaging/cli.test.mjs
+node packaging/cli.mjs
+```
+
+The command builds both executables with the locked dependency graph. Learning is compiled in and starts off. The output in `dist/` includes an unpacked directory, `ievolve-0.1.0-windows-x86_64.zip` and a matching `.zip.sha256` file. Pass a new output directory as the first argument to avoid replacing an earlier build. The packager checks each Linux helper against the embedded bytes, then reads back all ZIP members before writing the archive digest.
+
+Use the [installation instructions](../packaging/INSTALL.md) to verify the archive, run a task outside the checkout and preserve existing state across an upgrade. Read the [limitations](../packaging/RELEASE-NOTES.md) before use. The tag workflow builds and checks the same archive. It has read-only repository access and no publication step.
+
 ## Release verification
 
 The [first-release checks](experiments/first-release.md) include a packaged repair, privacy tests, process interruption tests and the remaining gaps. A successful offline replay can reproduce a refused action or a failed comparison.

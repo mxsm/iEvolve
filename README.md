@@ -26,7 +26,7 @@ The name *iEvolve* reads as “I evolve” and takes inspiration from Sonny in *
 
 [Session history](./docs/cli.md#recovery-history) expires after 30 days of inactivity. Existing history gets a full retention window on upgrade.
 
-[Install the kernel and run your first task](./docs/getting-started.md) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md) · [Watch a desktop fix](./docs/experiments/desktop-acceptance.md)
+[Install the kernel and run your first task](./docs/getting-started.md) · [Build a Windows CLI ZIP](./docs/cli.md#build-a-windows-cli-archive) · [CLI guide](./docs/cli.md) · [Desktop app setup](./ievolve-app/README.md) · [Watch a desktop fix](./docs/experiments/desktop-acceptance.md)
 
 ### In the terminal
 
