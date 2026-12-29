@@ -59,7 +59,14 @@ export function Packs({ scene }: { scene?: string }) {
         <dl className="kv"><dt>{t('packs.when')}</dt><dd>{pack.when}</dd><dt>{t('packs.scope')}</dt><dd>{pack.limits}</dd></dl>
         <section className="card pack-trials">
           <div className="actions"><b className="grow h2">{t('packs.trials')}</b><span className="mute small">{t('packs.overhead', { count: pack.overhead })}</span></div>
-          <div className="actions pack-score"><b>{formatNumber(before)} / {total}</b><Icon name="arrow"/><b>{formatNumber(after)} / {total}</b>
+          <div className="actions pack-score">
+            <b>{formatNumber(before)} / {total}
+              {!!pack.trials.length && <meter aria-label={t('packs.before')} value={before} max={pack.trials.length}/>}
+            </b>
+            <Icon name="arrow"/>
+            <b>{formatNumber(after)} / {total}
+              {!!pack.trials.length && <meter aria-label={t('packs.after')} value={after} max={pack.trials.length}/>}
+            </b>
             {gain > 0 ? <span className="c-ok">{t('packs.gain', { count: gain })}</span> : <span className="c-sun">{t('packs.unproven')}</span>}</div>
           <table className="table">
             <thead><tr><th>{t('packs.task')}</th><th>{t('packs.before')}</th><th>{t('packs.after')}</th></tr></thead>
