@@ -56,7 +56,13 @@ async function walkthrough(browser, origin, locale) {
   try {
     await go('/');
     await page.locator(`html[lang="${language}"]`).waitFor();
-    await activate(button(label('插入示例任务', 'Insert sample task')));
+    const target = page.locator('.home h1').getByRole('button', { name: 'shop-core' });
+    await activate(target);
+    await page.getByRole('menuitemradio', { name: 'shop-core', checked: true }).waitFor();
+    await press('Escape');
+    assert(await focused(target), 'Project selection should return focus to the heading');
+    await activate(button(label('快捷任务', 'Task shortcuts')));
+    await activate(page.getByRole('menuitem', { name: label('插入示例任务', 'Insert sample task') }));
     await reach(field(label('任务描述', 'Task description')));
     await visible(label('发送前确认', 'Review before sending'));
     await press('Enter');

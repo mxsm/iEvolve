@@ -22,6 +22,25 @@ function setup(scene?: string) {
   return { act, input: screen.getByRole('textbox', { name: '任务描述' }), user: userEvent.setup() };
 }
 
+test('the localized question opens the current project menu and the shortcut menu preserves the draft', async () => {
+  const { user, input, act } = setup();
+  const heading = screen.getByRole('heading', { level: 1 });
+  expect(heading.textContent).toBe('你想让我们在 shop-core 中构建什么？');
+  await user.click(screen.getByRole('button', { name: 'shop-core' }));
+  expect(screen.getByRole('menuitemradio', { name: 'shop-core', checked: true })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'shop-core' }));
+  renderChange(() => setLanguage('en'));
+  expect(heading.textContent).toBe('What would you like to build in shop-core?');
+  await user.type(input, 'Keep this draft.');
+  await user.click(screen.getByRole('button', { name: 'Task shortcuts' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Update docs' }));
+  expect((input as HTMLTextAreaElement).value).toMatch(/^Keep this draft\.\nDocument/);
+  expect(document.activeElement).toBe(input);
+  expect(act).not.toHaveBeenCalled();
+});
+
 test('preflight exposes criteria and memories before the task starts', async () => {
   const { input, act } = setup('confirm');
   await screen.findByText('2.3 版客户端还能读');
@@ -69,7 +88,8 @@ test('a rejected task keeps the draft and shows the refusal', async () => {
   act.mockResolvedValue({
     kind: 'refused', reason: { code: 'project_consent_required', details: { provider, action: 'run', lng: 'en' } },
   });
-  await user.click(screen.getByRole('button', { name: '审查改动' }));
+  await user.click(screen.getByRole('button', { name: '快捷任务' }));
+  await user.click(screen.getByRole('menuitem', { name: '审查改动' }));
   await user.click(screen.getByRole('button', { name: '发送任务' }));
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toContain('授权');
@@ -107,7 +127,8 @@ test('the language changes around a draft without rewriting it or resetting perm
 test('English shortcuts insert editable English prompts', async () => {
   const { input, user } = setup();
   renderChange(() => setLanguage('en'));
-  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  await user.click(screen.getByRole('button', { name: 'Task shortcuts' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Review changes' }));
   expect((input as HTMLTextAreaElement).value).toContain('compatibility issues');
   expect(document.activeElement).toBe(input);
 });
