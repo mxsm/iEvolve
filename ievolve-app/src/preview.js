@@ -1,4 +1,12 @@
 function render(nodes) {
+  // The isolated window has no access to the application's preferences.
+  const scheme = window.matchMedia('(prefers-color-scheme: light)');
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = scheme.matches ? 'light' : 'dark';
+  };
+  applyTheme();
+  scheme.addEventListener('change', applyTheme);
+
   const elements = [document.querySelector('main')];
   const choose = current => {
     elements[0].querySelector('[data-picked]')?.removeAttribute('data-picked');

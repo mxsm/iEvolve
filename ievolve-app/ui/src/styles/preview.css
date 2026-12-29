@@ -1,11 +1,103 @@
 @import './tokens.css';
-body { color-scheme: light dark; margin: 2rem; font: 16px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
-main { max-width: 68rem; margin-inline: auto; }
-[data-index] { cursor: crosshair; }
-[data-index]:focus-visible, [data-index]:hover:not(:has([data-index]:hover)) { outline: 2px dashed currentColor; outline-offset: 3px; }
-[data-index][data-picked] { outline: 3px solid var(--sun); background: var(--sunwash); outline-offset: 3px; }
-table { border-collapse: collapse; width: 100%; }
-td, th { border: 1px solid; padding: .5rem .75rem; text-align: start; }
-button { font: inherit; padding: .4em 1em; }
-a { text-decoration: underline; }
-pre { white-space: pre-wrap; }
+
+* { box-sizing: border-box; }
+body {
+  --inset: clamp(10px, 2.5vw, 24px);
+  margin: 0;
+  padding: var(--inset);
+  background: var(--ws-panel);
+  color: var(--ws-ink);
+  font: 1rem/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", var(--sans);
+  overflow-wrap: anywhere;
+}
+body > main {
+  max-width: 56rem;
+  min-height: calc(100dvh - 2 * var(--inset));
+  margin-inline: auto;
+  padding: clamp(18px, 4vw, 40px);
+  border: 1px solid var(--ws-rule);
+  border-radius: 20px;
+  background: var(--ws-bg);
+  box-shadow: var(--ws-lift);
+}
+:is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.25em .5em;
+  color: var(--ws-text);
+  font-weight: 620;
+  line-height: 1.35;
+}
+h1 { font-size: 1.8rem; letter-spacing: -.025em; }
+h2 { font-size: 1.35rem; letter-spacing: -.015em; }
+h3 { font-size: 1.125rem; }
+h4, h5, h6 { font-size: 1rem; }
+p, blockquote, pre, table, ul, ol, aside { margin: 1em 0; }
+ul, ol { padding-inline-start: 1.55em; }
+li + li { margin-top: .35em; }
+li::marker { color: var(--ws-muted); }
+li :is(ul, ol) { margin-block: .35em; }
+header { padding-bottom: 1em; margin-bottom: 1.3em; border-bottom: 1px solid var(--ws-rule); }
+footer { padding-top: 1em; margin-top: 1.6em; border-top: 1px solid var(--ws-rule); color: var(--ws-muted); }
+nav a + a, button + button { margin-inline-start: .65em; }
+a { color: var(--ws-blue); text-decoration: underline; text-underline-offset: .2em; }
+button {
+  max-width: 100%;
+  padding: .45em 1em;
+  color: var(--ws-text);
+  background: var(--ws-floating);
+  border: 1px solid var(--ws-line);
+  border-radius: 12px;
+  box-shadow: var(--ws-lift);
+  font: inherit;
+  font-size: .94rem;
+  font-weight: 510;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+hr { margin-block: 1.5em; border: 0; border-top: 1px solid var(--ws-line); }
+blockquote, aside {
+  padding: .75em 1em;
+  border-inline-start: 3px solid var(--ws-purple);
+  background: var(--ws-ghost);
+  border-radius: 0 12px 12px 0;
+  color: var(--ws-sub);
+}
+:is(main, div, section, article, header, footer, blockquote, aside) > :first-child { margin-top: 0; }
+:is(main, div, section, article, header, footer, blockquote, aside) > :last-child { margin-bottom: 0; }
+code, pre { font: .88rem/1.65 var(--mono); font-variant-ligatures: none; }
+code { background: var(--ws-bubble); border-radius: 5px; padding: .12em .32em; }
+pre {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--ws-code);
+  border: 1px solid var(--ws-line);
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+pre code { background: none; padding: 0; }
+table {
+  width: 100%;
+  font-size: .94rem;
+  font-variant-numeric: tabular-nums;
+  border-spacing: 0;
+  border: 1px solid var(--ws-line);
+  border-radius: 13px;
+}
+caption { padding-bottom: .6em; text-align: start; font-weight: 580; }
+td, th { padding: .6em .9em; text-align: start; }
+th { font-weight: 590; color: var(--ws-text); background: var(--ws-ghost); }
+tr + tr > *, :is(thead, tbody) + :is(tbody, tfoot) > tr:first-child > * { border-top: 1px solid var(--ws-rule); }
+table:has(tr > :nth-child(7)) { display: block; overflow-x: auto; }
+table:has(tr > :nth-child(7)) :is(td, th) { min-width: 7em; }
+
+/* The deepest hovered element is the one the host can pick. */
+[data-index] { cursor: crosshair; scroll-margin: 12px; outline-offset: 3px; }
+[data-index]:where(:hover:not(:has([data-index]:hover))) { outline: 1.5px dashed var(--ws-muted); }
+[data-index]:focus-visible { outline: 2px solid var(--ws-blue); }
+[data-index][data-picked] {
+  outline: 2px solid var(--ws-accent);
+  background: var(--ws-selected);
+  color: var(--ws-selectink);
+}
+@media (forced-colors: active) {
+  [data-index][data-picked] { outline: 3px double Highlight; }
+}
