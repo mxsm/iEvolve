@@ -56,7 +56,7 @@ export function App() {
     <TitleBar/>
     <Setup scene={route.scene}/>
   </div>;
-  return <div className="app" data-workspace={route.section === 'develop' || undefined}>
+  return <div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
     <Sidebar projects={projects} route={route} theme={theme} collapsed={collapsed} collapse={collapse}/>
     <div className="main">
       <TitleBar>
