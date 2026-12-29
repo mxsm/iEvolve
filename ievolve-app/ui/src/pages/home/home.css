@@ -20,7 +20,6 @@
   align-items: center;
   justify-content: center;
   gap: clamp(15px, 2vh, 24px);
-  --emblem-size: clamp(56px, 6.2vh, 76px);
 }
 .home-intro h1 {
   max-width: 100%;
