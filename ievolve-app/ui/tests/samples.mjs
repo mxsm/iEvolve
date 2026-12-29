@@ -7,7 +7,7 @@ const hostile = '<script>alert(1)</script><form><button>测试按钮</button></f
 // Each route must display its own content. Hash changes alone do not prove the
 // page or its dynamically loaded modules and data reached the screen.
 const screens = [
-  ['/', '今天想做什么？', 'What would you like to do today?'],
+  ['/', '你想让我们在 shop-core 中构建什么？', 'What would you like to build in shop-core?'],
   ['/?scene=confirm', '发送前确认', 'Review before sending'],
   ['/session/order', /正在跑/, /Running/],
   ['/session/order?scene=long', /条消息，核对订单字段和兼容性测试/, /Check order fields and compatibility tests/],
@@ -43,7 +43,7 @@ const screens = [
   ['/setup?scene=sandbox', '沙箱还用不了，先别让它跑命令', 'Sandbox unavailable. Do not run commands.'],
   ['/?scene=failed', /加载失败/, /Couldn’t load projects/],
   ['/?scene=empty', '还没有项目', 'No projects yet'],
-  ['/?scene=slow', '今天想做什么？', 'What would you like to do today?'],
+  ['/?scene=slow', '你想让我们在 shop-core 中构建什么？', 'What would you like to build in shop-core?'],
 ];
 
 async function checkLiteral(page, selector, expected) {
@@ -66,10 +66,14 @@ async function checkPages(page, locale) {
   for (const [route, zh, en] of screens) {
     const expected = english ? en : zh;
     await go(route);
-    await page.locator('main').getByText(expected, { exact: true }).first().waitFor();
-    if (route === '/') {
-      await page.locator('.home').getByRole('heading', { name: expected }).waitFor();
+    if (route === '/' || route === '/?scene=slow') {
+      const question = page.locator('.home').getByRole('heading', { level: 1 });
+      await question.waitFor();
+      assert.equal(await question.textContent(), expected);
+      await question.getByRole('button', { name: 'shop-core', exact: true }).waitFor();
       await page.locator('.home textarea').and(page.getByRole('textbox', { name: english ? 'Task description' : '任务描述' })).waitFor();
+    } else {
+      await page.locator('main').getByText(expected, { exact: true }).first().waitFor();
     }
     await page.locator('.titlebar').getByText(english ? 'Sample data' : '示例数据', { exact: true }).waitFor();
   }

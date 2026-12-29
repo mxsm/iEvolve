@@ -1,0 +1,33 @@
+import { href } from '../app/routes';
+import { setLanguage, useLanguage, useT } from '../i18n';
+import { Icon, Menu } from './ui';
+
+function LanguageItems({ close }: { close: () => void }) {
+  const t = useT();
+  const { choice } = useLanguage();
+  const names = { system: t('common.system'), 'zh-CN': t('common.simplifiedChinese'), en: t('common.english') };
+  return <div role="group" aria-label={t('common.displayLanguage')}>
+    <span className="small mute">{t('common.displayLanguage')}</span>
+    {(['system', 'zh-CN', 'en'] as const).map(value =>
+      <button key={value} role="menuitemradio" aria-checked={choice === value}
+        lang={value === 'system' ? undefined : value} onClick={() => { setLanguage(value); close(); }}>
+        <span className="grow">{names[value]}</span>
+        {choice === value && <Icon name="check" size={16}/>}
+      </button>)}
+  </div>;
+}
+
+export function WorkspaceActions({ home, live, readOnly }: { home?: boolean; live?: boolean; readOnly?: boolean }) {
+  const t = useT();
+  return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
+    className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>
+    {close => <>
+      <a role="menuitem" href={href('/setup')} onClick={close}>
+        <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.sandbox')}
+        {!live && <span className={readOnly ? 'c-sun' : 'c-ok'}>{t(readOnly ? 'nav.viewOnly' : 'nav.enabled')}</span>}
+      </a>
+      <a role="menuitem" href={href('/settings/general')} onClick={close}><Icon name="gear" size={16}/>{t('nav.settings')}</a>
+      {home && <LanguageItems close={close}/>}
+    </>}
+  </Menu>;
+}

@@ -79,14 +79,14 @@ export function RuntimeApp() {
     <div className="main">
       <TitleBar live>
         {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
-        {route.section === 'develop' ? <WorkspaceTitle heading={session?.name ?? route.title} live/> :
+        {route.path === '/' && selected ? null : route.section === 'develop' ? <WorkspaceTitle heading={session?.name ?? route.title} live/> :
           <div className="crumbs" data-tauri-drag-region>
             <Icon name={settings ? 'settings' : knowledge ? 'boxes' : 'pulse'} size={16}/>{route.title}
           </div>}
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
         {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
         {route.section !== 'develop' && <a className="tool-btn small" href={href('/setup')}>{t('common.startupChecks')}</a>}
-        {!session && selected && <LanguageSelector compact/>}
+        {route.section !== 'develop' && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
       {settings ? <Shared key={route.path} projects={available} route={route} prefs={shared} error={prefs.error} refresh={refresh}/> :

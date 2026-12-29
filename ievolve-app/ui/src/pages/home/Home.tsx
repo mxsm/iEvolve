@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 import { sendShortcut, useDefaults } from '../../app/shared';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
-import { Atom, ChoiceMenu, Icon, IconButton, Mark } from '../../components/ui';
+import { Atom, ChoiceMenu, Icon, IconButton, Mark, Menu } from '../../components/ui';
+import { WorkspaceActions } from '../../components/WorkspaceActions';
 import { TaskProblem } from '../../components/TaskProblem';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
 import { refusalText, useT } from '../../i18n';
+import { HomeEmblem } from './HomeEmblem';
 import './home.css';
 
 type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean; mode: GrantMode };
@@ -80,7 +83,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   }, [live, prompt]);
   const { snapshot, error } = useView('home', live ? { project, text: query, mode, who } : { project, text: draft?.trim() });
   const data = live && query !== prompt ? undefined : snapshot?.data;
-  const projectName = live ? projects.find(p => p.id === project)?.name : project;
+  const projectName = live ? projects.find(p => p.id === project)?.name ?? t('nav.project') : project;
   const choices = live ? { busy, omit, mode, toggle: (id: string) =>
     exclude(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id]) } : undefined;
   const included = (item: { choice?: string }) => !item.choice || !omit.includes(item.choice);
@@ -123,87 +126,114 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     }
   }
 
+  const model = data?.model ?? (!error ? t('common.loading') : '');
+  const projectOptions = projects.map(({ name, id }) => ({ key: live && id ? id : name, name }));
+  const chooseProject = (name: string) => { location.hash = href('/', { project: name }); };
+
   return <main className="home scroll" data-ready={live && !!data ? true : undefined}>
-    <div className={expanded ? 'home-body expanded' : 'home-body'}>
-      {!expanded && <div className="home-emblem" aria-hidden="true"><Atom size={138}/></div>}
-      <h1>{t(expanded ? 'home.confirm' : 'home.headline')}</h1>
-      <div className="home-box">
-        <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
-          placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : 'home.hint')}
-          onChange={event => change(event.target.value)}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
-          onKeyDown={event => {
-            if (event.key !== 'Enter' || !sendShortcut(event, defaults?.modifiedEnter) || composing.current ||
-                event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            event.preventDefault();
-            if (!event.repeat) void send();
+    <div className="home-body">
+      {expanded ? <div id="home-review" className="home-review scroll">
+        <h1>{t('home.confirm')}</h1>
+        {data && <Summary data={data} choices={choices}/>}
+      </div> : <div className="home-intro">
+        <HomeEmblem/>
+        <h1>
+          <Trans i18nKey="home.headline" components={{
+            project: <ChoiceMenu inline placement="down" className="home-target" label={projectName}
+              options={projectOptions} value={project} onChange={chooseProject}
+              showValue={<span className="clip" title={projectName}>{projectName}</span>}/>,
           }}/>
-        <div className="home-tools">
-          {!live && <IconButton icon="plus" size={19} label={t('home.sample')} disabled={!data || busy}
-            onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>}
-          {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
-          {live ? <div className="home-executor">
-            {executorIcon}
-            <select className="executor-select" aria-label={t('home.executor', { name: executor })}
-              value={who} disabled={busy || !configured} onChange={event => {
-                const choice = configured?.find(o => o.id === event.target.value);
-                if (!choice || executorProblem(choice.id, choice.reason)) return;
-                setWho(choice.id);
-                setPlan(false);
-                setProblem(undefined);
-                exclude([]);
-              }}>
-              {options.map(({ id, reason }) => {
-                const issue = executorProblem(id, reason);
-                return <option key={id} value={id} disabled={!!issue}>
-                  {names[id]}{issue && ' · ' + refusalText(t, { code: issue, details: {} })}
-                </option>;
-              })}
-            </select>
-            <Icon name="down" size={13}/>
-          </div> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
-            showValue={<>{executorIcon}{executor}</>}/>}
-          <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
-            onChange={next => { setMode(next); if (live && next === 'read') setWho('native'); }} placement={expanded ? 'down' : 'up'}
-            showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
-          </>}
-          {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
-            onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
-          <span className="grow"/>
-          <IconButton icon="plan" size={19} label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
-          <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
-            <Icon name="up" size={22} width={2.5}/>
+        </h1>
+      </div>}
+
+      <div className="home-composer">
+        {live && unavailable && <p className="c-bad" role="alert">{refusalText(t, { code: unavailable, details: {} })}</p>}
+        {problem && typeof problem !== 'string' && problem.reason.code === 'disk_low'
+          ? <TaskProblem problem={{ code: 'disk_low', choices: [] }}/>
+          : (problem || error) && <p className="c-bad" role="alert">
+            {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
+          </p>}
+        <div className="home-meta">
+          <span><Icon name="desk" size={16}/>{t('home.local')}</span>
+          <div className="home-project">
+            <ChoiceMenu label={t('home.project', { name: projectName })} value={project}
+              options={projectOptions}
+              showValue={<><Icon name="folder" size={16}/><span className="clip" title={projectName}>{projectName}</span></>}
+              onChange={chooseProject}/>
+          </div>
+          <WorkspaceActions home live={live} readOnly={readOnly}/>
+          {!live && <span><Icon name="branch" size={15}/>main</span>}
+          <button className="tool-btn home-context" aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}>
+            <Icon name="stack" size={16}/>{t('home.includes', {
+              memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
+            })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
           </button>
         </div>
+        <div className="home-box">
+          <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
+            placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : 'home.hint')}
+            onChange={event => change(event.target.value)}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || !sendShortcut(event, defaults?.modifiedEnter) || composing.current ||
+                  event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              event.preventDefault();
+              if (!event.repeat) void send();
+            }}/>
+          <div className="home-tools">
+            <Menu label={t('home.shortcuts')} trigger={<Icon name="plus" size={21}/>} className="icon-btn home-shortcuts">
+              {close => <>
+                {!live && <button role="menuitem" disabled={!data || busy} onClick={() => {
+                  close();
+                  if (data) change(text ? text + '\n' + data.sample : data.sample);
+                  input.current?.focus();
+                }}><Icon name="doc" size={16}/>{t('home.sample')}</button>}
+                {suggestions.map(([icon, name, prompt]) =>
+                  <button role="menuitem" key={icon} disabled={busy} onClick={() => {
+                    close();
+                    change(text ? text + '\n' + prompt : prompt);
+                    input.current?.focus();
+                  }}><Icon name={icon} size={16}/>{name}</button>)}
+              </>}
+            </Menu>
+            {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> :
+              <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
+                onChange={next => { setMode(next); if (live && next === 'read') setWho('native'); }}
+                showValue={<><Icon name="shield" size={16}/>{grant}</>}/>}
+            {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
+              onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
+            <div className="home-dispatch">
+              {live && <span className="home-model clip" title={model} role="status">{model}</span>}
+              {!readOnly && (live ? <div className="home-executor">
+                {executorIcon}
+                <select className="executor-select" aria-label={t('home.executor', { name: executor })}
+                  value={who} disabled={busy || !configured} onChange={event => {
+                    const choice = configured?.find(o => o.id === event.target.value);
+                    if (!choice || executorProblem(choice.id, choice.reason)) return;
+                    setWho(choice.id);
+                    setPlan(false);
+                    setProblem(undefined);
+                    exclude([]);
+                  }}>
+                  {options.map(({ id, reason }) => {
+                    const issue = executorProblem(id, reason);
+                    return <option key={id} value={id} disabled={!!issue}>
+                      {names[id]}{issue && ' · ' + refusalText(t, { code: issue, details: {} })}
+                    </option>;
+                  })}
+                </select>
+                <Icon name="down" size={13}/>
+              </div> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who}
+                onChange={setWho} align="right" showValue={<>{executorIcon}{executor}</>}/>)}
+              <IconButton icon="plan" size={18} label={t('home.showCriteria')} aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}/>
+              <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
+                <Icon name="up" size={20} width={2.5}/>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="home-meta">
-        {live && unavailable && <span role="alert">{refusalText(t, { code: unavailable, details: {} })}</span>}
-        <ChoiceMenu label={t('home.project', { name: projectName })} value={project} options={projects.map(({ name, id }) => ({ key: live && id ? id : name, name }))}
-          showValue={<><Icon name="folder" size={16}/><span className="clip" title={projectName}>{projectName}</span></>}
-          onChange={name => { location.hash = href('/', { project: name }); }}
-          placement={expanded ? 'down' : 'up'}/>
-        <span><Icon name="desk" size={16}/>{t('home.local')}</span>
-        {live ? <span role="status">{data?.model ?? (!error && t('common.loading'))}</span>
-          : <span><Icon name="branch" size={16}/>main</span>}
-        <button className="tool-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <Icon name="stack" size={16} width={1.9}/>{t('home.includes', {
-            memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
-          })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
-        </button>
-      </div>
-      {problem && typeof problem !== 'string' && problem.reason.code === 'disk_low'
-        ? <TaskProblem problem={{ code: 'disk_low', choices: [] }}/>
-        : (problem || error) && <p className="c-bad" role="alert">
-        {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
-      </p>}
-      {expanded ? data && <Summary data={data} choices={choices}/> :
-        <div className="home-shortcuts">
-          {suggestions.map(([icon, name, prompt]) =>
-            <button key={icon} onClick={() => { change(prompt); input.current?.focus(); }}>
-              <Icon name={icon} size={17}/>{name}
-            </button>)}
-        </div>}
     </div>
   </main>;
 }

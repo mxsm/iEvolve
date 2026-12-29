@@ -7,6 +7,7 @@
   --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Noto Sans SC', monospace;
   --close: #c42b1c;
   --closeink: #ffffff;
+  --atom-glint: #fff3cc;
 }
 
 :root,

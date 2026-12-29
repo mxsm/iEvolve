@@ -61,7 +61,7 @@ export function App() {
     <div className="main">
       <TitleBar>
         {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
-        {route.section === 'develop' ? <WorkspaceTitle heading={heading} readOnly={readOnly}/> :
+        {route.path === '/' && project ? null : route.section === 'develop' ? <WorkspaceTitle heading={heading} readOnly={readOnly}/> :
           <div className="crumbs" data-tauri-drag-region>
             {t(titles[route.section])}<span data-tauri-drag-region>/</span>
             <span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>

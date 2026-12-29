@@ -1,27 +1,18 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { SessionView } from '../backend/contract';
-import { Icon, IconButton, Menu } from '../components/ui';
+import { IconButton } from '../components/ui';
+import { WorkspaceActions } from '../components/WorkspaceActions';
 import type { SessionItem } from '../domain/types';
 import { useT } from '../i18n';
 import { Inspector } from '../pages/panel/Inspector';
 import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
-import { href } from './routes';
 
 export function WorkspaceTitle({ heading, readOnly, live }: { heading: string; readOnly?: boolean; live?: boolean }) {
-  const t = useT();
   return <div className="workspace-title" data-tauri-drag-region>
     <span className="clip" data-tauri-drag-region aria-current="page" title={heading}>{heading}</span>
-    <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>} className="icon-btn s" placement="down">
-      {close => <>
-        <a role="menuitem" href={href('/setup')} onClick={close}>
-          <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.sandbox')}
-          {!live && <span className={readOnly ? 'c-sun' : 'c-ok'}>{t(readOnly ? 'nav.viewOnly' : 'nav.enabled')}</span>}
-        </a>
-        <a role="menuitem" href={href('/settings/general')} onClick={close}><Icon name="gear" size={16}/>{t('nav.settings')}</a>
-      </>}
-    </Menu>
+    <WorkspaceActions live={live} readOnly={readOnly}/>
   </div>;
 }
 

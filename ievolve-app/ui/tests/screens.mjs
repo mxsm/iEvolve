@@ -135,6 +135,15 @@ async function capture(page, origin, screen, variant, output, file) {
   const panelWidth = screen[4];
   await openScreen(page, origin, screen, variant, file);
   await checkOverflow(page, file);
+  if (screen[0] === 'home') {
+    const input = await page.locator('.home-box').boundingBox();
+    assert.ok(input && Math.abs(input.y + input.height - height) <= 24, 'Composer is not at the bottom in ' + file);
+    const animated = page.locator('.home-emblem svg');
+    const logo = page.locator('.home-emblem img');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.ok(await logo.isVisible() && await animated.isHidden(), 'Reduced motion must keep the static atom in ' + file);
+    await page.emulateMedia({ reducedMotion: null });
+  }
   if (screen[0] === 'monitor') {
     const sidebar = await page.locator('.sidebar').boundingBox();
     assert.ok(sidebar && sidebar.x === 0 && sidebar.y === 0 && sidebar.height === height,

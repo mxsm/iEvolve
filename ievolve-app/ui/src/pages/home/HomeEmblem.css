@@ -1,0 +1,39 @@
+.home-emblem {
+  position: relative;
+  width: var(--emblem-size, 74px);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.home-emblem .atom { width: 100%; height: 100%; }
+.home-emblem svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--atom-glint);
+  filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 4px var(--ws-sun));
+}
+.home-emblem g {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  animation: atom-orbit 4.8s linear infinite;
+}
+.home-emblem g:nth-child(2) { animation-duration: 5.6s; animation-delay: -1.7s; }
+.home-emblem g:nth-child(3) { animation-duration: 6.4s; animation-delay: -4.2s; }
+.home-emblem circle { fill: currentColor; animation: atom-core 3.2s ease-in-out infinite; }
+@keyframes atom-orbit {
+  0% { stroke-dashoffset: 0; opacity: .9; }
+  25% { opacity: .46; }
+  75% { opacity: 1; }
+  100% { stroke-dashoffset: 100; opacity: .9; }
+}
+@keyframes atom-core {
+  0%, 100% { opacity: .03; }
+  50% { opacity: .24; }
+}
+:root[data-calm='true'] .home-emblem svg { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .home-emblem svg { display: none; }
+}
