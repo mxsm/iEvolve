@@ -8,6 +8,7 @@
 @import '../pages/settings/v2-model.css';
 @import '../pages/settings/v2-project.css';
 @import '../pages/settings/v2-learning.css';
+@import '../pages/settings/v2-appearance.css';
 /* The title bar, page surface and controls share the workspace materials. */
 :where([data-screen="/monitor"],
        [data-screen="/monitor/delivery"],
@@ -21,7 +22,8 @@
        [data-screen="/settings/general"],
        [data-screen="/settings/model"],
        [data-screen="/settings/project"],
-       [data-screen="/settings/learning"]) {
+       [data-screen="/settings/learning"],
+       [data-screen="/settings/appearance"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
   --ink: var(--ws-ink);
