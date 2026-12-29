@@ -1,0 +1,45 @@
+.app[data-screen="/settings/general"] .settings-page {
+  max-width: 1000px;
+  gap: 24px;
+
+  > .settings-block { max-width: none; }
+  > section, [data-settings-form] > section {
+    padding: 21px 24px 6px;
+    background: var(--ws-panel);
+    border: 1px solid var(--ws-rule);
+    border-radius: 20px;
+  }
+  h2 { color: var(--ws-text); letter-spacing: -.2px; }
+  .language-settings { padding-bottom: 18px; }
+  .language-row { border: 0; padding: 16px 0 0; }
+  .language-description h3 { font-weight: 550; }
+  .language-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--ws-hover);
+  }
+  .language-options label > span { height: 35px; padding-inline: 12px; border-radius: 11px; }
+  .language-options input:checked + span {
+    color: var(--ws-text); background: var(--ws-pressed); box-shadow: var(--ws-lift);
+  }
+  .language-options input:checked + span .icon { color: var(--ws-accent); }
+  .language-settings > p { color: var(--ws-muted); margin-top: 12px; }
+  .settings-option:last-of-type { border: 0; }
+  > .actions .btn { gap: 9px; }
+  [data-settings-form] { gap: 18px; }
+  [data-settings-form] > section { gap: 0; }
+  [data-settings-form] > section > p { padding-bottom: 16px; border-bottom: 1px solid var(--ws-rule); }
+  [data-settings-form] select { width: min(48%, 235px); }
+  [data-settings-form] > .actions { justify-content: flex-end; }
+
+  @media (max-width: 1170px) {
+    .language-row { align-items: flex-start; flex-direction: column; }
+    .language-description { flex: none; }
+  }
+  @media (max-height: 760px) {
+    gap: 16px;
+    .language-row { gap: 12px; padding-top: 10px; }
+  }
+}
