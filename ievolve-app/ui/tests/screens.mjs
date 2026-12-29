@@ -135,6 +135,11 @@ async function capture(page, origin, screen, variant, output, file) {
   const panelWidth = screen[4];
   await openScreen(page, origin, screen, variant, file);
   await checkOverflow(page, file);
+  if (screen[0] === 'monitor') {
+    const sidebar = await page.locator('.sidebar').boundingBox();
+    assert.ok(sidebar && sidebar.x === 0 && sidebar.y === 0 && sidebar.height === height,
+      'Sidebar must touch the left, top and bottom window edges in ' + file);
+  }
   if (screen[0] === 'memory' && variant.language === 'en') {
     const chart = await page.locator('.memory-plot svg').boundingBox();
     const line = await page.locator('.memory-waterline rect').last().boundingBox();
