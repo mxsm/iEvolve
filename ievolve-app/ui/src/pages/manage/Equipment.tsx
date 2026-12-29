@@ -37,7 +37,7 @@ function Programs({ data, submit }: { data: Data; submit: Submit }) {
             <Button data-exercise onClick={() => submit({op: 'trial', who: id})}>{t('tools.executor.trial')}</Button>
           </>}
         </header>
-        <section className="executor-map" aria-label={t('tools.executor.boundaries')}>
+        <section className="executor-map" aria-label={names[id] + ' · ' + t('tools.executor.boundaries')}>
           <div><h3>{t('tools.executor.project')}</h3>{t(native ? 'tools.live.native' : 'tools.live.copy')}</div>
           <Icon name="arrow"/>
           <div className="executor-sandbox"><h3><Icon name="shieldok" size={15}/>{t('tools.executor.inside')}</h3>
