@@ -13,6 +13,7 @@ import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
 import { Workspace, WorkspaceTitle } from './Workspace';
 import { Sidebar } from './Sidebar';
+import { useSidebar } from './SidebarLayout';
 import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
@@ -48,7 +49,7 @@ export function RuntimeApp() {
   const permissions = requested.path === '/manage/skills' || requested.path === '/manage/access';
   const knowledge = requested.section === 'manage';
   const route: Route = requested.id || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
-  const [collapsed, collapse] = useState(false);
+  const sidebar = useSidebar(route);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
@@ -74,11 +75,11 @@ export function RuntimeApp() {
     </div></div>;
   }
   return <Defaults value={profile}><div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
-    <Sidebar projects={projects} route={route} theme={theme} forget={forget} collapsed={collapsed} collapse={collapse}
+    <Sidebar projects={projects} route={route} theme={theme} forget={forget} {...sidebar}
       onThemeChange={shared && route.section === 'develop' ? changeTheme : undefined}/>
-    <div className="main">
+    <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>
       <TitleBar live>
-        {collapsed && <IconButton label={t('nav.expand')} icon="side" onClick={() => collapse(false)}/>}
+        {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
         {route.path === '/' && selected ? null : route.section === 'develop' ? <WorkspaceTitle heading={session?.name ?? route.title} live/> :
           <div className="crumbs" data-tauri-drag-region>
             <Icon name={settings ? 'settings' : knowledge ? 'boxes' : 'pulse'} size={16}/>{route.title}

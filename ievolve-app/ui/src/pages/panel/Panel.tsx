@@ -19,6 +19,7 @@ export function sessionTabs(session: SessionView) {
 
 type Props = {
   session: SessionView;
+  compact?: boolean;
   scene?: string;
   sequence?: number;
   target: string;
@@ -27,7 +28,7 @@ type Props = {
   onCollapse?: () => void;
 };
 
-export function Panel({ session, scene, sequence, target, onOpen, onClose, onCollapse }: Props) {
+export function Panel({ session, compact, scene, sequence, target, onOpen, onClose, onCollapse }: Props) {
   const t = useT();
   const [wide, setWide] = useState(false);
   const id = useId();
@@ -52,7 +53,7 @@ export function Panel({ session, scene, sequence, target, onOpen, onClose, onCol
           aria-selected={active === tab} tabIndex={active === tab ? 0 : -1}
           onClick={() => onOpen(tab)}>{t(`panel.${tab}`)}</button>)}
       </div>
-      <IconButton icon={wide ? 'restore' : 'expand'} size={17} label={t(wide ? 'panel.restore' : 'panel.expand')} onClick={() => setWide(!wide)}/>
+      {!compact && <IconButton icon={wide ? 'restore' : 'expand'} size={17} label={t(wide ? 'panel.restore' : 'panel.expand')} onClick={() => setWide(!wide)}/>}
       {onCollapse && <IconButton icon="shrink" size={17} label={t('panel.collapse')} onClick={onCollapse}/>}
       <IconButton icon="close" size={17} label={t('panel.close')} onClick={onClose}/>
     </div>

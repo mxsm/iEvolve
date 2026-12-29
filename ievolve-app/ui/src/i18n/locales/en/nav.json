@@ -34,6 +34,8 @@
   "completed": "Completed",
   "noSessions": "No sessions yet",
   "sidebar": "Sidebar",
+  "resize": "Resize sidebar",
+  "resizeHint": "Drag or use the arrow keys to resize. Double-click or press Enter to reset.",
   "collapse": "Collapse sidebar",
   "expand": "Expand sidebar",
   "waiting_one": "{{count, number}} task needs your decision",

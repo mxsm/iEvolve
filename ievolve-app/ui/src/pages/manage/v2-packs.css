@@ -96,7 +96,7 @@
     .pack-score b { flex-basis: 84px; font-size: 23px; }
     .pack-score { gap: 12px; }
   }
-  @media (max-width: 940px) {
+  @container main (width < 700px) {
     .pack-grid { grid-template-columns: minmax(0, 1fr); }
     .pack-entry { display: flex; }
   }

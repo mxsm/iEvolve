@@ -95,4 +95,8 @@
     .main > .titlebar { padding-left: 14px; height: 52px; }
     .main > .page { padding: 20px 20px 32px; }
   }
+  @container main (width < 760px) {
+    :is(.memory-page, .skill-page).with-aside { display: block; overflow: auto; scrollbar-width: thin; }
+    :is(.memory-page, .skill-page).with-aside > .aside { border-left: 0; border-top: 1px solid var(--ws-rule); }
+  }
 }

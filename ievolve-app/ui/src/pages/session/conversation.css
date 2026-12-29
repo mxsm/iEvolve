@@ -249,5 +249,21 @@ button.step-line:hover { color: var(--ws-text); }
   .chat-meta .chat-grant, .chat-queue > .icon { display: none; }
   .chat-project { max-width: 45%; }
   .step-line { flex-wrap: wrap; gap: 5px; }
+  .chat-step .step-line > :nth-child(2) { flex: 1 1 5em; }
+  .chat-step .step-time { white-space: nowrap; }
+  .conversation .btn { max-width: 100%; white-space: normal; height: auto; min-height: 34px; flex-wrap: wrap; }
   .chat-box .icon-btn { width: 28px; }
+}
+@container (width < 340px) {
+  .chat-box { flex-wrap: wrap; }
+  .chat-box textarea { order: -1; flex-basis: 100%; margin-bottom: 3px; padding: 0 3px; }
+  .chat-box > .icon-btn { margin-left: auto; }
+  .chat-settings, .chat-box textarea { max-height: min(16vh, 180px); }
+  .chat-bottom > [role="alert"] { max-height: 3lh; overflow: auto; }
+  .chat-meta { padding-inline: 4px; gap: 0 6px; }
+  .chat-project { flex: 1; }
+  .chat-queue { flex-wrap: wrap; }
+  .chat-queue .scroll { order: 1; flex-basis: 100%; }
+  .chat-queue .tool-btn { margin-left: auto; }
+  .conversation .approval-card .kv { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
 }

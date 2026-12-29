@@ -22,6 +22,7 @@
   container: session-panel / inline-size;
 }
 .session-panel[data-wide="true"] { flex-basis: clamp(50%, 100% - 342px, 72%); }
+.with-aside[data-details-only] > :is(.session-panel, .session-inspector) { flex: 1; border-left: 0; }
 .panel-body { flex: 1; }
 .plan-steps { margin: 0; padding-inline-start: 1.6em; }
 .plan-steps li { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 10px; }
@@ -116,6 +117,13 @@
 @container session-panel (width < 460px) {
   :root:is([data-size=large], [data-size=extra]) .panel-head:lang(en) { flex-wrap: wrap; justify-content: flex-end; }
   :root:is([data-size=large], [data-size=extra]) .panel-head:lang(en) [role="tablist"] { flex: 0 0 100%; justify-content: space-between; }
+}
+@container session-panel (width < 350px) {
+  .panel-line:not(.panel-record) { flex-wrap: wrap; }
+  .panel-line > .grow:not(code) { flex-basis: 100%; }
+  .panel-line > .icon + .grow { flex-basis: 75%; }
+  .panel-content .btn { white-space: normal; height: auto; min-height: 32px; max-width: 100%; }
+  .line-comment { margin-inline: 6px; }
 }
 @media (forced-colors: active) {
   .panel-head [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }

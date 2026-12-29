@@ -176,3 +176,16 @@
   .overview-detail { padding: 18px; gap: 18px; grid-template-columns: 190px minmax(0, 1fr); }
   .overview-axis > span:nth-child(even) { display: none; }
 }
+@container main (width < 740px) {
+  .overview { --task-columns: minmax(0, 1fr) 29% 66px; }
+  .overview .page-head .menu-wrap { margin-left: auto; }
+  .overview-head > span:nth-child(3), .overview-axis > span:not(:last-child) { display: none; }
+  .overview-head > span:last-child { padding-right: 6px; }
+  .overview.page :is(.overview-axis, .overview-spark) { margin-inline: 9px 20px; }
+  .monitor-task { padding-block: 10px; row-gap: 3px; }
+  .overview-spark { grid-area: 1 / 2 / 3; }
+  .overview-used { grid-area: 1 / 3 / 3; }
+  .overview-progress { grid-column: 1; padding: 0 0 0 29px; }
+  .overview-detail { grid-template-columns: minmax(0, 1fr); }
+  .overview-today { flex-direction: column; }
+}
