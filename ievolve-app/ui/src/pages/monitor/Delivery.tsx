@@ -4,19 +4,18 @@ import type { Refused } from '../../backend/refusal';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Delivery as Report, DeliveryItem } from '../../domain/monitor';
 import type { FileDiff } from '../../domain/types';
-import { formatNumber, refusalText, useT } from '../../i18n';
+import { refusalText, useT } from '../../i18n';
+import { FileStat } from '../panel/FileStat';
 import './delivery.css';
 
 function FileChange({ file, expanded = false }: { file: FileDiff; expanded?: boolean }) {
   const [open, setOpen] = useState(expanded);
   return <div className="delivery-file">
     <button aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Icon name={open ? 'down' : 'right'} size={15}/>
+      <Icon name={open ? 'down' : 'right'} size={13}/>
+      <Icon name={file.name.endsWith('.md') ? 'doc' : 'file'} size={17}/>
       <code className="grow"><span className="mute">{file.dir}</span>{file.name}</code>
-      <span className="stat mono">
-        {!!file.add && <span className="c-ok">+{formatNumber(file.add)}</span>}
-        {!!file.del && <span className="c-bad">−{formatNumber(file.del)}</span>}
-      </span>
+      <FileStat add={file.add} del={file.del}/>
     </button>
     {open && <div className="diff">
       {file.lines.map(({ n, sign, text }, index) => (
@@ -41,8 +40,8 @@ function Criterion({ item }: { item: DeliveryItem }) {
         <h3 className="label">{t('monitor.evidence')}</h3>
         <ul>
           {item.proof.map(({ state, title, text }) => <li key={title}>
-            <Mark kind={state} label/>
-            <div>{title}<p className="small mute">{text}</p></div>
+            <Mark kind={state} size={17} label/>
+            <div><span className="proof-title">{title}</span><p className="small mute">{text}</p></div>
           </li>)}
         </ul>
       </div>
@@ -74,11 +73,13 @@ function ExtraChange({ extra, decision }: Pick<Report, 'extra' | 'decision'>) {
     }
   }
   return <aside className="delivery-extra card" aria-labelledby="delivery-extra-title">
-    <h2 className="h2" id="delivery-extra-title"><Mark kind={decision ? 'ok' : 'ask'} size={18}/>{t('monitor.extra')}</h2>
-    <p>{extra.why}</p>
+    <header>
+      <h2 className="h2" id="delivery-extra-title"><Mark kind={decision ? 'ok' : 'ask'} size={19}/>{t('monitor.extra')}</h2>
+      <p className="small mute">{extra.why}</p>
+    </header>
     <FileChange file={extra} expanded/>
     <p className="mute small">{t('monitor.impact')}</p>
-    <div className="actions">
+    <div className="actions" aria-busy={busy}>
       <Button aria-pressed={decision === 'keep'} aria-disabled={busy} onClick={() => decide('keep')}>
         {decision === 'keep' && <Icon name="check" size={15}/>}{t('monitor.keep')}
       </Button>
@@ -103,10 +104,12 @@ export function Delivery({ notice }: { notice?: import('react').ReactNode }) {
   const { name, summary, minutes, items, extra, decision } = snapshot.data;
   return <main className="delivery page scroll">
     {notice}
-    <header className="page-head">
+    <header className="page-head delivery-head">
       <h1>{name}</h1>
-      <p>{summary}</p>
-      <span className="end small"><Icon name="clock" size={16}/>{t('monitor.minutes', { count: minutes })}</span>
+      <div className="delivery-meta">
+        <p><Icon name="plan" size={17}/>{summary}</p>
+        <p><Icon name="clock" size={16}/>{t('monitor.minutes', { count: minutes })}</p>
+      </div>
     </header>
     <div className="delivery-layout">
       <div>{items.map((item, index) => <Criterion key={index} item={item}/>)}</div>
