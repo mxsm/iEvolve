@@ -1206,6 +1206,8 @@ A model question has its own answer field and optional choices. Send an answer o
 
 Send to open the conversation. Switch sessions while the reply streams, then return from the sidebar. The local encrypted journal keeps a redacted display copy of each desktop prompt separately from model requests. In a desktop conversation, press Enter to send a follow-up or steer a running task. Tab queues a separate instruction while the task runs. Esc interrupts the task and clears its queue. Reopening a conversation restores saved messages. Send or discard the first message using the buttons beside it.
 
+In the task monitor, use the status menu to narrow the task list. Select a task to inspect its acceptance history. The arrow keys move between points and Home or End jumps to the first or last point. The summary counts still cover all tasks.
+
 Open **Changes** in the desktop side panel. Expand a file to inspect its saved diff. Select an added or removed line and press Ctrl+Enter to send your comment. The conversation includes the relative path and new or old line number. No patch text is copied into the comment. If the diff has changed, review the new version before sending.
 
 For writable desktop turns with checks, the model can suggest one requirement per changed file. Unmatched files appear together. When the task stops, change a link or clear it using the file's list. Your choice stays with this comparison in the local session. Links have no effect on checks or approvals.

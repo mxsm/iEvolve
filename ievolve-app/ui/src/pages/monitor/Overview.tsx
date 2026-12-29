@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
-import { Button, Icon, Mark } from '../../components/ui';
+import { Button, ChoiceMenu, Icon, Mark } from '../../components/ui';
 import type { MonitorTask, Overview as Summary, TrailPoint } from '../../domain/monitor';
 import { refusalText, useT } from '../../i18n';
 import './overview.css';
@@ -32,6 +32,7 @@ function Sparkline({ task }: { task: MonitorTask }) {
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">
       <path d={'M' + (points[0]?.x ?? 0) + ' 0H100'} className="overview-guide"/>
       {end && <path d={'M' + end.x + ' ' + end.y + 'H100'} className="overview-guide"/>}
+      {end && <path className="overview-area" d={stepPath(points) + 'V100H' + points[0]!.x + 'Z'}/>}
       <path d={stepPath(points)} className="overview-line"/>
     </svg>
     {end && <span className="overview-end" style={{ left: end.x + '%', top: end.y + '%' }}/>}
@@ -87,6 +88,7 @@ function Timeline({ task }: { task: MonitorTask }) {
         <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
           {Array.from({ length: total + 1 }, (_, i) =>
             <path key={i} d={'M0 ' + height(i, total) + 'H100'} className={i === total ? 'overview-goal' : 'overview-grid'}/>)}
+          <path className="overview-area" d={stepPath(coords) + 'V100H0Z'}/>
           <path d={stepPath(coords)} className="overview-line"/>
           <path d={'M' + coords[index]!.x + ' 0V100'} className="overview-cursor"/>
         </svg>
@@ -107,7 +109,7 @@ function Timeline({ task }: { task: MonitorTask }) {
   </section>;
 }
 
-function TaskList({ overview }: { overview: Summary }) {
+function TaskList({ overview, tasks }: { overview: Summary; tasks: MonitorTask[] }) {
   const t = useT();
   const backend = useBackend();
   const [chosen, choose] = useState<string>();
@@ -115,7 +117,6 @@ function TaskList({ overview }: { overview: Summary }) {
     | { kind: 'stale' | 'failed' }>();
   const [busy, setBusy] = useState(false);
   const graph = useRef<HTMLDivElement>(null);
-  const { tasks } = overview;
   const current = tasks.find(t => t.id === chosen)
     ?? tasks.find(t => t.points.some((_, i) => regression(t.points, i)))
     ?? tasks[0];
@@ -130,7 +131,9 @@ function TaskList({ overview }: { overview: Summary }) {
       setBusy(false);
     }
   }
-  if (!current) return <p className="mute">{t('monitor.noTasks')}</p>;
+  if (!current) return <div className="overview-empty">
+    <Icon name="pulse" size={32}/><p>{t('monitor.noTasks')}</p>
+  </div>;
   return <>
     <div className="overview-list">
       <div className="overview-head small mute" aria-hidden="true">
@@ -152,13 +155,13 @@ function TaskList({ overview }: { overview: Summary }) {
               {status === 'term' ? <span className="c-term"><Icon name="term" size={16}/></span>
                 : <Mark kind={status === 'done' ? 'ok' : status}/>}
               <span className="sr">{t(labels[status])}</span>
-              <span className="grow"><b>{task.name}</b><span className="small mute">{task.who}</span></span>
+              <span className="grow"><b title={task.name}>{task.name}</b><span className="small mute">{task.who}</span></span>
             </span>
             <Sparkline task={task}/>
             <span className="overview-progress">{overview.recorded ? <>{t(labels[status])} · {task.doing}</> : task.doing}
               <span className="sr">{t('monitor.passedSoFar', { passed: end?.passed ?? 0, total: task.total })}</span>
             </span>
-            <span className="mute">{task.used}</span>
+            <span className="overview-used">{task.used}</span>
           </button>
           {status === 'now' && (!overview.recorded || task.canInterrupt) ? <Button size="s" disabled={busy} onClick={() => stop(task)}>{t('monitor.stop')}</Button>
             : <a className={status === 'ask' ? 'btn primary s' : 'btn s'} href={href(task.route)}>
@@ -177,30 +180,41 @@ function TaskList({ overview }: { overview: Summary }) {
 
 export function Overview({ revision }: { revision?: string } = {}) {
   const t = useT();
+  const [filter, setFilter] = useState('all');
   const { snapshot, error } = useView('overview', {}, revision);
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   const data = snapshot.data;
+  const states = [...new Set(data.tasks.map(task => task.status))];
+  const value = states.find(state => state === filter) ?? 'all';
+  const tasks = value === 'all' ? data.tasks : data.tasks.filter(task => task.status === value);
   return <main className="page scroll overview">
     <header className="page-head">
-      <h1>{t('monitor.overview', { waiting: data.waiting, running: data.running })}</h1>
-      <p>{data.recorded ? t('monitor.totals', data.recorded) : t('monitor.today', { done: data.doneToday, blocked: data.blockedToday })}</p>
+      <div>
+        <h1>{t('monitor.overview', { waiting: data.waiting, running: data.running })}</h1>
+        <p>{data.recorded ? t('monitor.totals', data.recorded) : t('monitor.today', { done: data.doneToday, blocked: data.blockedToday })}</p>
+      </div>
+      {states.length > 1 && <ChoiceMenu label={t('nav.status') + ' · ' + t(value === 'all' ? 'monitor.allTasks' : labels[value])} className="btn" align="right" placement="down"
+        value={value} onChange={setFilter} options={[
+          { key: 'all', name: t('monitor.allTasks') },
+          ...states.map(key => ({ key, name: t(labels[key]) })),
+        ]}/>}
     </header>
-    <TaskList overview={data}/>
-    <div className="overview-today">
-      <section><h2 className="h2">{t(data.recorded ? 'monitor.recent' : 'monitor.events')}</h2>
+    <TaskList overview={data} tasks={tasks}/>
+    {(data.events.length > 0 || data.tokens.length > 0) && <div className="overview-today">
+      {data.events.length > 0 && <section><h2 className="h2"><Icon name="clock" size={19}/>{t(data.recorded ? 'monitor.recent' : 'monitor.events')}</h2>
         {data.events.map(({ mark, time, text }, i) =>
           <p key={i}><time className="mute mono">{time}</time>
             {mark === 'shield' ? <span className="c-ok"><Icon name="shieldok" size={16}/></span> : <Mark kind={mark} label/>}
             {text}
           </p>)}
-      </section>
-      <section><h2 className="h2">{t(data.recorded ? 'monitor.received' : 'monitor.tokens')}</h2>
+      </section>}
+      {data.tokens.length > 0 && <section><h2 className="h2"><Icon name="cpu" size={19}/>{t(data.recorded ? 'monitor.received' : 'monitor.tokens')}</h2>
         {data.tokens.map(({ who, text, share }) =>
           <p key={who}><span className="token-source">{who}</span>
             {share != null && <span className="token-bar grow"><span style={{ width: share + '%' }}/></span>}
             <span className={share == null ? 'mute' : ''}>{text}</span>
           </p>)}
-      </section>
-    </div>
+      </section>}
+    </div>}
   </main>;
 }

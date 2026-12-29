@@ -73,7 +73,7 @@ export function RuntimeApp() {
       <FirstRun projects={available} prefs={shared}/>
     </div></div>;
   }
-  return <Defaults value={profile}><div className="app" data-workspace={route.section === 'develop' || undefined}>
+  return <Defaults value={profile}><div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
     <Sidebar projects={projects} route={route} theme={theme} forget={forget} collapsed={collapsed} collapse={collapse}
       onThemeChange={shared && route.section === 'develop' ? changeTheme : undefined}/>
     <div className="main">

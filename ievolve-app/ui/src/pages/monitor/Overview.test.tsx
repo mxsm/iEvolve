@@ -91,3 +91,16 @@ test('switching language retains the focused timeline point, task selection and 
   act(() => setLanguage('zh-CN'));
   expect(within(group).getByRole('button', { pressed: true, name: /回退 1 项/ })).toBe(document.activeElement);
 });
+
+test('filtering only changes the task list and the inspected timeline', async () => {
+  const { user, act } = await setup();
+  await user.click(screen.getByRole('button', { name: /^任务状态/ }));
+  await user.click(screen.getByRole('menuitemradio', { name: '等你决定' }));
+  expect(screen.queryByRole('button', { name: '停下' })).toBeNull();
+  expect(screen.getByRole('heading', { name: '1 件等你决定，1 件在做' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: '下载依赖的验收时间线' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /^任务状态/ }));
+  await user.click(screen.getByRole('menuitemradio', { name: '全部任务' }));
+  expect(screen.getByRole('button', { name: '停下' })).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+});

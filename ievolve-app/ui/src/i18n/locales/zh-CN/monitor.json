@@ -34,6 +34,7 @@
   "goal": "全部通过 · {{total, number}} 项",
   "timeline": "{{task}}的验收时间线",
   "point": "{{task}}，{{time}}，{{title}}，{{progress}}",
+  "allTasks": "全部任务",
   "noTasks": "还没有进行中的任务",
   "stopped": "已停下「{{task}}」",
   "changed": "任务状态已变化，请重试",

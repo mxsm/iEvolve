@@ -35,6 +35,7 @@
   "goal": "All passed · {{total, number}}",
   "timeline": "Acceptance timeline for {{task}}",
   "point": "{{task}}, {{time}}, {{title}}, {{progress}}",
+  "allTasks": "All tasks",
   "noTasks": "No active tasks",
   "stopped": "Stopped “{{task}}”",
   "changed": "Task status changed. Try again.",
