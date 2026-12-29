@@ -140,7 +140,7 @@ async function checkReply(page) {
         if (request.view === 'session' && request.args.id === id) {
           const held = session.status === 'term';
           return reply({
-            id, name, who: 'native', running: held, canControl: false, canTakeOver: !held, items: [{ kind: 'text', text }],
+            id, name, project: 'fixture', mode: 'read', usage: '', who: 'native', running: held, canControl: false, canTakeOver: !held, items: [{ kind: 'text', text }],
             ...(held && { problem: { code: 'terminal', choices: [] } }),
             tabs: ['diff', 'term', 'check', 'plan'], plan: [text],
             files: [{ dir: '', name: 'note', token: 'saved', add: 1, del: 0, count: 1, why: '' }],
@@ -165,7 +165,7 @@ async function checkReply(page) {
     await checkLiteral(page, '.reply', hostile);
     assert.equal(await page.locator('main form, main script, main .reply button').count(), 0);
     assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
-    await page.getByRole('button', { name: /^(Session panel|会话面板)$/ }).click();
+    await page.locator('.inspector-all').click();
     const panel = page.locator('.session-panel');
     assert.equal(await panel.getByRole('tab').count(), 4);
     await checkLiteral(page, '.session-panel .diff-line', hostile);
@@ -305,6 +305,17 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
   await draft.fill('Read the greeting');
+  const theme = page.getByRole('button', { name: /^(Change theme|切换主题)$/ });
+  for (const [name, mode] of [[/^(Light|浅色)$/, 'light'], [/^(Dark|深色)$/, 'dark'], [/^(Use system theme|跟随系统)$/, 'system']]) {
+    await theme.click();
+    await page.getByRole('menuitemradio', { name }).click();
+    await page.waitForFunction(async expected => {
+      const result = await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } });
+      return result.data.values.theme === expected && (expected === 'system' || document.documentElement.dataset.theme === expected);
+    }, mode);
+    assert.equal(await draft.inputValue(), 'Read the greeting');
+  }
+  console.log('Switched light, dark and system themes without losing the new task');
   await page.locator('.home .send').click();
   await page.locator('.home [role="alert"]').filter({ hasText: /permission|授权/ }).waitFor();
   assert.equal(await draft.inputValue(), 'Read the greeting');
@@ -321,7 +332,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.ok(await page.locator('.comparison-setup button').isDisabled());
   assert.equal(await page.locator('.comparison .candidate').count(), 0);
   console.log('Comparison requires available workers and checks and has no preloaded result');
-  await page.locator('a[href="#/manage/memory"]').click();
+  await page.getByRole('link', { name: /^(Project memory|项目记忆)$/ }).click();
   await page.locator('main.knowledge [data-memory-empty]').waitFor();
   await page.locator('a[href="#/manage/packs"]').click();
   await page.locator('main.knowledge [data-packs-empty]').waitFor();

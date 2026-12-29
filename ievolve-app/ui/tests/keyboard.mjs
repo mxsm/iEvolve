@@ -85,6 +85,7 @@ async function walkthrough(browser, origin, locale) {
     await visible(label('你拒绝了下载，已停止，没有联网。', 'You denied the download. Stopped without connecting.'));
 
     await go('/session/order');
+    await activate(page.locator('.inspector-all'));
     await activate(page.locator('button.diff-line').first());
     await reach(field(label('行内意见', 'Inline comment')));
     await type(label('补充边界条件', 'Add an edge case'));
@@ -121,7 +122,7 @@ async function walkthrough(browser, origin, locale) {
 
     // Reset the sample tasks so the order timeline still has a running task.
     await page.reload();
-    await link(label(/^监控/, /^Monitor/));
+    await link(label(/^任务监控/, /^Monitor/));
     await activate(button(label(/^正在做 订单消息加上优惠明细/, /^Running Add discount details to order messages/)));
     const points = page.locator('.timeline-point');
     await page.locator('.timeline-point:focus').waitFor();

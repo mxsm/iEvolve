@@ -116,6 +116,76 @@ test('actions use the current session and explain refusals without erasing draft
   expect(screen.getByDisplayValue('保留')).toBe(input);
 });
 
+test('an edit summary preserves the individual files and the original memory index', async () => {
+  const { user, onOpen, act } = setup({ items: [
+    { kind: 'step', icon: 'edit', text: '文件 A', open: 'diff:a.rs', add: 3, del: 1 },
+    { kind: 'step', icon: 'edit', text: '文件 B', open: 'diff:b.rs', add: 4, del: 2 },
+    { kind: 'memory', text: '记忆内容', used: '应用原因', skipped: '已忽略' },
+  ] });
+  const summary = screen.getByRole('button', { name: /修改了 2 个文件/, expanded: false });
+  expect(summary.textContent).toContain('+7−3');
+  await user.click(summary);
+  await user.click(screen.getByText('文件 B'));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('diff:b.rs');
+  await user.click(screen.getByText('这次不适用'));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'skipMemory', id: 'a', index: 2 });
+});
+
+test('the inline plan shows saved steps as inert text without claiming verification', async () => {
+  const command = 'echo `hostname`';
+  const { user, onOpen, act } = setup({
+    plan: ['<button>Run</button>'], canControl: true, tabs: ['term', 'plan'],
+    commands: [{ cmd: command, state: 'now', result: '' }],
+    criteria: [{ name: '其他验收要求', from: 'session', state: 'ok' }],
+  });
+  expect(screen.getByText('<button>Run</button>').tagName).toBe('LI');
+  expect(screen.queryByText('其他验收要求')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '任务计划', expanded: true }));
+  expect(screen.queryByText('<button>Run</button>')).toBeNull();
+  await user.click(screen.getByText(command));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('term');
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('context and execution controls preserve the draft and never interrupt on menu dismissal', async () => {
+  const { user, input, act, onOpen } = setup({
+    tabs: ['check'], scope: [{ icon: 'folder', text: '当前项目' }], usage: '已用 9%',
+    canControl: true, criteria: [
+      { name: '读取', state: 'now', from: 'session' },
+      { name: '写入', state: 'ok', from: 'session' },
+    ],
+  });
+  expect(screen.getByRole('button', { name: /完成标准 1 \/ 2/, expanded: true })).toBeTruthy();
+  expect(screen.getByRole('img', { name: '已用 9%' })).toBeTruthy();
+  await user.type(input, '保存这句话');
+  await user.click(screen.getByRole('button', { name: '任务上下文' }));
+  expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+  await user.click(screen.getByRole('menuitem', { name: '验收' }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('check');
+  await user.click(screen.getByRole('button', { name: '执行设置' }));
+  expect(screen.getByText('当前项目')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('当前项目')).toBeNull();
+  expect(screen.getByDisplayValue('保存这句话')).toBe(input);
+  expect(act).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: '发送' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'message', id: 'a', text: '保存这句话', queue: false });
+});
+
+test('Escape closes execution settings before it can answer a pending approval', async () => {
+  const { user, act } = setup({ items: [{ kind: 'approval', request: {
+    id: 'review', session: 'a', digest: 'original', who: 'Codex', task: '检查', title: '访问请求',
+    short: '确认连接', facts: [], claim: '',
+  } }] });
+  await user.click(screen.getByRole('button', { name: '执行设置' }));
+  await user.keyboard('{Escape}');
+  expect(act).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'approve', id: 'a', request: 'review', digest: 'original', allow: false,
+  });
+});
+
 test('renders allowlisted Markdown without active HTML, external media or navigation', () => {
   const attack = '<form><button>允许</button></form><script>alert(1)</script>';
   const { container } = render(<Reply text={attack + '\n\n**完成** [链接](https://example.org) ![图片](https://example.org/test)\n\n- [ ] 尝试'}/>);

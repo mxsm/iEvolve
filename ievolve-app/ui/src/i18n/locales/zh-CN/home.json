@@ -29,6 +29,7 @@
   "showCriteria": "查看完成标准",
   "send": "发送任务",
   "project": "项目，{{name}}",
+  "local": "本地",
   "includes": "{{memories}}和 {{packs}}",
   "memories_other": "{{count, number}} 条记忆",
   "packs_other": "{{count, number}} 个能力包"

@@ -102,3 +102,24 @@ test('translates route titles while preserving the path, scene, project and acti
   expect(screen.getByRole('link', { name: 'Compare results', current: 'page' })).toBe(link);
   expect(document.querySelector('.crumbs [aria-current]')?.textContent).toBe('Compare results');
 });
+
+test('reopens the sidebar for search and keeps the conversation draft when switching panels', async () => {
+  open('#/session/order');
+  const user = userEvent.setup();
+  const field = await screen.findByRole('textbox', { name: '追加消息' });
+  await user.type(field, '保留草稿');
+  await user.click(screen.getByRole('button', { name: '收起侧栏' }));
+  await user.keyboard('{Control>}k{/Control}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '关键词' }));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: '会话面板' }));
+  expect(document.querySelector('.session-inspector')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '终端' }));
+  expect(await screen.findByRole('tab', { name: '终端', selected: true })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '会话面板' }));
+  await user.click(screen.getByRole('button', { name: '会话面板' }));
+  expect(document.querySelector('.session-inspector')).toBeTruthy();
+  expect(screen.getByDisplayValue('保留草稿')).toBe(field);
+  await user.keyboard('{Control>}n{/Control}');
+  expect(location.hash).toBe('#/');
+});

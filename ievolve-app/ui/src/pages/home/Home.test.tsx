@@ -30,6 +30,21 @@ test('preflight exposes criteria and memories before the task starts', async () 
   expect(act).not.toHaveBeenCalled();
 });
 
+test('the context summary and the criteria button toggle the same review without losing a draft', async () => {
+  const { user, input, act } = setup();
+  await user.type(input, 'Review my changes');
+  const criteria = screen.getByRole('button', { name: '查看完成标准' });
+  const context = screen.getByRole('button', { name: /条记忆和/ });
+  await screen.findByRole('heading', { name: '完成标准' });
+  await user.click(context);
+  expect(criteria.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('heading', { name: '完成标准' })).toBeNull();
+  await user.click(criteria);
+  expect(context.getAttribute('aria-expanded')).toBe('true');
+  expect((input as HTMLTextAreaElement).value).toBe('Review my changes');
+  expect(act).not.toHaveBeenCalled();
+});
+
 test('composition, legacy IME key codes and Shift+Enter cannot send a task', async () => {
   const { input, act, user } = setup();
   await user.type(input, '检查订单');

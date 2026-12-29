@@ -60,7 +60,7 @@ async function checkPages(page, locale) {
     if (hash.startsWith('/session/')) {
       const path = hash.split('?')[0];
       await page.locator('.sidebar a[aria-current="page"][href="#' + path + '"]').waitFor();
-      await page.locator('.session-tools .bars').waitFor();
+      await page.locator('.session-tools .workspace-tools').waitFor();
     }
   };
   for (const [route, zh, en] of screens) {

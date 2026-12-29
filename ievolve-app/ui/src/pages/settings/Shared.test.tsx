@@ -87,3 +87,16 @@ test('installation requests carry no download address, version, signature or pat
   await userEvent.click(await screen.findByRole('button',{name:/review installation/i}));
   await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'updates',project:'shop',op:'install'}}));
 });
+
+test('the workspace theme picker saves only the theme and preserves the new task', async () => {
+  const invoke = start('#/', false);
+  const user = userEvent.setup();
+  const field = await screen.findByRole('textbox', { name: 'Task description' });
+  await user.type(field, 'Keep this draft');
+  await user.click(screen.getByRole('button', { name: 'Change theme' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+  expect(invoke).toHaveBeenCalledWith('act', { action: {
+    type: 'configure', revision: 'user', values: { ...values, theme: 'dark' },
+  } });
+  expect(screen.getByDisplayValue('Keep this draft')).toBe(field);
+});

@@ -5,12 +5,23 @@
   min-width: 0;
 }
 .session-panel {
-  flex: 0 0 49.3%;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
+  --bg: var(--ws-bg);
+  --ink: var(--ws-ink);
+  --mute: var(--ws-muted);
+  --line: var(--ws-rule);
+  --hover: var(--ws-hover);
+  --ok: var(--ws-green);
+  --bad: var(--ws-red);
+  --run: var(--ws-blue);
+  --code: var(--ws-code);
+  --panel-pad: 19px;
+  flex: 0 0 min(615px, 50%);
+  background: var(--ws-panel);
+  border-left: 1px solid var(--ws-rule);
+  color: var(--ws-ink);
   container: session-panel / inline-size;
 }
-.session-panel[data-wide="true"] { flex-basis: min(72%, 100% - 342px); }
+.session-panel[data-wide="true"] { flex-basis: clamp(50%, 100% - 342px, 72%); }
 .panel-body { flex: 1; }
 .plan-steps { margin: 0; padding-inline-start: 1.6em; }
 .plan-steps li { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 10px; }
@@ -18,34 +29,42 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 53px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 8px 0 16px;
+  gap: 7px;
+  min-height: 78px;
+  padding: 4px var(--panel-pad);
 }
 .panel-head [role="tablist"] {
   display: flex;
-  height: 100%;
-  gap: 18px;
+  gap: 2px;
+  padding: 3px;
+  margin-right: auto;
+  background: var(--ws-hover);
+  border-radius: 24px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 .panel-head [role="tab"] {
   flex: none;
-  padding: 2px 4px 0;
+  padding: 4px 16px;
+  border-radius: 24px;
+  font-weight: 475;
+  line-height: 24px;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
-  color: var(--mute);
+  color: var(--ws-muted);
 }
+.panel-head:lang(en) [role="tab"] { padding-inline: 9px; }
+.panel-head .icon-btn { border-radius: 50%; }
 .panel-head [role="tab"]:focus-visible, .panel-content:focus-visible,
 .preview-sheet .scroll:focus-visible { outline-offset: -3px; }
-.panel-head [role="tab"]:hover { color: var(--ink); }
+.panel-head [role="tab"]:hover { color: var(--ws-text); }
 .panel-head [aria-selected="true"] {
-  color: var(--ink);
-  font-weight: 700;
-  border-color: var(--sun);
+  color: var(--ws-text);
+  font-weight: 605;
+  background: var(--ws-pressed);
+  box-shadow: var(--ws-lift);
 }
-.panel-content { flex: 1; padding: 18px 22px; overflow-wrap: anywhere; }
+.panel-content { flex: 1; padding: 0 var(--panel-pad) 22px; overflow-wrap: anywhere; }
+.panel-content h2 { font-weight: 610; font-size: calc(var(--text-size, 14px) + 4px); margin-bottom: 15px; }
 .panel-line { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .panel-content h3 { margin-top: 24px; font-weight: 700; }
 .panel-record {
@@ -79,17 +98,27 @@
 .preview-sheet th button:hover { color: var(--ink); background: var(--hover); }
 .preview-sheet [aria-pressed="true"] { outline: 2px solid var(--sun); outline-offset: 1px; }
 .preview-sheet td[data-selected="true"] { color: var(--suntext); background: var(--sunwash); }
-@container session-panel (485px <= width < 530px) {
-  .panel-head:lang(en) [role="tablist"] { gap: 8px; }
+@container session-panel (width < 560px) {
+  .panel-head, .panel-body { --panel-pad: 12px; }
+  .panel-head { min-height: 62px; gap: 3px; }
+  .panel-head [role="tab"] { padding-inline: 11px; }
+  .panel-head:lang(en) [role="tab"] { padding-inline: 6px; }
 }
 @container session-panel (width < 485px) {
-  .panel-head { padding-inline: 8px; height: 46px; gap: 0; }
-  .panel-head [role="tablist"] { gap: 6px; }
-  .panel-head:lang(en) [role="tablist"] { gap: 4px; }
-  .panel-head:lang(en) [role="tab"] { padding-inline: 2px; font-size: var(--small-size, 13px); }
-  .panel-content { padding: 14px; }
+  .panel-head, .panel-body { --panel-pad: 9px; }
+  .panel-head { min-height: 54px; gap: 0; }
+  .panel-head .icon-btn { width: 29px; height: 29px; }
+  .panel-head [role="tab"] { padding-inline: 8px; font-size: var(--small-size, 13px); }
+  .panel-head:lang(en) [role="tab"] { padding-inline: 4px; }
   .preview-sheet { padding: 12px; }
   .preview-sheet :is(td, th) { padding: 8px 4px; }
+}
+@container session-panel (width < 460px) {
+  :root:is([data-size=large], [data-size=extra]) .panel-head:lang(en) { flex-wrap: wrap; justify-content: flex-end; }
+  :root:is([data-size=large], [data-size=extra]) .panel-head:lang(en) [role="tablist"] { flex: 0 0 100%; justify-content: space-between; }
+}
+@media (forced-colors: active) {
+  .panel-head [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 
 .local-preview { display: flex; flex-direction: column; gap: 16px; }

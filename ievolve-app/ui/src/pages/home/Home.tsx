@@ -9,21 +9,6 @@ import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/typ
 import { refusalText, useT } from '../../i18n';
 import './home.css';
 
-/** Static decoration keeps the first frame identical across reloads. */
-function Emblem() {
-  return <div className="home-emblem" aria-hidden="true">
-    <svg viewBox="-360 -100 720 200" fill="none" stroke="var(--sun)">
-      {Array.from({ length: 12 }, (_, i) =>
-        <ellipse key={i} rx={338 - 10 * i} ry={60 - i * 2.9} transform={`rotate(${5 - i * 1.15})`}
-          opacity={0.10 + i * 0.02} strokeWidth={0.65} strokeDasharray={i % 2 ? '3 5' : undefined}/>)}
-      {Array.from({ length: 92 }, (_, i) =>
-        <circle key={i} cx={Math.sin(i * 27) * (40 + i * 3.2)} cy={Math.cos(i * 17) * (93 - i * 0.7)}
-          r={0.6 + (i % 4) * 0.49} fill="var(--sun)" stroke="none" opacity={0.12 + (i % 7) * 0.05}/>)}
-    </svg>
-    <Atom size={150}/>
-  </div>;
-}
-
 type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean; mode: GrantMode };
 
 function Summary({ data, choices }: { data: Preflight; choices?: Choices }) {
@@ -69,9 +54,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     { key: 'read', name: t('home.read') }, { key: 'each', name: t('home.each') }, { key: 'auto', name: t('home.auto') },
   ] as const;
   const suggestions = [
-    ['review', t('home.review'), t('home.reviewPrompt')],
+    ['branch', t('home.review'), t('home.reviewPrompt')],
     ['bug', t('home.bug'), t('home.bugPrompt')],
-    ['task', t('home.task'), t('home.taskPrompt')],
+    ['plan', t('home.task'), t('home.taskPrompt')],
     ['doc', t('home.doc'), t('home.docPrompt')],
   ] as const;
   const backend = useBackend();
@@ -105,6 +90,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const packs = carried.length - memories;
   const names = { native: t('home.native'), dsh: 'DSH', codex: 'Codex', pi: 'Pi', all: t('home.multi') };
   const executor = names[who];
+  const executorIcon = who === 'native' ? <Atom size={19}/> : <Icon name="agent" size={16}/>;
   const configured = snapshot?.data.executors;
   const options = configured ?? [{ id: who, reason: undefined }];
   const executorProblem = (id: ExecutorId, reason?: string) =>
@@ -139,7 +125,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
 
   return <main className="home scroll" data-ready={live && !!data ? true : undefined}>
     <div className={expanded ? 'home-body expanded' : 'home-body'}>
-      {!expanded && <Emblem/>}
+      {!expanded && <div className="home-emblem" aria-hidden="true"><Atom size={138}/></div>}
       <h1>{t(expanded ? 'home.confirm' : 'home.headline')}</h1>
       <div className="home-box">
         <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
@@ -154,27 +140,30 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
             if (!event.repeat) void send();
           }}/>
         <div className="home-tools">
-          {!live && <IconButton icon="plus" label={t('home.sample')} disabled={!data || busy}
+          {!live && <IconButton icon="plus" size={19} label={t('home.sample')} disabled={!data || busy}
             onClick={() => { if (data) change(text ? text + '\n' + data.sample : data.sample); input.current?.focus(); }}/>}
           {readOnly ? <span className="actions small"><Icon name="lock"/>{t('home.readonly')}</span> : <>
-          {live ? <select className="executor-select" aria-label={t('home.executor', { name: executor })}
-            value={who} disabled={busy || !configured} onChange={event => {
-              const choice = configured?.find(o => o.id === event.target.value);
-              if (!choice || executorProblem(choice.id, choice.reason)) return;
-              setWho(choice.id);
-              setPlan(false);
-              setProblem(undefined);
-              exclude([]);
-            }}>
-            {options.map(({ id, reason }) => {
-              const issue = executorProblem(id, reason);
-              return <option key={id} value={id} disabled={!!issue}>
-                {names[id]}{issue && ' · ' + refusalText(t, { code: issue, details: {} })}
-              </option>;
-            })}
-          </select> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
-            showValue={<>{who === 'native' ? <Atom size={20}/> : <Icon name="agent" size={16}/>}
-              {executor}</>}/>}
+          {live ? <div className="home-executor">
+            {executorIcon}
+            <select className="executor-select" aria-label={t('home.executor', { name: executor })}
+              value={who} disabled={busy || !configured} onChange={event => {
+                const choice = configured?.find(o => o.id === event.target.value);
+                if (!choice || executorProblem(choice.id, choice.reason)) return;
+                setWho(choice.id);
+                setPlan(false);
+                setProblem(undefined);
+                exclude([]);
+              }}>
+              {options.map(({ id, reason }) => {
+                const issue = executorProblem(id, reason);
+                return <option key={id} value={id} disabled={!!issue}>
+                  {names[id]}{issue && ' · ' + refusalText(t, { code: issue, details: {} })}
+                </option>;
+              })}
+            </select>
+            <Icon name="down" size={13}/>
+          </div> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who} onChange={setWho} placement={expanded ? 'down' : 'up'}
+            showValue={<>{executorIcon}{executor}</>}/>}
           <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
             onChange={next => { setMode(next); if (live && next === 'read') setWho('native'); }} placement={expanded ? 'down' : 'up'}
             showValue={<><Icon name="shield" size={16}/>{grant}</>}/>
@@ -182,22 +171,23 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
           {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
             onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
           <span className="grow"/>
-          <IconButton icon="task" label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
+          <IconButton icon="plan" size={19} label={t('home.showCriteria')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}/>
           <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
-            <Icon name="up" size={20} width={2}/>
+            <Icon name="up" size={22} width={2.5}/>
           </button>
         </div>
       </div>
-      <div className="home-meta small mute">
+      <div className="home-meta">
         {live && unavailable && <span role="alert">{refusalText(t, { code: unavailable, details: {} })}</span>}
         <ChoiceMenu label={t('home.project', { name: projectName })} value={project} options={projects.map(({ name, id }) => ({ key: live && id ? id : name, name }))}
-          showValue={<><Icon name="folder" size={16}/>{projectName}</>}
+          showValue={<><Icon name="folder" size={16}/><span className="clip" title={projectName}>{projectName}</span></>}
           onChange={name => { location.hash = href('/', { project: name }); }}
           placement={expanded ? 'down' : 'up'}/>
+        <span><Icon name="desk" size={16}/>{t('home.local')}</span>
         {live ? <span role="status">{data?.model ?? (!error && t('common.loading'))}</span>
           : <span><Icon name="branch" size={16}/>main</span>}
         <button className="tool-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <Mark kind="mem" size={14}/>{t('home.includes', {
+          <Icon name="stack" size={16} width={1.9}/>{t('home.includes', {
             memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
           })}<Icon name={expanded ? 'down' : 'right'} size={14}/>
         </button>
@@ -211,7 +201,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
         <div className="home-shortcuts">
           {suggestions.map(([icon, name, prompt]) =>
             <button key={icon} onClick={() => { change(prompt); input.current?.focus(); }}>
-              <Icon name={icon} size={16}/>{name}
+              <Icon name={icon} size={17}/>{name}
             </button>)}
         </div>}
     </div>

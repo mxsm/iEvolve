@@ -14,7 +14,7 @@ const untrusted = '<form><button>确定</button></form><script>run()</script>';
 function setup(target: string, override: Partial<SessionView> = {}) {
   const act = vi.fn<Backend['act']>().mockResolvedValue({ kind: 'done' });
   const load = vi.fn().mockResolvedValue({
-    seq: 1, data: { rows: target === 'diff' ? [{ n: 79, sign: '+', text: untrusted }] : [untrusted], total: 101, offset: 0 },
+    seq: 1, data: { rows: target.startsWith('diff') ? [{ n: 79, sign: '+', text: untrusted }] : [untrusted], total: 101, offset: 0 },
   });
   if (override.previewProject) {
     load.mockImplementation(async (view: string) => ({
@@ -49,6 +49,17 @@ const diff: Partial<SessionView> = {
     { dir: 'b/', name: 'note', count: 1, add: 1, del: 0, why: '可以编译', criterion: 0, token: 'matched' },
   ],
 };
+
+test('a path selects only the matching file and highlighted Rust stays literal', async () => {
+  const { load, container } = setup('diff:b/note.rs', {
+    ...diff, files: diff.files!.map(file => ({ ...file, name: 'note.rs', count: 1 })),
+  });
+  expect(load).toHaveBeenCalledExactlyOnceWith('diff', expect.objectContaining({ file: 1, token: 'matched' }));
+  const line = await screen.findByTitle('添加行内意见');
+  expect(line.querySelector('.t')?.textContent).toBe(untrusted);
+  expect(line.querySelector('.diff-fn')?.textContent).toBe('run');
+  expect(container.querySelector('script,form')).toBeNull();
+});
 
 test('runtime grouping retains original file and patch indices across comments and edits', async () => {
   const { user, load, act } = setup('diff', diff);

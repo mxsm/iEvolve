@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const transitions = [
-  ['/session/order', '.diff-line'],
+  ['/session/order', '.inspector-all'],
   ['/session/tokio', '.approval-card'],
   ['/session/export', '.preview-sheet'],
   ['/session/pay', '.resolution.bad'],
