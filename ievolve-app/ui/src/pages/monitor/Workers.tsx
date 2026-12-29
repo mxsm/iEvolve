@@ -3,7 +3,7 @@ import { href } from '../../app/routes';
 import type { Action } from '../../backend/contract';
 import { useBackend, useView } from '../../backend/context';
 import { ApprovalCard } from '../../components/ApprovalCard';
-import { Button, CheckBars } from '../../components/ui';
+import { Button, CheckBars, Icon, Mark } from '../../components/ui';
 import type { ComparisonRun, ComparisonView, ExecutorId, Project } from '../../domain/generated';
 import { refusalText, useT } from '../../i18n';
 import './compare.css';
@@ -25,14 +25,14 @@ function Setup({ view, project, busy, submit }: Controls & { view: ComparisonVie
   const enough = view.executors.filter(e => !e.reason).length >= 2;
   const hasChecks = view.criteria.some(c => !c.choice || !omit.includes(c.choice));
   return <section className="comparison-setup card">
-    <label>{t('monitor.goalText')}
+    <label className="comparison-goal"><span className="h2">{t('monitor.goalText')}</span>
       <textarea rows={3} value={text} onChange={e => edit(e.target.value)} disabled={busy}/>
     </label>
     <fieldset disabled={busy}>
       <legend className="h2">{t('monitor.chooseWorkers')}</legend>
       {view.executors.map(({ id, reason }) => <label key={id}>
         <input type="checkbox" disabled={!!reason} checked={executors.includes(id)} onChange={() => choose(toggle(executors, id))}/>
-        {names[id]} {reason && <span className="small mute">{refusalText(t, { code: reason, details: {} })}</span>}
+        <span>{names[id]}{reason && <span className="small mute">{refusalText(t, { code: reason, details: {} })}</span>}</span>
       </label>)}
       {!enough && <p className="small mute">{t('monitor.notReady')}</p>}
     </fieldset>
@@ -41,15 +41,15 @@ function Setup({ view, project, busy, submit }: Controls & { view: ComparisonVie
       {view.criteria.map(({ name, how, from, choice }) => <label key={name}>
         <input type="checkbox" disabled={!choice} checked={!choice || !omit.includes(choice)}
           onChange={() => choice && exclude(toggle(omit, choice))}/>
-        {name} <code>{how}</code> <span className="small mute">{from}</span>
+        <span>{name} <code>{how}</code> <span className="small mute">{from}</span></span>
       </label>)}
       {!view.criteria.length && <p className="small mute">{t('monitor.requireChecks')}</p>}
     </fieldset>
-    <p>{t('monitor.resources')}</p>
-    <div className="actions">
+    <div className="comparison-review">
+      <p><Icon name="shield" size={18}/>{t('monitor.resources')}</p>
       <Button variant="primary" disabled={busy || !enough || !text.trim() || executors.length < 2 || !hasChecks}
         onClick={() => void submit({ type: 'compare', project, executors, text, selection: { revision: view.revision, omit } })}>
-        {t('monitor.reviewRun')}
+        <Icon name="review" size={17}/>{t('monitor.reviewRun')}
       </Button>
     </div>
   </section>;
@@ -60,35 +60,52 @@ function Results({ run, project, busy, submit, refresh }: Controls & { run: Comp
   const total = run.criteria.length;
   const running = run.phase === 'running';
   return <>
-    <section className="common-results">
-      <h2 className="h2">{run.goal}</h2>
-      <p>{run.executors.map(id => names[id]).join(' · ')}</p>
-      {run.criteria.map(c => <p key={c.name}>{c.name} · <code>{c.how}</code></p>)}
-      <div className="actions">
-        <p role="status" className="grow">{run.phase === 'insufficient' ? t('panel.noEvidence') :
-          t(`monitor.phases.${run.phase}`)} {run.selected && names[run.selected]}</p>
+    <section className="common-results comparison-run">
+      <header>
+        <h2 className="h2">{run.goal}</h2>
+        <p className="mute">{run.executors.map(id => names[id]).join(' · ')}</p>
+      </header>
+      {run.criteria.map(c => <p key={c.name}><Icon name="task" size={16}/><span>{c.name} · <code>{c.how}</code></span></p>)}
+      <div className="actions comparison-status">
+        <p role="status" className="grow">
+          <Mark size={18} kind={running || run.phase === 'applying' ? 'now' : run.phase === 'ready' ? 'ask' :
+            run.phase === 'applied' ? 'ok' : run.phase === 'conflict' ? 'bad' : 'idle'}/>
+          {run.phase === 'insufficient' ? t('panel.noEvidence') : t(`monitor.phases.${run.phase}`)}
+          {run.selected && ' ' + names[run.selected]}
+        </p>
         {run.phase !== 'applying' && <Button size="s" disabled={busy} onClick={() => void submit({
           type: 'endComparison', project, run: run.id,
         })}>{t(running ? 'monitor.stop' : 'monitor.clearRun')}</Button>}
       </div>
     </section>
     {run.prompt && <ApprovalCard key={run.prompt.id} request={run.prompt} onAnswered={refresh}/>}
-    {run.results.length > 0 && <section className="candidates" aria-label={t('monitor.differences')}>
+    {run.results.length > 0 && <section className="candidates run-candidates" aria-label={t('monitor.differences')}>
       {run.results.map(result => <article className="card candidate" key={result.who}
         data-chosen={run.selected === result.who} aria-label={names[result.who]}>
-        <div className="actions">
-          <h2 className="h2 grow">{names[result.who]}</h2>
-          <CheckBars passed={result.passed} total={total} running={0}/>
-          <span>{t('monitor.score', { passed: result.passed, total })}</span>
+        <header className="candidate-head">
+          <h2 className="h2"><Icon name={result.who === 'codex' ? 'codex' : 'terminal'} size={21}/>{names[result.who]}</h2>
+          <span className="candidate-score small">
+            <CheckBars passed={result.passed} total={total} running={0}/>
+            {t('monitor.score', { passed: result.passed, total })}
+          </span>
+        </header>
+        <div className="candidate-verdict">
+          <p><Mark size={17} kind={result.verdict === 'passed' ? 'ok' : result.verdict === 'failed' ? 'bad' : 'idle'}/>
+            {t(`panel.task.${result.verdict}`)}</p>
+          <p className="small mute">{t('monitor.requests', { count: result.requests, tokens: result.tokens ?? '—' })}</p>
         </div>
-        <p>{t(`panel.task.${result.verdict}`)}</p>
-        <p className="small mute">{t('monitor.requests', { count: result.requests, tokens: result.tokens ?? '—' })}</p>
-        <a className="btn s" href={href('/monitor/delivery', { project: result.session })}>{t('monitor.evidence')}</a>
-        {!result.changes.length && <p>{t('monitor.unchanged')}</p>}
-        {result.changes.map(change => <div key={change.path}>
-          <h3>{change.path}</h3>
-          {change.before != null && <><span className="label">{t('monitor.before')}</span><pre>{change.before}</pre></>}
-          <span className="label">{t('monitor.after')}</span><pre>{change.after}</pre>
+        <a className="btn s" href={href('/monitor/delivery', { project: result.session })}>
+          {t('monitor.evidence')}<Icon name="right" size={14}/>
+        </a>
+        {!result.changes.length && <p className="mute">{t('monitor.unchanged')}</p>}
+        {result.changes.map(change => <div className="candidate-change" key={change.path}>
+          <h3><Icon name="file" size={17}/>{change.path}</h3>
+          {change.before != null && <>
+            <span className="label">{t('monitor.before')}</span>
+            <pre className="scroll" tabIndex={0} role="region" aria-label={t('monitor.before') + ' · ' + change.path}>{change.before}</pre>
+          </>}
+          <span className="label">{t('monitor.after')}</span>
+          <pre className="scroll" tabIndex={0} role="region" aria-label={t('monitor.after') + ' · ' + change.path}>{change.after}</pre>
         </div>)}
         {result.eligible && run.phase === 'ready' && <Button disabled={busy} onClick={() => void submit({
           type: 'selectResult', project, run: run.id, who: result.who,
@@ -140,6 +157,8 @@ export function Workers({ projects }: { projects: Project[] }) {
         {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
     </header>
-    {project ? <Board key={project} project={project}/> : <p>{t('nav.noProjects')}</p>}
+    {project ? <Board key={project} project={project}/> : <p className="state-page" role="status">
+      <Icon name="folder" size={32}/>{t('nav.noProjects')}
+    </p>}
   </main>;
 }

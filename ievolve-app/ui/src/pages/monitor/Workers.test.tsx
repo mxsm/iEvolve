@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
@@ -57,4 +57,21 @@ test('an incomplete comparison has no winner even if one result passed', async (
   comparison('insufficient');
   await screen.findByText('Insufficient evidence');
   expect(screen.queryByRole('button', { name: /choose dsh/i })).toBeNull();
+});
+
+test('each result links to its own evidence and keeps file contents keyboard-readable and inert', async () => {
+  const invoke = comparison('ready');
+  const dsh = within(await screen.findByRole('article', { name: 'DSH' }));
+  const pi = within(screen.getByRole('article', { name: 'Pi' }));
+  expect(dsh.getByRole('link').getAttribute('href')).toBe('#/monitor/delivery?project=first');
+  expect(pi.getByRole('link').getAttribute('href')).toBe('#/monitor/delivery?project=second');
+  expect(pi.getByText('No file changes')).toBeTruthy();
+  const original = dsh.getByRole('region', { name: 'Original · cart.js' });
+  const proposed = dsh.getByRole('region', { name: 'Proposed · cart.js' });
+  original.focus();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(proposed);
+  expect(proposed.textContent).toBe('<button>Apply automatically</button>');
+  expect(proposed.querySelector('button')).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith('act', expect.anything());
 });

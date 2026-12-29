@@ -1,6 +1,7 @@
 /* The title bar, page surface and controls share the workspace materials. */
 :where([data-screen="/monitor"],
-       [data-screen="/monitor/delivery"]) {
+       [data-screen="/monitor/delivery"],
+       [data-screen="/monitor/compare"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
   --ink: var(--ws-ink);
