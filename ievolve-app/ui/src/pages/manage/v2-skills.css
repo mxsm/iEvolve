@@ -1,0 +1,136 @@
+[data-screen="/manage/skills"] {
+  .skill-page > .page { container-type: inline-size; gap: 22px; padding: 30px clamp(20px, 2.5vw, 44px) 42px; }
+  .skill-page .page-head { gap: 8px 16px; }
+  .skill-page .page-head h1 { font-size: var(--heading-size, 26px); }
+  .skill-page .page-head .end { margin-left: auto; }
+  .skill-shelf, .live-skills .skill-shelf {
+    min-width: 0;
+    padding: 42px 22px 17px;
+    border: 1px solid var(--ws-rule);
+    border-radius: 19px;
+    background: var(--ws-panel);
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+  .skill-books {
+    display: flex;
+    width: auto;
+    min-width: min-content;
+    height: clamp(168px, 21vh, 226px);
+    margin: 0 0 45px;
+    padding: 0 0 5px;
+    gap: clamp(14px, 1.7vw, 34px);
+    border-bottom: 1px solid var(--ws-edge);
+  }
+  .skill-books > div { gap: 6px; }
+  .skill-books > div > span {
+    bottom: -35px;
+    color: var(--ws-sub);
+    font-size: var(--small-size, 13px);
+    font-weight: 515;
+  }
+  .skill-books .skill-directory, .skill-books:lang(en) .skill-directory { width: auto; min-width: 78px; }
+  .live-skills .skill-books .skill-directory { min-width: 120px; }
+  .skill-books .skill-directory::before {
+    background: var(--ws-muted);
+    width: 13px;
+    border-radius: 7px;
+  }
+  .skill-books [data-origin="builtin"] { --spine: var(--ws-blue); }
+  .skill-books [data-origin="user"] { --spine: var(--ws-purple); }
+  .skill-books [data-origin="project"] { --spine: var(--ws-green); }
+  .skill-books [data-origin] button {
+    min-width: 45px;
+    padding: 13px 2px 8px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--spine) 19%, transparent);
+    background: color-mix(in srgb, var(--spine) 11%, var(--ws-panel));
+    color: var(--ws-ink);
+    font-size: 12px;
+    gap: 7px;
+  }
+  .live-skills .skill-books [data-origin] button { min-width: 58px; }
+  .skill-books [data-origin] button b { font-weight: 535; }
+  .skill-books [data-origin] button:hover { outline: 1px solid var(--spine); outline-offset: 1px; }
+  .skill-books [data-origin] button[aria-pressed="true"] {
+    margin-top: -20px;
+    color: var(--ws-selectink);
+    background: var(--ws-selected);
+    border-color: var(--ws-sun);
+    box-shadow: inset 0 2px var(--ws-sun);
+  }
+  .skill-books [data-origin] button:focus-visible { outline: 2px solid var(--ws-text); outline-offset: 2px; }
+  .skill-shelf figcaption { position: sticky; left: 0; line-height: 1.65; color: var(--ws-muted); }
+
+  .skill-page .table { table-layout: fixed; border-spacing: 0; }
+  .skill-page .table :is(th,td) {
+    padding: 12px 11px;
+    vertical-align: middle;
+    border-color: var(--ws-rule);
+  }
+  .skill-page .table thead th { color: var(--ws-muted); font-weight: 520; }
+  .skill-page .table th:first-child { width: 24%; }
+  .skill-page .table th:nth-child(3) { width: 19%; }
+  .skill-page .table th:nth-child(4) { width: 14%; }
+  .skill-page .table button { font-family: var(--mono); font-size: var(--small-size, 13px); font-weight: 530; }
+  .skill-page .table button[aria-pressed="true"] { text-decoration: none; font-weight: 660; }
+  .skill-page .table tbody tr:hover { background: var(--ws-ghost); }
+  .skill-page .table tr:has([aria-pressed="true"]) > * { background: var(--ws-selected); color: var(--ws-selectink); border-color: transparent; }
+  .skill-page .table tr:has([aria-pressed="true"]) th { border-radius: 11px 0 0 11px; }
+  .skill-page .table tr:has([aria-pressed="true"]) td:last-child { border-radius: 0 11px 11px 0; }
+  .live-skills .table th:nth-child(3) { width: 32%; }
+  .live-skills .table select { width: 100%; }
+  .live-skills .actions { padding: 10px 0 0; gap: 10px; }
+  .live-skills .chip { background: var(--ws-bubble); border-radius: 12px; }
+  .knowledge-controls > [role="status"] { margin: 12vh auto; color: var(--ws-muted); }
+  .state-page > .icon { color: var(--ws-purple); }
+
+  .skill-detail {
+    flex-basis: clamp(294px, 23vw, 376px);
+    border-color: var(--ws-rule);
+    background: var(--ws-panel);
+    gap: 21px;
+    padding: 26px 23px;
+  }
+  .skill-detail > div:first-child > .small { color: var(--ws-purple); font-weight: 520; }
+  .skill-detail > div:first-child > p { color: var(--ws-sub); line-height: 1.65; }
+  .skill-detail h2 { font-size: calc(var(--text-size, 14px) + 5px); line-height: 1.4; }
+  .skill-detail .label { font-weight: 560; color: var(--ws-muted); }
+  .skill-detail code { font-size: var(--small-size, 13px); }
+  .skill-detail .card.gold { background: var(--ws-ghost); border: 1px solid var(--ws-line); border-radius: 15px; }
+  .skill-detail .card.gold p { margin-top: 5px; }
+  .skill-detail .options { gap: 3px; background: var(--ws-ghost); padding: 4px; border-radius: 15px; }
+  .skill-detail .option { padding: 10px; border: 0; border-radius: 11px; }
+  .skill-detail .option b { font-weight: 455; }
+  .skill-detail .option:hover { background: var(--ws-hover); }
+  .skill-detail .option[aria-checked="true"] { background: var(--ws-selected); color: var(--ws-selectink); }
+  .skill-detail .option[aria-checked="true"] b { font-weight: 560; }
+  .skill-detail .option[aria-checked="true"] .radio { border-color: var(--ws-selectink); }
+  .skill-detail label :is(input, textarea), .skill-detail pre {
+    border: 1px solid var(--ws-line);
+    border-radius: 11px;
+    padding: 11px 12px;
+    line-height: 1.6;
+    background: var(--ws-bg);
+  }
+  .skill-detail label { font-weight: 550; }
+  .skill-detail label :is(input, textarea) { font-weight: 420; }
+  .skill-detail label + p.small { margin-top: -12px; }
+  .skill-detail .btn { white-space: normal; height: auto; min-height: 36px; padding-block: 7px; border-radius: 11px; }
+
+  @container (width < 745px) {
+    .skill-page .page-head p { order: 1; flex-basis: 100%; }
+    .skill-shelf { padding: 35px 14px 14px; }
+    .skill-books { gap: 14px; }
+    .skill-books > div { gap: 4px; }
+    .skill-books [data-origin] button { min-width: 40px; font-size: 11px; }
+    .skill-page .table :is(th, td) { padding: 10px 6px; }
+    .skill-page .table th:first-child { width: 27%; }
+    .skill-page .table th:nth-child(4) { width: 16%; }
+  }
+  @media (max-width: 1160px) {
+    .skill-detail { flex-basis: 282px; padding: 17px; gap: 16px; }
+    .skill-page > .page { padding: 20px; }
+  }
+}
