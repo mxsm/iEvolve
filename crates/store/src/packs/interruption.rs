@@ -1,18 +1,18 @@
 use super::{Draft, TRIAL_USES, tests::report};
-use crate::{Store, StoreError, blob::digest, credentials::Credentials, database, tests::Vault};
-use rusqlite::Transaction;
-use std::{
-    env,
-    fs::File,
-    io::{Read, Write},
-    path::Path,
-    process::{Command, Stdio},
-    time::{Duration, Instant},
+use crate::{
+    Store,
+    blob::digest,
+    credentials::Credentials,
+    database,
+    tests::{
+        Vault,
+        interrupt::{PAUSE_AT, ROOT, STOP, kill_writer},
+    },
 };
+use rusqlite::Transaction;
+use std::{env, fs::File, io::Read, path::Path};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
-const ROOT: &str = "IEVOLVE_TEST_PACK_WRITER";
-const STOP: &str = "IEVOLVE_TEST_PACK_STOP";
 
 // The child opens only SQLite. The parent created the authenticated runs.
 fn approve(tx: &Transaction<'_>, version: u32) -> Test {
@@ -52,42 +52,6 @@ fn activate(tx: &Transaction<'_>, version: u32) -> Test {
         "UPDATE pack SET active_version=?1 WHERE id='cart'",
         [version],
     )?;
-    Ok(())
-}
-
-fn kill_writer(root: &Path, stop: &str, test: &str) -> Test {
-    let mut jitter = [0u8; 1];
-    if stop == "race" {
-        getrandom::fill(&mut jitter).map_err(|_| StoreError::Credential)?;
-    }
-    let mut child = Command::new(env::current_exe()?)
-        .args(["--nocapture", "--exact", test])
-        .current_dir(root)
-        .env(ROOT, root)
-        .env(STOP, stop)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let ready = root.join("ready");
-    while !ready.exists() && Instant::now() < deadline {
-        if let Some(status) = child.try_wait()? {
-            return Err(format!("early exit at {stop}: {status}").into());
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    if stop == "race" && ready.exists() {
-        // Release the writer only once the parent is ready to interrupt it.
-        child
-            .stdin
-            .as_mut()
-            .ok_or("missing writer pipe")?
-            .write_all(&[1])?;
-        std::thread::sleep(Duration::from_micros(u64::from(jitter[0]) * 8));
-    }
-    child.kill()?;
-    assert!(!child.wait()?.success());
-    assert!(ready.exists(), "writer never reached {stop}");
     Ok(())
 }
 
@@ -188,32 +152,30 @@ fn killed_switch_keeps_version_and_decision_together() -> Test {
     Ok(())
 }
 
-thread_local! {
-    static PAUSE_AT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
-
-pub(super) fn checkpoint(store: &Store, phase: &str) -> Result<(), StoreError> {
-    if PAUSE_AT.with_borrow(|target| target.as_deref() == Some("race")) {
-        if phase == "before-switch" {
-            store.db.cache_flush()?;
-            File::create_new("ready")?;
-            std::io::stdin().read_exact(&mut [0])?;
-        } else if phase == "after-commit" {
-            std::io::stdin().read_exact(&mut [0])?;
-        }
-        return Ok(());
-    }
-    if !PAUSE_AT.with_borrow(|target| target.as_deref() == Some(phase)) {
-        return Ok(());
-    }
-    store.db.cache_flush()?;
-    File::create_new("ready")?;
-    std::io::stdin().read_exact(&mut [0])?;
-    Err(StoreError::Corrupt)
+#[test]
+fn killed_rollback_preserves_the_selection_evidence_and_report() -> Test {
+    check_rollback([
+        "before-switch",
+        "before-commit",
+        "after-commit",
+        "race",
+        "race",
+        "race",
+    ])
 }
 
 #[test]
-fn killed_rollback_preserves_the_selection_evidence_and_report() -> Test {
+#[ignore = "release check with 100 writer processes"]
+fn release_hundred_version_switches() -> Test {
+    check_rollback(
+        ["before-switch", "before-commit", "after-commit", "race"]
+            .into_iter()
+            .cycle()
+            .take(100),
+    )
+}
+
+fn check_rollback(stops: impl IntoIterator<Item = &'static str>) -> Test {
     // Both processes use the same synthetic in-memory vault. No credentials
     // need to pass through the command line, environment or a file.
     let vault = Vault::default();
@@ -230,14 +192,7 @@ fn killed_rollback_preserves_the_selection_evidence_and_report() -> Test {
         return Err("writer should have been killed".into());
     }
 
-    for stop in [
-        "before-switch",
-        "before-commit",
-        "after-commit",
-        "race",
-        "race",
-        "race",
-    ] {
+    for stop in stops {
         let dir = tempfile::tempdir()?;
         let db = database::open(&dir.path().join("state.db"))?;
         db.execute("INSERT INTO store_key(singleton,id) VALUES(1,?1)", [&key])?;

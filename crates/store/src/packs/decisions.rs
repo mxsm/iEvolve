@@ -143,7 +143,7 @@ impl Store {
         }
         let marker = self.user_decision(&current, decision)?;
         #[cfg(test)]
-        super::interruption::checkpoint(self, "before-switch")?;
+        crate::tests::interrupt::checkpoint(self, "before-switch")?;
         if tx.execute(
             "UPDATE pack_version SET state=?3 WHERE pack_id=?1 AND version=?2 AND state=?4",
             (id, current.version, state, &current.state),
@@ -166,10 +166,10 @@ impl Store {
         }
         let record = self.save_decision(&current, &marker, action, next.as_ref(), None)?;
         #[cfg(test)]
-        super::interruption::checkpoint(self, "before-commit")?;
+        crate::tests::interrupt::checkpoint(self, "before-commit")?;
         tx.commit()?;
         #[cfg(test)]
-        super::interruption::checkpoint(self, "after-commit")?;
+        crate::tests::interrupt::checkpoint(self, "after-commit")?;
         Ok(record)
     }
 }

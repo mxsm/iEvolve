@@ -190,8 +190,14 @@ impl Store {
             kind: Work::Review,
             priority: 2,
         };
+        #[cfg(test)]
+        crate::tests::interrupt::checkpoint(self, "after-enqueue")?;
         self.attach_review(&job)?;
+        #[cfg(test)]
+        crate::tests::interrupt::checkpoint(self, "before-commit")?;
         tx.commit()?;
+        #[cfg(test)]
+        crate::tests::interrupt::checkpoint(self, "after-commit")?;
         Ok(Some(job))
     }
 

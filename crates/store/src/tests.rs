@@ -1,6 +1,8 @@
 use super::*;
 
 mod expiry;
+#[cfg(feature = "learning")]
+pub(crate) mod interrupt;
 use crate::credentials::CredentialError;
 use secrecy::{ExposeSecret, SecretString};
 use std::{collections::HashMap, sync::Mutex};
