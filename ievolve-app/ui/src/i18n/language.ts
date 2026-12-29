@@ -4,6 +4,12 @@ export type Locale = 'zh-CN' | 'en';
 export type Language = 'system' | Locale;
 const key = 'language';
 
+/**
+ * Picks the interface language. An explicit choice always wins.
+ *
+ * In `system` mode, `en` and tags that start with `en-` select English, regardless of case.
+ * Every other tag falls back to `zh-CN`: `en-GB` gives `en` and `fr-FR` gives `zh-CN`.
+ */
 export function resolveLanguage(choice: Language, system: string): Locale {
   if (choice !== 'system') return choice;
   return /^en(?:-|$)/i.test(system) ? 'en' : 'zh-CN';
