@@ -1,13 +1,15 @@
 @import '../pages/manage/v2-memory.css';
 @import '../pages/manage/v2-packs.css';
 @import '../pages/manage/v2-executors.css';
+@import '../pages/manage/v2-mcp.css';
 /* The title bar, page surface and controls share the workspace materials. */
 :where([data-screen="/monitor"],
        [data-screen="/monitor/delivery"],
        [data-screen="/monitor/compare"],
        [data-screen="/manage/memory"],
        [data-screen="/manage/packs"],
-       [data-screen="/manage/executors"]) {
+       [data-screen="/manage/executors"],
+       [data-screen="/manage/mcp"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
   --ink: var(--ws-ink);
