@@ -1,0 +1,127 @@
+[data-screen="/manage/access"] {
+  .access-page { container-type: inline-size; }
+  .access-page .page-head { align-items: baseline; }
+  .access-policies {
+    padding: 5px;
+    gap: 4px;
+    background: var(--ws-ghost);
+    border: 1px solid var(--ws-rule);
+    border-radius: 20px;
+  }
+  .access-policies button {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 5px 11px;
+    align-content: start;
+    padding: 14px 17px;
+    border: 1px solid transparent;
+    border-radius: 15px;
+  }
+  .access-policies button::before {
+    content: '';
+    grid-row: span 2;
+    height: 16px;
+    width: 16px;
+    margin-top: 3px;
+    border: 1.5px solid var(--ws-muted);
+    border-radius: 50%;
+  }
+  .access-policies b { margin: 0; color: var(--ws-text); font-weight: 585; font-size: calc(var(--text-size, 14px) + 1px); }
+  .access-policies button:hover { background: var(--ws-hover); }
+  .access-policies [aria-pressed="true"] { background: var(--ws-selected); border-color: transparent; }
+  .access-policies [aria-pressed="true"]::before { border: 5px solid var(--ws-selectink); }
+  .access-policies [aria-pressed="true"] :is(b, .small) { color: var(--ws-selectink); }
+  .access-confirm.card { gap: 11px; flex-wrap: wrap; padding: 16px 18px; background: var(--ws-panel); border: 1px solid var(--ws-line); }
+  .access-confirm > p { flex: 1 1 min(350px, 100%); line-height: 1.65; }
+  .access-confirm .btn { max-width: 100%; min-height: 34px; height: auto; white-space: normal; padding-block: 6px; }
+
+  .access-map.card {
+    --source: clamp(104px, 10vw, 150px);
+    --volume: 116px;
+    --operation: 106px;
+    --axis: var(--source) minmax(70px, .92fr) minmax(0, 1.08fr) var(--volume);
+    --local-zone: color-mix(in srgb, var(--ws-green) 6%, transparent);
+    padding: 21px 23px 18px;
+    border-radius: 20px;
+    border: 1px solid var(--ws-line);
+    background: var(--ws-panel);
+    overflow-wrap: anywhere;
+  }
+  .access-axis { margin-bottom: 10px; font-weight: 530; }
+  .access-axis > span:first-child { padding-left: 15px; }
+  .access-row { border-radius: 10px; }
+  .access-flow { font-variant-numeric: tabular-nums; gap: 0; }
+  button.access-flow { border-radius: 11px; }
+  button.access-flow:hover { background: var(--ws-hover); }
+  button.access-flow[aria-expanded="true"] { background: var(--ws-selected); }
+  .access-source { padding: 8px 15px; background: var(--local-zone); font-weight: 555; }
+  .access-wire { margin-right: 19px; min-height: 54px; color: var(--ws-blue); }
+  .access-wire::before { background: var(--local-zone); border-right: 2px solid color-mix(in srgb, var(--ws-green) 45%, transparent); }
+  .access-wire .mark { width: 19px; height: 19px; }
+  .access-flow[data-state="pending"] .access-wire { color: var(--ws-accent); }
+  .access-flow[data-state="blocked"] .access-wire { color: var(--ws-red); }
+  .access-flow[data-state="revoked"] .access-wire { color: var(--ws-low); }
+  .access-flow[data-state="revoked"] .access-wire path { stroke-dasharray: 7 3; }
+  .access-destination { padding: 9px 15px 9px 0; gap: 3px 12px; }
+  .access-destination > span:first-child { font-weight: 555; }
+  .access-row > .link { padding: 5px 9px; border-radius: 8px; text-decoration: none; color: var(--ws-blue); }
+  .access-row > .link:enabled:hover, .access-row > a.link:hover { background: var(--ws-hover); text-decoration: underline; }
+  .access-note { border-left: 3px solid var(--ws-accent); padding: 10px 15px; margin-block: 6px; line-height: 1.7; background: var(--ws-bg); }
+  .access-map figcaption { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--ws-rule); line-height: 1.6; }
+
+  .access-rules { gap: 0; margin-top: 16px; }
+  .access-rules > div { min-width: 0; padding-inline: 23px; }
+  .access-rules > div:first-child { padding-left: 0; }
+  .access-rules > div + div { border-left: 1px solid var(--ws-line); }
+  .access-rules h3 { display: flex; align-items: center; gap: 8px; color: var(--ws-text); font-weight: 580; }
+  .access-rules p { padding: 8px 0 0 24px; line-height: 1.6; color: var(--ws-sub); }
+
+  .knowledge-controls { gap: 24px; }
+  [data-policy].card { gap: 15px; border: 1px solid var(--ws-line); padding: 22px; background: var(--ws-panel); }
+  [data-policy] .actions { gap: 10px 14px; }
+  [data-policy] .chip, .access-map .chip { background: var(--ws-bubble); color: var(--ws-sub); border-radius: 12px; font-size: var(--small-size, 13px); }
+  [data-policy] .btn { max-width: 100%; min-height: 36px; height: auto; white-space: normal; padding-block: 6px; }
+  [data-policy] > .actions > .btn { margin-left: auto; }
+  [data-domain] { border-top: 1px solid var(--ws-rule); padding-top: 12px; }
+  [data-policy] .service-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 26px;
+    border-top: 1px solid var(--ws-line);
+    padding-top: 17px;
+  }
+  [data-policy] .service-form h3 { font-weight: 590; font-size: calc(var(--text-size, 14px) + 1px); }
+  [data-policy] .service-form > section + section { border-left: 1px solid var(--ws-line); padding-left: 26px; }
+  [data-policy] .service-form label { display: grid; gap: 9px; line-height: 1.55; }
+  [data-policy] .service-form textarea { font-family: var(--mono); line-height: 1.6; padding: 12px; background: var(--ws-bg); }
+  .knowledge .access-map { gap: 0; }
+  .knowledge .access-map > .actions { margin-bottom: 14px; }
+  .knowledge .access-map [role="alert"] { color: var(--ws-red); }
+  .knowledge .access-map + section > p { margin-top: 6px; }
+  .state-page .icon { color: var(--ws-green); }
+
+  @container (width < 960px) {
+    .access-policies button { padding: 12px; gap: 5px 9px; }
+    .access-map.card {
+      --source: 94px;
+      --volume: 96px;
+      --operation: 88px;
+      --axis: var(--source) minmax(64px, .75fr) minmax(0, 1.25fr) var(--volume);
+      padding: 17px;
+    }
+    .access-axis > span:first-child, .access-source { padding-inline: 9px; }
+    .access-wire { margin-right: 12px; }
+    .access-rules > div { padding-inline: 15px; }
+  }
+  @container (width < 670px) {
+    .access-policies, .access-rules { grid-template-columns: minmax(0, 1fr); }
+    .access-rules > div { padding: 12px 0; }
+    .access-rules > div + div { border: 0; border-top: 1px solid var(--ws-line); }
+    .access-map.card { --operation: 76px; --source: 76px; --volume: 78px; padding: 12px; }
+    .access-row > .link { padding-inline: 4px; }
+    [data-policy] .service-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    [data-policy] .service-form > section + section { padding: 17px 0 0; border: 0; border-top: 1px solid var(--ws-line); }
+  }
+}

@@ -3,6 +3,7 @@
 @import '../pages/manage/v2-executors.css';
 @import '../pages/manage/v2-mcp.css';
 @import '../pages/manage/v2-skills.css';
+@import '../pages/manage/v2-access.css';
 /* The title bar, page surface and controls share the workspace materials. */
 :where([data-screen="/monitor"],
        [data-screen="/monitor/delivery"],
@@ -11,7 +12,8 @@
        [data-screen="/manage/packs"],
        [data-screen="/manage/executors"],
        [data-screen="/manage/mcp"],
-       [data-screen="/manage/skills"]) {
+       [data-screen="/manage/skills"],
+       [data-screen="/manage/access"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
   --ink: var(--ws-ink);
