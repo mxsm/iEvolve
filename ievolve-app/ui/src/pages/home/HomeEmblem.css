@@ -23,6 +23,8 @@
 .home-sheen {
   position: absolute;
   inset: 0;
+  /* The mask hides the moving gradient but still lets it extend the page's scroll area. */
+  overflow: clip;
   mask: var(--wave) center / 100% auto no-repeat;
 }
 .home-sheen::before {
