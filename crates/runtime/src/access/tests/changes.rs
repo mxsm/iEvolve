@@ -248,6 +248,63 @@ async fn stale_edit_must_read_again_after_a_same_size_change() -> Result {
 
 #[tokio::test]
 #[ignore = "needs the installed sandbox and helper"]
+async fn edits_copied_from_the_read_output_keep_crlf() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("code"), "one\r\ntwo\r\nthree\r\n")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let edit = |id: &str, old: &str, new: &str| {
+        call(
+            id,
+            "edit",
+            json!({"path":"code","old_string":old,"new_string":new}),
+        )
+    };
+    let read = |id: &str| call(id, "read", json!({"path":"code"}));
+    mock(&server, json!([read("r")])).await;
+    // The second edit still matches after the first one added lines.
+    mock(
+        &server,
+        json!([
+            edit("e", "one", "1\n1b"),
+            read("r2"),
+            edit("e2", "1b\ntwo\n", "2\n")
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let watcher = Written::default();
+    let live = SessionOptions {
+        user: Some(&watcher),
+        ..options()
+    };
+    let mut events = vec![];
+    access
+        .run(&root, "fix code", live, |e| {
+            events.push(e);
+            Ok(())
+        })
+        .await?;
+    let after = "1\r\n2\r\nthree\r\n";
+    assert_eq!(fs::read_to_string(root.join("code"))?, after);
+    // The approval and the record show the bytes that were written.
+    let written = watcher.0.lock().map_err(|_| "lock")?.clone();
+    let middle = "1\r\n1b\r\ntwo\r\nthree\r\n";
+    let texts: Vec<_> = written.iter().map(|v| [&v[2][..], &v[3][..]]).collect();
+    assert_eq!(
+        texts,
+        [["one\r\ntwo\r\nthree\r\n", middle], [middle, after]]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "needs the installed sandbox and helper"]
 async fn output_survives_when_file_changes_cannot_be_saved() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

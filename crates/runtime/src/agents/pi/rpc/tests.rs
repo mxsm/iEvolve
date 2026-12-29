@@ -179,6 +179,38 @@ fn only_the_approved_literal_edit_can_leave_the_sandbox() -> Test {
 }
 
 #[test]
+fn line_endings_of_an_edit_are_taken_literally() -> Test {
+    let files = vec![("code".into(), "one\r\ntwo\r\n".into())];
+    let edit = |old: &str, new: &str| json!({"id":"edit","tool":"edit","args":{"path":"code","oldText":old,"newText":new}});
+    let read = json!({"id":"read","tool":"read","args":{"path":"code"}});
+    // The extension writes this text itself, so the host expects the same bytes.
+    for (change, after) in [
+        (edit("one", "1\n2"), Some("1\n2\r\ntwo\r\n")),
+        (edit("one\ntwo", "1"), None),
+    ] {
+        let mut s = Session {
+            goal: "Fix",
+            files: &files,
+            ..Default::default()
+        };
+        let mut owner = Owner::default();
+        start(&mut s, &mut owner)?;
+        s.model(REQUEST, &mut owner)?;
+        s.receive(begin(&read), &mut owner)?;
+        s.receive(dialog("a", "ievolve.tool", &read), &mut owner)?;
+        s.receive(finish(&read), &mut owner)?;
+        s.model(REQUEST, &mut owner)?;
+        let begun = s.receive(begin(&change), &mut owner);
+        assert_eq!(begun.is_ok(), after.is_some());
+        if let Some(after) = after {
+            s.receive(dialog("b", "ievolve.tool", &change), &mut owner)?;
+            assert!(s.authorized(&[("code".into(), after.into())]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_declined_call_cannot_start_more_work() -> Test {
     let files = vec![("code".into(), "one".into())];
     let mut s = Session {

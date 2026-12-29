@@ -156,13 +156,14 @@ fn replacement_requires_one_exact_match_including_overlaps_and_preserves_other_b
         edit("a\r\n", "").replacement(Some(before))?,
         "文档\r\nlast".as_bytes()
     );
-    assert_eq!(
-        edit("a\n", "b")
-            .replacement(Some(before))
-            .err()
-            .map(|e| e.code),
-        Some("edit_no_match".into())
-    );
+    // A file without one style of line endings needs the exact bytes.
+    let code = |old: &str, body: &str| {
+        let result = edit(old, "b").replacement(Some(body.as_bytes()));
+        result.err().map(|e| e.code)
+    };
+    for (old, body) in [("a\nb", "a\r\nb\n"), ("a\r\nb", "a\nb\n")] {
+        assert_eq!(code(old, body), Some("edit_no_match".into()));
+    }
     for (old, body) in [("ab", "abcab"), ("aa", "aaa"), ("文文", "文文文")] {
         assert_eq!(
             edit(old, "b")
@@ -181,6 +182,42 @@ fn replacement_requires_one_exact_match_including_overlaps_and_preserves_other_b
     assert_eq!(write("ok").replacement(None)?, b"ok");
     assert_eq!(write("ok").replacement(Some(before))?, b"ok");
     assert!(write("[REDACTED]").replacement(None).is_err());
+    Ok(())
+}
+
+#[test]
+fn an_edit_keeps_the_line_endings_of_a_crlf_file() -> Result {
+    let edit = |old: &str, new: &str, body: &str| {
+        let change = Change::Edit {
+            path: "a".into(),
+            old_string: old.into(),
+            new_string: new.into(),
+        };
+        change.replacement(Some(body.as_bytes()))
+    };
+    let body = "one\r\ntwo\r\n\r\nlast";
+    for (old, new, after) in [
+        ("one\ntwo\n", "1\n2\n3\n", "1\r\n2\r\n3\r\n\r\nlast"),
+        // One line becomes several.
+        ("two", "2\n3", "one\r\n2\r\n3\r\n\r\nlast"),
+        // The match starts or ends within a line ending.
+        ("\ntwo", "", "one\r\n\r\nlast"),
+        ("one\r", "1\r", "1\r\ntwo\r\n\r\nlast"),
+        // CRLF in the edit stays as it is, also next to LF.
+        ("one\r\ntwo\n", "1\r\n2\n", "1\r\n2\r\n\r\nlast"),
+    ] {
+        assert_eq!(edit(old, new, body)?, after.as_bytes(), "{old:?}");
+    }
+    let code = |old: &str, body: &str| edit(old, "x", body).err().map(|e| e.code);
+    assert_eq!(code("two\none", body), Some("edit_no_match".into()));
+    assert_eq!(
+        code("a\nb", "a\r\nb\r\na\r\nb"),
+        Some("edit_ambiguous".into())
+    );
+    // Elsewhere the new text is written as given.
+    assert_eq!(edit("a", "b\r\nc", "a\n")?, b"b\r\nc\n");
+    assert_eq!(edit("a", "b\nc", "a\r\nd\n")?, b"b\nc\r\nd\n");
+    assert_eq!(edit("a", "b\nc", "a")?, b"b\nc");
     Ok(())
 }
 

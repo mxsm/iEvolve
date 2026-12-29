@@ -49,6 +49,28 @@ fn content(text: &str) -> Result<(), RunError> {
     Ok(())
 }
 
+/// Replace the one place where `old` occurs, byte for byte.
+pub fn replace_exact(text: &str, old: &str, new: &str) -> Result<String, RunError> {
+    content(old)?;
+    content(new)?;
+    let start = text.find(old).ok_or_else(|| error("edit_no_match"))?;
+    // Counting non-overlapping matches would miss "aa" in "aaa".
+    if old.is_empty() || text.rfind(old) != Some(start) {
+        return Err(error("edit_ambiguous"));
+    }
+    let mut after = text.to_owned();
+    after.replace_range(start..start + old.len(), new);
+    // A replacement can create a marker across the boundary of a match.
+    content(&after)?;
+    Ok(after)
+}
+
+/// Whether every line of a text ends with CRLF.
+fn crlf(text: &str) -> bool {
+    let lines = text.matches('\n').count();
+    lines > 0 && lines == text.matches("\r\n").count()
+}
+
 impl Change {
     /// Check a complete external edit against the same path and content rules.
     pub fn validate_write(path: &str, text: &str) -> Result<(), RunError> {
@@ -59,6 +81,7 @@ impl Change {
     }
 
     /// Prepare the exact proposed bytes for authorization, without writing.
+    /// In a file that uses CRLF throughout, an edit may write its lines with LF.
     pub fn replacement(&self, before: Option<&[u8]>) -> Result<Vec<u8>, RunError> {
         let after = match self {
             Self::Edit {
@@ -66,24 +89,19 @@ impl Change {
                 new_string,
                 ..
             } => {
-                content(old_string)?;
-                content(new_string)?;
-                let no_match = || error("edit_no_match");
-                let text = std::str::from_utf8(before.ok_or_else(no_match)?)
-                    .map_err(|_| error("invalid_content"))?;
-                let start = text.find(old_string).ok_or_else(no_match)?;
-                // Counting non-overlapping matches would miss "aa" in "aaa".
-                if old_string.is_empty() || text.rfind(old_string) != Some(start) {
-                    return Err(error("edit_ambiguous"));
+                let before = before.ok_or_else(|| error("edit_no_match"))?;
+                let text = std::str::from_utf8(before).map_err(|_| error("invalid_content"))?;
+                if crlf(text) {
+                    // `read` does not show line endings, so a model writes LF.
+                    let ending = |s: &str| s.replace("\r\n", "\n").replace('\n', "\r\n");
+                    replace_exact(text, &ending(old_string), &ending(new_string))?
+                } else {
+                    replace_exact(text, old_string, new_string)?
                 }
-                let mut after = text.to_owned();
-                after.replace_range(start..start + old_string.len(), new_string);
-                after
             }
             Self::Write { content, .. } => content.clone(),
             Self::Check { .. } => return Err(invalid()),
         };
-        // A replacement can create a marker across the boundary of a match.
         content(&after)?;
         Ok(after.into_bytes())
     }

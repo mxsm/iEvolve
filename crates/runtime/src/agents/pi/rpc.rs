@@ -129,15 +129,8 @@ impl Session<'_> {
                     return Err(invalid());
                 }
                 let before = self.edits.get(path).unwrap_or(&original.1);
-                let change = ievolve_tools::Change::Edit {
-                    path: path.into(),
-                    old_string: old.into(),
-                    new_string: new.into(),
-                };
-                let bytes = change
-                    .replacement(Some(before.as_bytes()))
-                    .map_err(|_| invalid())?;
-                let text = String::from_utf8(bytes).map_err(|_| invalid())?;
+                // `guard.js` replaces the text byte for byte in the sandbox.
+                let text = ievolve_tools::replace_exact(before, old, new).map_err(|_| invalid())?;
                 ievolve_tools::Change::validate_write(path, &text).map_err(|_| invalid())?;
                 Some(text)
             }
