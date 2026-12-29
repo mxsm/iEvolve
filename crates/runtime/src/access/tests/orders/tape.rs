@@ -28,6 +28,12 @@ fn scope(name: &str, text: &str) -> Test {
             "Make one edit to messages/order_cancelled.py",
             "Make one edit to messages/order_delivered.py",
             "Make one edit to messages/parcel_packed.py",
+            "Make one edit to messages/credit_issued.py",
+            "Make one edit to messages/shipment_booked.py",
+            "route_line(route)",
+            "zone_line(zone)",
+            "Dispatch log | route",
+            "Stock log | zone",
             "batch_line(count)",
             "audit_prefix()",
             "Dispatch log | batch",
@@ -38,7 +44,12 @@ fn scope(name: &str, text: &str) -> Test {
         ]
         .iter()
         .any(|s| text.contains(s))
-            || words().any(|word| matches!(word, "express" | "duplicate" | "doorstep" | "kraft")))
+            || words().any(|word| {
+                matches!(
+                    word,
+                    "express" | "duplicate" | "doorstep" | "kraft" | "overpayment" | "railfreight"
+                )
+            }))
     {
         return Err(format!("{name} includes a reserved task or answer").into());
     }
@@ -228,6 +239,35 @@ fn order_recordings_keep_hidden_checks_and_reserved_answers_out_of_training() {
 }
 
 #[test]
+fn the_trial_cites_the_actual_archived_refund_input() -> Test {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events/host-checked");
+    let fresh = load(&path, "fresh.json")?;
+    let mut citations = Vec::new();
+    for event in fresh.turns.iter().flat_map(|turn| &turn.events) {
+        if let ModelEvent::Item(item) = event {
+            let call: serde_json::Value = serde_json::from_str(item.raw.get())?;
+            if call["name"] == "record_evidence" {
+                let args = call["arguments"].as_str().ok_or("missing arguments")?;
+                citations.push(serde_json::from_str::<serde_json::Value>(args)?);
+            }
+        }
+    }
+    let [citation] = citations.as_slice() else {
+        return Err("expected a single archived input citation".into());
+    };
+    let archived = include_str!("../../../../../../tests/fixtures/order-events/samples.jsonl");
+    let refund = archived
+        .lines()
+        .find(|line| line.contains("RefundIssued"))
+        .ok_or("missing archived refund")?;
+    assert_eq!(citation["source"], "file");
+    assert_eq!(citation["reference"], "samples.jsonl");
+    assert_eq!(citation["quote"], refund);
+    Ok(())
+}
+
+#[test]
 fn order_replay_only_ignores_verifier_times_inside_review_evidence() -> Test {
     let review = |start: u64, duration: u64, result: &str| -> Test<ModelRequest> {
         let check = CheckResult {
@@ -265,4 +305,28 @@ fn order_replay_only_ignores_verifier_times_inside_review_evidence() -> Test {
         &response_body(&unrelated)?
     )?);
     Ok(())
+}
+
+#[test]
+fn follow_up_goals_and_reserved_answers_never_reach_training_or_the_trial() {
+    for reserved in [
+        "Make one edit to messages/credit_issued.py",
+        "Make one edit to messages/shipment_booked.py",
+        "overpayment",
+        "railfreight",
+        "route_line(route)",
+        "zone_line(zone)",
+    ] {
+        for file in [
+            "review.json",
+            "practice.json",
+            "fresh.json",
+            "reverted.json",
+        ] {
+            assert!(
+                scope(file, reserved).is_err(),
+                "leaked {reserved} in {file}"
+            );
+        }
+    }
 }

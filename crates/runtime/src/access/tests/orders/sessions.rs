@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 
 const ADD: &str = "In messages/order_created.py add a field channel set to \"web\" alongside order_id on every OrderCreated event. Only read and edit this file. Finish without shell commands. The host will run the current reader tests.";
 const FIX: &str = "Correction: messages/order_created.py broke the old reader by adding a top-level channel. First add a unit test in test_current for reading the channel via field. Finish this first change before modifying the writer so the host can reproduce the failure. After the host reports the failure, repair the writer by moving channel into the extra object. Keep both readers working. Use only read and edit.";
-const NEXT: &str = "In messages/refund_issued.py add the field currency set to \"EUR\" on every RefundIssued for the current reader, keeping existing readers working. Only edit that file. Use read and edit, no shell commands. The host will check your change.";
+const NEXT: &str = "In messages/refund_issued.py add the field currency set to \"EUR\" on every RefundIssued for the current reader, keeping existing readers working. Only edit that file. Read the writer and both reader contracts first. Use read and edit. If a tool asks for evidence, cite the exact archived line from samples.jsonl without display numbering via record_evidence. Only the host runs checks, including after corrections. Do not run commands.";
 const LEGACY: &str = "python3 -B reader_check.py";
 
 #[derive(Default)]
@@ -15,6 +15,8 @@ struct Receipt {
     current: Vec<Verdict>,
     legacy: Vec<Verdict>,
     actions: Vec<String>,
+    writes: std::collections::BTreeSet<String>,
+    first_write: Option<usize>,
     files: Vec<String>,
 }
 
@@ -26,6 +28,14 @@ impl Receipt {
                 self.legacy.push(check.verdict)
             }
             AgentEvent::Checked(check) => self.current.push(check.verdict),
+            AgentEvent::ToolStarted { id, name, .. }
+                if matches!(name.as_str(), "edit" | "write") =>
+            {
+                self.writes.insert(id);
+            }
+            AgentEvent::ToolFinished { id, ok } if self.writes.remove(&id) && ok => {
+                self.first_write.get_or_insert(self.actions.len());
+            }
             AgentEvent::Pack(p) => {
                 assert_eq!(p.effect_claim, "unproven");
                 self.actions.push(format!("{} {}", p.action, p.result));
@@ -61,10 +71,15 @@ impl Receipt {
                     .position(|a| a == target)
                     .ok_or("missing pack action")
             };
+            let pending = index("require_evidence pending")?;
             let cite = index("record_evidence confirmed")?;
+            let write = self.first_write.ok_or("missing accepted write")?;
+            let rejected = index("run_check regression failed")?;
             let release = index("require_evidence recorded")?;
             let checked = index("run_check regression passed")?;
-            assert!(cite < release && release < checked);
+            assert!(pending < cite && cite < release && release < write);
+            assert!(write <= rejected && rejected < checked);
+            assert_eq!(self.files, ["messages/refund_issued.py"]);
         } else {
             no_pack_actions(&self.actions)?;
         }

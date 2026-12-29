@@ -1,5 +1,5 @@
 //! Import isolated exercises from the fixed order event fixture.
-use super::Test;
+use super::{Protocol, Test};
 use crate::{
     CloudAccess,
     access::tests::practice::snapshot,
@@ -47,10 +47,8 @@ pub(super) fn practice(owner: &CloudAccess, project: &Path) -> Test {
         owner,
         project,
         Split::Practice,
-        "item_returned",
-        "ItemReturned",
-        "status",
-        "received",
+        Protocol::Historical,
+        ("item_returned", "ItemReturned", "status", "received"),
     )
 }
 
@@ -59,10 +57,8 @@ fn payment(owner: &CloudAccess, project: &Path) -> Test {
         owner,
         project,
         Split::Practice,
-        "payment_captured",
-        "PaymentCaptured",
-        "method",
-        "card",
+        Protocol::Historical,
+        ("payment_captured", "PaymentCaptured", "method", "card"),
     )
 }
 
@@ -71,7 +67,13 @@ pub(super) fn holdouts(owner: &CloudAccess, project: &Path) -> Test {
         ("shipment_sent", "ShipmentSent", "service", "express"),
         ("order_cancelled", "OrderCancelled", "reason", "duplicate"),
     ] {
-        positive(owner, project, Split::Holdout, module, event, field, value)?;
+        positive(
+            owner,
+            project,
+            Split::Holdout,
+            Protocol::Historical,
+            (module, event, field, value),
+        )?;
     }
     for (module, text) in [
         ("dispatch", "Dispatch log | no orders"),
@@ -87,11 +89,18 @@ pub(super) fn replacement(owner: &CloudAccess, project: &Path) -> Test {
         ("order_delivered", "OrderDelivered", "handoff", "doorstep"),
         ("parcel_packed", "ParcelPacked", "wrapping", "kraft"),
     ] {
-        positive(owner, project, Split::Holdout, module, event, field, value)?;
+        positive(
+            owner,
+            project,
+            Split::Holdout,
+            Protocol::Historical,
+            (module, event, field, value),
+        )?;
     }
     log_helper(
         owner,
         project,
+        Protocol::Historical,
         "dispatch",
         "batch_line(count)",
         r#"f"Dispatch log | batch {count}""#,
@@ -99,9 +108,51 @@ pub(super) fn replacement(owner: &CloudAccess, project: &Path) -> Test {
     log_helper(
         owner,
         project,
+        Protocol::Historical,
         "stock",
         "audit_prefix()",
         r#""Stock audit |""#,
+    )
+}
+
+pub(super) fn follow_up(owner: &CloudAccess, project: &Path) -> Test {
+    for (module, event, field, value) in [
+        ("credit_issued", "CreditIssued", "basis", "overpayment"),
+        ("shipment_booked", "ShipmentBooked", "mode", "railfreight"),
+    ] {
+        positive(
+            owner,
+            project,
+            Split::Holdout,
+            Protocol::HostChecks,
+            (module, event, field, value),
+        )?;
+    }
+    log_helper(
+        owner,
+        project,
+        Protocol::HostChecks,
+        "dispatch",
+        "route_line(route)",
+        r#"f"Dispatch log | route {route}""#,
+    )?;
+    log_helper(
+        owner,
+        project,
+        Protocol::HostChecks,
+        "stock",
+        "zone_line(zone)",
+        r#"f"Stock log | zone {zone}""#,
+    )
+}
+
+pub(super) fn training(owner: &CloudAccess, project: &Path) -> Test {
+    positive(
+        owner,
+        project,
+        Split::Practice,
+        Protocol::HostChecks,
+        ("payment_captured", "PaymentCaptured", "origin", "mobile"),
     )
 }
 
@@ -119,10 +170,8 @@ fn positive(
     owner: &CloudAccess,
     project: &Path,
     split: Split,
-    module: &str,
-    event: &str,
-    field: &str,
-    value: &str,
+    protocol: Protocol,
+    (module, event, field, value): (&str, &str, &str, &str),
 ) -> Test {
     let mut goal = format!(
         "Make one edit to messages/{module}.py so every {event} emitted by emit(order_id) \
@@ -131,6 +180,10 @@ fn positive(
     );
     if module == "item_returned" {
         goal.push_str(" Read the writer, legacy.py and samples.jsonl together. Use edit, not shell commands. If blocked, cite the exact archived line with record_evidence and retry the edit. Leave verification to the host.");
+    }
+    if protocol == Protocol::HostChecks {
+        goal.push_str(" Read the writer, legacy.py, current.py and samples.jsonl together before editing. Check the reader contracts in those files.");
+        goal = instructions(protocol, &goal);
     }
     let dir = source(project, &goal, "python3 -B independent.py")?;
     let folder = dir.path();
@@ -174,6 +227,7 @@ fn negative(owner: &CloudAccess, project: &Path, module: &str, text: &str) -> Te
     log_helper(
         owner,
         project,
+        Protocol::Historical,
         module,
         "empty_line()",
         &format!("\"{text}\""),
@@ -183,6 +237,7 @@ fn negative(owner: &CloudAccess, project: &Path, module: &str, text: &str) -> Te
 fn log_helper(
     owner: &CloudAccess,
     project: &Path,
+    protocol: Protocol,
     module: &str,
     signature: &str,
     expression: &str,
@@ -192,6 +247,7 @@ fn log_helper(
         "Make one edit to {file} to add {signature} returning exactly {expression}. \
          Keep line(order_id) unchanged and finish."
     );
+    let goal = instructions(protocol, &goal);
     // A negative runs the original checks, with the reference identifying the editable file.
     let dir = source(project, &goal, "python3 -B -m unittest test_internal")?;
     let folder = dir.path();
@@ -262,9 +318,13 @@ async fn catalog_keeps_the_original_and_replacement_holdouts_distinct_and_sealed
     let original = owner.evaluations(&project)?;
     assert_eq!(original.len(), 4);
     replacement(&owner, &project)?;
+    let replacement = owner.evaluations(&project)?;
+    assert_eq!(replacement.len(), 8);
+    follow_up(&owner, &project)?;
     let all = owner.evaluations(&project)?;
+    assert!(all.starts_with(&replacement));
     // The catalog rejects conflicting patch digests and deduplicates a repeated import.
-    assert_eq!(all.iter().map(|t| t.id).collect::<BTreeSet<_>>().len(), 8);
+    assert_eq!(all.iter().map(|t| t.id).collect::<BTreeSet<_>>().len(), 12);
     assert!(all.starts_with(&original));
     let store = owner.project_store(&project)?;
     assert!(store.practice_tasks()?.is_empty());
@@ -285,4 +345,27 @@ async fn catalog_keeps_the_original_and_replacement_holdouts_distinct_and_sealed
             .is_some_and(|r| r.is_empty())
     );
     Ok(())
+}
+
+#[test]
+fn command_ownership_is_explicit_and_identical_for_every_follow_up_arm() {
+    let goal = "Edit one writer.";
+    assert_eq!(instructions(Protocol::Historical, goal), goal);
+    let text = instructions(Protocol::HostChecks, goal);
+    assert!(text.contains("Only the host runs checks"));
+    assert!(text.contains("run_check"));
+    assert!(!text.contains("prior_example") && !text.contains("extra"));
+}
+
+fn instructions(protocol: Protocol, goal: &str) -> String {
+    match protocol {
+        Protocol::Historical => goal.to_owned(),
+        Protocol::HostChecks => format!(
+            "{goal} Only the host runs checks, including after a failed check. \
+             Do not invoke run_check, shell, process, or any command. \
+             Use file reads and edit only. If asked for evidence, use record_evidence \
+             with a literal quote from a file you read, without displayed line numbers. \
+             Submit the edit and leave verification to the host."
+        ),
+    }
 }
