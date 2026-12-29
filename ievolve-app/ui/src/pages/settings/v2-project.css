@@ -1,0 +1,67 @@
+.app[data-screen="/settings/project"] .settings-page {
+  max-width: 1000px;
+  gap: 18px;
+  overflow-wrap: anywhere;
+
+  .page-head { justify-content: space-between; gap: 10px 20px; }
+  .page-head > select { max-width: 52%; text-overflow: ellipsis; }
+  .page-head > span {
+    font-family: var(--mono);
+    font-size: var(--small-size, 13px);
+    color: var(--ws-sub);
+    padding: 5px 13px;
+    border: 1px solid var(--ws-rule);
+    border-radius: 12px;
+    background: var(--ws-panel);
+  }
+  .settings-block {
+    max-width: none; padding: 21px 24px 6px;
+    background: var(--ws-panel); border: 1px solid var(--ws-rule); border-radius: 20px;
+  }
+  .settings-block > h2 { font-weight: 600; color: var(--ws-text); }
+  .settings-option:last-of-type { border-bottom: 0; }
+  > .actions > a.btn { gap: 12px; }
+  > .actions > a::after {
+    content: ''; width: 6px; height: 6px;
+    border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+  }
+  &.knowledge {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; align-content: start;
+  }
+  &.knowledge > * { grid-column: 1 / -1; }
+  &.knowledge > p:has(+ .actions [role='status']:empty) { grid-column: 1; }
+  &.knowledge > .actions:has([role='status']:empty) { grid-column: 2; }
+  &.knowledge > .page-head + p { color: var(--ws-muted); }
+  .knowledge-record {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    gap: 12px 24px;
+    padding-block: 24px;
+    align-items: start;
+  }
+  .knowledge-record > code { color: var(--ws-sub); }
+  .knowledge-record > p { margin-top: 0; }
+  .knowledge-record > ul { display: grid; gap: 6px; }
+  .knowledge-record > ul > li {
+    padding-left: 13px;
+    border-left: 2px solid var(--ws-edge);
+    font-size: var(--small-size, 13px);
+    font-family: var(--mono);
+  }
+  .knowledge-record form {
+    grid-column: 2; grid-row: 1 / span 5;
+    gap: 13px; padding-left: 24px; border-left: 1px solid var(--ws-line);
+  }
+  .knowledge-record form label { font-weight: 550; }
+  .knowledge-record textarea {
+    display: block; padding: 12px 14px; background: var(--ws-bg);
+    line-height: 1.6; resize: vertical; min-height: 110px;
+  }
+  .knowledge-record form > .btn { align-self: flex-end; }
+
+  @media (max-width: 1220px) {
+    .knowledge-record { display: flex; align-items: stretch; gap: 9px; padding-block: 18px; }
+    .knowledge-record form { border: 0; border-top: 1px solid var(--ws-line); padding: 18px 0 0; }
+  }
+}

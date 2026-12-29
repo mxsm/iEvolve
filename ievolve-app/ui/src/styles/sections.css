@@ -6,6 +6,7 @@
 @import '../pages/manage/v2-access.css';
 @import '../pages/settings/v2-general.css';
 @import '../pages/settings/v2-model.css';
+@import '../pages/settings/v2-project.css';
 /* The title bar, page surface and controls share the workspace materials. */
 :where([data-screen="/monitor"],
        [data-screen="/monitor/delivery"],
@@ -17,7 +18,8 @@
        [data-screen="/manage/skills"],
        [data-screen="/manage/access"],
        [data-screen="/settings/general"],
-       [data-screen="/settings/model"]) {
+       [data-screen="/settings/model"],
+       [data-screen="/settings/project"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
   --ink: var(--ws-ink);
