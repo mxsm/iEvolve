@@ -1,5 +1,167 @@
 use super::*;
-use crate::desktop::{ProjectSetting, Prompts};
+use crate::desktop::{ModelChoice, ProjectSetting, Prompts};
+
+fn choice(model: &str, effort: &str) -> ModelChoice {
+    ModelChoice {
+        model: model.into(),
+        effort: effort.into(),
+    }
+}
+
+fn selected_start(key: &str, revision: &str, who: ExecutorId, choice: ModelChoice) -> Action {
+    let mut action = start(key, revision, vec![]);
+    if let Action::Start {
+        model_choice,
+        who: executor,
+        ..
+    } = &mut action
+    {
+        *model_choice = Some(choice);
+        *executor = who;
+    }
+    action
+}
+
+#[tokio::test]
+async fn composer_model_is_checked_against_the_review_and_executor_before_launch() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    let desktop = Desktop::new(
+        access
+            .clone()
+            .with_model(crate::select(crate::LOCAL_MODEL, None)?),
+    );
+    let preview = |who, choice| {
+        desktop.home(HomeArgs {
+            model_choice: Some(choice),
+            who: Some(who),
+            ..home(&key)
+        })
+    };
+    let native = ExecutorId::Native;
+    let cloud = choice("gpt-6.3-astra", "high");
+    let view = preview(native, cloud.clone())?.data;
+    assert_eq!(view.model.as_deref(), Some("gpt-6.3-astra"));
+    assert_eq!(view.effort.as_deref(), Some("high"));
+    let profiles = view.profiles.ok_or("missing profiles")?;
+    assert_eq!(profiles.len(), crate::PROFILES.len());
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.name == crate::LOCAL_MODEL && p.efforts == ["none"])
+    );
+    let revision = view.revision.ok_or("revision")?;
+    for (who, picked, code) in [
+        (native, choice("unknown", "high"), "unsupported_model"),
+        (
+            native,
+            choice("gpt-6.3-astra", "none"),
+            "unsupported_effort",
+        ),
+        (
+            native,
+            choice(crate::LOCAL_MODEL, "max"),
+            "unsupported_effort",
+        ),
+        (ExecutorId::Codex, cloud.clone(), "operation_unavailable"),
+    ] {
+        assert!(matches!(preview(who, picked.clone()), Err(e) if e.code == code));
+        assert!(
+            matches!(desktop.act(selected_start(&key, &revision, who, picked)),
+            ActionResult::Refused { reason } if reason.code == code)
+        );
+    }
+    let external = desktop
+        .home(HomeArgs {
+            who: Some(ExecutorId::Codex),
+            ..home(&key)
+        })?
+        .data;
+    assert!(external.profiles.is_none() && external.effort.is_none());
+    assert!(
+        matches!(desktop.act(selected_start(&key, &revision, native, cloud)),
+        ActionResult::Refused { reason } if reason.code == "project_consent_required")
+    );
+    assert!(!access.check_consent(&project));
+    assert!(desktop.projects()?.data[0].sessions.is_empty());
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn composer_model_applies_to_the_reviewed_session_and_survives_resume() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone()).configured()?;
+    let saved = desktop.preferences()?.data;
+    let picked = choice("gpt-6.2-sol", "high");
+    let preview = desktop
+        .home(HomeArgs {
+            model_choice: Some(picked.clone()),
+            ..home(&key)
+        })?
+        .data;
+    let revision = preview.revision.ok_or("revision")?;
+    for changed in [
+        choice("gpt-6.2-sol", "medium"),
+        choice("gpt-6.3-astra", "high"),
+    ] {
+        assert!(matches!(
+            desktop.act(selected_start(&key, &revision, ExecutorId::Native, changed)),
+            ActionResult::Stale
+        ));
+    }
+    assert!(desktop.projects()?.data[0].sessions.is_empty());
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .expect(2).mount(&server).await;
+    let ActionResult::Done { session: Some(id) } =
+        desktop.act(selected_start(&key, &revision, ExecutorId::Native, picked))
+    else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let reopened = Desktop::new(access).configured()?;
+    assert!(matches!(
+        reopened.act(Action::Message {
+            id: id.clone(),
+            text: "Continue".into(),
+            queue: false,
+            pasted: None,
+        }),
+        ActionResult::Done { .. }
+    ));
+    await_task(&reopened, &id).await?;
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let body: serde_json::Value = serde_json::from_slice(&request.body)?;
+        assert_eq!(body["model"], "gpt-6.2-sol");
+        assert_eq!(body["reasoning"]["effort"], "high");
+    }
+    let next = reopened.home(home(&key))?.data;
+    assert_eq!(next.model, Some(saved.values.model));
+    assert_eq!(next.effort, Some(saved.values.effort));
+    assert_eq!(reopened.preferences()?.data.revision, saved.revision);
+    Ok(())
+}
 
 #[tokio::test]
 async fn stored_desktop_defaults_apply_to_the_first_request() -> Result {
@@ -102,6 +264,7 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, check: Check) -> R
         })?
         .data;
     let ActionResult::Done { session: Some(id) } = desktop.act(Action::Start {
+        model_choice: None,
         plan: None,
         text: goal,
         who: ExecutorId::Native,

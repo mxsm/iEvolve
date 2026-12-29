@@ -6,8 +6,8 @@ mod stopped;
 mod takeover;
 pub(super) mod tray;
 use super::{
-    ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, Preflight,
-    Selection, Sequence, Snapshot,
+    ActionResult, CarriedItem, CarriedKind, Desktop, ExecutorId, GrantMode, HomeArgs, ModelChoice,
+    Preflight, Selection, Sequence, Snapshot,
     client::{reason, refused, route},
 };
 use crate::{
@@ -106,6 +106,20 @@ enum Turn {
 }
 
 impl Desktop {
+    // A draft can override the native model, never the cost cap or permissions.
+    // Preview and launch both resolve the choice before reading project context.
+    pub(super) fn for_task(&self, who: ExecutorId, choice: Option<ModelChoice>) -> Result<Self> {
+        let mut task = self.clone();
+        if let Some(choice) = choice {
+            if who != ExecutorId::Native {
+                return Err(refused("operation_unavailable"));
+            }
+            let model = crate::select(&choice.model, Some(&choice.effort)).map_err(reason)?;
+            task.access = task.access.with_model(model);
+        }
+        Ok(task)
+    }
+
     fn preview(
         &self,
         project: &Path,
@@ -140,6 +154,8 @@ impl Desktop {
                 ExecutorId::Codex => "gpt-5.4-mini".into(),
                 _ => model.model.clone(),
             }),
+            effort: (who == ExecutorId::Native).then_some(model.effort),
+            profiles: None,
             revision: None,
             carried: vec![],
             criteria: vec![],
@@ -279,7 +295,6 @@ impl Desktop {
         let body = serde_json::to_vec(&(
             id,
             text,
-            &model.effort,
             self.tasks.max_micros,
             who,
             &programs.selected,
@@ -303,17 +318,19 @@ impl Desktop {
         }
         let id = args.project.ok_or_else(|| refused("project_missing"))?;
         let path = self.access.recent_project(&id).map_err(reason)?;
-        let preview = self.preview(
+        let who = args.who.unwrap_or(ExecutorId::Native);
+        let mut preview = self.for_task(who, args.model_choice)?.preview(
             &path,
             &id,
             &args.text.unwrap_or_default(),
             &[],
-            (
-                matches!(args.mode, Some(GrantMode::Each)),
-                args.who.unwrap_or(ExecutorId::Native),
-            ),
+            (matches!(args.mode, Some(GrantMode::Each)), who),
             false,
         )?;
+        // Only the effective model and effort belong in the review revision.
+        if who == ExecutorId::Native {
+            preview.view.profiles = Some(super::preferences::model_profiles());
+        }
         Ok(Snapshot {
             seq: Sequence::try_from(0).map_err(refused)?,
             data: preview.view,

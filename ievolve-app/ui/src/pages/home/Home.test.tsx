@@ -196,7 +196,9 @@ test('an unavailable executor stays disabled and a ready choice needs a fresh re
   await user.type(screen.getByRole('textbox'), 'Fix');
   await screen.findByText('model-codex');
   expect(screen.queryByRole('checkbox', {name:'制定计划'})).toBeNull();
-  await user.click(screen.getByRole('button', { name: '发送任务' }));
+  const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送任务' });
+  await waitFor(() => expect(send.disabled).toBe(false));
+  await user.click(send);
   expect(invoke).toHaveBeenCalledWith('act', { action: expect.objectContaining({
     who: 'codex', mode: 'each', selection: { revision: 'codex-each', omit: [] },
   }) });
@@ -219,7 +221,9 @@ test('live editing explicitly requests review and the preview follows the permis
   await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
   await user.type(screen.getByRole('textbox'), 'Fix');
   await screen.findByText('each');
-  await user.click(screen.getByRole('button', { name: '发送任务' }));
+  const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送任务' });
+  await waitFor(() => expect(send.disabled).toBe(false));
+  await user.click(send);
   expect(invoke).toHaveBeenCalledWith('act', { action: expect.objectContaining({
     mode: 'each', selection: { revision: 'each', omit: [] },
   }) });

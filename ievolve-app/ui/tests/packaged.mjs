@@ -316,8 +316,26 @@ async function checkCatalog(page, profile, locale, tray, pid) {
     assert.equal(await draft.inputValue(), 'Read the greeting');
   }
   console.log('Switched light, dark and system themes without losing the new task');
+  const model = page.locator('button.home-model');
+  const defaults = await model.innerText();
+  await model.click();
+  const picker = page.locator('.model-popover');
+  await picker.locator('.model-name').click();
+  await picker.getByRole('radio', { name: 'gpt-6.3-astra' }).click();
+  await picker.getByRole('slider').press('End');
+  assert.equal(await picker.getByRole('slider').inputValue(), '4');
+  await page.keyboard.press('Escape');
+  await page.locator('.home[data-ready]').waitFor();
+  assert.match(await model.innerText(), /GPT-6\.3 Astra/);
+  assert.equal(await draft.inputValue(), 'Read the greeting');
   await page.locator('.home .send').click();
   await page.locator('.home [role="alert"]').filter({ hasText: /permission|授权/ }).waitFor();
+  await model.click();
+  await picker.getByRole('button', { name: /Restore defaults|恢复默认值/ }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.home[data-ready]').waitFor();
+  assert.equal(await model.innerText(), defaults);
+  console.log('The session model and effort respected project consent and reset to the saved defaults');
   assert.equal(await draft.inputValue(), 'Read the greeting');
   assert.equal(await page.locator('.home button[aria-label="Insert sample task"], .home button[aria-label="插入示例任务"]').count(), 0);
   const after = await page.evaluate(() =>

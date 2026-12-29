@@ -214,6 +214,12 @@ pub struct Preflight {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub profiles: Option<Vec<super::ModelDetails>>,
     pub sample: String,
     pub criteria: Vec<PreflightCriterion>,
     pub carried: Vec<CarriedItem>,

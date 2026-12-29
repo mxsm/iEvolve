@@ -7,9 +7,11 @@ import type { Refused } from '../../backend/refusal';
 import { Atom, ChoiceMenu, Icon, IconButton, Mark, Menu } from '../../components/ui';
 import { WorkspaceActions } from '../../components/WorkspaceActions';
 import { TaskProblem } from '../../components/TaskProblem';
+import type { ModelChoice } from '../../domain/generated';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
 import { refusalText, useT } from '../../i18n';
 import { HomeEmblem } from './HomeEmblem';
+import { ModelPicker } from './ModelPicker';
 import './home.css';
 
 type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean; mode: GrantMode };
@@ -67,6 +69,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const [expanded, setExpanded] = useState(scene === 'confirm');
   const defaults = useDefaults();
   const [who, setWho] = useState<ExecutorId>(defaults?.executor ?? 'native');
+  const [choice, setChoice] = useState<ModelChoice>();
   const [mode, setMode] = useState<GrantMode>(live ? defaults?.mode ?? 'read' : 'auto');
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState(false);
@@ -81,7 +84,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     const timer = setTimeout(() => setQuery(prompt), 150);
     return () => clearTimeout(timer);
   }, [live, prompt]);
-  const { snapshot, error } = useView('home', live ? { project, text: query, mode, who } : { project, text: draft?.trim() });
+  const native = live && who === 'native';
+  const override = native && choice ? { modelChoice: choice } : {};
+  const { snapshot, error } = useView('home', live ? { project, text: query, mode, who, ...override } : { project, text: draft?.trim() });
   const data = live && query !== prompt ? undefined : snapshot?.data;
   const projectName = live ? projects.find(p => p.id === project)?.name ?? t('nav.project') : project;
   const choices = live ? { busy, omit, mode, toggle: (id: string) =>
@@ -99,6 +104,8 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   const executorProblem = (id: ExecutorId, reason?: string) =>
     reason ?? (id !== 'native' && mode !== 'each' ? 'executor_review' : undefined);
   const unavailable = executorProblem(who, configured?.find(o => o.id === who)?.reason);
+  const mismatch = native && choice && data && (choice.model !== data.model || choice.effort !== data.effort);
+  const canSend = !!text.trim() && !busy && !error && (!live || (!!data?.revision && !unavailable && !mismatch));
   const grant = modes.find(item => item.key === mode)?.name;
 
   function change(value: string) {
@@ -108,15 +115,14 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
   }
 
   async function send() {
-    if (!text.trim() || busy || composing.current || error) return;
-    if (live && (!data?.revision || unavailable)) return;
+    if (!canSend || composing.current) return;
     setBusy(true);
     try {
       const selection = data?.revision ? { selection: {
         revision: data.revision,
         omit: omit.filter(key => [...data.carried, ...data.criteria].some(item => item.choice === key)),
       } } : {};
-      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode, ...selection, ...(plan && { plan }) });
+      const result = await backend.act({ type: 'start', text: text.trim(), project, who, mode, ...override, ...selection, ...(plan && { plan }) });
       if (result.kind === 'done' && result.session) location.hash = href(`/session/${result.session}`);
       else setProblem(result.kind === 'refused' ? result : 'stale');
     } catch {
@@ -126,7 +132,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     }
   }
 
-  const model = data?.model ?? (!error ? t('common.loading') : '');
+  const model = snapshot?.data.model ?? (!error ? t('common.loading') : '');
   const context = t('home.includes', {
     memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
   });
@@ -150,6 +156,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
       </div>}
 
       <div className="home-composer">
+        {mismatch && <p className="c-bad" role="alert">{t('home.modelMismatch')}</p>}
         {live && unavailable && <p className="c-bad" role="alert">{refusalText(t, { code: unavailable, details: {} })}</p>}
         {problem && typeof problem !== 'string' && problem.reason.code === 'disk_low'
           ? <TaskProblem problem={{ code: 'disk_low', choices: [] }}/>
@@ -208,7 +215,9 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
             {live && who === 'native' && <label className="actions small"><input type="checkbox" checked={plan} disabled={busy}
               onChange={event => setPlan(event.target.checked)}/>{t('home.task')}</label>}
             <div className="home-dispatch">
-              {live && <span className="home-model clip" title={model} role="status">{model}</span>}
+              {native ? <ModelPicker preview={snapshot?.data} choice={choice} disabled={busy} fallback={model}
+                onChange={value => { setChoice(value); setProblem(undefined); }}/> :
+                live && <span className="home-model clip" title={model} role="status">{model}</span>}
               {!readOnly && (live ? <div className="home-executor">
                 {executorIcon}
                 <select className="executor-select" aria-label={t('home.executor', { name: executor })} title={executor}
@@ -231,7 +240,7 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
               </div> : <ChoiceMenu label={t('home.executor', { name: executor })} options={executors} value={who}
                 onChange={setWho} align="right" showValue={<>{executorIcon}<span className="clip">{executor}</span></>}/>)}
               <IconButton icon="plan" size={18} label={t('home.showCriteria')} aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}/>
-              <button className="send" aria-label={t('home.send')} disabled={!text.trim() || busy || !!error || (live && (!data?.revision || !!unavailable))} onClick={send}>
+              <button className="send" aria-label={t('home.send')} disabled={!canSend} onClick={send}>
                 <Icon name="up" size={20} width={2.5}/>
               </button>
             </div>

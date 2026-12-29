@@ -87,6 +87,7 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
         })?
         .data;
     let ActionResult::Done { session: Some(id) } = desktop.act(Action::Start {
+        model_choice: None,
         plan: None,
         text: goal,
         who: ExecutorId::Native,

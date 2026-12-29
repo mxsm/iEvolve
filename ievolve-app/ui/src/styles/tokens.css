@@ -8,6 +8,11 @@
   --close: #c42b1c;
   --closeink: #ffffff;
   --atom-glint: #fff3cc;
+  --effort-start: #789fff;
+  --effort-mid: #935afe;
+  --effort-end: #7532ee;
+  --effort-light: #fff;
+  --effort-shadow: #24135442;
 }
 
 :root,

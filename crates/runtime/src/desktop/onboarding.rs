@@ -310,6 +310,7 @@ mod tests {
             StartupMode::ReadOnly
         );
         let start = |mode| Action::Start {
+            model_choice: None,
             plan: None,
             project: id.clone(),
             text: "read".into(),

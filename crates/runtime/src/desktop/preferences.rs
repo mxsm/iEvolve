@@ -56,7 +56,7 @@ pub struct SharedPreferences {
     pub values: UserPreferences,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModelDetails {
     pub name: String,
@@ -66,6 +66,26 @@ pub struct ModelDetails {
     pub efforts: Vec<String>,
     pub destination: String,
     pub results: Option<String>,
+}
+
+pub(super) fn model_profiles() -> Vec<ModelDetails> {
+    crate::PROFILES
+        .iter()
+        .map(|p| ModelDetails {
+            name: p.name.into(),
+            context: p.context.to_string(),
+            tools: p.tools,
+            images: p.images,
+            efforts: p.efforts.iter().map(|v| v.to_string()).collect(),
+            destination: p.destination.into(),
+            // Published search_replace results for the ten example tasks, round two.
+            results: match p.name {
+                "gpt-6.3-astra" | "gpt-6.2-sol" => Some("18/20".into()),
+                "gpt-6.1-terra" => Some("19/20".into()),
+                _ => None,
+            },
+        })
+        .collect()
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -244,23 +264,6 @@ impl Desktop {
             ),
             Err(_) => return Err(refused("credential_unavailable")),
         };
-        let profiles = crate::PROFILES
-            .iter()
-            .map(|p| ModelDetails {
-                name: p.name.into(),
-                context: p.context.to_string(),
-                tools: p.tools,
-                images: p.images,
-                efforts: p.efforts.iter().map(|v| v.to_string()).collect(),
-                destination: p.destination.into(),
-                // Published search_replace results for the ten example tasks, round two.
-                results: match p.name {
-                    "gpt-6.3-astra" | "gpt-6.2-sol" => Some("18/20".into()),
-                    "gpt-6.1-terra" => Some("19/20".into()),
-                    _ => None,
-                },
-            })
-            .collect();
         snapshot(UserData {
             directory,
             bytes: store.profile_bytes().map(|n| n.to_string()),
@@ -269,7 +272,7 @@ impl Desktop {
                 .imported_at()
                 .filter(|_| available)
                 .map(|n| n.to_string()),
-            profiles,
+            profiles: model_profiles(),
         })
     }
 
