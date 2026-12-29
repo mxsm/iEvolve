@@ -52,6 +52,18 @@ use wiremock::{
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FAKE: &str = "synthetic-only-credential";
 
+// A configured private value with no recognizable prefix and an unrelated
+// token-shaped value exercise the two redaction paths independently.
+pub(crate) fn marked_output() -> String {
+    format!("wrong sum {FAKE} sk-{}", "z".repeat(25))
+}
+
+pub(crate) fn assert_scrubbed(text: &str) {
+    for marker in [FAKE, &"z".repeat(25), "journal-only-quote"] {
+        assert!(!text.contains(marker), "private fixture escaped");
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct FakeStore {
     value: Mutex<Option<SecretString>>,
@@ -262,7 +274,11 @@ async fn saved_session_uses_the_sanitized_request_and_no_headers() -> Result {
     let access = temporary(dir.path(), &server, vault);
     access.set(&project, true)?;
     let client = access.provider(project, PriceTable::default(), |_| {})?;
-    let req = request(&client)?;
+    let mut req = request(&client)?;
+    req.items.push(client.encode(NewInput::ToolResult {
+        call_id: "test".into(),
+        output: marked_output(),
+    })?);
     let completed = serde_json::json!({"type":"response.completed","response":{
         "output":[], "usage":{"input_tokens":10,"output_tokens":2}
     }});
@@ -303,6 +319,8 @@ async fn saved_session_uses_the_sanitized_request_and_no_headers() -> Result {
     session.save(&recording)?;
     let saved = fs::read_to_string(recording)?;
     assert!(saved.contains("[REDACTED]"));
+    assert!(saved.contains("wrong sum"));
+    assert_scrubbed(&saved);
     assert!(!saved.to_lowercase().contains("authorization"));
     check_no_secret(dir.path())?;
     Ok(())

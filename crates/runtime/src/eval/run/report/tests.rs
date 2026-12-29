@@ -1,5 +1,5 @@
 use super::*;
-use crate::access::tests::{FakeStore, temporary};
+use crate::access::tests::{FakeStore, assert_scrubbed, marked_output, temporary};
 use ievolve_store::packs::Draft;
 use std::{fs, sync::Arc};
 use wiremock::MockServer;
@@ -14,7 +14,7 @@ fn pack(store: &Store, version: u32) -> Test<Version> {
         id: PACK,
         title: "Check the cart",
         version,
-        bytes: format!("private-pack-{version}").as_bytes(),
+        bytes: format!("private-pack-{version} {}", marked_output()).as_bytes(),
         offer_id: None,
     })?)
 }
@@ -141,6 +141,7 @@ async fn the_same_saved_run_has_a_stable_private_report_and_no_project_effects()
     );
     assert_eq!(report.receipts.len(), 16);
     let json = serde_json::to_string(&report)?;
+    assert_scrubbed(&json);
     for private in [
         HIDDEN,
         MEMORY,
