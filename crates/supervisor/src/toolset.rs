@@ -65,5 +65,27 @@ fn old_records_load_and_changed_definitions_fail_validation()
     assert_eq!(Manifest::new(&request).version, 3);
     assert!(!paged.matches(&request));
     assert!(!ievolve_core::NativeTools::Paged.includes("search_scope"));
+    for (shell, old, new) in [(false, 6, 8), (true, 7, 9)] {
+        let mut tools = vec![serde_json::value::to_raw_value(
+            &serde_json::json!({"name":"plan_status"}),
+        )?];
+        if shell {
+            tools.push(serde_json::value::to_raw_value(&serde_json::json!({
+                "name":"shell","description":ievolve_core::NativeTools::POWERSHELL_PREFIX
+            }))?);
+        }
+        request.tools = tools.clone().into();
+        let prior = Manifest::new(&request);
+        assert_eq!(prior.version, old);
+        assert!(!request.native_tools().includes("delegate_start"));
+        tools.push(serde_json::value::to_raw_value(
+            &serde_json::json!({"name":"delegate_start"}),
+        )?);
+        request.tools = tools.into();
+        assert_eq!(Manifest::new(&request).version, new);
+        assert!(!prior.matches(&request));
+        assert!(request.native_tools().includes("plan_status"));
+        assert!(request.native_tools().includes("delegate_cancel"));
+    }
     Ok(())
 }

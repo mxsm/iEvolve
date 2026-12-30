@@ -1211,7 +1211,26 @@ Ask the built-in agent to delegate a focused investigation, for example, “Dele
 
 Each read-only subagent gets a separate conversation with the task, project instructions and just the text readers. It cannot delegate again, run commands, send images or edit files. Its conclusion goes back to the parent. A notice gives the child session ID for `ievolve watch --json <session-id>`. When recording an example as `task.json`, each completed child writes a separate `task.child-N.json` beside it.
 
-Up to four independent reads can run together. All children share at most three quarters of the time, turns, tokens and spending limit left at first delegation. Each request reserves its worst-case usage against the task before dispatch. Canceling the task stops the children. Only the parent receives messages you send while it is running. A read-only investigation interrupted before its conclusion reached the parent may run again after resume.
+Up to four independent reads can run together. All children share at most three quarters of the time, turns, tokens and spending limit left at first delegation. Each request reserves its worst-case usage against the task before dispatch. Canceling the task stops the children. Only the parent receives messages you send while it is running. A synchronous investigation interrupted before its conclusion reached the parent may run again after resume.
+
+### Continue while read-only tasks run
+
+In a new native OpenAI session, ask the agent to start a background investigation and do another part of the task while it runs. A parent can use these tools alongside the original synchronous `delegate`.
+
+| Tool | Result |
+| --- | --- |
+| `delegate_start` | Starts an independent read-only child and returns its opaque handle. Named agents keep their narrower tool sets. |
+| `delegate_status` | Returns the current state without waiting or disclosing the answer. |
+| `delegate_wait` | Waits for the final state. A completed reader can return its conclusion only after a fresh comparison with the starting project snapshot and revision. A changed or inaccessible project yields `stale` with no conclusion. |
+| `delegate_cancel` | Cancels one child and waits for settlement. A terminal result stays terminal. Other children and the parent can continue. |
+
+Up to four background readers run concurrently. Up to 64 handles remain available during the current model run. Polling, repeated waits and racing cancellation reuse one outcome. A child can only use the permitted text readers. It cannot start another child, edit, approve anything or certify that work passed. A conclusion is untrusted research. Editing proposals still run in order.
+
+Wait before finishing the task or changing the inputs. Automatic context compaction carries the handles without copying private child transcripts. Finishing or cancelling the parent stops outstanding readers before verification. A repair, another message, a fork or another project cannot use an old handle. After a crash, the next controller records unfinished readers as interrupted. Start a new investigation to obtain a fresh answer.
+
+Use `ievolve events --json <session-id> --after 0` to read `Child` events. Replace `0` with the last displayed sequence to reconnect. They identify the child journal for evidence and record its baseline, state, reported requests, tokens and cost. Those totals are a breakdown of existing usage. Do not add them to the parent's `Usage` events. An interrupted request can consume its reservation even without a final usage report.
+
+### Delegate an edit
 
 For edits, start a writable task with a check, for example `ievolve exec --json --permission-mode ask --check "Default cart=grep -F 'cart = []' cart.js" "Delegate the change to give totalCents an empty cart by default."`
 

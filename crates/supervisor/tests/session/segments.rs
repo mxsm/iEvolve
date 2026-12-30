@@ -269,3 +269,30 @@ fn empty_summaries_and_incomplete_tool_pairs_cannot_replace_the_previous_context
     assert_eq!(session.history()?.ok_or("request")?.items, next.items);
     Ok(())
 }
+
+#[test]
+fn a_shared_child_receipt_survives_restart_without_resizing_the_parent_context() -> Test {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Vault::default();
+    let mut session = Session::open(root, &vault, None)?;
+    let id = session.id().to_owned();
+    let parent = usage(200_000);
+    let child = usage(1200);
+    assert_eq!(session.record_event(&parent)?, 1);
+    assert_eq!(session.record_child_usage(&child)?, 2);
+    assert!(
+        session
+            .record_child_usage(&AgentEvent::Text("unexpected".into()))
+            .is_err()
+    );
+    assert_eq!(session.last_input_tokens(), 200_000);
+    drop(session);
+    let reopened = Session::open(root, &vault, Some(&id))?;
+    assert_eq!(reopened.last_input_tokens(), 200_000);
+    assert_eq!(
+        Session::events(root, &vault, &id, 0)?,
+        [(1, parent), (2, child)]
+    );
+    Ok(())
+}

@@ -716,6 +716,22 @@ impl Transcript {
                 _ => {}
             },
             Timing(_) => {}
+            Child(task) => {
+                use ievolve_core::ChildState::*;
+                let (en, zh) = match task.state {
+                    Running => ("running", "运行中"),
+                    Completed => ("completed", "已完成"),
+                    Cancelled => ("cancelled", "已取消"),
+                    Failed => ("failed", "失败"),
+                    Stale => ("stale", "项目已变更，结论过期"),
+                    Interrupted => ("interrupted", "已中断"),
+                };
+                self.push_localized(
+                    "",
+                    format!("Read-only child {} · {en}", task.child),
+                    format!("只读子任务 {} · {zh}", task.child),
+                );
+            }
             Worker(step) => {
                 self.push(ievolve_runtime::agents::progress::ProgressLine::from(step).to_string())
             }
@@ -851,6 +867,22 @@ mod tests {
         assert_eq!((&*a.id, a.ok, a.elapsed), ("a", Some(true), Some(step * 3)));
         assert_eq!((&*b.id, b.ok, b.elapsed), ("b", Some(false), Some(step)));
         assert!(b.effects.is_empty() && a.active_since().is_none() && b.active_since().is_none());
+    }
+
+    #[test]
+    fn an_interrupted_reader_replays_as_a_label_without_charging_the_parent() {
+        let mut chat = Transcript::default();
+        chat.apply(Child(ievolve_core::ChildTask {
+            child: "abc".into(),
+            baseline: "private-snapshot".into(),
+            state: ievolve_core::ChildState::Interrupted,
+            requests: 1,
+            tokens: Default::default(),
+            usd_micros: 100,
+        }));
+        assert!(matches!(chat.lines.as_slice(), [Entry::Label {
+            text: Message::Localized { english, chinese }, ..
+        }] if english == "Read-only child abc · interrupted" && chinese == "只读子任务 abc · 已中断"));
     }
 
     #[test]

@@ -567,7 +567,11 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
                 "run_check",
                 "read_result",
                 "delegate",
-                "delegate_edit"
+                "delegate_edit",
+                "delegate_start",
+                "delegate_status",
+                "delegate_wait",
+                "delegate_cancel"
             ]
         );
         assert!(tools.iter().all(|t| t["strict"] == true));

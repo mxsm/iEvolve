@@ -31,7 +31,7 @@ struct Charge {
 struct Ledger {
     remaining: Limits,
     children: Option<(Limits, Instant)>,
-    receipts: Vec<AgentEvent>,
+    receipts: Vec<(AgentEvent, bool)>,
     #[cfg(feature = "learning")]
     trial: Option<TrialCharges>,
 }
@@ -273,7 +273,7 @@ impl Meter {
                 if let Some(receipts) = &mut self.child_receipts {
                     receipts.push(receipt.clone());
                 }
-                ledger.receipts.push(receipt);
+                ledger.receipts.push((receipt, child));
             }
             _ => {}
         }
@@ -283,6 +283,14 @@ impl Meter {
         if let Some(receipts) = &mut self.child_receipts {
             return std::mem::take(receipts);
         }
+        self.task_receipts()
+            .into_iter()
+            .map(|(event, _)| event)
+            .collect()
+    }
+
+    /// Preserve billing order and distinguish other streams from the parent's context.
+    pub fn task_receipts(&self) -> Vec<(AgentEvent, bool)> {
         self.ledger
             .lock()
             .map(|mut ledger| std::mem::take(&mut ledger.receipts))

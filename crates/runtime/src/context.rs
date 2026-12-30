@@ -100,6 +100,7 @@ pub(crate) fn threshold(request: &ModelRequest) -> Result<u64, RunError> {
 pub(crate) struct Continuity {
     pub memory: Arc<crate::memory::recall::MemoryRun>,
     pub results: Arc<Results>,
+    pub readers: Arc<crate::question::Readers>,
 }
 
 /// Keep exact provider items when they fit. Shorten the largest results
@@ -172,7 +173,11 @@ pub(crate) fn automatic(
     continuity: Continuity,
     #[cfg(feature = "learning")] packs: Option<Arc<crate::pack::native::Native>>,
 ) -> Control {
-    let Continuity { memory, results } = continuity;
+    let Continuity {
+        memory,
+        results,
+        readers,
+    } = continuity;
     control.kernel = control.kernel.with_boundary(move |provider, request| {
         memory.prepare(provider, request)?;
         #[cfg(feature = "learning")]
@@ -213,7 +218,14 @@ pub(crate) fn automatic(
         }
         let (_, current) = changes.changed()?;
         let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
-        let carry = carry(&session, mode, current);
+        let mut carry = carry(&session, mode, current);
+        let handles = readers.handles()?;
+        if !handles.is_empty() {
+            carry.unfinished.push(format!(
+                "Read-only handles for this run. Check delegate_status before waiting. {}",
+                handles.join(", ")
+            ));
+        }
         let mut safe = sanitize_request(request, &key).map_err(|_| error("invalid_context"))?;
         let pending = ievolve_kernel::context::pending_batch(&mut safe, previous)?;
         let (mut next, summary) = compact(|input| provider.encode(input), &safe, &carry)?;
