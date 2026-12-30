@@ -23,7 +23,7 @@ fn failed<T>(_: T) -> RunError {
 }
 
 fn key(vault: &dyn Credentials, call: &ToolCall) -> Result<SecretString, RunError> {
-    let secret = vault.get(crate::access::NAME).map_err(|_| RunError {
+    let secret = vault.redaction_key().map_err(|_| RunError {
         code: "credential_unavailable".into(),
     })?;
     if redact(call.arguments.get(), &secret) != call.arguments.get()

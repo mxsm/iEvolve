@@ -365,7 +365,7 @@ impl Host {
         let key = self
             .parent
             .vault
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| error("credential_unavailable"))?;
         let output = ievolve_store::redact::redact(&conclusion, &key);
         if let Some(draft) = draft {

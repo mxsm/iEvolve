@@ -29,6 +29,9 @@ impl Credentials for Vault {
         if name == NAME {
             return Ok(FAKE.into());
         }
+        if name == "deepseek" {
+            return Err(CredentialError::Missing);
+        }
         assert!(name.starts_with("storage-"));
         fs::read_to_string(&self.0)
             .map(SecretString::from)

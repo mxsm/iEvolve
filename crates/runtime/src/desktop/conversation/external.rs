@@ -203,7 +203,14 @@ impl Desktop {
             .consent
             .state_root(&path, true)
             .map_err(|_| refused("session_failed"))?;
-        let key = match client.credentials.get(crate::access::NAME) {
+        if who == ExecutorId::Codex
+            && !client
+                .has_key()
+                .map_err(|_| refused("credential_unavailable"))?
+        {
+            return Err(refused("credential_unavailable"));
+        }
+        let key = match client.credentials.redaction_key() {
             Ok(key) => key,
             Err(ievolve_store::credentials::CredentialError::Missing)
                 if who != ExecutorId::Codex =>
@@ -319,7 +326,7 @@ impl Desktop {
             TaskRemedy::Restart => Recovery::Restart,
             _ => return Ok(ActionResult::Stale),
         };
-        let key = match client.credentials.get(crate::access::NAME) {
+        let key = match client.credentials.redaction_key() {
             Ok(key) => key,
             Err(ievolve_store::credentials::CredentialError::Missing) => "".into(),
             Err(_) => return Err(refused("credential_unavailable")),

@@ -1,3 +1,4 @@
+use crate::NativeProvider;
 use ievolve_core::{ModelError, ModelRequest};
 use ievolve_model::openai::{Authorized, OpenAi, PriceTable, Report};
 use ievolve_store::{
@@ -10,7 +11,13 @@ use std::{
     sync::Arc,
 };
 
-pub(crate) const NAME: &str = "openai";
+pub(crate) const NAME: &str = NativeProvider::OpenAi.id();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CredentialStatus {
+    pub available: bool,
+    pub imported_at: Option<u64>,
+}
 
 type Download = fn(&str, &mut dyn FnMut(&str) -> bool) -> (u16, Vec<u8>);
 
@@ -104,16 +111,47 @@ impl CloudAccess {
 
     /// Forget the saved key. Project permissions stay as they are.
     pub fn remove_key(&self) -> Result<(), AccessError> {
-        Ok(self.credentials.remove(NAME)?)
+        self.remove_provider_key(NativeProvider::OpenAi)
+    }
+
+    pub fn remove_provider_key(&self, provider: NativeProvider) -> Result<(), AccessError> {
+        Ok(self.credentials.remove(provider.id())?)
     }
 
     /// Say whether a key is saved without returning it.
     pub fn has_key(&self) -> Result<bool, AccessError> {
-        match self.credentials.get(NAME) {
-            Ok(_) => Ok(true),
-            Err(CredentialError::Missing) => Ok(false),
-            Err(error) => Err(error.into()),
-        }
+        self.credential_status(NativeProvider::OpenAi)
+            .map(|s| s.available)
+    }
+
+    pub fn credential_status(
+        &self,
+        provider: NativeProvider,
+    ) -> Result<CredentialStatus, AccessError> {
+        let available = match self.credentials.get(provider.id()) {
+            Ok(_) => true,
+            Err(CredentialError::Missing) => false,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(CredentialStatus {
+            available,
+            imported_at: if available {
+                self.consent.imported_at(provider.id())
+            } else {
+                None
+            },
+        })
+    }
+
+    fn save_validated(
+        &self,
+        provider: NativeProvider,
+        key: &secrecy::SecretString,
+    ) -> Result<(), AccessError> {
+        self.credentials.save(provider.id(), key)?;
+        // Missing optional metadata must not turn a successful vault write into a failed import.
+        let _ = self.consent.note_import(provider.id());
+        Ok(())
     }
 
     pub(crate) async fn validate_import(
@@ -150,13 +188,10 @@ impl CloudAccess {
             validator
         };
         validator.list_models().await?;
-        let credentials = self.credentials.clone();
-        tokio::task::spawn_blocking(move || credentials.save(NAME, &key))
+        let owner = self.clone();
+        tokio::task::spawn_blocking(move || owner.save_validated(NativeProvider::OpenAi, &key))
             .await
-            .map_err(|_| CredentialError::Unavailable)??;
-        // An unavailable timestamp must not turn a successful vault write into a failed import.
-        let _ = self.consent.note_import();
-        Ok(())
+            .map_err(|_| CredentialError::Unavailable)?
     }
 
     pub fn provider(
@@ -194,9 +229,15 @@ impl CloudAccess {
                 let key = vault.get(NAME).map_err(|_| ModelError::NeedsUser {
                     code: "credential_unavailable".into(),
                 })?;
+                let mask =
+                    vault
+                        .with_other_mask(NAME, &key)
+                        .map_err(|_| ModelError::NeedsUser {
+                            code: "credential_unavailable".into(),
+                        })?;
                 let request = original
                     .as_ref()
-                    .map(|r| sanitize_request(r, &key))
+                    .map(|r| sanitize_request(r, &mask))
                     .transpose()?;
                 if let Some(sanitized) = &request {
                     before(sanitized)?;

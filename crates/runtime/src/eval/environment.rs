@@ -158,6 +158,9 @@ mod tests {
         }
 
         fn get(&self, name: &str) -> Result<SecretString, CredentialError> {
+            if name == "deepseek" {
+                return Err(CredentialError::Missing);
+            }
             assert_eq!(name, NAME);
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok("synthetic-provider-key".into())

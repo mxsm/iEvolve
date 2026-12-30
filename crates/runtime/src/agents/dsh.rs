@@ -525,9 +525,7 @@ impl CloudAccess {
         let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
         // A veto can reach a cloud model, so check its text against the key.
         let hook_key = if codex {
-            self.credentials
-                .get(crate::access::NAME)
-                .unwrap_or_default()
+            self.credentials.redaction_key().unwrap_or_default()
         } else {
             "".into()
         };

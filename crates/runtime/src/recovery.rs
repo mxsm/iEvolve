@@ -1,5 +1,7 @@
 //! Resolve journaled intentions locally before any new model request.
-use crate::{User, access::NAME, changes::Files, interaction::approve};
+#[cfg(test)]
+use crate::access::NAME;
+use crate::{User, changes::Files, interaction::approve};
 use ievolve_core::{AgentEvent, RunError, ToolCall, ToolOutput};
 use ievolve_store::{credentials::Credentials, redact::redact};
 use ievolve_supervisor::{FileState, ProposalFile, Session};
@@ -106,7 +108,7 @@ fn resolve(
             })
         });
     if outcome.is_none() {
-        let key = vault.get(NAME).map_err(unavailable)?;
+        let key = vault.redaction_key().map_err(unavailable)?;
         let mut request = format!("Interrupted {} {}", call.name, call.arguments.get());
         if let Some(files) = proposal {
             request.push_str(

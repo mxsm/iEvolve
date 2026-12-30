@@ -108,7 +108,7 @@ impl CloudAccess {
     /// The key can be newer than a stored copy, so mask it again before the
     /// copy is shown.
     pub(crate) fn current_key(&self) -> Result<secrecy::SecretString, RunError> {
-        match self.credentials.get(crate::access::NAME) {
+        match self.credentials.redaction_key() {
             Ok(key) => Ok(key),
             Err(CredentialError::Missing) => Ok("".into()),
             Err(_) => Err(error("credential_unavailable")),

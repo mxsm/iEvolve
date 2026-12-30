@@ -50,6 +50,11 @@ cat key.txt | ievolve login --with-api-key
 
 Never write the key in the command itself, because shells keep a history. iEvolve refuses such a command without repeating the key. `ievolve logout` removes the saved key after you confirm. Projects keep their permissions, and [external agents](#external-agents) keep their own sign-in.
 
+Native OpenAI and DeepSeek credentials have separate entries in your system credential
+store. They are shared across your projects, each of which needs its own grant. Replacing
+one key leaves the other untouched. The existing login and logout commands manage OpenAI.
+The desktop receives availability and an optional import time, never a key or its file path.
+
 `ievolve doctor` checks the terminal, the saved key, the access of this project and the sandbox. Each problem comes with a suggested fix, and the exit code is then 1. It contacts no provider and writes no file, so it cannot tell whether OpenAI still accepts the key. The sandbox check runs the same four probes as [`ievolve sandbox check`](#run-commands-in-a-read-only-sandbox).
 
 Commands that change permissions or delete something show what will happen and ask `[y/N]`. Enter means no. [Unrestricted network access](#control-project-connections) and [activating a capability pack](#check-a-capability-pack) need a typed `yes`. Without a terminal, all of them refuse.

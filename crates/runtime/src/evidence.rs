@@ -81,7 +81,7 @@ impl CloudAccess {
         let selection = self.session_model(project, id)?;
         let key = self
             .redaction(&selection)
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| unavailable())?;
         let last = self
             .events(project, id, 0)

@@ -164,12 +164,7 @@ impl CloudAccess {
             {
                 continue;
             }
-            let key = gate
-                .commands
-                .log
-                .vault
-                .get(crate::access::NAME)
-                .map_err(failed)?;
+            let key = gate.commands.log.vault.redaction_key().map_err(failed)?;
             let tools = self
                 .mcp_list(&plan, &key, &gate.commands.control, changes.deadline)
                 .await?;

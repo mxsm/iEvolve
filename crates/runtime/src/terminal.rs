@@ -1,4 +1,6 @@
-use crate::{ApprovalReply, access::NAME, approvals::Action, capture::RunLog};
+#[cfg(test)]
+use crate::access::NAME;
+use crate::{ApprovalReply, approvals::Action, capture::RunLog};
 use ievolve_authz::{Approval, Decision, Layer, PermissionMode, Policy, decide};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall, ToolOutput};
 use ievolve_sandbox::{Job, Update};
@@ -517,7 +519,7 @@ impl Commands {
         let key = self
             .log
             .vault
-            .get(NAME)
+            .redaction_key()
             .map_err(|_| error("credential_unavailable"))?;
         if redact(call.arguments.get(), &key) != call.arguments.get()
             || redact(&call.call_id, &key) != call.call_id

@@ -72,7 +72,7 @@ pub(crate) struct FakeStore {
 }
 impl Credentials for FakeStore {
     fn save(&self, name: &str, secret: &SecretString) -> std::result::Result<(), CredentialError> {
-        if name.starts_with("storage-") {
+        if name.starts_with("storage-") || name == "deepseek" {
             self.storage
                 .lock()
                 .map_err(|_| CredentialError::Unavailable)?
@@ -87,7 +87,7 @@ impl Credentials for FakeStore {
         Ok(())
     }
     fn get(&self, name: &str) -> std::result::Result<SecretString, CredentialError> {
-        if name.starts_with("storage-") {
+        if name.starts_with("storage-") || name == "deepseek" {
             return self
                 .storage
                 .lock()
@@ -105,6 +105,15 @@ impl Credentials for FakeStore {
             .ok_or(CredentialError::Missing)
     }
     fn remove(&self, name: &str) -> std::result::Result<(), CredentialError> {
+        if name == "deepseek" {
+            return self
+                .storage
+                .lock()
+                .map_err(|_| CredentialError::Unavailable)?
+                .remove(name)
+                .map(drop)
+                .ok_or(CredentialError::Missing);
+        }
         assert_eq!(name, NAME);
         self.value
             .lock()
@@ -129,6 +138,46 @@ pub(crate) fn temporary(
         web_download: |_, _| (403, vec![]),
         endpoint: server.uri(),
     }
+}
+
+#[tokio::test]
+async fn credential_slots_import_times_and_masks_are_independent() -> Result {
+    use NativeProvider::{DeepSeek, OpenAi};
+    let dir = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save("openai", &FAKE.into())?;
+    let access = temporary(dir.path(), &server, vault.clone());
+    assert!(access.has_key()?);
+    assert_eq!(access.credential_status(OpenAi)?.imported_at, None);
+    assert!(!access.credential_status(DeepSeek)?.available);
+    access.save_validated(DeepSeek, &"other-test-value".into())?;
+    assert!(access.credential_status(DeepSeek)?.imported_at.is_some());
+    assert_eq!(access.credential_status(OpenAi)?.imported_at, None);
+    let reopened = temporary(dir.path(), &server, vault.clone());
+    let text = format!(r#""{FAKE} other-test-v\u0061lue""#);
+    let masked = ievolve_store::redact::redact(&text, &reopened.current_key()?);
+    assert_eq!(masked, r#""[REDACTED] [REDACTED]""#);
+    reopened.save_validated(DeepSeek, &"replacement-value".into())?;
+    assert_eq!(vault.get(NAME)?.expose_secret(), FAKE);
+    reopened.remove_key()?;
+    assert!(!reopened.has_key()?);
+    assert!(reopened.credential_status(DeepSeek)?.available);
+    assert_eq!(
+        ievolve_store::redact::redact("replacement-value", &reopened.current_key()?),
+        "[REDACTED]"
+    );
+    reopened.remove_provider_key(DeepSeek)?;
+    assert_eq!(reopened.credential_status(DeepSeek)?.imported_at, None);
+    assert!(reopened.consent.note_import("../arbitrary").is_err());
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -271,13 +320,14 @@ async fn saved_session_uses_the_sanitized_request_and_no_headers() -> Result {
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
+    vault.save("deepseek", &"second-private-value".into())?;
     let access = temporary(dir.path(), &server, vault);
     access.set(&project, true)?;
     let client = access.provider(project, PriceTable::default(), |_| {})?;
     let mut req = request(&client)?;
     req.items.push(client.encode(NewInput::ToolResult {
         call_id: "test".into(),
-        output: marked_output(),
+        output: format!("{} second-private-value", marked_output()),
     })?);
     let completed = serde_json::json!({"type":"response.completed","response":{
         "output":[], "usage":{"input_tokens":10,"output_tokens":2}
@@ -301,7 +351,12 @@ async fn saved_session_uses_the_sanitized_request_and_no_headers() -> Result {
         }
     ));
     let requests = server.received_requests().await.ok_or("no requests")?;
-    let sanitized = sanitize_request(&req, &FAKE.into())?;
+    let sanitized = sanitize_request(&req, &access.current_key()?)?;
+    assert!(!String::from_utf8_lossy(&requests[0].body).contains("second-private-value"));
+    assert_eq!(
+        requests[0].headers["authorization"],
+        format!("Bearer {FAKE}")
+    );
     assert_eq!(
         ievolve_model::openai::response_body(&sanitized)?,
         requests[0].body
@@ -320,6 +375,7 @@ async fn saved_session_uses_the_sanitized_request_and_no_headers() -> Result {
     let saved = fs::read_to_string(recording)?;
     assert!(saved.contains("[REDACTED]"));
     assert!(saved.contains("wrong sum"));
+    assert!(!saved.contains("second-private-value"));
     assert_scrubbed(&saved);
     assert!(!saved.to_lowercase().contains("authorization"));
     check_no_secret(dir.path())?;
