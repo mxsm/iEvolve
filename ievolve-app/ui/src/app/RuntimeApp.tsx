@@ -1,4 +1,4 @@
-import { useLayoutEffect, useReducer, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, Icon, IconButton } from '../components/ui';
@@ -18,7 +18,7 @@ import { useSidebar } from './SidebarLayout';
 import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
-import { href, useRoute, type Route } from './routes';
+import { href, parse, useRoute, type Route } from './routes';
 import { useTheme, type Theme } from './theme';
 
 function History({ id, toolbar, readOnly }: { id: string; toolbar: HTMLElement | null; readOnly: boolean }) {
@@ -33,9 +33,15 @@ function History({ id, toolbar, readOnly }: { id: string; toolbar: HTMLElement |
 export function RuntimeApp() {
   const backend = useBackend();
   const t = useT();
-  const requested = useRoute();
-  const [version, refresh] = useReducer(n => n + 1, 0);
-  const prefs = useView('preferences', {}, requested.path + version);
+  const address = useRoute();
+  const alias = address.path === '/manage/access' ? href('/settings/project',address.project ? {project:address.project} : {}) : undefined;
+  const requested = alias ? parse(alias) : address;
+  const returnTo = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (alias) history.replaceState(history.state, '', alias);
+    if (requested.section === 'develop' && requested.path !== '/setup') returnTo.current = requested.id;
+  }, [alias, requested.path, requested.section, requested.id]);
+  const prefs = useView('preferences', {}, requested.path);
   const shared = prefs.snapshot?.data;
   const profile = shared?.values;
   const theme = useTheme(!profile ? undefined : profile.theme === 'dark' || profile.theme === 'light' ? profile.theme : 'system');
@@ -47,7 +53,7 @@ export function RuntimeApp() {
   const settings = requested.section === 'settings';
   const monitor = requested.section === 'monitor';
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
-  const permissions = requested.path === '/manage/skills' || requested.path === '/manage/access';
+  const permissions = requested.path === '/manage/skills';
   const knowledge = requested.section === 'manage';
   const route: Route = requested.id || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
   const sidebar = useSidebar(route);
@@ -77,6 +83,7 @@ export function RuntimeApp() {
         : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;
   }
+  if (settings) return <Shared projects={available} route={route} prefs={shared} error={prefs.error} returnTo={returnTo.current}/>;
   return <Defaults value={profile}><div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
     <Sidebar projects={projects} route={route} theme={theme} forget={forget} {...sidebar}
       onThemeChange={shared && route.section === 'develop' ? changeTheme : undefined}/>
@@ -85,7 +92,7 @@ export function RuntimeApp() {
         {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
         {route.path === '/' && selected ? null : route.section === 'develop' ? <WorkspaceTitle heading={session?.name ?? route.title} live/> :
           <div className="crumbs" data-tauri-drag-region>
-            <Icon name={settings ? 'settings' : knowledge ? 'boxes' : 'pulse'} size={16}/>{route.title}
+            <Icon name={knowledge ? 'boxes' : 'pulse'} size={16}/>{route.title}
           </div>}
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
         {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
@@ -93,8 +100,7 @@ export function RuntimeApp() {
         {route.section !== 'develop' && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}
-      {settings ? <Shared key={route.path} projects={available} route={route} prefs={shared} error={prefs.error} refresh={refresh}/> :
-        permissions ? <Permissions projects={available} skills={route.path === '/manage/skills'}/> :
+      {permissions ? <Permissions projects={available}/> :
         equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
         knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :

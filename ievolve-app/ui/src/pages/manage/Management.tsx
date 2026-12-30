@@ -12,12 +12,14 @@ export function Management({ projects, title, children }: {
   projects: Project[]; title: string; children: (project: string) => ReactNode;
 }) {
   const t = useT();
-  const [selected, choose] = useState(useRoute().project ?? '');
+  const route = useRoute();
+  const [selected, choose] = useState(route.project ?? '');
+  useEffect(() => choose(route.project ?? ''), [route.project]);
   const project = projects.find(p => p.id === selected)?.id ?? projects[0]?.id;
   return <main className="knowledge page scroll packs tools-page">
     <header className="page-head">
       <h1>{title}</h1>
-      {project && <select aria-label={t('nav.project')} value={project} onChange={e => choose(e.target.value)}>
+      {project && <select aria-label={t('nav.project')} value={project} onChange={e => { choose(e.target.value); location.hash = href(route.path,{project:e.target.value}); }}>
         {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
     </header>

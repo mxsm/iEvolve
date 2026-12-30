@@ -1,4 +1,4 @@
-import { href } from '../app/routes';
+import { href, useRoute } from '../app/routes';
 import { setLanguage, useLanguage, useT } from '../i18n';
 import { Icon, Menu } from './ui';
 
@@ -19,14 +19,16 @@ function LanguageItems({ close }: { close: () => void }) {
 
 export function WorkspaceActions({ home, live, readOnly }: { home?: boolean; live?: boolean; readOnly?: boolean }) {
   const t = useT();
+  const { project } = useRoute();
+  const options: Record<string,string> = live && project ? {project} : {};
   return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
     className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>
     {close => <>
-      <a role="menuitem" href={href('/setup', live ? {scene:'sandbox'} : {})} onClick={close}>
+      <a role="menuitem" href={href('/setup', live ? {...options,scene:'sandbox'} : {})} onClick={close}>
         <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.sandbox')}
         {!live && <span className={readOnly ? 'c-sun' : 'c-ok'}>{t(readOnly ? 'nav.viewOnly' : 'nav.enabled')}</span>}
       </a>
-      <a role="menuitem" href={href('/settings/general')} onClick={close}><Icon name="gear" size={16}/>{t('nav.settings')}</a>
+      <a role="menuitem" href={href(live ? '/settings/model' : '/settings/general', options)} onClick={close}><Icon name="gear" size={16}/>{t('nav.settings')}</a>
       {home && <LanguageItems close={close}/>}
     </>}
   </Menu>;

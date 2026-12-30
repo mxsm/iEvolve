@@ -1,0 +1,50 @@
+.pref-jump { display: none; }
+.pref-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+  flex: none;
+  width: clamp(220px, 20vw, 266px);
+  padding: 30px 15px 19px;
+  background: var(--nav);
+  border-right: 1px solid var(--ws-rule);
+}
+.pref-nav h2 { padding: 10px 14px; font-size: 21px; line-height: 30px; font-weight: 650; }
+.pref-nav a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border-radius: 12px;
+  padding: 10px 13px;
+  min-height: 43px;
+  text-decoration: none;
+  color: var(--ws-sub);
+  outline-offset: -2px;
+}
+.pref-nav a:hover { background: var(--ws-hover); }
+.pref-nav a[aria-current] { background: var(--ws-selected); color: var(--ws-selectink); font-weight: 600; }
+.pref-nav a + a { margin-top: 4px; }
+.pref-nav .pref-back { margin-top: auto; }
+.pref-window .crumbs { min-width: 0; }
+.pref-window .titlebar .tool-btn { flex: none; }
+@media (max-width: 850px) {
+  .pref-window { flex-direction: column; }
+  .pref-nav { width: 100%; padding: 6px 10px; border: 0; gap: 8px; flex-direction: row-reverse; align-items: center; }
+  .pref-nav h2 { display: none; }
+  .pref-nav a { min-height: 34px; padding: 6px 10px; gap: 6px; border-radius: 9px; white-space: nowrap; flex: none; }
+  .pref-nav a + a, .pref-nav .pref-back { margin: 0; }
+  .pref-nav .pref-back { border-right: 1px solid var(--ws-rule); }
+  .pref-categories { display: flex; flex: 1; gap: 2px; min-width: 0; padding-block: 2px; }
+  .pref-categories .icon { display: none; }
+  .pref-jump { position: relative; display: grid; place-items: center; height: 34px; width: 34px; border-radius: 9px; background: var(--ws-hover); }
+  .pref-jump:focus-within { outline: 2px solid var(--sun); }
+  .pref-jump select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  .pref-window .main { min-height: 0; container-type: normal; }
+  .pref-window .main .titlebar { position: absolute; inset: 0 0 auto; height: 44px; }
+  .pref-window { padding-top: 44px; }
+  .pref-window .titlebar .crumbs { white-space: nowrap; overflow: hidden; }
+}
+@media (max-width: 510px) {
+  .pref-window .crumbs { font-size: 0; }
+  .pref-window .crumbs::after { content: 'iEvolve'; font: 600 16px var(--disp); }
+}

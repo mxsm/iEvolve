@@ -4,6 +4,7 @@ import { Button, Mark } from '../../components/ui';
 import type { AccessChange, Project, ProjectAccess, Traffic, Usage } from '../../domain/generated';
 import { formatNumber, useT } from '../../i18n';
 import { Decisions, Management } from './Management';
+import { Disclosure } from '../settings/Preferences';
 import './access.css';
 
 type Submit = (change: AccessChange) => void;
@@ -69,84 +70,69 @@ function Flow({row}: {row: Traffic}) {
   </div>;
 }
 
-function Sharing({data, submit}: Panel) {
+export function NetworkPermissions({data, submit, busy}: Panel & {busy:boolean}) {
   const t = useT();
-  const [openai, provider] = useState(data.openai);
   const [search, enable] = useState(data.search);
   const [hosts, update] = useState(data.domains.join('\n'));
   const domains = hosts.split('\n').map(s => s.trim()).filter(Boolean);
   const total = data.connections.reduce((sum, row) => sum + row.count, 0);
   return <>
-    <section className="card knowledge-record" data-policy={data.policy}>
-      <div className="actions">
-        <h2 className="h2">{t('access.policy')}</h2>
-        <span className="chip">{t(`access.${data.policy}`)}</span>
-        {data.policy !== 'local' && <Button onClick={() => submit({op: 'local'})}>{t('access.local')}</Button>}
-      </div>
-      {data.policy === 'local' && <p>{t('access.localEffect')}</p>}
-      {data.policy === 'any' && <p>{t('access.anyEffect')}</p>}
-      {data.openai && <div className="actions">
-        <b>OpenAI</b>{data.search && <span className="chip">{t('access.live.search')}</span>}
-        <Button size="s" onClick={() => submit({op: 'revokeProvider'})}>{t('access.revokeHost', {host: 'OpenAI'})}</Button>
-      </div>}
-      {data.fetch && <p>{t('access.live.fetch')}</p>}
-      {data.domains.map(domain => <div key={domain} className="actions" data-domain>
-        <code>{domain}</code><Button size="s" onClick={() => submit({op: 'revokeDomain', domain})}>
-          {t('access.revokeHost', {host: domain})}</Button>
-      </div>)}
-      <div className="service-form">
-        <section>
-          <h3>{t('access.listed')}</h3>
-          <p className="small mute">{t('access.live.selected')}</p>
-          <label><input type="checkbox" checked={openai} onChange={e => {provider(e.target.checked); if (!e.target.checked) enable(false);}}/>
-            {t('access.live.provider')}</label>
-          <label><input type="checkbox" disabled={!openai} checked={search} onChange={e => enable(e.target.checked)}/>
-            {t('access.live.search')}</label>
-          <label>{t('access.live.destinations')}<textarea rows={3} value={hosts} onChange={e => update(e.target.value)}/></label>
-          <Button disabled={!openai && !domains.length}
-            onClick={() => submit({op: 'selected', openai, search, domains})}>{t('access.live.allow')}</Button>
-        </section>
-        <section>
-          <h3>{t('access.any')}</h3>
-          <p className="small mute">{t('access.live.unrestricted')}</p>
-          <Button onClick={() => submit({op: 'unrestricted'})}>{t('access.live.any')}</Button>
-        </section>
-      </div>
-    </section>
-    <figure className="access-map card">
-      <div className="actions"><h2 className="h2">{t('access.live.log')}</h2>
-        {data.logAvailable && <span className="chip">{t('access.live.total', {size: total})}</span>}</div>
+    <Disclosure icon="globe" title={t('native.network')} note={t('native.networkHint')}>
+      <fieldset disabled={busy} data-policy={data.policy}>
+        <div className="actions">
+          <span className="chip">{t(`access.${data.policy}`)}</span>
+          {data.fetch && <span className="small mute">{t('access.live.fetch')}</span>}
+        </div>
+        {data.policy === 'local' && <p>{t('access.localEffect')}</p>}
+        {data.policy === 'any' && <p>{t('access.anyEffect')}</p>}
+        {data.domains.map(domain => <div key={domain} className="actions" data-domain>
+          <code>{domain}</code><Button size="s" onClick={() => submit({op:'revokeDomain', domain})}>
+            {t('access.revokeHost', {host: domain})}</Button>
+        </div>)}
+        <label className="actions">
+          <input type="checkbox" disabled={!data.openai} checked={search} onChange={e => enable(e.target.checked)}/>
+          {t('access.live.search')}
+        </label>
+        {!data.openai && <p className="small mute">{t('native.openaiSearch')}</p>}
+        <label>{t('access.live.destinations')}<textarea rows={3} value={hosts} onChange={e => update(e.target.value)}/></label>
+        <p className="small mute">{t('access.live.selected')}</p>
+        <Button disabled={!data.openai && !data.deepseek && !domains.length}
+          onClick={() => submit({op:'selected', openai:data.openai, search:data.openai && search, domains})}>
+          {t('access.live.allow')}
+        </Button>
+        {data.policy !== 'local' && <>
+          <p className="small mute">{t('native.networkReset')}</p>
+          <Button onClick={() => submit({op:'local'})}>{t('access.local')}</Button>
+        </>}
+        <p className="small mute">{t('access.live.unrestricted')}</p>
+        <Button onClick={() => submit({op:'unrestricted'})}>{t('access.live.any')}</Button>
+        <p className="small mute">{t('access.live.askRule')} {t('access.live.denyRule')}</p>
+      </fieldset>
+    </Disclosure>
+    <Disclosure icon="clock" title={t('native.traffic')} note={t('native.history')}>
+      {data.logAvailable && <p className="small mute">{t('access.live.total', {size:total})}</p>}
       {!data.logAvailable ? <p role="alert">{t('access.live.noLog')}</p> : !total ? <p>{t('access.empty')}</p> :
-        data.connections.map(row => <Flow key={[row.kind, row.domain, row.outcome].join('/')} row={row}/>)}
-      <figcaption className="mute small">{t('access.live.history')}</figcaption>
-    </figure>
-    <section>
-      <h2 className="h2">{t('access.project')}</h2>
-      <p className="small mute">{t('access.everyone')}</p>
-      <div className="access-rules">
-        <div><h3><Mark kind="ok"/> {t('access.live.direct')}</h3><p>{t('access.live.allowedRule')}</p></div>
-        <div><h3><Mark kind="ask"/> {t('access.live.ask')}</h3><p>{t('access.live.askRule')}</p></div>
-        <div><h3><Mark kind="bad"/> {t('access.live.blocked')}</h3><p>{t('access.live.denyRule')}</p></div>
-      </div>
-    </section>
+        data.connections.map(row => <Flow key={[row.kind,row.domain,row.outcome].join('/')} row={row}/>)}
+      <p className="small mute">{t('access.live.history')}</p>
+    </Disclosure>
   </>;
 }
 
-function Board({project, skills}: {project: string; skills: boolean}) {
+function Board({project}: {project: string}) {
   const t = useT();
   const [tick, refresh] = useReducer(n => n + 1, 0);
   const {snapshot, error} = useView('projectAccess', {project}, String(tick));
   return <Decisions project={project} refresh={refresh}>{act => {
-    if (!snapshot) return <p role="status">{error ?? t('common.loading')}</p>;
+    if (!snapshot?.data) return <p role="status">{error ?? t('common.loading')}</p>;
     const data = snapshot.data;
     const submit: Submit = change => act({type: 'manageAccess', project, revision: data.revision, change});
-    return skills ? <Shelf data={data} submit={submit}/> : <Sharing key={data.revision} data={data} submit={submit}/>;
+    return <Shelf data={data} submit={submit}/>;
   }}</Decisions>;
 }
 
-export function Permissions({projects, skills}: {projects: Project[]; skills: boolean}) {
+export function Permissions({projects}: {projects: Project[]}) {
   const t = useT();
-  return <Management projects={projects} title={t(skills ? 'nav.skills' : 'nav.access')}>
-    {project => <Board key={project} project={project} skills={skills}/>}
+  return <Management projects={projects} title={t('nav.skills')}>
+    {project => <Board key={project} project={project}/>}
   </Management>;
 }
