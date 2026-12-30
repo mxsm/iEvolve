@@ -22,7 +22,7 @@ pub(super) fn classify(status: u16, code: &str, headers: &HeaderMap) -> ModelErr
         | "api_key_spend_limit_exceeded"
         | "organization_usage_limit_exceeded" => return needs_user(code),
         "content_filter" | "content_policy_violation" => {
-            return reject(code, "OpenAI blocked the content.");
+            return reject(code, "The provider blocked the content.");
         }
         _ => {}
     }
@@ -46,7 +46,7 @@ pub(super) fn classify(status: u16, code: &str, headers: &HeaderMap) -> ModelErr
                 .iter()
                 .any(|v| v.as_bytes().eq_ignore_ascii_case(b"false"))
             {
-                return reject("retry_disabled", "OpenAI requested no retry.");
+                return reject("retry_disabled", "The provider requested no retry.");
             }
             ModelError::Busy {
                 retry_after: retry_after(headers, SystemTime::now()),
@@ -54,9 +54,9 @@ pub(super) fn classify(status: u16, code: &str, headers: &HeaderMap) -> ModelErr
         }
         400 => reject(
             "invalid_request_error",
-            "OpenAI rejected the request format.",
+            "The provider rejected the request format.",
         ),
-        _ => reject("request_failed", "The OpenAI request failed."),
+        _ => reject("request_failed", "The provider request failed."),
     }
 }
 
@@ -81,9 +81,11 @@ pub(super) fn delay(retry_after: Option<Duration>, attempt: u32) -> Duration {
 pub fn guidance(error: &ModelError) -> &'static str {
     match error {
         ModelError::Busy { .. } => {
-            "OpenAI is rate-limiting requests or temporarily unavailable. You can cancel the wait."
+            "The provider is rate-limiting requests or temporarily unavailable. You can cancel the wait."
         }
-        ModelError::Interrupted => "The partial reply was discarded. OpenAI may have billed it.",
+        ModelError::Interrupted => {
+            "The partial reply was discarded. The provider may have billed it."
+        }
         ModelError::NeedsUser { code } => match code.as_str() {
             "ollama_unavailable" => "Start Ollama on this computer and try again.",
             "model_unavailable" => "Install qwen3:1.7b in Ollama and try again.",
@@ -93,7 +95,7 @@ pub fn guidance(error: &ModelError) -> &'static str {
             }
             "invalid_api_key" => "The API key is invalid. Check the key and import it again.",
             "unsupported_country_region_territory" => {
-                "Access was denied. Check whether OpenAI supports your region."
+                "Access was denied. Check whether the provider supports your region."
             }
             "model_not_found" => {
                 "This model is unavailable. Check the model name and project access."
@@ -107,15 +109,15 @@ pub fn guidance(error: &ModelError) -> &'static str {
             "api_key_spend_limit_exceeded" => {
                 "Check the API key spending limit in OpenAI settings."
             }
-            _ => "Check available credit and spending limits in OpenAI billing settings.",
+            _ => "Check available credit and spending limits in the provider's billing settings.",
         },
         ModelError::Rejected { code, .. } => match code.as_str() {
             "content_filter" | "content_policy_violation" => {
-                "OpenAI blocked the response under its content policy."
+                "The provider blocked the response under its content policy."
             }
-            "retry_disabled" => "OpenAI requested no retry.",
+            "retry_disabled" => "The provider requested no retry.",
             "invalid_request_error" => {
-                "OpenAI rejected the request. Check its format before trying again."
+                "The provider rejected the request. Check its format before trying again."
             }
             _ => "The request was rejected.",
         },

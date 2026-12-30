@@ -1,3 +1,4 @@
+pub mod deepseek;
 mod errors;
 mod ollama;
 mod pricing;

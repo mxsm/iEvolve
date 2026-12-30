@@ -1,6 +1,6 @@
 use ievolve_core::RunError;
 pub use ievolve_model::openai::LOCAL_MODEL;
-use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL, LOCAL_EFFORT};
+use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL, LOCAL_EFFORT, deepseek};
 
 /// Native API grants are independent of worker and domain permissions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -38,7 +38,7 @@ impl NativeProvider {
     pub const fn default_model(self) -> &'static str {
         match self {
             Self::OpenAi => DEFAULT_MODEL,
-            Self::DeepSeek => "deepseek-flash",
+            Self::DeepSeek => deepseek::FLASH,
         }
     }
 
@@ -114,7 +114,7 @@ const fn deepseek(name: &'static str, images: bool) -> ModelProfile {
         context: 1_048_576,
         tools: true,
         images,
-        efforts: &["none", "low", "high", "max"],
+        efforts: deepseek::EFFORTS,
         edit_format: "search_replace",
         provider: Some(NativeProvider::DeepSeek),
         default_effort: "high",
@@ -131,8 +131,8 @@ pub const DESKTOP_PROFILES: &[ModelProfile] = &[
     SOL,
     TERRA,
     LUNA,
-    deepseek("deepseek-flash", true),
-    deepseek("deepseek-v4-pro", false),
+    deepseek(deepseek::FLASH, true),
+    deepseek(deepseek::PRO, false),
 ];
 
 pub fn desktop_profile(name: &str) -> Result<&'static ModelProfile, RunError> {

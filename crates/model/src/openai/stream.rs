@@ -55,9 +55,14 @@ impl OpenAi {
         loop {
             let mut provisional = false;
             let result = match self.send(&Operation::Create(&request)).await {
-                Ok(response) => consume(response, out, &mut provisional)
-                    .await
-                    .map_err(|e| (Some(200), e)),
+                Ok(response) => consume(
+                    response,
+                    out,
+                    &mut provisional,
+                    matches!(self.access, super::Access::DeepSeek(_)),
+                )
+                .await
+                .map_err(|e| (Some(200), e)),
                 Err(error) => Err(error),
             };
             if provisional && !matches!(&result, Ok(end) if end.stop == Stop::Complete) {
@@ -117,6 +122,7 @@ async fn consume(
     mut response: Response,
     out: &mpsc::Sender<Event>,
     provisional: &mut bool,
+    private_reasoning: bool,
 ) -> Result<Terminal, ModelError> {
     let mut decoder = Decoder::default();
     while let Some(chunk) = response
@@ -126,6 +132,8 @@ async fn consume(
     {
         for frame in decoder.push(&chunk)? {
             match frame {
+                // DeepSeek streams raw reasoning, not a user-facing summary.
+                Frame::Delta(ModelEvent::Thinking(_)) if private_reasoning => {}
                 Frame::Delta(event) => {
                     *provisional = true;
                     emit(out, event).await?;

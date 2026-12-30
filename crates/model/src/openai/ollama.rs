@@ -33,11 +33,12 @@ impl Access {
     pub(super) fn validate(&self, request: &ModelRequest) -> Result<(), ModelError> {
         match self {
             Self::Ollama(_) => validate(request),
-            Self::DeepSeek(_) => Err(unavailable("model_unavailable")),
+            Self::DeepSeek(_) => super::deepseek::validate(request),
             // Local rates are zero. Never use this model on a billed path,
             // even if an authorization callback returns a different request.
             Self::Cloud(_)
                 if request.model.eq_ignore_ascii_case(LOCAL_MODEL)
+                    || request.model.starts_with("deepseek-")
                     || request.model.ends_with(":cloud") =>
             {
                 Err(ModelError::InvalidItem)

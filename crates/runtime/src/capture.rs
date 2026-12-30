@@ -105,6 +105,12 @@ fn scrub(item: &mut Item, ids: &mut BTreeMap<String, String>) -> Result<(), Mode
         *encrypted = Value::String("[redacted]".into());
         changed = true;
     }
+    if fields.get("type").and_then(Value::as_str) == Some("reasoning")
+        && let Some(content) = fields.get_mut("content")
+    {
+        *content = Value::Array(Vec::new());
+        changed = true;
+    }
     if let Some(call) = fields.get_mut("call_id") {
         let next = ids.len() + 1;
         let id = ids
@@ -276,5 +282,23 @@ impl ModelStream for Stream {
             }
             Some(event)
         })
+    }
+}
+
+#[cfg(test)]
+mod private_output {
+    use super::*;
+
+    #[test]
+    fn exports_remove_private_reasoning_and_response_ids() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut item: Item = serde_json::from_str(
+            r#"{"type":"reasoning","id":"provider-id","content":[{"type":"reasoning_text","text":"private fixture"}]}"#,
+        )?;
+        scrub(&mut item, &mut BTreeMap::new())?;
+        assert!(!item.raw.get().contains("private fixture"));
+        assert!(!item.raw.get().contains("provider-id"));
+        assert_eq!(item.kind()?, ItemKind::Reasoning);
+        Ok(())
     }
 }
