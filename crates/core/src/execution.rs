@@ -58,6 +58,12 @@ impl ToolOutput {
 pub trait Tool: Send + Sync {
     fn spec(&self) -> &ToolSpec;
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError>;
+
+    /// Opt in only for validated, independent text reads with no approval,
+    /// hooks or other ordering requirements. Wrappers default to a barrier.
+    fn independent_read(&self, _effects: &[Effect]) -> bool {
+        false
+    }
     fn run<'a>(&'a self, call: &'a ToolCall) -> BoxFut<'a, Result<ToolOutput, RunError>>;
 }
 

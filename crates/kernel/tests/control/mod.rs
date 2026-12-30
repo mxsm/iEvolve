@@ -333,7 +333,7 @@ async fn timing_stops_in_the_worker_and_results_remain_in_call_order() -> Test {
             (2, 0, 55, 25),
             (3, 0, 40, 0),
             (4, 0, 60, 0),
-            (5, 2000, 0, 0)
+            (5, 40, 0, 0)
         ]
     );
     assert!(rows.iter().map(|row| row.2).sum::<u64>() > wall.elapsed_ms);

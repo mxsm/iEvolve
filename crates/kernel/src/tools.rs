@@ -55,6 +55,7 @@ pub fn definitions(tools: &[Arc<dyn Tool>]) -> Result<Arc<[Box<RawValue>]>, RunE
 
 enum Dispatch {
     Read,
+    Delegation,
     Serial,
 }
 
@@ -188,7 +189,19 @@ pub(super) fn prepare(
                 Dispatch::Serial
             }
             _ if !effects.is_empty() && effects.iter().all(|e| matches!(e, Effect::Read(_))) => {
-                Dispatch::Read
+                match call.name.as_str() {
+                    "read" | "read_range" | "search" | "search_scope"
+                        if tool.spec().retry == RetrySafety::Repeatable
+                            && tool.independent_read(&effects) =>
+                    {
+                        Dispatch::Read
+                    }
+                    // A wait and a cancel for the same handle can be siblings.
+                    // Preserve the existing fixed groups for child operations.
+                    "delegate" | "delegate_start" | "delegate_status" | "delegate_wait"
+                    | "delegate_cancel" => Dispatch::Delegation,
+                    _ => Dispatch::Serial,
+                }
             }
             _ => return Err(error("not_read_only")),
         };
@@ -202,6 +215,58 @@ pub(super) fn prepare(
     Ok(batch)
 }
 
+struct Completion {
+    result: Result<ToolOutput, RunError>,
+    timing: Option<AgentEvent>,
+    skipped: bool,
+}
+
+async fn run_tool(
+    tool: Arc<dyn Tool>,
+    call: ToolCall,
+    control: Control,
+    queued: Instant,
+    deadline: Instant,
+    ordinal: usize,
+) -> Completion {
+    let started = Instant::now();
+    let scope = ievolve_core::CallMetrics::default();
+    let result = match control.check().and_then(|()| check_time(deadline)) {
+        Ok(()) if control.pause_pending() => Ok(ToolOutput::skipped_for_pause()),
+        Ok(()) => crate::timing::measure(&scope, tool.run(&call)).await,
+        Err(error) => Err(error),
+    };
+    let elapsed = started.elapsed();
+    let timing = control.timeline.as_ref().map(|clock| {
+        use crate::timing::{millis, outcome};
+        use ievolve_core::{TimingOutcome, Work};
+        let (wait, child) = scope.measured();
+        let approval_ms = millis(wait.min(elapsed));
+        let status = if result.as_ref().is_ok_and(|out| !out.ok) {
+            TimingOutcome::Failed
+        } else {
+            outcome(&result)
+        };
+        clock.event(
+            started,
+            elapsed,
+            status,
+            Work::Tool {
+                call: ordinal,
+                queued_ms: millis(started.saturating_duration_since(queued)),
+                running_ms: millis(elapsed) - approval_ms,
+                approval_ms,
+                child,
+            },
+        )
+    });
+    Completion {
+        result,
+        timing,
+        skipped: false,
+    }
+}
+
 pub(super) async fn execute(
     provider: &dyn ModelProvider,
     batch: &[PreparedCall],
@@ -210,78 +275,100 @@ pub(super) async fn execute(
     control: &Control,
     emit: &mut (impl FnMut(AgentEvent) -> Result<(), RunError> + Send),
 ) -> Result<(), RunError> {
-    // Only consecutive reads can share a group. Each edit, command or user
-    // interaction finishes before the next call in model order starts.
     let queued = Instant::now();
     let mut ordinal = 0;
     let groups = batch.chunk_by(|left, right| {
-        matches!(left.dispatch, Dispatch::Read) && matches!(right.dispatch, Dispatch::Read)
+        matches!(
+            (&left.dispatch, &right.dispatch),
+            (Dispatch::Read, Dispatch::Read) | (Dispatch::Delegation, Dispatch::Delegation)
+        )
     });
-    for chunk in groups.flat_map(|group| group.chunks(MAX_PARALLEL_READS)) {
+    for chunk in groups.flat_map(|group| {
+        let size = if matches!(group[0].dispatch, Dispatch::Read) {
+            group.len()
+        } else {
+            MAX_PARALLEL_READS
+        };
+        group.chunks(size)
+    }) {
         let mut tasks = JoinSet::new();
+        let mut running = std::collections::HashMap::with_capacity(MAX_PARALLEL_READS);
         let mut results = Vec::with_capacity(chunk.len());
-        for (index, action) in chunk.iter().enumerate() {
-            if control.cancelled() {
-                break;
-            }
-            check_time(deadline)?;
-            ordinal += 1;
-            if control.pause_pending() {
-                // Pause stays set until every pending result has been encoded.
-                // This chunk may also have reads already in flight.
-                results.push((index, Ok(ToolOutput::skipped_for_pause()), None, true));
-                continue;
-            }
-            let tool = action.tool.clone();
-            let call = action.call.clone();
-            emit(AgentEvent::ToolStarted {
-                id: call.call_id.clone(),
-                name: call.name.clone(),
-                effects: action.effects.clone(),
-            })?;
-            let control = control.clone();
-            tasks.spawn(async move {
-                let started = Instant::now();
-                let scope = ievolve_core::CallMetrics::default();
-                let result = match control.check().and_then(|()| check_time(deadline)) {
-                    Ok(()) if control.pause_pending() => Ok(ToolOutput::skipped_for_pause()),
-                    Ok(()) => crate::timing::measure(&scope, tool.run(&call)).await,
-                    Err(error) => Err(error),
+        let mut pending = chunk.iter().enumerate();
+        let mut stopped = false;
+        let mut failure = None;
+        loop {
+            while !stopped && tasks.len() < MAX_PARALLEL_READS {
+                let Some((index, action)) = pending.next() else {
+                    break;
                 };
-                let elapsed = started.elapsed();
-                let timing = control.timeline.as_ref().map(|clock| {
-                    use crate::timing::{millis, outcome};
-                    use ievolve_core::{TimingOutcome, Work};
-                    let (wait, child) = scope.measured();
-                    let approval_ms = millis(wait.min(elapsed));
-                    let status = if result.as_ref().is_ok_and(|out| !out.ok) {
-                        TimingOutcome::Failed
-                    } else {
-                        outcome(&result)
-                    };
-                    clock.event(
-                        started,
-                        elapsed,
-                        status,
-                        Work::Tool {
-                            call: ordinal,
-                            queued_ms: millis(started.saturating_duration_since(queued)),
-                            running_ms: millis(elapsed) - approval_ms,
-                            approval_ms,
-                            child,
+                if let Err(e) = control.check().and_then(|()| check_time(deadline)) {
+                    failure = Some(e);
+                    stopped = true;
+                    break;
+                }
+                ordinal += 1;
+                if control.pause_pending() {
+                    // Pause stays set until every pending result has been encoded.
+                    // This chunk may also have reads already in flight.
+                    results.push((
+                        index,
+                        Completion {
+                            result: Ok(ToolOutput::skipped_for_pause()),
+                            timing: None,
+                            skipped: true,
                         },
-                    )
-                });
-                (index, result, timing, false)
+                    ));
+                    continue;
+                }
+                let tool = action.tool.clone();
+                let call = action.call.clone();
+                if let Err(e) = emit(AgentEvent::ToolStarted {
+                    id: call.call_id.clone(),
+                    name: call.name.clone(),
+                    effects: action.effects.clone(),
+                }) {
+                    // Already started calls may own blocking I/O or journal intents.
+                    while tasks.join_next().await.is_some() {}
+                    return Err(e);
+                }
+                let task = tasks.spawn(run_tool(
+                    tool,
+                    call,
+                    control.clone(),
+                    queued,
+                    deadline,
+                    ordinal,
+                ));
+                running.insert(task.id(), index);
+            }
+            // Refill on completion, not on delivery. Never abandon an admitted
+            // call or dispatch across a failed read or an effectful barrier.
+            let Some(joined) = tasks.join_next_with_id().await else {
+                break;
+            };
+            let (id, done) = joined.unwrap_or_else(|e| {
+                (
+                    e.id(),
+                    Completion {
+                        result: Err(error("tool_failed")),
+                        timing: None,
+                        skipped: false,
+                    },
+                )
             });
+            stopped |= done.result.is_err();
+            if let Some(index) = running.remove(&id) {
+                results.push((index, done));
+            } else {
+                stopped = true;
+                failure = Some(error("tool_failed"));
+            }
         }
-        // Preserve the provider's call order regardless of completion order.
-        while let Some(result) = tasks.join_next().await {
-            results.push(result.map_err(|_| error("tool_failed"))?);
-        }
-        results.sort_unstable_by_key(|(index, _, _, _)| *index);
-        for (index, result, timing, skipped) in &mut results {
-            if *skipped {
+        // Preserve provider and event order regardless of completion order.
+        results.sort_unstable_by_key(|(index, _)| *index);
+        for (index, done) in &mut results {
+            if done.skipped {
                 let call = &chunk[*index].call;
                 emit(AgentEvent::ToolSkipped {
                     id: call.call_id.clone(),
@@ -289,17 +376,20 @@ pub(super) async fn execute(
                 })?;
                 continue;
             }
-            if let Some(event) = timing.take() {
+            if let Some(event) = done.timing.take() {
                 emit(event)?;
             }
             emit(AgentEvent::ToolFinished {
                 id: chunk[*index].call.call_id.clone(),
-                ok: result.as_ref().is_ok_and(|out| out.ok),
+                ok: done.result.as_ref().is_ok_and(|out| out.ok),
             })?;
         }
+        if let Some(e) = failure {
+            return Err(e);
+        }
         control.check()?;
-        for (index, result, _, _) in results {
-            let result = result?;
+        for (index, done) in results {
+            let result = done.result?;
             let call = &chunk[index].call;
             let call_id = call.call_id.clone();
             let output = result.output;
