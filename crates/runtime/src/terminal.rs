@@ -295,18 +295,32 @@ pub(crate) fn stage_measured(
     key: &SecretString,
     stats: &mut ievolve_tools::ScanStats,
 ) -> Result<Vec<(String, String)>, RunError> {
+    masked_inputs(permitted_inputs(project, rules, key, stats)?, key)
+}
+
+type Source = Vec<(std::path::PathBuf, Vec<u8>)>;
+
+fn permitted_inputs(
+    project: &ievolve_tools::Project,
+    rules: &Policy,
+    key: &SecretString,
+    stats: &mut ievolve_tools::ScanStats,
+) -> Result<Source, RunError> {
     let check = rules.evaluate(&[Effect::Unknown]);
     let limits = check
         .sandbox
         .filter(|_| check.decision == Decision::Allow)
         .ok_or_else(|| error("sandbox_denied"))?;
-    let files = project.measured_files(
+    project.measured_files(
         |relative| {
             let name = relative.to_string_lossy();
             redact(&name, key) == name && limits.permits(&Effect::Read(relative.into()))
         },
         stats,
-    )?;
+    )
+}
+
+fn masked_inputs(files: Source, key: &SecretString) -> Result<Vec<(String, String)>, RunError> {
     files
         .into_iter()
         .map(|(path, bytes)| {
@@ -609,6 +623,9 @@ impl Terminal for Commands {
 
 #[cfg(test)]
 mod controls;
+
+#[cfg(test)]
+mod reuse;
 
 #[cfg(test)]
 mod tests {
