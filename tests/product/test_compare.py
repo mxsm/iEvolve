@@ -127,15 +127,28 @@ class Assignment(unittest.TestCase):
 
 class Outcomes(unittest.TestCase):
     def test_reference_report_rebuilds_from_180_distinct_observations(self):
-        plan = cmp.schedule(control())
-        with (suite.HERE / "control.jsonl").open(encoding="utf-8") as log:
-            records = [cmp.decode(line) for line in log]
-        self.assertEqual(len(records), 180)
-        report = cmp.report(plan, records)
-        self.assertEqual(report, cmp.read(suite.HERE / "control-summary.json"))
-        self.assertEqual(report["tasks_without_six_verdicts"], [])
-        self.assertEqual(report["paired"]["ties"], 30)
-        self.assertEqual(report["arms"]["A"]["cost_microusd"]["total"], 0)
+        control_sha = "e171118c249be3ae7c19b4ba76e2d77f8b009849"
+        revisions = {
+            "control": (control_sha, control_sha),
+            "cues": ("2c3f1c66ef3784d98b66b3103de9a652a86d04f1",
+                     "bf4d8f7bfdf994c315876cda316e0e16b5214466"),
+        }
+        for name, expected in revisions.items():
+            with self.subTest(study=name):
+                spec = cmp.read(suite.HERE / f"{name}.json")
+                self.assertEqual(spec["source"], control_sha)
+                actual = tuple(spec["arms"][arm]["revision"] for arm in ("A", "B"))
+                self.assertEqual(actual, expected)
+                with (suite.HERE / f"{name}.jsonl").open(encoding="utf-8") as log:
+                    records = [cmp.decode(line) for line in log]
+                self.assertEqual(len(records), 180)
+                report = cmp.report(cmp.schedule(spec), records)
+                self.assertEqual(report, cmp.read(suite.HERE / f"{name}-summary.json"))
+                self.assertEqual(report["tasks_without_six_verdicts"], [])
+                self.assertEqual(report["paired"]["ties"], 30)
+                for results in report["arms"].values():
+                    self.assertEqual(results["accepted"], 90)
+                    self.assertEqual(results["cost_microusd"]["total"], 0)
 
     def test_ties_cost_and_unobserved_fields(self):
         plan = cmp.schedule(live())

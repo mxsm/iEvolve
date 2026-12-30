@@ -44,6 +44,8 @@ On 2026-12-30 the pilot used [2c3f1c66](https://github.com/mxsm/iEvolve/commit/2
 
 The Windows invocation exited with status 1 as expected. The 11 unavailable tasks require the Linux reference environment in this version of the suite. That count says nothing about the success rate of equivalent native PowerShell commands. Run both outputs against the same manifest and keep the two environments separate. The suite makes zero billed calls. It does not measure model quality, API latency, token cost or real-user interventions.
 
+See the [integrated results](agent-core.md#what-the-final-tree-reproduced) for the same assignment after all 25 changes.
+
 ## Paired comparison
 
 [The comparison driver](../../tests/product/compare.py) uses the same assignment. Its [reference conditions](../../tests/product/control.json) pin the fixture source, harness revisions, platform, permissions, manifest, model labels, effort, caps and seed. It has three commands. All outputs require new filenames, so a partial run cannot silently replace an earlier result.
@@ -86,3 +88,24 @@ diff -u tests/product/control-summary.json /tmp/restored.json
 | B | 90/90 | 30/30 | 0 | 225 / 1,387 ms | $0 |
 
 All 30 tasks tied. The paired difference and both ends of the interval were zero. The measurements describe this offline control only. Future process timings and opaque session identifiers will differ. The fixture runner does not collect separate pass claims, safety counters, navigation operations or human reminders, so those metrics remain null. The protocol tests exercise their calculations on synthetic observations.
+
+### Two revisions of memory cue lookup
+
+On 2026-12-30 we compared two revisions on Linux under WSL2 with Python 3.14.8, Rust 1.99.1 and seed 20261230. Arm A used [the first product baseline](https://github.com/mxsm/iEvolve/commit/2c3f1c66ef3784d98b66b3103de9a652a86d04f1). Arm B used [the change to stream memory cues](https://github.com/mxsm/iEvolve/commit/bf4d8f7bfdf994c315876cda316e0e16b5214466). The only Rust changes were in store recall and its measurement support. Both revisions passed the fixture and toolchain comparison against e171118c. Each used a separate build directory. Later revisions changed files covered by the fixture check. The [final Windows and Linux runs](agent-core.md#what-the-final-tree-reproduced) therefore stand alone.
+
+The [conditions](../../tests/product/cues.json) keep the original assignment and zero spending limit. The [observations](../../tests/product/cues.jsonl) and [summary](../../tests/product/cues-summary.json) retain every scheduled attempt. To verify the summary from the stored records, run the commands below. To collect fresh observations, use the `run` command from the comparison example with the new plan and a fresh JSONL file.
+
+```sh
+python3 -B tests/product/compare.py plan tests/product/cues.json /tmp/cues-plan.json
+python3 -B tests/product/compare.py report /tmp/cues-plan.json tests/product/cues.jsonl /tmp/cues-summary.json
+diff -u tests/product/cues-summary.json /tmp/cues-summary.json
+```
+
+| Arm | Accepted / assigned | Tasks passing all repeats | Unavailable, missing or timed out | p50 / p95 | Billed cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · original query | 90/90 | 30/30 | 0 | 273 / 1,642 ms | $0 |
+| B · streamed cues | 90/90 | 30/30 | 0 | 280 / 1,651 ms | $0 |
+
+All 30 task pairs tied. The difference in pass rates was zero and the 95% paired bootstrap interval was [0, 0] across 10,000 resamples. Every task was already passing on every attempt in arm A, leaving no observed failures to improve. This result cannot establish equivalent behavior on new tasks.
+
+This checks the public scenarios for regressions. For latency and SQL counts at 100, 1,000 and 10,000 memories, use the [controlled store measurements](memory.md). The end-to-end times here also include process startup, project creation and host checks. There were no live model requests. Independent telemetry on reminders, safety events and navigation is unavailable in these records.

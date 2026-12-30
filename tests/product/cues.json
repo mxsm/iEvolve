@@ -1,0 +1,24 @@
+{
+  "protocol": 1,
+  "mode": "offline",
+  "seed": 20261230,
+  "source": "e171118c249be3ae7c19b4ba76e2d77f8b009849",
+  "platform": "linux",
+  "permissions": "case-v1",
+  "checks": "dde791b89712593e6bb7e1b2a958c68c18b66b18c6e5170027b3814e91e5b7ac",
+  "seconds": 60,
+  "attempt_cap_microusd": 0,
+  "approved_microusd": 0,
+  "arms": {
+    "A": {
+      "revision": "2c3f1c66ef3784d98b66b3103de9a652a86d04f1",
+      "model": "offline-fixture",
+      "effort": "scripted"
+    },
+    "B": {
+      "revision": "bf4d8f7bfdf994c315876cda316e0e16b5214466",
+      "model": "offline-fixture",
+      "effort": "scripted"
+    }
+  }
+}
