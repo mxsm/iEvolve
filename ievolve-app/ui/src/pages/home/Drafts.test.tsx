@@ -20,13 +20,13 @@ function deferred<T>() {
 const saved = { model:'gpt-6.1-terra', effort:'medium' };
 const ds = { model:'deepseek-flash', effort:'high' };
 
-function mount() {
+function mount(initial = saved) {
   location.hash = '#/?project=a';
   setLanguage('en');
   const actions: Action[] = [];
   const reads: Preview[] = [];
   const state = {
-    defaults:saved, connected:false, decline:false, key:false, version:'v1',
+    defaults:initial, connected:false, decline:false, key:false, version:'v1',
     waitForPreview:async (_query:Preview) => {},
     start:async ():Promise<unknown> => ({kind:'stale'}),
     replace:undefined as Partial<ModelChoice> | undefined,
@@ -76,8 +76,7 @@ async function visit(id:string) {
 }
 async function choose() {
   await userEvent.click(button(/^Model and reasoning effort/));
-  await userEvent.click(button(/^Choose model/));
-  await userEvent.click(screen.getByRole('radio',{name:ds.model}));
+  await userEvent.click(screen.getByRole('radio',{name:'DeepSeek Flash'}));
 }
 function cannotSend() {
   expect(send().disabled).toBe(true);
@@ -201,6 +200,26 @@ test('a delayed start locks one draft and its success cannot redirect a differen
   expect(input().value).toBe('Second');
   await visit('a');
   expect(input().value).toBe('');
+});
+
+test('an unsupported saved model requires an explicit cloud choice and can never send by fallback', async () => {
+  const {actions} = mount({model:'legacy-local',effort:'none'});
+  await visit('a');
+  await userEvent.type(input(),'Keep local until selected');
+  await screen.findByText('Choose a supported model for this draft.');
+  cannotSend();
+  await userEvent.click(button(/Model and reasoning effort.*Choose model/));
+  expect(screen.getAllByRole('radio')).toHaveLength(2);
+  expect(screen.queryByRole('radio',{checked:true})).toBeNull();
+  await userEvent.keyboard('{End}{Escape}');
+  expect(actions).toEqual([]);
+  cannotSend();
+  await userEvent.click(button(/Model and reasoning effort.*Choose model/));
+  await userEvent.click(screen.getByRole('radio',{name:'GPT-6.1 Terra'}));
+  await userEvent.keyboard('{Escape}');
+  await ready();
+  await userEvent.click(send());
+  expect(actions).toEqual([expect.objectContaining({type:'start',modelChoice:saved})]);
 });
 
 test('a forgotten project cannot be restored by a late refusal', () => {

@@ -4,18 +4,21 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
 import type { HomeArgs, ModelDetails, Preflight } from '../../domain/generated';
+import { displayName } from '../../domain/native';
 import { connections } from '../native/fixtures';
 import { Home } from './Home';
 
 const terra = 'gpt-6.1-terra';
 const astra = 'gpt-6.3-astra';
-const local = 'qwen3:1.7b';
+const flash = 'deepseek-flash';
+const pro = 'deepseek-v4-pro';
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-const profiles: ModelDetails[] = [terra, astra, local].map(name => ({
-  name, context: name === local ? '8192' : '1050000', tools: true, images: name !== local,
-  efforts: name === local ? ['none'] : name === terra ? ['none', ...efforts] : efforts,
-  defaultEffort: name === local ? 'none' : 'medium', destination: name === local ? 'local' : 'openai', results: null,
-}));
+const profiles: ModelDetails[] = [terra, astra, flash, pro].map(name => {
+  const ds = name === flash || name === pro;
+  return {name, context:ds ? '1048576' : '1050000', tools:true, images:name !== pro,
+    efforts:ds ? ['none','low','high','max'] : name === terra ? ['none', ...efforts] : efforts,
+    defaultEffort:ds ? 'high' : 'medium', destination:ds ? 'deepseek' : 'openai', results:null};
+});
 
 afterEach(cleanup);
 
@@ -46,8 +49,7 @@ function setup(beforeResponse?: (data: Preflight) => Promise<void> | void) {
   const user = userEvent.setup();
   const expand = () => user.click(screen.getByRole('button',{name:'上下文与检查'}));
   const choose = async (name: string) => {
-    await user.click(screen.getByRole('button', { name: /选择模型/ }));
-    await user.click(screen.getByRole('radio', { name }));
+    await user.click(screen.getByRole('radio', { name:displayName(name) }));
   };
   return { user, submit, previews, choose, expand, input: screen.getByRole('textbox', { name: '任务描述' }) };
 }
@@ -70,6 +72,8 @@ test('a new effort needs its own reviewed preview and keeps the draft, plan and 
   await user.keyboard('{Enter}');
   expect(screen.getByRole('dialog')).toBeTruthy();
   expect(slider().max).toBe('5');
+  expect(document.activeElement).toBe(screen.getByRole('radio',{checked:true}));
+  await user.tab();
   expect(document.activeElement).toBe(slider());
   fireEvent.change(slider(), { target: { value: '5' } });
   const modelChoice = { model: terra, effort: 'max' };
@@ -94,13 +98,16 @@ test('a new effort needs its own reviewed preview and keeps the draft, plan and 
 test('the selected profile controls the available efforts and reset returns to the saved default', async () => {
   const { user, choose, previews, submit } = setup();
   await user.click(await picker());
-  await user.click(screen.getByRole('button', { name: /选择模型/ }));
-  expect(document.activeElement).toBe(screen.getByRole('radio', { name: terra, checked: true }));
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: displayName(terra), checked: true }));
+  expect(screen.getAllByRole('radio')).toHaveLength(4);
   await user.keyboard('{ArrowUp}');
-  expect(document.activeElement).toBe(screen.getByRole('radio', { name: local, checked: true }));
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: displayName(pro), checked: false }));
+  expect(previews.at(-1)).not.toHaveProperty('modelChoice');
   await user.keyboard('{Enter}');
-  expect(previews.at(-1)?.modelChoice).toEqual({ model: local, effort: 'none' });
-  expect(screen.queryByRole('slider')).toBeNull();
+  expect(previews.at(-1)?.modelChoice).toEqual({ model: pro, effort: 'high' });
+  expect(slider().max).toBe('3');
+  expect(slider().value).toBe('2');
+  fireEvent.change(slider(), {target:{value:'0'}});
   await choose(astra);
   expect(previews.at(-1)?.modelChoice).toEqual({ model: astra, effort: 'medium' });
   expect(slider().max).toBe('4');
@@ -108,7 +115,7 @@ test('the selected profile controls the available efforts and reset returns to t
   fireEvent.change(slider(), { target: { value: '2' } });
   await choose(terra);
   expect(previews.at(-1)?.modelChoice).toEqual({ model: terra, effort: 'high' });
-  await user.click(screen.getByRole('button', { name: '恢复默认值' }));
+  await user.click(screen.getByRole('button', { name: '恢复默认模型与强度' }));
   expect(previews.at(-1)).not.toHaveProperty('modelChoice');
   expect(submit).not.toHaveBeenCalled();
 });
@@ -128,7 +135,7 @@ test('a mismatched effort in a fresh response blocks sending until reset', async
   await user.keyboard('{Enter}');
   expect(submit).not.toHaveBeenCalled();
   await user.click(await picker());
-  await user.click(screen.getByRole('button', { name: '恢复默认值' }));
+  await user.click(screen.getByRole('button', { name: '恢复默认模型与强度' }));
   await screen.findByText('Check ' + terra + '-medium');
   expect(send().disabled).toBe(false);
 });
@@ -172,4 +179,50 @@ test('an external executor never receives the native model override', async () =
     type: 'start', project: 'shop', text: 'Inspect', mode: 'each', who: 'codex',
     selection: { revision: 'external', omit: [] },
   });
+});
+
+test('Home, End and explicit activation navigate models without initiating a grant', async () => {
+  const {user,submit,previews} = setup();
+  const trigger = await picker();
+  expect(trigger.querySelector('svg')).toBeNull();
+  await user.click(trigger);
+  expect(screen.getByRole('link',{name:'管理模型连接'}).getAttribute('href')).toBe('#/settings/model?project=shop');
+  await user.keyboard('{End}{Home}{End}{ArrowUp}');
+  expect(document.activeElement).toBe(screen.getByRole('radio',{name:'DeepSeek Flash'}));
+  expect(previews.at(-1)).not.toHaveProperty('modelChoice');
+  await user.keyboard(' ');
+  expect(previews.at(-1)?.modelChoice).toEqual({model:flash,effort:'high'});
+  expect(slider().getAttribute('aria-valuetext')).toBe('高');
+  fireEvent.change(slider(), {target:{value:'0'}});
+  expect(document.querySelector('.effort-flow')).toBeNull();
+  const max = screen.getByRole('button',{name:'设为最高推理强度'});
+  await user.click(max);
+  expect(previews.at(-1)?.modelChoice).toEqual({model:flash,effort:'max'});
+  expect(document.querySelector('.effort-flow')).toBeTruthy();
+  expect(max.getAttribute('aria-pressed')).toBe('true');
+  await user.click(max);
+  expect(slider().value).toBe('3');
+  expect(submit).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('reset clears only the overrides and preserves plan, omissions and the unsent text', async () => {
+  const {user,input,choose,expand,submit} = setup();
+  await user.type(input, 'Preserve text');
+  await expand();
+  await user.click(await screen.findByRole('checkbox',{name:'Optional memory'}));
+  await user.click(screen.getByRole('button',{name:'快捷任务'}));
+  await user.click(screen.getByRole('menuitemcheckbox',{name:'先制定计划'}));
+  await user.click(await picker());
+  await choose(astra);
+  await user.click(screen.getByRole('button',{name:'设为最高推理强度'}));
+  await user.click(screen.getByRole('button',{name:'恢复默认模型与强度'}));
+  await screen.findByText('Check ' + terra + '-medium');
+  await user.keyboard('{Escape}');
+  expect(screen.getByDisplayValue('Preserve text')).toBe(input);
+  await user.click(send());
+  expect(submit).toHaveBeenCalledExactlyOnceWith({type:'start',project:'shop',plan:true,mode:'read',who:'native',
+    text:'Preserve text',selection:{revision:terra + '-medium',omit:['mem1']}});
 });

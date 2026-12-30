@@ -320,6 +320,18 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const defaults = await model.innerText();
   await model.click();
   const picker = page.locator('.model-popover');
+  assert.equal(await model.locator('svg').count(), 0);
+  assert.equal(await picker.getByRole('radio').count(), 6);
+  await page.keyboard.press('End');
+  assert.ok(await picker.getByRole('radio', { name: 'DeepSeek V4 Pro' }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.locator('dialog.connection-review').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.connection-review').waitFor({ state: 'detached' });
+  await page.locator('button.home-model:enabled').waitFor();
+  assert.equal(await model.innerText(), defaults);
+  assert.equal(await draft.inputValue(), 'Read the greeting');
+  await model.click();
   await picker.getByRole('slider').press('Home');
   assert.equal(await picker.locator('.effort-flow').count(), 0);
   await picker.getByRole('slider').press('End');
@@ -327,6 +339,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const glow = picker.locator('.effort-flow');
   const motion = () => glow.evaluate(el => el.getAnimations({ subtree: true }).length);
   await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
+  assert.deepEqual(await glow.evaluate(el => el.getAnimations({ subtree: true }).map(a => a.effect.getTiming().duration)), [2800, 2800]);
   const [start, end] = await glow.evaluate(el => {
     const animations = el.getAnimations({ subtree: true });
     return [0.2, 0.5].map(progress => {
@@ -342,6 +355,9 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.ok(end.every((x, i) => x < start[i]), 'The light and every star layer must travel left');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await motion(), 0);
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'no-preference' });
+  assert.ok(await glow.isHidden());
+  assert.ok(await picker.getByRole('slider').isVisible());
   await page.emulateMedia({ reducedMotion: null, forcedColors: null });
   assert.equal(await picker.getByRole('slider').inputValue(), '5');
   await page.keyboard.press('Escape');
@@ -353,7 +369,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(await draft.inputValue(), 'Read the greeting');
   assert.ok(await page.locator('.home-connect').isVisible());
   await model.click();
-  await picker.getByRole('button', { name: /Restore defaults|恢复默认值/ }).click();
+  await picker.getByRole('button', { name: /Restore default model and effort|恢复默认模型与强度/ }).click();
   await page.keyboard.press('Escape');
   await page.locator('.home[data-ready]').waitFor();
   assert.equal(await model.innerText(), defaults);
@@ -374,10 +390,10 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   console.log('Comparison requires available workers and checks and has no preloaded result');
   await page.getByRole('link', { name: /^(Project memory|项目记忆)$/ }).click();
   await page.locator('main.knowledge [data-memory-empty]').waitFor();
-  await page.locator('a[href="#/manage/packs"]').click();
+  await page.locator(`a[href="#/manage/packs?project=${id}"]`).click();
   await page.locator('main.knowledge [data-packs-empty]').waitFor();
   assert.equal(await page.locator('main.knowledge .pack-entry').count(), 0);
-  await page.locator('a[href="#/manage/skills"]').click();
+  await page.locator(`a[href="#/manage/skills?project=${id}"]`).click();
   await page.locator('[data-usage="explain-code"]').waitFor();
   assert.equal(await page.locator('main.knowledge form').count(), 0);
   await page.locator('a[href^="#/manage/access"]').click();
@@ -387,11 +403,11 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(await page.locator('main [data-domain]').count(), 0);
   await page.locator('.pref-back').click();
   await page.getByRole('link',{ name:/^(Project memory|项目记忆)$/ }).click();
-  await page.locator('a[href="#/manage/executors"]').click();
+  await page.locator(`a[href="#/manage/executors?project=${id}"]`).click();
   await page.locator('[data-executor="native"]').waitFor();
   assert.equal(await page.locator('[data-executor]').count(), 4);
   assert.equal(await page.locator('[data-executor="native"] [data-exercise]').count(), 0);
-  await page.locator('a[href="#/manage/mcp"]').click();
+  await page.locator(`a[href="#/manage/mcp?project=${id}"]`).click();
   await page.locator('[data-server-form]').waitFor();
   assert.equal(await page.locator('[data-mcp-service]').count(), 0);
   console.log('Management loaded an empty temporary project without example data or an unapproved trial');
@@ -401,30 +417,38 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const previous = await choice.inputValue();
   const next = previous === 'plain' ? 'modified' : 'plain';
   await choice.selectOption(next);
-  await page.locator('main [role=status]').waitFor();
+  await page.waitForFunction(expected => {
+    const select = document.querySelector('main [data-settings-form] select');
+    return select && !select.disabled && select.value === expected;
+  }, next);
   const prefsFile = join(profile, 'home', '.ievolve', 'preferences.json');
   const saved = JSON.parse(await readFile(prefsFile, 'utf8'));
   assert.equal(saved.modifiedEnter, next === 'modified');
   assert.equal(saved.mode, 'read');
   assert.equal(saved.maxMicros, null);
-  await page.locator('a[href^="#/settings/model"]').click();
+  await page.locator('.pref-nav a[href^="#/settings/model"]').click();
   await page.locator('.provider-row').first().waitFor();
   assert.equal(await page.locator('.provider-row').count(), 2);
   assert.equal(await page.locator('.provider-row [data-configured="true"]').count(), 0);
   assert.equal(await page.locator('input[type=file], input[type=password]').count(), 0);
-  await page.locator('a[href^="#/settings/project"]').click();
+  await page.locator('.pref-nav a[href^="#/settings/project"]').click();
   await page.locator('details:has(#folders) summary').click();
   await page.locator('#folders').waitFor();
-  await page.locator('a[href^="#/settings/learning"]').click();
+  await page.locator('.pref-nav a[href^="#/settings/learning"]').click();
   await page.locator('main input[type=checkbox]').first().waitFor();
-  await page.locator('a[href^="#/settings/appearance"]').first().click();
+  await page.locator('.pref-nav a[href^="#/settings/appearance"]').first().click();
   await settings.waitFor();
   const notification = settings.locator('input[type=checkbox]').last();
   assert.equal(await settings.locator('input[type=checkbox]').count(), 4);
-  await notification.uncheck();
-  await page.locator('main [role=status]').waitFor();
-  assert.equal(JSON.parse(await readFile(prefsFile, 'utf8')).notifyFailure, false);
-  await page.locator('a[href^="#/settings/data"]').click();
+  const notify = !await notification.isChecked();
+  // The host owns the checked value. Wait for the committed snapshot after clicking.
+  await notification.click();
+  await page.waitForFunction(expected => {
+    const control = [...document.querySelectorAll('main [data-settings-form] input[type=checkbox]')].at(-1);
+    return control && !control.disabled && control.checked === expected;
+  }, notify);
+  assert.equal(JSON.parse(await readFile(prefsFile, 'utf8')).notifyFailure, notify);
+  await page.locator('.pref-nav a[href^="#/settings/data"]').click();
   await page.locator('[data-profile]').waitFor();
   await page.locator('[data-desktop-updates]').waitFor();
   assert.equal(await page.locator('[data-desktop-updates] button').count(), 0);

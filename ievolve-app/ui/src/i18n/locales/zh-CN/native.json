@@ -145,5 +145,8 @@
   "permissionNotice": "仅用于当前草稿。",
   "connectedDraft": "当前草稿已接入。",
   "checking": "正在读取连接状态…",
-  "defaultFallback": "选择可用模型"
+  "defaultFallback": "选择可用模型",
+  "chatModel": "本次会话的模型",
+  "needsSetup": "需配置",
+  "manageModels": "管理模型连接"
 }

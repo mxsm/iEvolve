@@ -4,7 +4,7 @@ import type { ModelDetails, NativeConnections, NativeProvider, ProviderStatus } 
 export function cloudProfile(name: string, destination: NativeProvider = 'openai'): ModelDetails {
   return {
     name, destination, defaultEffort:destination === 'openai' ? 'medium' : 'high',
-    efforts: destination === 'openai' ? ['none','low','medium','high','xhigh','max'] : ['none','high','max'],
+    efforts: destination === 'openai' ? ['none','low','medium','high','xhigh','max'] : ['none','low','high','max'],
     images:true, tools:true, context:'1000000', results:null,
   };
 }
