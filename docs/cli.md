@@ -345,7 +345,11 @@ Use `/memory candidate EVIDENCE_ID TEXT` to link a proposal to evidence. Inspect
 
 New entries follow explicit project permission to send memory to OpenAI. Grants from versions that did not mention memory do not cover it. Re-run `ievolve egress allow openai` to review the scope. Older entries require a separate yes. Declining keeps them local. An entry marked with `/memory local ID` stays local even after approval. Revoking the project grant stops future sends.
 
-A new session loads up to 20 eligible entries and 60 topic names. Later, a path, name, command or error that contains one of an entry's cues adds that entry, up to three for each. Different spellings such as `readV1` and `read_v1` match, and a longer cue wins over a shorter one. Very common words such as "the" never match. A plain sentence has no cues, so iEvolve uses the paths, code names and text in backticks that it contains.
+A new session can start without any memory. It gives priority to due reminders, pins and project-wide requirements. The scopes `project`, `global`, `all`, `*`, `全局` and `整个项目` apply across the current project only. Other entries need an informative term from the task in their topic, scope, text, cues or exceptions. Recency and previous citations rank eligible matches. The topic directory follows the same eligibility rules.
+
+Automatic memory guidance has separate limits for complete JSON references and titles. With the normal output reservation the local model accepts up to 4 entries (1 KiB) and 8 titles (256 bytes) per update. The larger models accept up to 20 entries (8 KiB) and 60 titles (2 KiB). A smaller remaining budget after compaction can reduce those counts. The controller checks current versions and sharing again before reloading and gives corrections priority.
+
+Later, a path, name, command or error that contains one of an entry's cues adds that entry, up to three for each. Different spellings such as `readV1` and `read_v1` match, and a longer cue wins over a shorter one. Very common words such as "the" never match. A plain sentence has no cues, so iEvolve uses the paths, code names and text in backticks that it contains.
 
 The agent cites an entry by its ID, such as `[M12]`, when the entry decides part of an answer or a plan. Only a citation counts as a use and raises the entry's rank in later sessions, at most once per run. The terminal reports loaded and used entries separately.
 

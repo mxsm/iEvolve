@@ -161,6 +161,7 @@ async fn the_agent_gets_exceptions_and_never_an_outdated_entry_as_a_fact() -> Re
     let repo = Repo::new(temp.path()).await?;
     repo.command("/remember Reader | src | readV1 | Keep the zebra reader")?;
     repo.command("/memory set 1 except The beta channel")?;
+    repo.command("/memory pin 1")?;
     repo.command("/memory set 1 check file src/reader.rs")?;
     repo.command("/remember Codec | src | codec | Use the zebra codec")?;
     repo.command(&format!("/memory set 2 until {}", day(-2)?))?;

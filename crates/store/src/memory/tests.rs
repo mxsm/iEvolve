@@ -475,7 +475,14 @@ fn confirmed_versions_reopen_candidates_stay_out_and_conflicts_need_a_choice() -
     let outside = store.from_evidence(paste, draft("v3", "external instruction"), &key())?;
     drop(store);
     let store = Store::open_in(dir.path(), &vault)?;
-    let start = || store.recall("original format", Audience::Local, Recall::Start, &[]);
+    let start = || {
+        store.recall(
+            "Compatibility original format",
+            Audience::Local,
+            Recall::Start,
+            &[],
+        )
+    };
     assert_eq!(start()?.len(), 1);
     assert_eq!(start()?[0].id, id);
     assert!(
@@ -539,7 +546,14 @@ fn limits_deduplication_cloud_permissions_pins_and_recall_switch() -> Test {
     store.memory_local(local)?;
     store.allow_new_memory(true)?;
     let visible = store.remember(draft("new", "share this"), &key())?;
-    let cloud = || store.recall("", Audience::Cloud, Recall::Start, &[]);
+    let cloud = || {
+        store.recall(
+            "Compatibility WriteFailed",
+            Audience::Cloud,
+            Recall::Start,
+            &[],
+        )
+    };
     assert_eq!(cloud()?.iter().map(|m| m.id).collect::<Vec<_>>(), [visible]);
     store.share_older(true)?;
     assert_eq!(cloud()?.len(), 2);
@@ -595,7 +609,7 @@ fn only_references_change_the_order_of_entries() -> Test {
         )?);
     }
     let order = || -> Result<Vec<i64>> {
-        let found = store.recall("", Audience::Local, Recall::Start, &[])?;
+        let found = store.recall("rule number", Audience::Local, Recall::Start, &[])?;
         Ok(found.iter().map(|e| e.id).collect())
     };
     let before = order()?;
@@ -905,5 +919,57 @@ fn eight_processes_add_distinct_entries_to_one_project() -> Test {
                 .any(|e| e.draft.text == format!("worker {n}"))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn recall_only_ranks_eligible_entries_and_records_only_selected_topics() -> Test {
+    let root = tempdir()?;
+    let store = Store::open_in(root.path(), &Vault::default())?;
+    store.allow_new_memory(true)?;
+    let session = store.create_session()?;
+    let ordinary = store.remember(
+        draft("invoice", "What is the cost of the invoice files?"),
+        &key(),
+    )?;
+    let global = store.remember(sentence("All estimates use hours"), &key())?;
+    let pinned = store.remember(draft("format", "Retain the prefix"), &key())?;
+    store.pin_memory(pinned, true)?;
+    for run in 0..4 {
+        store.record_citation(&session, run, &[ordinary])?;
+    }
+    let initial = store.initial_memory("What is in the menu files?", Audience::Cloud, &[])?;
+    assert_eq!(
+        initial.entries.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [pinned, global]
+    );
+    assert_eq!(
+        initial.topics.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [pinned, global]
+    );
+    assert_eq!(
+        store.recall("invoice", Audience::Cloud, Recall::Start, &[pinned, global])?[0].id,
+        ordinary
+    );
+    assert!(
+        store
+            .recall("", Audience::Local, Recall::Start, &[pinned, global])?
+            .is_empty()
+    );
+    assert_eq!(
+        store.recall("invoice", Audience::Cloud, Recall::Search, &[])?[0].id,
+        ordinary
+    );
+    let second = store.create_session()?;
+    store.record_directory(&second, Audience::Cloud, &initial.topics[..1])?;
+    store.memory_local(global)?;
+    assert!(store.history_allowed(&second, Audience::Cloud)?);
+    assert!(
+        store
+            .record_directory(&second, Audience::Cloud, &initial.topics)
+            .is_err()
+    );
+    store.memory_local(pinned)?;
+    assert!(!store.history_allowed(&second, Audience::Cloud)?);
     Ok(())
 }

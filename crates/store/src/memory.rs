@@ -85,6 +85,7 @@ mod details;
 mod recall;
 use crate::{redact::redact, search};
 pub use details::{Details, Kind, Proof, State, When};
+pub use recall::InitialMemory;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Plain sentences that share at least half of their words may conflict.

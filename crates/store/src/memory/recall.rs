@@ -4,6 +4,21 @@ use super::{
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
+/// Topics and full entries have independent budgets. Keep the source ID
+/// with each title until the controller knows which ones it will include.
+pub struct InitialMemory {
+    pub entries: Vec<Entry>,
+    pub topics: Vec<(i64, String)>,
+}
+
+struct Candidate {
+    id: i64,
+    topic: String,
+    priority: u8,
+    relevance: f64,
+    usage: f64,
+}
+
 impl Store {
     pub fn offer_memory_tools(&self, audience: Audience) -> Result<bool> {
         Ok(self.eligible(audience)? && self.db.query_row(
@@ -65,21 +80,38 @@ impl Store {
         Ok(found)
     }
 
-    pub fn directory(&self, session: &str, audience: Audience) -> Result<Vec<String>> {
-        let topics = self.topics(audience)?;
+    pub fn record_directory(
+        &self,
+        session: &str,
+        audience: Audience,
+        topics: &[(i64, String)],
+    ) -> Result<()> {
+        if topics.is_empty() {
+            return Ok(());
+        }
+        if !self.eligible(audience)? {
+            return Err(StoreError::InvalidMemory);
+        }
         let tx = self.db.unchecked_transaction()?;
-        let insert = format!(
-            "INSERT OR IGNORE INTO memory_directory(session,entry)
-            SELECT ?1,max(id) FROM memory WHERE topic=?2 AND {USABLE} AND (?3 OR sharing='allowed') GROUP BY topic"
+        let valid = format!(
+            "SELECT 1 FROM memory WHERE id=?1 AND topic=?2 AND {USABLE}
+                AND place IS NULL AND (?3 OR sharing='allowed')"
         );
-        for topic in &topics {
+        for (id, topic) in topics {
+            if !tx.prepare_cached(&valid)?.exists(params![
+                id,
+                topic,
+                audience == Audience::Local
+            ])? {
+                return Err(StoreError::InvalidMemory);
+            }
             tx.execute(
-                &insert,
-                params![session, topic, audience == Audience::Local],
+                "INSERT OR IGNORE INTO memory_directory(session,entry) VALUES (?1,?2)",
+                params![session, id],
             )?;
         }
         tx.commit()?;
-        Ok(topics)
+        Ok(())
     }
 
     fn eligible(&self, audience: Audience) -> Result<bool> {
@@ -133,6 +165,47 @@ impl Store {
         mode: Recall,
         seen: &[i64],
     ) -> Result<Vec<Entry>> {
+        let limit = match mode {
+            Recall::Start => 20,
+            Recall::Match => 3,
+            Recall::Search => 10,
+        };
+        self.ranked(query, audience, mode, seen)?
+            .iter()
+            .take(limit)
+            .map(|r| entry(&self.db, r.id))
+            .collect()
+    }
+
+    pub fn initial_memory(
+        &self,
+        query: &str,
+        audience: Audience,
+        seen: &[i64],
+    ) -> Result<InitialMemory> {
+        let ranked = self.ranked(query, audience, Recall::Start, seen)?;
+        let entries = ranked
+            .iter()
+            .take(20)
+            .map(|r| entry(&self.db, r.id))
+            .collect::<Result<_>>()?;
+        let mut names = HashSet::new();
+        let topics = ranked
+            .into_iter()
+            .filter(|r| names.insert(r.topic.clone()))
+            .take(60)
+            .map(|r| (r.id, r.topic))
+            .collect();
+        Ok(InitialMemory { entries, topics })
+    }
+
+    fn ranked(
+        &self,
+        query: &str,
+        audience: Audience,
+        mode: Recall,
+        seen: &[i64],
+    ) -> Result<Vec<Candidate>> {
         if !self.eligible(audience)? {
             return Ok(vec![]);
         }
@@ -143,9 +216,15 @@ impl Store {
             Recall::Search => "status='active'".into(),
         };
         let mut scores = HashMap::new();
-        if mode == Recall::Match {
-            scores = self.cue_matches(query, local)?;
-        } else if let Some(q) = search::query(query, " OR ") {
+        let text = match mode {
+            Recall::Match => {
+                scores = self.cue_matches(query, local)?;
+                None
+            }
+            Recall::Start => search::task_query(query),
+            Recall::Search => search::query(query, " OR "),
+        };
+        if let Some(q) = text {
             let mut statement = self.db.prepare(
                 "SELECT m.id,-rank FROM memory_search JOIN memory m ON memory_search.rowid=m.id
                 WHERE memory_search MATCH ?1 AND m.status='active' AND (?2 OR m.sharing='allowed')",
@@ -161,43 +240,45 @@ impl Store {
         let mut ranked = vec![];
         let seen = seen.iter().copied().collect::<HashSet<_>>();
         let usage = format!("SELECT m.id,m.pinned,3600.0/max(3600,unixepoch()-m.created)
-            +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-cited)) FROM memory_use WHERE entry=m.id AND cited IS NOT NULL),0.0)
+            +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-cited)) FROM memory_use WHERE entry=m.id AND cited IS NOT NULL),0.0),
+            m.topic, m.due IS NOT NULL OR lower(m.scope) IN ('project','global','all','*','全局','整个项目')
             FROM memory m WHERE {scope} AND (?1 OR sharing='allowed')");
         let mut statement = self.db.prepare(&usage)?;
         let mut rows = statement.query([local])?;
         while let Some(row) = rows.next()? {
             let id: i64 = row.get(0)?;
-            if seen.contains(&id) || (mode != Recall::Start && !scores.contains_key(&id)) {
+            let priority = if mode != Recall::Start {
+                0
+            } else if row.get::<_, bool>(1)? {
+                2
+            } else {
+                u8::from(row.get::<_, bool>(4)?)
+            };
+            if seen.contains(&id) || (priority == 0 && !scores.contains_key(&id)) {
                 continue;
             }
-            let pinned = row.get::<_, bool>(1)? && mode == Recall::Start;
-            let usage = row.get::<_, f64>(2)?.ln_1p();
-            ranked.push((
+            ranked.push(Candidate {
                 id,
-                pinned,
-                scores.get(&id).copied().unwrap_or_default(),
-                usage,
-            ));
+                priority,
+                topic: row.get(3)?,
+                relevance: scores.get(&id).copied().unwrap_or_default(),
+                usage: row.get::<_, f64>(2)?.ln_1p(),
+            });
         }
-        // Give the best match and the most recent use equal weight.
-        let text_max = ranked.iter().map(|e| e.2).fold(f64::EPSILON, f64::max);
-        let use_max = ranked.iter().map(|e| e.3).fold(f64::EPSILON, f64::max);
-        let score = |r: &(i64, bool, f64, f64)| r.2 / text_max + r.3 / use_max;
+        // Recency and citations can rank eligible entries but cannot admit one.
+        let text_max = ranked
+            .iter()
+            .map(|e| e.relevance)
+            .fold(f64::EPSILON, f64::max);
+        let use_max = ranked.iter().map(|e| e.usage).fold(f64::EPSILON, f64::max);
+        let score = |r: &Candidate| r.relevance / text_max + r.usage / use_max;
         ranked.sort_unstable_by(|a, b| {
-            b.1.cmp(&a.1)
+            b.priority
+                .cmp(&a.priority)
                 .then_with(|| score(b).total_cmp(&score(a)))
-                .then(b.0.cmp(&a.0))
+                .then(b.id.cmp(&a.id))
         });
-        let limit = match mode {
-            Recall::Start => 20,
-            Recall::Match => 3,
-            Recall::Search => 10,
-        };
-        ranked
-            .into_iter()
-            .take(limit)
-            .map(|r| entry(&self.db, r.0))
-            .collect()
+        Ok(ranked)
     }
 
     /// Entries with a cue that appears in this path, name, command or output.

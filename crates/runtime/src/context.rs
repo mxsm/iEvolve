@@ -90,7 +90,7 @@ fn estimate(request: &ModelRequest, reported: u64, previous: usize) -> u64 {
         })
 }
 
-fn threshold(request: &ModelRequest) -> Result<u64, RunError> {
+pub(crate) fn threshold(request: &ModelRequest) -> Result<u64, RunError> {
     let window = crate::desktop_profile(&request.model)
         .or_else(|_| crate::profile(&request.model))?
         .context;
