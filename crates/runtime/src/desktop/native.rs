@@ -287,7 +287,11 @@ impl Desktop {
         }
         let mut values = current.values;
         // Returning through settings must never change other projects' defaults implicitly.
-        if values.startup == StartupMode::Checked || !self.tray()?.data.is_empty() {
+        if matches!(
+            values.startup,
+            StartupMode::Checked | StartupMode::FileReview
+        ) || !self.tray()?.data.is_empty()
+        {
             return Err(refused("operation_unavailable"));
         }
         let provider = request.provider;

@@ -511,7 +511,9 @@ pub async fn act<R: Runtime>(
         // Changing the desktop-wide boundary must exclude simultaneous launches.
         if matches!(
             action,
-            Action::FinishSetup { .. } | Action::CompleteNativeSetup(_)
+            Action::FinishSetup { .. }
+                | Action::ReviewFiles { .. }
+                | Action::CompleteNativeSetup(_)
         ) {
             let closing = gate.0.try_write().map_err(|_| refused("session_busy"))?;
             if *closing {

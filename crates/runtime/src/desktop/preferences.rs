@@ -184,6 +184,8 @@ impl UserPreferences {
         self.selection()?;
         if self.startup == super::StartupMode::ReadOnly
             && (self.executor != ExecutorId::Native || !matches!(self.mode, GrantMode::Read))
+            || (self.startup == super::StartupMode::FileReview
+                && self.executor != ExecutorId::Native)
             || self.executor == ExecutorId::All
             || matches!(self.mode, GrantMode::Auto)
             || (self.executor != ExecutorId::Native && !matches!(self.mode, GrantMode::Each))

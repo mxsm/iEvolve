@@ -158,7 +158,9 @@ impl Verification {
             return Ok(skipped);
         }
         let Some(attempt) = attempt else {
-            let reason = if self.changes.gate.commands.tools_changed {
+            let reason = if self.changes.gate.commands.files_only {
+                "commands_disabled. Individual file review does not run checks."
+            } else if self.changes.gate.commands.tools_changed {
                 "sandbox_tools_changed. Review the sandbox tool folders before running checks."
             } else {
                 "sandbox_unavailable. The edit was saved. The required command did not run."

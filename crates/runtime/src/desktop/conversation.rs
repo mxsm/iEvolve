@@ -144,13 +144,20 @@ impl Desktop {
             _ => false,
         };
         let deepseek = who == ExecutorId::Native && model.deepseek();
+        let files_only =
+            self.access.preferences().map_err(reason)?.startup == super::StartupMode::FileReview;
+        if files_only && launching && who != ExecutorId::Native {
+            return Err(refused("setup_read_only"));
+        }
         let mut context = Context {
             ask,
+            files_only,
             ..Default::default()
         };
         let mut required = Vec::new();
         let mut optional = Vec::new();
         let mut view = Preflight {
+            files_only: files_only.then_some(true),
             executors: Some(programs.options),
             sample: String::new(),
             model: Some(match who {
@@ -450,7 +457,17 @@ impl Desktop {
         })
     }
 
-    fn launch(&self, task: Conversation, message: Submission, turn: Turn) -> Result<ActionResult> {
+    fn launch(
+        &self,
+        mut task: Conversation,
+        message: Submission,
+        turn: Turn,
+    ) -> Result<ActionResult> {
+        // A retry can restore a scope saved before the user disabled commands.
+        // Persist the tighter limit before any new input reaches the worker.
+        if self.access.preferences().map_err(reason)?.startup == super::StartupMode::FileReview {
+            Arc::make_mut(&mut task.scope).files_only = true;
+        }
         let key = task.key();
         task.save(&message, matches!(turn, Turn::Start { .. }))?;
         let mut control = Control::default();
@@ -817,7 +834,7 @@ impl Conversation {
             .redaction_key()
             .map_err(|_| refused("credential_unavailable"))?;
         let mut journal = self.journal()?;
-        if first {
+        if first || (self.scope.files_only && !journal.files_only()) {
             journal
                 .desktop_scope((*self.scope).clone())
                 .map_err(reason)?;
@@ -907,9 +924,11 @@ impl Conversation {
                 .check_native(&self.path, model)
                 .map_err(reason)?;
             running.tasks.space(&self.client, &self.path)?;
-            running
-                .tasks
-                .prerequisites(&self.client, &self.path, self.scope.ask)?;
+            running.tasks.prerequisites(
+                &self.client,
+                &self.path,
+                self.scope.ask && !self.scope.files_only,
+            )?;
             let dialog = running
                 .tasks
                 .prompts

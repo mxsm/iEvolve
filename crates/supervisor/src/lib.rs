@@ -40,6 +40,9 @@ use serde::{Deserialize, Serialize};
 pub struct TaskScope {
     #[serde(default)]
     pub ask: bool,
+    /// A sticky command restriction, including on non-desktop resume.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files_only: bool,
     /// Exact local sources for the desktop view. This list grants no execution.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hook_checks: Vec<Check>,
@@ -230,6 +233,7 @@ pub struct Session {
 
 #[derive(Default)]
 struct History {
+    files_only: bool,
     last_event: u64,
     children: BTreeMap<String, ievolve_core::ChildTask>,
     progress: segments::Progress,
@@ -550,10 +554,10 @@ impl History {
         }
         match record {
             Record::Forked(seed) => self.inherit(*seed),
+            Record::DesktopScope(scope) => self.files_only |= scope.files_only,
             Record::DesktopFailure(_)
             | Record::DesktopAgent { .. }
             | Record::DisplayInput { .. }
-            | Record::DesktopScope(_)
             | Record::ChangeMapping { .. } => {}
             Record::Event {
                 sequence,
@@ -816,6 +820,10 @@ impl Session {
         self.append(Record::DesktopFailure(code.into()))?;
         self.record_event(&AgentEvent::Notice(format!("Task stopped ({code})")))?;
         Ok(())
+    }
+
+    pub fn files_only(&self) -> bool {
+        self.history.files_only
     }
 
     pub fn desktop_scope(&mut self, scope: TaskScope) -> Result<(), RunError> {

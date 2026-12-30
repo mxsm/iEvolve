@@ -135,7 +135,9 @@ impl Gate {
         self.commands.ensure_running()?;
         match decision {
             Decision::Deny => {
-                let reason = if self.commands.tools_changed {
+                let reason = if self.commands.files_only {
+                    "Commands are disabled for this file review."
+                } else if self.commands.tools_changed {
                     "Sandbox tool folders need review. The command was not run."
                 } else if self.mode == PermissionMode::Ask && self.available.get() == Some(&false) {
                     "The command sandbox is unavailable. The command was not run."
@@ -247,6 +249,7 @@ pub(crate) struct Commands {
     // Drop background jobs before releasing the directory handles.
     pub(crate) tools: crate::SandboxToolGrant,
     pub(crate) tools_changed: bool,
+    pub(crate) files_only: bool,
 }
 
 fn error(code: &str) -> RunError {
@@ -439,6 +442,7 @@ impl Commands {
             updates: None,
             tools: Default::default(),
             tools_changed: false,
+            files_only: false,
             jobs: Mutex::default(),
         })
     }

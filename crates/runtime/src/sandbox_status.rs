@@ -5,7 +5,8 @@ use std::path::Path;
 /// Isolation is mandatory for every command, independently of who approves it.
 pub const SANDBOX_MODE: &str = "required";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum SandboxBackend {
     WindowsMxc,
@@ -41,7 +42,8 @@ impl SandboxBackend {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ToolReadiness {
     Checked { active: usize, omitted: usize },
@@ -72,7 +74,7 @@ impl SandboxStatus {
         Self { assessment, tools }
     }
 
-    fn check_tools(client: &CloudAccess, project: &Path) -> ToolReadiness {
+    pub(crate) fn check_tools(client: &CloudAccess, project: &Path) -> ToolReadiness {
         let grant = match client.command_tools(project) {
             Ok(grant) => grant,
             Err(AccessError::ToolsChanged) => return ToolReadiness::NeedsReview,

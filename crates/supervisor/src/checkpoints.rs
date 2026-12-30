@@ -19,6 +19,8 @@ pub use task::VerifiedTask;
 #[serde(deny_unknown_fields)]
 pub(super) struct Seed {
     request: Option<ModelRequest>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    files_only: bool,
     #[serde(default)]
     selection: Option<(String, String)>,
     #[serde(default)]
@@ -134,6 +136,7 @@ impl History {
 
     pub(super) fn inherit(&mut self, seed: Seed) {
         self.request = seed.request;
+        self.files_only |= seed.files_only;
         self.selection = seed.selection;
         self.progress = seed.progress;
         self.invalidate_plan_evidence();
@@ -275,6 +278,7 @@ impl Session {
         };
         let seed = Seed {
             request: request.clone(),
+            files_only: state.files_only,
             selection: self.history.selection.clone(),
             progress: progress.clone(),
             plan,
