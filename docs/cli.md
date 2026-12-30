@@ -1169,7 +1169,7 @@ Find callers of the cart total function.
 
 Ask the parent to delegate a question to `cart`. The filename supplies the name. An optional `name` must match it. Use the body or a `description` field for the purpose. The model can see names, purposes and tool lists as untrusted data. Keep private information out of these files.
 
-List only `read`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
+List only `read`, `read_range`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
 
 Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the delegation tool schemas and checks named agents against the current definitions.
 
@@ -1537,6 +1537,10 @@ For local verification build the process helper first and run `cargo test -p iev
 ievolve exec --json --permission-mode ask --deny-write deploy "Fix the parser and check the result"
 ievolve undo <session-id> 1
 ```
+
+New native sessions can use `read_range(path, start_line, max_lines, revision)` to read up to 1,000 complete lines per page within 4 KiB. Start with line 1 and a null revision. The first output line reports the file revision, actual line range, `next_line` and `eof`. Continue with the same revision. A change requires a new read. A line too long for one page produces an explicit failure. Empty files return no line numbers. The host combines only delivered pages of the same version and requires gap-free coverage for a replacement. Images still require the separate image flow.
+
+The session records a tool set version and digest with each request. Resuming a session retains its recorded tools and ordering, including earlier sessions without paged reads. A restart requires new reads before overwriting a file.
 
 Choose `--permission-mode ask` to review commands and the complete before and after text of each write. Use `--permission-mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. In a file that uses CRLF throughout, LF in an edit counts as CRLF, so the edit matches and the file keeps its line endings. A file with mixed line endings needs the exact bytes. To replace an existing file with `write`, the model must first receive the complete read result for that version in an earlier request. A truncated or masked read, a search, or a read in the same batch cannot authorize a replacement. Prefer an exact `edit` for a local change. The same rules apply to editing drafts. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
 

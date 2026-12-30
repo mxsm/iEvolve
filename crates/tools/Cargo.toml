@@ -12,11 +12,13 @@ learning = []
 
 [dependencies]
 base64.workspace = true
+hex.workspace = true
 image.workspace = true
 ievolve-core.workspace = true
 ignore.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]

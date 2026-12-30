@@ -407,7 +407,10 @@ impl Guard {
                         return Ok(Some(reason));
                     }
                     if missing.is_some()
-                        && !matches!(call.name.as_str(), "read" | "search" | "run_check")
+                        && !matches!(
+                            call.name.as_str(),
+                            "read" | "search" | "read_range" | "run_check"
+                        )
                     {
                         return Ok(missing);
                     }

@@ -160,7 +160,7 @@ async fn replay_live_hosted_search_and_page_with_exact_requests() -> Result {
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&recording);
     access.bundled_skills = crate::skills::BUNDLED;
     access.web_download = |url, authorize| {
         assert_eq!(url, "https://example.org/");

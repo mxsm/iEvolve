@@ -206,7 +206,9 @@ impl Host {
         self.access.authorize_model(&self.project, &selected)?;
         if let Some(agent) = definition {
             let usable = match kind {
-                Kind::Read => agent.allows("read") || agent.allows("search"),
+                Kind::Read => {
+                    agent.allows("read") || agent.allows("search") || agent.allows("read_range")
+                }
                 Kind::Edit => agent.allows("edit") || agent.allows("write"),
             };
             if !usable {
@@ -269,6 +271,7 @@ impl Host {
             Some(copy) => copy.tools()?,
             None => ievolve_tools::readers(&self.project, None, false)?,
         };
+        tools.retain(|tool| self.access.toolset.includes(&tool.spec().name));
         if let Some(agent) = definition {
             tools.retain(|tool| agent.allows(&tool.spec().name));
         }

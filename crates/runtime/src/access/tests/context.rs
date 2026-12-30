@@ -33,6 +33,7 @@ async fn replay_manual_compaction_from_a_nested_terminal() -> Result {
         ),
     ] {
         let recording = Recording::load(&base.join(format!("replays/{name}.json")))?;
+        let client = client.clone().for_recording(&recording);
         super::interface::replay_responses(&server, &recording).await;
         for turn in &recording.turns {
             expected.push(response_body(&turn.request)?);

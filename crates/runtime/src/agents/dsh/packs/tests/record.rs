@@ -170,8 +170,9 @@ async fn run_brief(
         access
             .credentials
             .save(crate::access::NAME, &"synthetic-only-credential".into())?;
-        replay_responses(&server, &Recording::load(path)?).await;
-        (access, None)
+        let recording = Recording::load(path)?;
+        replay_responses(&server, &recording).await;
+        (access.for_recording(&recording), None)
     };
 
     let mut receipts = Vec::new();

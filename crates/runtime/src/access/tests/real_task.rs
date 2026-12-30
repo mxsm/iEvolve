@@ -178,7 +178,7 @@ async fn replay_strsim_question_plan_and_fix_across_reopened_sessions() -> Resul
         for turn in &data.turns {
             expected.push(response_body(&turn.request)?);
         }
-        let client = temporary(tmp.path(), &server, vault.clone());
+        let client = temporary(tmp.path(), &server, vault.clone()).for_recording(&data);
         let options = SessionOptions {
             id: id.as_deref(),
             limits: DEFAULT_LIMITS,

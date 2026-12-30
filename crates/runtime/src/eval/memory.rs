@@ -180,6 +180,7 @@ mod tests {
             credentials: crate::access::test_credentials(),
             web_download: |_, _| panic!("offline memory selection"),
             endpoint: String::new(),
+            toolset: Default::default(),
         };
         Ok((access, project, crate::select(crate::LOCAL_MODEL, None)?))
     }

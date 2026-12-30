@@ -125,6 +125,48 @@ impl PartialEq for Item {
     }
 }
 
+/// Native tool families. The actual definition list remains authoritative
+/// for a restored request, including task-specific restrictions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum NativeTools {
+    Original = 1,
+    #[default]
+    Paged = 2,
+}
+
+impl NativeTools {
+    pub fn includes(self, name: &str) -> bool {
+        match name {
+            "read_range" => self != Self::Original,
+            _ => true,
+        }
+    }
+}
+
+impl ModelRequest {
+    pub fn native_tools(&self) -> NativeTools {
+        if self.has_tool("read_range") {
+            NativeTools::Paged
+        } else {
+            NativeTools::Original
+        }
+    }
+
+    /// Read the capabilities actually recorded for this request. The kernel
+    /// still validates the complete definitions and their order before use.
+    pub fn has_tool(&self, name: &str) -> bool {
+        #[derive(Deserialize)]
+        struct ToolName<'a> {
+            name: &'a str,
+        }
+        self.tools.iter().any(|definition| {
+            serde_json::from_str::<ToolName<'_>>(definition.get())
+                .is_ok_and(|tool| tool.name == name)
+        })
+    }
+}
+
 impl Item {
     /// Classifies the item by its JSON `type` field without changing the original bytes.
     ///

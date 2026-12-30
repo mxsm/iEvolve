@@ -59,6 +59,7 @@ pub(crate) fn test_client(base: &std::path::Path) -> crate::CloudAccess {
         credentials: crate::access::test_credentials(),
         web_download: |_, _| panic!("desktop reader opened a network connection"),
         endpoint: String::new(),
+        toolset: Default::default(),
     }
 }
 

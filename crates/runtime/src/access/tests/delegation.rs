@@ -81,7 +81,7 @@ async fn child_has_an_inspectable_private_history_and_returns_only_the_conclusio
         let tools = request["tools"].as_array().ok_or("tools")?;
         assert_eq!(
             tools.iter().map(|t| t["name"].as_str()).collect::<Vec<_>>(),
-            [Some("read"), Some("search")]
+            [Some("read"), Some("search"), Some("read_range")]
         );
         assert!(!request.to_string().contains("parent-only"));
     }
@@ -158,7 +158,7 @@ async fn replay_the_cart_question_with_separate_parent_and_child_traces() -> Res
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&trace);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&project, true)?;
     super::interface::replay_responses(&server, &trace).await;

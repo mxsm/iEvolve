@@ -111,7 +111,7 @@ async fn replay_two_images_from_the_example_and_match_the_exact_requests() -> Re
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&recording);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&p, true)?;
     super::interface::replay_responses(&server, &recording).await;

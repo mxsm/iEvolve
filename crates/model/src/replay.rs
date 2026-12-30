@@ -107,6 +107,14 @@ impl Replay {
             .map_err(|_| ModelError::Replay("replay cursor unavailable".into()))
     }
 
+    pub fn native_tools(&self) -> Result<ievolve_core::NativeTools, ModelError> {
+        self.cursor()?
+            .as_slice()
+            .first()
+            .map(|turn| turn.request.native_tools())
+            .ok_or_else(|| ModelError::Replay("no recorded turn".into()))
+    }
+
     pub fn remaining(&self) -> Result<usize, ModelError> {
         Ok(self.cursor()?.len())
     }

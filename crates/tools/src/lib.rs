@@ -13,6 +13,7 @@ pub mod evaluation;
 mod instructions;
 #[cfg(feature = "learning")]
 pub mod pack;
+mod range;
 mod scan;
 mod skills;
 mod staging;
@@ -33,13 +34,12 @@ use std::{path::Path, sync::Arc};
 
 const MAX_OUTPUT: usize = 4096;
 
-/// A successful file observation. Only a complete rendering can be matched
-/// against an outgoing tool result to establish whole-file coverage.
+/// A successful observation and the source bytes represented by its complete lines.
 pub struct Observation<'a> {
     pub path: &'a str,
     pub bytes: &'a [u8],
     pub call_id: &'a str,
-    pub complete_output: Option<&'a str>,
+    pub rendered: Option<(&'a str, std::ops::Range<usize>)>,
 }
 
 pub type Observer = Arc<dyn Fn(Observation<'_>) + Send + Sync>;
@@ -53,6 +53,7 @@ struct ProjectTool {
 
 enum Request {
     Read(String),
+    Range(range::Page),
     Search(String),
 }
 
@@ -80,6 +81,7 @@ impl ProjectTool {
             return Err(invalid());
         }
         match call.name.as_str() {
+            "read_range" => range::Page::parse(raw).map(Request::Range),
             "read" => {
                 let Read { path } = serde_json::from_str(raw).map_err(|_| invalid())?;
                 Ok(Request::Read(scan::relative(path)?))
@@ -109,6 +111,7 @@ impl Tool for ProjectTool {
                 });
             }
             Request::Read(path) => path.into(),
+            Request::Range(page) => page.path.into(),
             Request::Search(_) => ".".into(),
         };
         Ok(vec![Effect::Read(path)])
@@ -169,10 +172,10 @@ impl Tool for ProjectTool {
                     ok: true,
                     output,
                 },
-                Err(_) => ToolOutput {
+                Err(message) => ToolOutput {
                     image: None,
                     ok: false,
-                    output: "Project text unavailable or access denied.".into(),
+                    output: message.into(),
                 },
             })
         })
@@ -234,6 +237,27 @@ pub fn readers(
             "query",
             "Find a case-sensitive literal in project text. Returns bounded path:line: text matches.",
         )?,
+        Arc::new(ProjectTool {
+            root,
+            observe,
+            images: false,
+            spec: ToolSpec {
+                name: "read_range".into(),
+                description: "Read a page of complete numbered UTF-8 lines. Use a 1-based start_line, 1-1000 max_lines and null revision initially. Continue with next_line and the returned revision until eof. Prefer edit for local changes.".into(),
+                parameters: to_raw_value(&json!({
+                    "type":"object",
+                    "properties":{
+                        "path":{"type":"string"},
+                        "start_line":{"type":"integer","minimum":1},
+                        "max_lines":{"type":"integer","minimum":1,"maximum":1000},
+                        "revision":{"type":["string","null"]}
+                    },
+                    "required":["path","start_line","max_lines","revision"],
+                    "additionalProperties":false
+                })).map_err(|_| invalid())?,
+                retry: RetrySafety::Repeatable,
+            },
+        }),
     ])
 }
 

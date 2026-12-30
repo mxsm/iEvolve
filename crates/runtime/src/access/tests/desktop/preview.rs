@@ -37,7 +37,9 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
     access.set(&project, true)?;
     let prior =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-settings.json");
-    super::super::interface::replay_responses(&server, &Recording::load(&prior)?).await;
+    let prior_recording = Recording::load(&prior)?;
+    let access = access.for_recording(&prior_recording);
+    super::super::interface::replay_responses(&server, &prior_recording).await;
     let mut first = Desktop::new(access.clone());
     first.example(None);
     let revision = first.home(home(&key))?.data.revision.ok_or("revision")?;
@@ -58,8 +60,9 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
             Some(crate::review::recording(&project.canonicalize()?, path)?),
         )
     } else {
-        super::super::interface::replay_responses(&server, &Recording::load(path)?).await;
-        (access, None)
+        let recording = Recording::load(path)?;
+        super::super::interface::replay_responses(&server, &recording).await;
+        (access.for_recording(&recording), None)
     };
     let mut desktop = Desktop::new(access.clone());
     desktop.example(record);

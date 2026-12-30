@@ -74,6 +74,7 @@ fn review_loads_only_current_confirmed_matches_in_this_project()
         credentials: crate::access::test_credentials(),
         web_download: |_, _| (403, vec![]),
         endpoint: String::new(),
+        toolset: Default::default(),
     };
     access.set(&project, true)?;
     for command in [

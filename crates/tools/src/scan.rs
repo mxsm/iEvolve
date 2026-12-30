@@ -69,6 +69,7 @@ pub(super) fn allowed_name(name: &str) -> bool {
 
 enum Mode<'a> {
     Read(Option<(&'a Observer, &'a str)>),
+    Source(&'a mut Option<String>),
     Header(&'a mut String),
     Image(&'a mut Vec<u8>),
     Current(&'a mut Option<Vec<u8>>),
@@ -94,14 +95,25 @@ pub(super) fn run(
     root: &Directory,
     request: &Request,
     observe: Option<(&Observer, &str)>,
-) -> io::Result<String> {
-    let root = &root.pin_project()?;
+) -> Result<String, &'static str> {
+    const UNAVAILABLE: &str = "Project text unavailable or access denied.";
+    let root = &root.pin_project().map_err(|_| UNAVAILABLE)?;
     let (path, mode) = match request {
+        Request::Range(page) => {
+            let mut text = None;
+            let mut scan = Scan::new(Mode::Source(&mut text));
+            scan.visit(root, "", Some(&page.path), 0)
+                .map_err(|_| UNAVAILABLE)?;
+            if scan.full() {
+                return Err(UNAVAILABLE);
+            }
+            return page.render(&text.ok_or(UNAVAILABLE)?, observe);
+        }
         Request::Read(path) => (Some(path.as_str()), Mode::Read(observe)),
         Request::Search(query) => (None, Mode::Search(query)),
     };
     let mut scan = Scan::new(mode);
-    scan.visit(root, "", path, 0)?;
+    scan.visit(root, "", path, 0).map_err(|_| UNAVAILABLE)?;
     if scan.truncated {
         const NOTE: &str = "\n[truncated]\n";
         scan.output
@@ -392,6 +404,10 @@ impl<'a> Scan<'a> {
                 }
                 return Ok(());
             }
+            Mode::Source(source) => {
+                **source = Some(text);
+                return Ok(());
+            }
             Mode::Current(bytes) => {
                 if super::staging::sensitive(&text) {
                     return Err(denied());
@@ -419,7 +435,7 @@ impl<'a> Scan<'a> {
                 path: &path,
                 bytes: text.as_bytes(),
                 call_id,
-                complete_output: (!self.truncated).then_some(&self.output),
+                rendered: (!self.truncated).then_some((&self.output, 0..text.len())),
             });
         }
         Ok(())

@@ -138,6 +138,7 @@ pub(super) fn client(
         }),
         web_download: |_, _| (403, vec![]),
         endpoint: owner.endpoint.clone(),
+        toolset: owner.toolset,
     })
 }
 
@@ -185,6 +186,7 @@ mod tests {
             credentials: vault.clone(),
             web_download: |_, _| panic!("used owner's web access"),
             endpoint: "https://example.invalid".into(),
+            toolset: Default::default(),
         };
         Ok((owner, project, root, vault))
     }

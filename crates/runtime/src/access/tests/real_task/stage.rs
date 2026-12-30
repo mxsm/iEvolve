@@ -221,6 +221,8 @@ impl Task {
         };
         let mut events = vec![];
         self.access
+            .clone()
+            .for_recording(&run)
             .run(&self.project, &goal(&run)?, options, |event| {
                 events.push(event);
                 Ok(())

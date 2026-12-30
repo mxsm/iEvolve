@@ -19,7 +19,7 @@ async fn replay_a_blocked_download_and_match_the_audit_log() -> Result {
     super::super::interface::replay_responses(&server, &recording).await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let access = temporary(temp.path(), &server, vault);
+    let access = temporary(temp.path(), &server, vault).for_recording(&recording);
     access.configure_egress(
         &root,
         &Settings {

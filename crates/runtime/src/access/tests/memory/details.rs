@@ -374,7 +374,7 @@ async fn replay_a_cited_rule_and_its_exception_in_fresh_sessions() -> Result {
         let server = MockServer::start().await;
         let vault = Arc::new(FakeStore::default());
         vault.save(NAME, &FAKE.into())?;
-        let access = temporary(temp.path(), &server, vault);
+        let access = temporary(temp.path(), &server, vault).for_recording(&recording);
         access.set(&cart, true)?;
         for line in [
             "/remember Dependencies | package.json | package,package.json | Do not add packages to package.json, because released pages load cart.js without a build step.",

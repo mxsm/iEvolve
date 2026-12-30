@@ -86,7 +86,7 @@ async fn replay_verification_and_repair() -> Result {
     }
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let access = temporary(temp.path(), &server, vault);
+    let access = temporary(temp.path(), &server, vault).for_recording(&recording);
     access.set(&root, true)?;
     access.set_collection(&root, true)?;
     let mut events = vec![];
@@ -559,5 +559,52 @@ async fn overwrite_requires_a_complete_read_in_an_earlier_request() -> Result {
     );
     assert_eq!(fs::read(root.join("short"))?, b"updated");
     assert_eq!(fs::read(root.join("created"))?, b"new");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "verifies a replacement in the real sandbox with a loopback provider"]
+async fn range_overwrite_waits_for_the_final_missing_page() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("code"), "a\r\n中\r\nlast")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    let page = |id, start| {
+        call(
+            id,
+            "read_range",
+            json!({"path":"code","start_line":start,"max_lines":1,"revision":null}),
+        )
+    };
+    let write = |id| call(id, "write", json!({"path":"code","content":"replacement"}));
+    mock(&server, json!([page("tail", 3), page("head", 1)])).await;
+    mock(
+        &server,
+        json!([write("gap"), page("middle", 2), write("pending")]),
+    )
+    .await;
+    mock(&server, json!([write("all")])).await;
+    complete(&server).await;
+    let mut outcomes = Vec::new();
+    access
+        .run(&root, "Replace after reading", options(), |event| {
+            if let AgentEvent::ToolFinished { id, ok } = event {
+                outcomes.push((id, ok));
+            }
+            Ok(())
+        })
+        .await?;
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 4);
+    assert!(std::str::from_utf8(&requests[2].body)?.contains("2: 中"));
+    for (id, ok) in [("gap", false), ("pending", false), ("all", true)] {
+        assert!(outcomes.contains(&(id.into(), ok)), "{outcomes:?}");
+    }
+    assert_eq!(fs::read(root.join("code"))?, b"replacement");
     Ok(())
 }

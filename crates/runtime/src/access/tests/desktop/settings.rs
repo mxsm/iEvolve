@@ -244,8 +244,9 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, check: Check) -> R
             Some(crate::review::recording(&project.canonicalize()?, path)?),
         )
     } else {
-        super::super::interface::replay_responses(&server, &Recording::load(path)?).await;
-        (access, None)
+        let recording = Recording::load(path)?;
+        super::super::interface::replay_responses(&server, &recording).await;
+        (access.for_recording(&recording), None)
     };
     let mut desktop = Desktop::new(access.clone()).configured()?;
     if matches!(check, Check::Setup) {

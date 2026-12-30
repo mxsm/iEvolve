@@ -504,7 +504,7 @@ async fn replay_a_read_blocked_by_a_user_hook() -> Result {
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&trace);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&project, true)?;
     let manual = before_read(

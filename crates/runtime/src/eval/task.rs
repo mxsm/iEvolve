@@ -91,6 +91,7 @@ mod tests {
             credentials: Arc::new(FakeStore::default()),
             web_download: |_, _| panic!("offline task import"),
             endpoint: String::new(),
+            toolset: Default::default(),
         };
         let state = access.consent.state_root(&project, true)?;
         Ok((access, project, state))

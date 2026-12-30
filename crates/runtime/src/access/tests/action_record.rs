@@ -406,7 +406,7 @@ async fn cart_turn(path: &Path, live: Option<ExampleProvider>, setup: Setup) -> 
     } else {
         let recording = Recording::load(path)?;
         super::interface::replay_responses(&server, &recording).await;
-        (access, None)
+        (access.for_recording(&recording), None)
     };
     let task = Action::Run {
         goal: GOAL,
@@ -546,6 +546,7 @@ async fn replay_cart_pack_actions() -> Result {
     super::pins::activate(&access, &project, &draft)?;
     super::interface::replay_responses(&server, &recording).await;
     access
+        .for_recording(&recording)
         .run_session(&project, None, GOAL, LIMITS, None, |_| Ok(()))
         .await?;
     let sent = server.received_requests().await.ok_or("requests")?;
