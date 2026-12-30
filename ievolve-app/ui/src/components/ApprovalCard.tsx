@@ -9,7 +9,7 @@ import { NativeReviewBody } from './NativeReviewBody';
 import { Button, Mark } from './ui';
 import './approval.css';
 
-type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.failed' | Refused;
+type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.expired' | 'approval.failed' | Refused;
 
 export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest; onAnswered?: () => void }) {
   const t = useT();
@@ -39,8 +39,8 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
         setNotice(allow ? 'approval.allowed' : 'approval.denied');
         onAnswered?.();
       } else {
-        busy.current = false;
-        setNotice(result.kind === 'stale' ? 'approval.stale' : result);
+        busy.current = request.live === true && result.kind === 'stale';
+        setNotice(result.kind === 'stale' ? request.live ? 'approval.expired' : 'approval.stale' : result);
       }
     } catch {
       busy.current = false;
@@ -52,33 +52,36 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
     function shortcut(event: KeyboardEvent) {
       if (event.isComposing || event.keyCode === 229 || event.repeat || event.defaultPrevented) return;
       if (event.altKey || event.metaKey || event.shiftKey) return;
-      if (document.hidden) {
-        if (event.key === 'Enter') event.preventDefault();
-        return;
-      }
-      if (request.live && event.key === 'Enter') {
-        const rect = card.current?.getBoundingClientRect();
-        if (!rect || rect.bottom <= 0 || rect.top >= window.innerHeight || !document.hasFocus()) {
+      const allow = event.key === 'Enter' && event.ctrlKey;
+      if (!allow && (event.key !== 'Escape' || event.ctrlKey)) return;
+      if (document.hidden || !card.current) return;
+      const modal = document.querySelector('dialog[open]');
+      if (modal && !modal.contains(card.current)) return;
+      if (request.live) {
+        const rect = card.current.getBoundingClientRect();
+        if (allow && (rect.bottom <= 0 || rect.top >= window.innerHeight || !document.hasFocus())) {
           event.preventDefault();
           return;
         }
+        // Two workers may ask at once. Require focus on the intended card.
+        if (!modal && document.querySelectorAll('[data-live-approval]').length > 1 &&
+            !card.current.contains(document.activeElement)) return;
       }
-      if (event.key === 'Escape' || (event.key === 'Enter' && event.ctrlKey)) {
-        event.preventDefault();
-        void answer(event.key === 'Enter');
-      }
+      event.preventDefault();
+      void answer(allow);
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   });
 
+  const turn = request.live ? request.turn : undefined;
   const review = request.live ? request.native : undefined;
   const sandbox = request.live ? request.sandbox : undefined;
   const op = review?.op;
   if (sandbox || (op && op !== 'revoke' && op !== 'test')) {
     const provider = review ? providerName[review.provider] : '';
     const button = sandbox ? 'native.enableSandbox' : op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
-    return <section ref={card} aria-labelledby={title} className="approval-card native-approval">
+    return <section ref={card} data-live-approval aria-labelledby={title} className="approval-card native-approval">
       {sandbox ? <>
         <p className="small mute">{t('native.sandboxReviewLabel')}</p>
         <h2 className="h2" id={title}>{t('native.sandboxTitle')}</h2>
@@ -101,15 +104,28 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
       <div className="actions">
         <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('native.cancel')}</Button>
         <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
-          onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing)) e.preventDefault(); }}
+          onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) e.preventDefault(); }}
           onClick={() => void answer(true)}>{t(button)}</Button>
       </div>
     </section>;
   }
 
-  return <section ref={card} aria-labelledby={title} className="approval-card card gold">
-    <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {request.live ? t('approval.review') : request.title}</h2>
-    {request.live ? <p className="small mute">{request.task} · <code>{request.id}</code></p> : <p className="mute">{request.short}</p>}
+  const heading = turn ? t(turn.plan ? 'approval.confirmPlan' : 'approval.operation')
+    : request.live ? t('approval.review') : request.title;
+  return <section ref={card} data-live-approval={request.live || undefined} aria-labelledby={title} className="approval-card card gold">
+    <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {heading}</h2>
+    {request.live ? <>
+      {!turn && <p className="small mute">{request.task}</p>}
+      {turn?.plan && <p>{t('approval.planOnly')}</p>}
+      <dl className="kv small approval-identifiers">
+        {turn && <>
+          <div><dt>{t('approval.project')}</dt><dd><code>{turn.project}</code></dd></div>
+          <div><dt>{t('approval.model')}</dt><dd><code>{turn.model}</code></dd></div>
+        </>}
+        <div><dt>{t('approval.session')}</dt><dd><code>{request.session}</code></dd></div>
+        <div><dt>{t('approval.requestId')}</dt><dd><code>{request.id}</code></dd></div>
+      </dl>
+    </> : <p className="mute">{request.short}</p>}
     <h3>{t('approval.facts')}</h3>
     <dl className="kv">
       {request.facts.map((fact, index) => <div key={index}>
@@ -117,12 +133,12 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
         <dd>{fact.code ? <code>{fact.value}</code> : fact.value}</dd>
       </div>)}
     </dl>
-    {request.claim && <div className="claim"><h3>{t('approval.claim')}</h3><p>{request.claim}</p></div>}
-    {request.live && <p className="mute small">SHA-256 · <code>{request.digest}</code></p>}
+    {request.claim && <div className="claim"><h3>{t(turn?.plan ? 'approval.proposal' : 'approval.claim')}</h3><p>{request.claim}</p></div>}
+    {request.live && <details className="mute small"><summary>SHA-256</summary><code>{request.digest}</code></details>}
     <div className="actions">
       <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
-        onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing)) e.preventDefault(); }}
-        onClick={() => void answer(true)}>{t(request.live ? 'approval.approve' : 'approval.allow')} <span className="small">Ctrl + Enter</span></Button>
+        onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) e.preventDefault(); }}
+        onClick={() => void answer(true)}>{t(turn?.plan ? 'approval.confirmPlan' : request.live ? 'approval.approve' : 'approval.allow')} <span className="small">Ctrl + Enter</span></Button>
       <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('approval.deny')} <span className="small">Esc</span></Button>
       {!onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
       <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>

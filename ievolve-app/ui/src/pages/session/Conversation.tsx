@@ -263,7 +263,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
             open: session.tabs.includes('term') ? 'term' : undefined }} command={command?.cmd} onOpen={onOpen}/>}
         {notice}
       </div>
-      {session.problem && <div className="chat-content"><TaskProblem problem={session.problem}
+      {session.problem && <div className="chat-content"><TaskProblem problem={session.problem} model={session.who === 'native' ? session.hint : undefined}
         busy={busy} review={session.tabs.includes('check') && onOpen ? () => onOpen('check') : undefined}
         respond={sequence === undefined ? undefined : choice =>
           void act({ type: 'recoverTask', id, after: sequence, choice })}/></div>}
@@ -334,9 +334,9 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
             }
           }}/>
         <IconButton label={t('session.execution')} icon="sliders" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
-        {active && <button type="button" className="chat-stop" aria-label={t('session.interrupt')}
-          title={t('session.interrupt') + ' · Esc'} disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
-        {(!active || draft.trim()) && <button className="send" aria-label={t(queueFirst ? 'settings.queue' : 'session.send')}
+        {(active || (running && awaiting)) && <button type="button" className="chat-stop" aria-label={t('session.interrupt')}
+          title={awaiting ? t('approval.stopHint') : t('session.interrupt') + ' · Esc'} disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
+        {(!running || (!awaiting && draft.trim())) && <button className="send" aria-label={t(queueFirst ? 'settings.queue' : 'session.send')}
           disabled={busy || awaiting || !draft.trim()} onClick={() => send(queueFirst)}>
           <Icon name="up" size={21} width={2.4}/>
         </button>}
@@ -366,6 +366,7 @@ function Question({ item, busy, answer }: {
   const [text, setText] = useState('');
   return <section className="approval-card card">
     <h2 className="h2">{t('approval.question')}</h2>
+    <p className="small mute">{t('approval.requestId')} · <code>{item.request}</code></p>
     <p>{item.question}</p>
     <p className="small mute">{t('approval.answerOnly')}</p>
     <div className="actions question-options">

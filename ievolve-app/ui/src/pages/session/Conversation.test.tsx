@@ -238,8 +238,9 @@ test('an existing error updates with the language while a drafted correction rem
 });
 
 test('only the recovery actions offered by the runtime can be selected', async () => {
-  const { user, act } = setup({ running: false, canControl: true,
+  const { user, act } = setup({ running: false, canControl: true, who: 'native', hint: 'deepseek-v4-pro · low',
     problem: { code: 'rate_limit', choices: ['retry'] } });
+  expect(screen.getByText(/再次发送给 deepseek-v4-pro · low/)).toBeTruthy();
   expect(screen.getByText('请求受到限速')).toBeTruthy();
   expect(screen.queryByText('从头开始')).toBeNull();
   await user.click(screen.getByRole('button', { name: '重试本轮' }));
@@ -301,4 +302,12 @@ test('a terminal must release its session before takeover and the default is rea
   rerender(view(false));
   await user.click(screen.getByRole('button', { name: '接手会话' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'takeOver', id: 'shop', after: 2, mode: 'read' });
+});
+
+test('stopping while a question is open cancels the turn without sending an answer', async () => {
+  const { user, act } = setup({ running: true, canControl: true, who: 'native',
+    items: [{ kind: 'question', request: 'req-123', digest: 'digest', question: 'Choose', options: [] }] });
+  expect(screen.getByText('req-123')).toBeTruthy();
+  await user.click(screen.getByTitle(/停止本轮会取消/));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'interrupt', id: 'a' });
 });

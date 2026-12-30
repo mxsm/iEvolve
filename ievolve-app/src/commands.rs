@@ -619,7 +619,12 @@ pub async fn approve<R: Runtime>(
     answer: Answer,
 ) -> Result<ActionResult, Refusal> {
     prompt_window(window.label())?;
-    Ok(approvals.approve(&answer.id, &answer.request, &answer.digest, answer.allow))
+    let inbox = approvals.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        inbox.approve(&answer.id, &answer.request, &answer.digest, answer.allow)
+    })
+    .await
+    .map_err(|_| refused("runtime_unavailable"))
 }
 
 #[cfg(test)]

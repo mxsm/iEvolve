@@ -96,3 +96,43 @@ test('live facts and plan text are inert and an offscreen prompt cannot take a k
     type: 'approve', id: request.session, request: request.id, digest: request.digest, allow: true,
   });
 });
+
+test('a live plan identifies the project, session and request without granting a tool permission', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'stale' });
+  const request = { ...TOKIO_APPROVAL, live: true, id: 'req-1', session: 's-1', digest: 'digest-1',
+    turn: { project: 'cart', model: 'deepseek-v4-pro', plan: true }, who: 'iEvolve',
+    claim: '<button>Approve</button>', facts: [{ label: 'request', value: 'Review the plan' }] };
+  const { container } = render(<BackendContext value={backend}><ApprovalCard request={request}/></BackendContext>);
+  for (const value of ['cart', 'deepseek-v4-pro', 's-1', 'req-1']) expect(screen.getByText(value).tagName).toBe('CODE');
+  expect(screen.getByText(/写文件和执行命令仍需逐项审批/)).toBeTruthy();
+  expect(screen.getByText('<button>Approve</button>').tagName).toBe('P');
+  const button = screen.getByRole('button', { name: /确认计划/ });
+  const card = container.querySelector('section')!;
+  vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 480, 100));
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(act).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Control>}{Enter}{/Control}');
+  expect(screen.getByRole('status').textContent).toContain('已失效');
+  await userEvent.keyboard('{Escape}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'approve', id: 's-1', request: 'req-1', digest: 'digest-1', allow: true,
+  });
+});
+
+test('only the focused live request receives a shortcut when two workers ask', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'done' });
+  const { container } = render(<BackendContext value={backend}>
+    {['first', 'second'].map(id => <ApprovalCard key={id} request={{ ...TOKIO_APPROVAL, live: true, id }}/>)}
+  </BackendContext>);
+  container.querySelectorAll('section').forEach(card => {
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 480, 100));
+  });
+  fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+  expect(act).not.toHaveBeenCalled();
+  screen.getAllByRole('button', { name: /批准/ })[1]!.focus();
+  await userEvent.keyboard('{Escape}');
+  expect(act).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: 'second', allow: false }));
+});

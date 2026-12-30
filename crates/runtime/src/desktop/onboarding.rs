@@ -212,6 +212,11 @@ impl Desktop {
             }
             | Action::OpenPreview { sandbox: None, .. } => Ok(()),
             Action::Message { id, .. }
+            | Action::RecoverTask {
+                id,
+                choice: super::TaskRemedy::Retry,
+                ..
+            }
             | Action::CitePreview { id, .. }
             | Action::Comment { id, .. }
             | Action::Queue { id, .. }

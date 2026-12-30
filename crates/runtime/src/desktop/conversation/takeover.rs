@@ -48,7 +48,12 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         }
         let control = Control::default();
-        let dialog = self.tasks.prompts.dialog(id, id, control.clone(), false);
+        let dialog = self
+            .tasks
+            .prompts
+            .dialog(id, id, control.clone(), false)
+            .for_turn(&task.client, &task.path)
+            .map_err(reason)?;
         let mut tasks = self
             .tasks
             .live
