@@ -2,6 +2,50 @@ use ievolve_core::RunError;
 pub use ievolve_model::openai::LOCAL_MODEL;
 use ievolve_model::openai::{DEFAULT_EFFORT, DEFAULT_MODEL, LOCAL_EFFORT};
 
+/// Native API grants are independent of worker and domain permissions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum NativeProvider {
+    OpenAi,
+    DeepSeek,
+}
+
+impl NativeProvider {
+    pub const ALL: [Self; 2] = [Self::OpenAi, Self::DeepSeek];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::DeepSeek => "deepseek",
+        }
+    }
+
+    pub const fn host(self) -> &'static str {
+        match self {
+            Self::OpenAi => "api.openai.com",
+            Self::DeepSeek => "api.deepseek.com",
+        }
+    }
+
+    pub const fn default_model(self) -> &'static str {
+        match self {
+            Self::OpenAi => DEFAULT_MODEL,
+            Self::DeepSeek => "deepseek-flash",
+        }
+    }
+
+    pub fn select(self, model: &str, effort: Option<&str>) -> Result<Selection, RunError> {
+        let spec = desktop_profile(model)?;
+        if spec.provider != Some(self) {
+            return Err(RunError {
+                code: "provider_mismatch".into(),
+            });
+        }
+        spec.select(effort)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelProfile {
     pub name: &'static str,
@@ -10,7 +54,27 @@ pub struct ModelProfile {
     pub images: bool,
     pub efforts: &'static [&'static str],
     pub edit_format: &'static str,
-    pub destination: &'static str,
+    pub provider: Option<NativeProvider>,
+    pub default_effort: &'static str,
+}
+
+impl ModelProfile {
+    pub fn destination(&self) -> &'static str {
+        self.provider.map_or("local", NativeProvider::id)
+    }
+
+    fn select(&self, effort: Option<&str>) -> Result<Selection, RunError> {
+        let effort = effort.unwrap_or(self.default_effort);
+        if !self.efforts.contains(&effort) {
+            return Err(RunError {
+                code: "unsupported_effort".into(),
+            });
+        }
+        Ok(Selection {
+            model: self.name.into(),
+            effort: effort.into(),
+        })
+    }
 }
 
 // Responses API effort matrix and individual context and input capabilities:
@@ -30,8 +94,47 @@ const fn openai(name: &'static str, efforts: &'static [&'static str]) -> ModelPr
         images: true,
         efforts,
         edit_format: "search_replace",
-        destination: "openai",
+        provider: Some(NativeProvider::OpenAi),
+        default_effort: DEFAULT_EFFORT,
     }
+}
+
+// Verified against GET /models and https://api-docs.deepseek.com/api/list-models/
+// on 2026-12-30. "none" explicitly disables thinking.
+const fn deepseek(name: &'static str, images: bool) -> ModelProfile {
+    ModelProfile {
+        name,
+        context: 1_048_576,
+        tools: true,
+        images,
+        efforts: &["none", "low", "high", "max"],
+        edit_format: "search_replace",
+        provider: Some(NativeProvider::DeepSeek),
+        default_effort: "high",
+    }
+}
+
+const ASTRA: ModelProfile = openai("gpt-6.3-astra", REASONING);
+const SOL: ModelProfile = openai("gpt-6.2-sol", REASONING);
+const TERRA: ModelProfile = openai("gpt-6.1-terra", OPTIONAL);
+const LUNA: ModelProfile = openai("gpt-6-luna", OPTIONAL);
+
+pub const DESKTOP_PROFILES: &[ModelProfile] = &[
+    ASTRA,
+    SOL,
+    TERRA,
+    LUNA,
+    deepseek("deepseek-flash", true),
+    deepseek("deepseek-v4-pro", false),
+];
+
+pub fn desktop_profile(name: &str) -> Result<&'static ModelProfile, RunError> {
+    DESKTOP_PROFILES
+        .iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| RunError {
+            code: "unsupported_model".into(),
+        })
 }
 
 // The harness uses the edit format selected in docs/experiments/models.md.
@@ -39,10 +142,10 @@ const fn openai(name: &'static str, efforts: &'static [&'static str]) -> ModelPr
 // https://ollama.com/library/qwen3:1.7b
 // https://ollama.com/library/qwen3/tags
 pub const PROFILES: &[ModelProfile] = &[
-    openai("gpt-6.3-astra", REASONING),
-    openai("gpt-6.2-sol", REASONING),
-    openai("gpt-6.1-terra", OPTIONAL),
-    openai("gpt-6-luna", OPTIONAL),
+    ASTRA,
+    SOL,
+    TERRA,
+    LUNA,
     ModelProfile {
         name: LOCAL_MODEL,
         context: 8192,
@@ -50,7 +153,8 @@ pub const PROFILES: &[ModelProfile] = &[
         images: false,
         efforts: &[LOCAL_EFFORT],
         edit_format: "search_replace",
-        destination: "local",
+        provider: None,
+        default_effort: LOCAL_EFFORT,
     },
 ];
 
@@ -85,21 +189,7 @@ pub fn profile(name: &str) -> Result<&'static ModelProfile, RunError> {
 }
 
 pub fn select(name: &str, effort: Option<&str>) -> Result<Selection, RunError> {
-    let spec = profile(name)?;
-    let effort = effort.unwrap_or(if name == LOCAL_MODEL {
-        LOCAL_EFFORT
-    } else {
-        DEFAULT_EFFORT
-    });
-    if !spec.efforts.contains(&effort) {
-        return Err(RunError {
-            code: "unsupported_effort".into(),
-        });
-    }
-    Ok(Selection {
-        model: name.into(),
-        effort: effort.into(),
-    })
+    profile(name)?.select(effort)
 }
 
 pub fn model_hint(code: &str) -> Option<&'static str> {
@@ -152,7 +242,7 @@ mod tests {
         ] {
             let spec = profile(name)?;
             assert_eq!(spec.name, name);
-            assert_eq!(spec.destination, "openai");
+            assert_eq!(spec.destination(), "openai");
             assert_eq!(spec.context, 1_050_000);
             assert!(spec.tools && spec.images);
             assert_eq!(spec.edit_format, "search_replace");
@@ -169,10 +259,59 @@ mod tests {
         assert_eq!(spec.context, 8192);
         assert!(spec.tools && !spec.images);
         assert_eq!(spec.efforts, ["none"]);
-        assert_eq!(spec.destination, "local");
+        assert_eq!(spec.destination(), "local");
         let selection = select(spec.name, None)?;
         assert!(selection.local());
         assert_eq!(selection.effort, "none");
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_models_have_one_owner_and_never_reinterpret_local_preferences()
+    -> Result<(), RunError> {
+        use NativeProvider::{DeepSeek, OpenAi};
+        assert_eq!(DESKTOP_PROFILES.len(), 6);
+        assert_eq!(
+            OpenAi.select(OpenAi.default_model(), None)?,
+            Selection::default()
+        );
+        assert_eq!(DeepSeek.default_model(), "deepseek-flash");
+        for spec in DESKTOP_PROFILES {
+            assert_eq!(
+                DESKTOP_PROFILES
+                    .iter()
+                    .filter(|p| p.name == spec.name)
+                    .count(),
+                1
+            );
+            for provider in NativeProvider::ALL {
+                let choice = provider.select(spec.name, None);
+                if Some(provider) == spec.provider {
+                    assert_eq!(choice?.effort, spec.default_effort);
+                    for effort in spec.efforts {
+                        assert_eq!(provider.select(spec.name, Some(effort))?.effort, *effort);
+                    }
+                } else {
+                    assert!(choice.is_err_and(|e| e.code == "provider_mismatch"));
+                }
+            }
+        }
+        for name in ["deepseek-flash", "deepseek-v4-pro"] {
+            let spec = desktop_profile(name)?;
+            assert_eq!(spec.provider, Some(DeepSeek));
+            assert_eq!(spec.context, 1_048_576);
+            assert_eq!(spec.images, name == "deepseek-flash");
+            assert!(spec.tools);
+            assert_eq!(spec.efforts, ["none", "low", "high", "max"]);
+            assert_eq!(spec.default_effort, "high");
+            assert!(DeepSeek.select(name, Some("medium")).is_err());
+        }
+        assert!(desktop_profile(LOCAL_MODEL).is_err());
+        let old = crate::desktop::UserPreferences::parse(Some(
+            br#"{"model":"qwen3:1.7b","effort":"none"}"#,
+        ))?;
+        assert!(old.selection()?.local());
+        assert!(desktop_profile(&old.model).is_err());
         Ok(())
     }
 

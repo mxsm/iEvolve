@@ -48,11 +48,16 @@ async fn composer_model_is_checked_against_the_review_and_executor_before_launch
     assert_eq!(view.model.as_deref(), Some("gpt-6.3-astra"));
     assert_eq!(view.effort.as_deref(), Some("high"));
     let profiles = view.profiles.ok_or("missing profiles")?;
-    assert_eq!(profiles.len(), crate::PROFILES.len());
+    assert_eq!(profiles.len(), crate::DESKTOP_PROFILES.len());
     assert!(
         profiles
             .iter()
-            .any(|p| p.name == crate::LOCAL_MODEL && p.efforts == ["none"])
+            .all(|p| matches!(p.destination.as_str(), "openai" | "deepseek"))
+    );
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.name == "deepseek-flash" && p.efforts == ["none", "low", "high", "max"])
     );
     let revision = view.revision.ok_or("revision")?;
     for (who, picked, code) in [

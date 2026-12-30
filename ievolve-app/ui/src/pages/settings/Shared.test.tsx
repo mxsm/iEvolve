@@ -12,7 +12,7 @@ const values = {model:'gpt-6-luna', effort:'none', maxMicros:null, executor:'nat
   queue:false, closeToTray:true, notifyApproval:true, notifyCompletion:true, notifyFailure:true,
   theme:'system', size:100, reduceMotion:false};
 
-function start(page: string, allowImport: boolean, authorized = false) {
+function start(page: string, allowImport: boolean, authorized = false, model = values.model) {
   setLanguage('en');
   location.hash = page;
   const invoke = vi.fn(async (command: string, args: Record<string, unknown>) => {
@@ -20,7 +20,7 @@ function start(page: string, allowImport: boolean, authorized = false) {
     const {view} = args.request as {view:string};
     const data: Record<string, unknown> = {
       projects:[{id:'shop', name:'Shop', available:true, sessions:[]}],
-      preferences:{revision:'user', values},
+      preferences:{revision:'user', values:{...values, model}},
       updates:{configured:true,authorized,enabled:true,current:'0.1.0',available:'0.1.1',failed:false},
       home:{carried:[],criteria:[],revision:'home'},
       userData:{directory:'data', bytes:'800', available:true, importedAt:null,
@@ -32,6 +32,15 @@ function start(page: string, allowImport: boolean, authorized = false) {
   render(<BackendContext value={new RuntimeBackend(invoke)}><RuntimeApp/></BackendContext>);
   return invoke;
 }
+
+test('a saved terminal model requires a deliberate choice before saving a cloud default', async () => {
+  const invoke = start('#/settings/model', false, false, 'qwen3:1.7b');
+  await screen.findByText(/saved model is unavailable/);
+  const save = screen.getByRole('button', { name: 'Save settings' });
+  expect(save.hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('option', { name: 'qwen3:1.7b' })).toBeNull();
+  expect(invoke.mock.calls.some(([cmd]) => cmd === 'act')).toBe(false);
+});
 
 test('local-only settings have no import controls, and dollar limits are never rounded up', async () => {
   const invoke=start('#/settings/model',false);
