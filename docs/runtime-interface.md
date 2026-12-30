@@ -237,6 +237,8 @@ Render `AgentEvent::MemoryLoaded { run, entries }` and `AgentEvent::MemoryCited 
 
 Show `OPENAI_NOTICE` before enabling OpenAI. After a grant, check `older_memories(project)` and obtain a separate answer before calling `decide_older(project, yes)`. The runtime can present this additional question to a trusted interactive controller on the next run. Previous grants without the memory disclosure and individual local-only entries never imply permission to share.
 
+A DeepSeek grant applies only to native DeepSeek requests for the selected project. Its tasks exclude project memory, reminders, memory tools, learned packs, delegation and background learning inputs. Keep the OpenAI memory decision separate.
+
 ## Desktop contract coverage
 
 The [desktop module](../crates/runtime/src/desktop/mod.rs) owns the serialized page types, requests, snapshots, events and results. The sample backend uses the [generated TypeScript](../ievolve-app/ui/src/domain/generated/index.ts). Follow the [generation instructions](../ievolve-app/README.md#update-the-desktop-types) whenever these types change. The client keeps its generic method signatures and sample scene selector in `backend/contract.ts`.
@@ -254,8 +256,8 @@ The shell embeds the runtime. Only local application pages with explicit capabil
 | `load_view` | Main | A request with `view: "projects"` returns a snapshot with project IDs, names, availability and session summaries. Each session route combines the project ID and session ID with a hyphen. Treat it as opaque. |
 | `load_view` | Main | Send `view: "overview"` without arguments. Use each session's opaque `revision` and status to refresh while monitoring. The revision does not authorize a mutation. |
 | `load_view` | Main | Send `view: "evidence"` with `args.id` for one registered session. It returns a journal sequence, per-criterion receipts, the overall verdict and safe file summaries from the same prefix. It leaves the open conversation and its diff cursor intact. |
-| `load_view` | Main | Send `view: "home"` with a registered project ID, text and the requested mode. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
-| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, the previewed mode (`read` or `each`) and a selection containing the revision and an array of IDs to omit. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
+| `load_view` | Main | Send `view: "home"` with a registered project ID, text and the requested mode. Include `modelChoice` for a draft override. The local snapshot includes a revision, model and opaque choice IDs. Only criteria with a choice can be omitted. Project requirements are mandatory. |
+| `act` | Main | Send `type: "start"` with the same project and text, `who: "native"`, the previewed mode (`read` or `each`) and a selection containing the revision and an array of IDs to omit. Repeat the previewed `modelChoice` when present. Set `plan: true` for planning. A changed revision or unknown omission is stale. Success returns the route while a worker holds the controller lease. |
 | `load_view` | Main | Send `view: "session"` with `args.id` to load the conversation and pin its file list. Check `canControl` before offering controls. Use `diff`, `output` or `log` with the same ID, offset and limit for rows. A diff also needs the displayed file index. |
 | `load_view` | Main, approval and tray | A request with `view: "approval"` returns only the first pending Rust prompt or null. |
 | `follow_session` | Main | Pass the route as `id` and the last applied sequence as `after`. A single poll returns null or a `changed` event with the newest committed sequence. Reload the snapshot on change. A future cursor is invalid. |
@@ -308,13 +310,15 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 
 | View | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `settings` | Sample | Production uses the three views below. |
+| `settings` | Sample | Production reads `preferences`, `userData`, `projectSettings` and `nativeConnections`. |
 | `preferences` | Covered | No arguments. Returns validated user defaults and a revision of the file. |
-| `userData` | Covered | No arguments. Local usage, profile location, model capabilities, published scores when available and credential availability and import time. |
+| `userData` | Covered | No arguments. Returns local usage, profile location, the desktop model catalog and legacy OpenAI credential availability and import time. Use `nativeConnections` for per-provider status. |
 | `tray` | Covered | Tray window only. No arguments. Active desktop session or comparison IDs, project labels, display IDs and waiting or running state. No goals or transcripts. |
 | `previewPick` | Covered | Main only. Pass `project`. Rust reads the current element index from the preview window and returns its tag, text and opaque revision or null. |
 | `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. |
-| `setup` | Partial | Runtime sandbox self-check and read-only mode cover readiness and fallback. The wizard needs individual probe details, installation status, model and project selection, and learning choices. |
+| `nativeConnections` | Covered | Pass `project` to read both providers and the six desktop profiles. Use the returned revision for [connection changes](#native-provider-connections). |
+| `onboarding` | Covered | No arguments. Read the current process's sandbox checks or missing prerequisite. The initial result has neither. |
+| `setup` | Sample | Production uses the recent list, native connections, preferences and sandbox assessment. |
 | `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
 | `knowledge` | Available | Supply a registered project ID. Returns the revision, memories with local start ranks and evidence, pending suggestions and pack versions. The last two require a learning build. Missing evidence never enables a review. |
 | `knowledgeReview` | Available | Main window only. Poll for the pending controller prompt for the selected project while a management action waits. Answer through `approve` with the fresh request ID and digest. |
@@ -327,7 +331,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `overview` | Available | Use `recorded` totals, check completion times, task status, `canInterrupt` and reported input plus output by executor. Older usage events lack timestamps, so totals cover visible sessions. The example client's daily counters are unused. |
 | `evidence` | Available | The delivery page uses the same attempt and file links as the session panel. Match the full requirement and command. Truncated output is marked. A missing receipt never supplies a pass. Unassigned files stay separate. The example client's `delivery` and file removal control are unavailable in production. |
 | `comparison` | Available | Main only. Send a registered `project` in `args` to `load_view`. Read executor availability, frozen project checks, optional personal checks and a revision. During a run poll for the current phase, host approval, results and selection. The example client's `compare` view is separate. |
-| `home` | Partial | Pass an optional `who` with the project, text and mode. Native previews return the effective `model`, `effort` and available `profiles`. An optional `modelChoice` containing `model` and `effort` overrides the defaults for this session. Changes require a new preview. The `executors` list supplies an ID and optional refusal code for each choice. The read-only preview includes authorized memories and approved pack versions. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
+| `home` | Partial | Pass an optional `who` with the project, text and mode. Native previews return the effective `model`, `effort` and available `profiles`. An optional `modelChoice` containing `model` and `effort` overrides the defaults for this session. Changes require a new preview. The `executors` list supplies an ID and optional refusal code for each choice. The OpenAI preview can include authorized memories and approved pack versions. DeepSeek omits both. The preview stays local. The desktop restricts recall, lookups and pinning to the selection and omits the general topic directory. The revision covers project checks and optional personal checks. Read-only turns store choices without executing them. |
 | `projects` | Available | `desktop::Desktop::projects()` supplies project-scoped routes. A native desktop turn retains ownership during shutdown and failure reporting. If the journal is briefly busy, only opening it is retried. A stopped session is idle, which makes no claim about check results. |
 | `session` | Partial | Project-scoped updates supply the session ID, model text, plan, tool progress, questions, approvals, usage and check results. Session pages supply file counts, the masked queue head, count and revision, plan status and a safe checkpoint. The runtime advertises `diff`, `term`, `check` and `plan`. Preview and saved panel state are unavailable. |
 | `diff` | Covered | Pass the visible file index and its `token` from `session.files`. Rust translates the index and checks the token before paging the patch. A changed snapshot pair, check set or link invalidates old references. |
@@ -349,9 +353,9 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `queue` | Covered | Send `id`, `send` and `token` from the snapshot's `queueToken` to send or discard the head. Reject stale tokens. The desktop and terminal share encrypted submissions. Only the controller can call `CloudAccess::pending` and `replace_pending`. |
 | `undo` | Covered | Send the desktop route, positive `message` number and snapshot sequence as `after`. Reject a stale sequence, unsafe checkpoint or busy session. |
 | `takeOver` | Covered | Send `id`, the visible event sequence as `after` and `mode` set to `read` or `each` only when `canTakeOver` is true. A terminal owner keeps the view read-only. Rust claims the session and rechecks the journal and cursor before local recovery. A saved external worker or an existing desktop scope cannot be converted. The new scope retains existing checks and pinned pack constraints without selecting new memories or packs. The first follow-up still needs current provider access. |
-| `recoverTask` | Covered | Supply the project-scoped `id`, current `after` sequence and one choice offered in `problem.choices`. Rust takes the controller lock, checks the cursor and reloads the authenticated failure. A native retry requires the saved prompt, scope, model and current permission. A worker handoff uses the saved receipt and asks again. Discarding the offer preserves the audit record. Message text cannot create an action. |
+| `recoverTask` | Covered | Supply the project-scoped `id`, current `after` sequence and one choice offered in `problem.choices`. Rust takes the controller lock, checks the cursor and reloads the authenticated failure. A native retry requires the saved prompt, scope, model, effort, current provider permission and credential. Recover a legacy selection from the authenticated request only if needed. An unknown selection stays view-only. Changing providers requires a new session. A worker handoff uses the saved receipt and asks again. Discarding the offer preserves the audit record. Message text cannot create an action. |
 | `interrupt` | Covered | The active controller calls `Control::cancel` and clears its pending queue. Disconnecting an observer only stops delivery to that observer. |
-| `approve` | Covered | Use the dedicated command. Rust recomputes a SHA-256 digest of the session, unique request ID and displayed facts, including the full request, effects, replacement path, before and after text and any proposed plan. The matching response channel is consumed under one lock. Interrupting the worker invalidates its prompts. |
+| `approve` | Covered | Use the dedicated command. Rust recomputes a SHA-256 digest of the session, unique request ID and displayed facts, including the full request, effects, replacement path, before and after text and any proposed plan. The matching response channel is consumed under one lock. Interrupting the worker invalidates its prompts. For a native turn, recheck the original provider and credential and reject a changed project policy even if access was restored. Approval of a plan cannot authorize later tool calls. |
 | `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |
 | `proceed` | Covered | Send the session ID and current sequence as `after` when `canProceed` is true. The runtime requests approval for the exact pending plan before continuing. Tool checks still apply. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
@@ -379,11 +383,34 @@ The shell gives each preview a separate data directory and no command grants. On
 
 The host binds the current selection to the registered project and checks the element index again when sending. The client supplies no markup or selected text. The message goes through the normal pasted-input path with the [selection marked as external](cli.md#preview-a-local-page).
 
+### Native provider connections
+
+Only the main window can manage connections. See [native.rs](../crates/runtime/src/desktop/native.rs) for request shapes and [profiles.rs](../crates/runtime/src/profiles.rs) for the allowlist. The renderer cannot supply a destination or credential. `chooseProject` opens the host folder picker and registers a recent project without granting access.
+
+Load `nativeConnections` with `args: { project }`. The snapshot's `data` contains `project`, a connection `revision`, `providers` and `profiles`. Each row supplies `provider` (`openai` or `deepseek`), `host`, `defaultModel`, `granted`, `hasKey`, nullable `importedAt`, `configured`, `next`, `operations` and `reason`. The profile's `destination` identifies its provider. Validate the model and effort together.
+
+- A missing project grant gives `next: "grant"` and `project_consent_required`. An authorized project missing a key gets `next: "import"` and `credential_missing`.
+- `configured` requires both a project grant and a stored credential. It implies neither a live test nor a positive balance. A configured row has no next step. An unreadable vault also has no next step and reports `credential_unavailable`.
+- Use only the returned `operations`. Send a flat action with `type: "nativeConnection"`, `project`, `revision`, `provider` and `op`. The revision covers the registered ID, policy stamp, process credential generation and provider states. Reload on `stale` and require a new decision.
+
+| Operation | Host behavior |
+| --- | --- |
+| `grant`, `revoke` | Change only this project's provider permission and any dependent authorization. Revocation leaves the credential in place and stops new dispatches. |
+| `import`, `replace` | Require a grant. Rust opens the system file picker after review. Only a validated candidate replaces a credential. Cancellation, validation failure or an intervening revocation preserves the previous key. |
+| `test` | Require both grant and key. Check the saved credential without changing it. |
+| `remove` | Remove the selected provider's saved credential for this system user across projects. Preserve grants and sessions. |
+
+For `grant`, `import`, `replace` and `remove`, poll `knowledgeReview` while the action waits. Render the host's review and answer through `approve` with the matching session, request ID and digest. The host performs `test` and `revoke` directly. Import, replacement and testing use an authenticated GET to `api.openai.com/v1/models` or `api.deepseek.com/models` with no project payload. Keys, source paths and raw provider replies stay outside IPC.
+
+For first connection, send `type: "completeNativeSetup"`, `project`, `provider`, the connection `revision` and the separate preference revision as `preferences`. The runtime checks both revisions and current access. It rejects completion after sandbox enablement or while work is active. Success sets the native executor, `readOnly` startup, `read` mode and the provider's default model and effort. It sends no draft. Adding a connection in settings uses `nativeConnection` alone. Save an explicit change of defaults through `configure`.
+
+See the [setup and recovery guide](cli.md#connect-the-desktop-to-one-model-provider) and [test matrix](experiments/native-desktop.md).
+
 ### Shared preferences
 
 Only the main window can read settings or change them. Send `configure` with the current `revision` and complete `values` from [the typed configuration](../crates/runtime/src/desktop/preferences.rs). The runtime validates them and compares the previous bytes under a lock before publishing. On `stale`, reload. Native clients call `CloudAccess::preferences` at task entry and respect the lower cap. The shell calls `Desktop::configured` before preview and dispatch. A change to model, effort or cap invalidates an earlier native preview. Resumed sessions preserve the saved model.
 
-For `projectSetting` pass `project`, `revision` and a single `change`. Use `recall` or `learning` with `enabled`, `folders` with `paths`, or `importKey` with no fields. Poll `knowledgeReview` for a host decision. Learning enablement, global sandbox folders and credential replacement require review. Import uses a host-supplied native picker and rechecks project authorization before dispatch. Never accept credential contents, provider responses or a source path through IPC. Settings cannot grant egress, change project criteria or enable automatic writes.
+For `projectSetting` pass `project`, `revision` and one `change`. Use `recall` or `learning` with `enabled`, or `folders` with `paths`. Learning enablement and global sandbox folders require review through `knowledgeReview`. The legacy `importKey` operation takes no additional fields and delegates to the OpenAI connection flow. New clients use `nativeConnection`. Ordinary preferences cannot grant egress, change project criteria or enable automatic writes.
 
 ### Signed Windows updates
 
@@ -393,23 +420,23 @@ The runtime fetches the GitHub Releases descriptor from a fixed path and checks 
 
 ### Setup, settings and errors
 
-The main window calls `inspectSandbox` with no arguments. The runtime clears its previous result and tests a disposable fixture. The `onboarding` view returns four booleans in order (desktop write blocked, SSH read blocked, network blocked, project edit permitted) or a prerequisite failure. No probe input, path, result or system command comes from the renderer. `chooseProject` opens the native folder picker and updates the recent list without authorizing the provider.
+The main window calls `inspectSandbox` with no arguments. The runtime clears its previous result and tests a disposable fixture. The `onboarding` view returns four booleans in order (desktop write blocked, SSH read blocked, network blocked, project edit permitted) or a prerequisite failure. No probe input, path, result or system command comes from the renderer.
 
-`finishSetup` takes the preference revision, an optional recent project ID and `readOnly`. The shell excludes simultaneous launches and the runtime refuses changes while work is running. Enabling normal task choices requires a registered project, a complete successful host report from this process and an interactive review. The persistent `startup` field is `initial`, `readOnly` or `checked`. Ordinary `configure` calls cannot change it. Read-only setup also checks continuations against the saved task mode and executor. The shell blocks task actions during initial setup.
+`finishSetup` takes `revision` from preferences, a nullable `project`, `readOnly` and optional `setDefault`. The shell excludes simultaneous launches and the runtime refuses changes while work is running. Enabling normal task choices requires a registered project, a complete successful host report from this process and an interactive review. With `readOnly: false`, `setDefault: true` changes the default to `each` after review. Omit it to keep the current default for new chats. The host rejects `setDefault: true` with `readOnly: true`. The persistent `startup` field is `initial`, `readOnly` or `checked`. Ordinary `configure` calls cannot change it. Read-only setup also checks continuations against the saved task mode and executor. The shell blocks task actions during initial setup.
 
 Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [settings.rs](../crates/runtime/src/desktop/settings.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `setup.readonly`, `setup.start` | Sample | Production uses `finishSetup`. |
+| `setup.readonly`, `setup.start` | Sample | Production uses `completeNativeSetup` for the first provider and `finishSetup` for read-only fallback or sandbox enablement. |
 | `setup.windows` | Sample | Simulates a successful check after updating Windows. Production uses the native MXC assessment. |
 | `setup.retry` | Sample | Production uses `inspectSandbox`. |
 | `setup.update` | Unavailable | No OS update action. |
-| `setup.model`, `setup.project` | Sample | Production uses `configure` and `chooseProject`. |
+| `setup.model`, `setup.project` | Sample | Production uses `chooseProject`, `nativeConnection` and `completeNativeSetup`. |
 | `setup.learn`, `setup.skip` | Sample | Production uses `projectSetting.learning` for explicit changes only. |
 | `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review or pack evaluation. Use the shared profile for task notifications. Run checks are specified explicitly. |
 | `settings.select` | Sample | Production selects a supported profile through `configure`. |
-| `settings.retest` | Unavailable | No profile retest action. |
+| `settings.retest` | Sample | Use `nativeConnection` with `op: "test"` for a configured provider. The test checks authentication only. |
 | `settings.address` | Unavailable | No endpoint editor. |
 | `error` | Unavailable | No indexed remedy for a notice about a model, timeout, isolation, terminal, conflict, preview, signature or disk. |
 
@@ -451,7 +478,7 @@ A controller can supply a `Picture` via `User::picture` from an explicitly attac
 
 ## Web access
 
-Use `CloudAccess::configure_egress` only after showing the complete replacement policy and obtaining consent. `Settings.search` requires OpenAI authorization and discloses queries to hosted search, which can go beyond the listed domains. `Settings.fetch` requires exact domains. Old grants default to false for both fields. The controller must confirm each individual query and fetch. Display tool data as untrusted text. `CloudAccess::connections` can include a private path in `Connection.address` for web requests and reported sources. Never navigate to a reported address automatically.
+Use `CloudAccess::configure_egress` only after showing the complete replacement policy and obtaining consent. Native DeepSeek sessions exclude web tools even when another provider has access. `Settings.search` requires OpenAI authorization and discloses queries to hosted search, which can go beyond the listed domains. `Settings.fetch` requires exact domains. Old grants default to false for both fields. The controller must confirm each individual query and fetch. Display tool data as untrusted text. `CloudAccess::connections` can include a private path in `Connection.address` for web requests and reported sources. Never navigate to a reported address automatically.
 
 ## Safety boundaries
 
