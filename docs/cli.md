@@ -163,7 +163,7 @@ $ievolve = Join-Path $env:LOCALAPPDATA 'iEvolve\ievolve.exe'
 & $ievolve sandbox check
 ```
 
-Setup does not change `PATH`, install WSL or download a model. Sandbox execution uses the embedded Linux helpers, the default WSL2 distribution, Bubblewrap and Python 3. The copies under `linux` are for inspection. Editing them cannot change a sandbox launch. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
+Setup leaves `PATH` unchanged. Windows runs PowerShell in a native MXC process container. It requires no Linux installation, Python, Docker or external agent. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
 
 ### Connect the desktop to one model provider
 
@@ -177,7 +177,7 @@ Sending is disabled until the selected provider has both project permission and 
 No sandbox check, learning decision or software installation is required for a first read-only question.
 Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
 
-The menu next to **+** offers **Read only** and **Ask for approval**. When you first request editing, iEvolve checks that the sandbox blocks writing to a temporary Desktop, reading a temporary SSH file and direct external connections. An edit inside a disposable project must succeed. Fix any failed check or missing WSL2, Python 3 or Bubblewrap installation and choose **Check again**. A failed recheck also blocks new writable actions in the current process. Choose **Stay read-only** to return to the draft without running it.
+The menu next to **+** offers **Read only** and **Ask for approval**. When you first request editing, iEvolve checks that the sandbox blocks writing to a temporary Desktop, reading a temporary SSH file and connections to controlled local network endpoints. An edit inside a disposable project must succeed. On Windows, check MXC process container support, PowerShell and host network policy, then choose **Check again**. A failed recheck also blocks new writable actions in the current process. Choose **Stay read-only** to return to the draft without running it.
 
 After all four checks pass, choose **Review and enable**. The host asks separately about enabling the sandbox for all projects. Declining keeps the desktop read-only. From the composer, accepting selects **Ask for approval** only for this draft. Choosing it under **Settings → Native kernel → Permissions** also sets the default for new native chats. You can repeat the checks in **Advanced settings** or **Project & permissions**. Project connections remain independent. Every proposed edit or sandbox command still needs its own decision. Terminal task permissions are separate.
 
@@ -210,7 +210,7 @@ The settings rail has six pages. On a narrow window, scroll the categories horiz
 
 - **General** contains language, send and queue shortcuts, tray behavior and the default executor.
 - **Native kernel** manages the two providers and new-chat defaults.
-- **Project & permissions** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only Linux dependency folders are shared across projects and require explicit review.
+- **Project & permissions** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
 - **Learning & memory** controls recall and background learning per project. Learning starts off, needs approval and may be absent from the build. Retention and sharing are separate decisions.
 - **Appearance & notifications** controls theme, text size, motion and approval, completion or failure notifications. Notifications contain a project name and status, without task text.
 - **Data & updates** shows local storage and the selected project's update permissions.
@@ -230,7 +230,7 @@ node --test packaging/cli.test.mjs
 node packaging/cli.mjs
 ```
 
-The command builds both executables with the locked dependency graph. Learning is compiled in and starts off. The output in `dist/` includes an unpacked directory, `ievolve-0.1.0-windows-x86_64.zip` and a matching `.zip.sha256` file. Pass a new output directory as the first argument to avoid replacing an earlier build. The packager checks each Linux helper against the embedded bytes, then reads back all ZIP members before writing the archive digest.
+The command builds both executables with the locked dependency graph. Learning is compiled in and starts off. The output in `dist/` includes an unpacked directory, `ievolve-0.1.0-windows-x86_64.zip` and a matching `.zip.sha256` file. Pass a new output directory as the first argument to avoid replacing an earlier build. The packager verifies the embedded native probe, then reads back all ZIP members before writing the archive digest.
 
 Use the [installation instructions](../packaging/INSTALL.md) to verify the archive, run a task outside the checkout and preserve existing state across an upgrade. Read the [limitations](../packaging/RELEASE-NOTES.md) before use. The tag workflow builds and checks the same archive. It has read-only repository access and no publication step.
 
@@ -368,6 +368,8 @@ With `ievolve egress unrestricted`, both tools are available without a list. The
 - Listing domains with `selected` enables `web_fetch` for those exact hosts, including with a local model. Reconfirm older command-only grants to enable it. Use an HTTPS URL with a path such as `https://example.org/`. The host uses the same DNS, TLS, redirect and size rules as the download broker below. The result includes the address and up to 12,000 characters of UTF-8 text. HTML is plain source text. Both tools label results as untrusted outside content.
 
 ### Download through the sandbox proxy
+
+The command proxy requires Linux. Windows commands stay offline even when the project permits host downloads.
 
 Use `--permission-mode ask` or `--permission-mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
 
@@ -625,6 +627,8 @@ Run `ievolve -c` from the same directory to continue the latest session, or [fin
 Message numbers refer to checkpoints, one per run. Steering messages belong to the active run. A fork starts numbering again at one. The default destination is a new sibling named `ievolve-<session-id>-<N>`. Supply a different new directory with `/fork N <path>`. Existing destinations, previously authorized paths, old state and recognized sensitive files block the copy. Detection cannot identify every secret. Grant project access separately in the copy. The new session keeps prior restrictions and checks. If session initialization fails after the copy is published, the directory is left for inspection.
 
 ## Connect an MCP server
+
+The stdio transport in this section requires the Linux sandbox.
 
 Use a project-root `.mcp.json`. Keep credentials out of the file. Each entry is an executable and argument vector or an HTTPS URL. A `type` of `stdio` or `http` is optional.
 
@@ -1189,6 +1193,8 @@ Only a user definition can choose another supported OpenAI model. It must suppor
 
 ## Run personal hooks
 
+The hook protocol currently requires the Linux sandbox. Windows refuses hooks without executing their command on the host.
+
 The [strsim example](experiments/strsim-stage.md) replays a read-only investigation, a sandboxed formatting hook and `/review` on one task with learning disabled.
 
 To enable hooks, create `~/.ievolve/hooks.json` in your user account. These settings apply across projects. iEvolve warns about a repository's `.ievolve/hooks.json` and ignores it. Use UTF-8 and keep the file within 64 KiB, with at most 16 hooks and 16 named checks.
@@ -1522,22 +1528,44 @@ In the interface, use `/plan`. When the plan is ready, choose whether to start w
 
 ## Run commands in a read-only sandbox
 
-The [native Windows process container trial](experiments/sandbox.md) includes reproducible PowerShell, isolation and developer tool checks. This first backend change does not switch the CLI launcher.
+Choose the [platform's native sandbox](experiments/sandbox.md) by running the client on that platform. The command interpreter is fixed by the backend.
 
-Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together. The backend uses Bubblewrap and Python 3 on Linux. On Windows it runs them in the default WSL2 distribution. It requires working unprivileged user namespaces. A missing backend fails closed.
+| Host | Command environment | Requirements |
+| --- | --- | --- |
+| Windows | Windows PowerShell 5.1 in an offline MXC process container | Updated Windows 11 with PSEC and deny-path support, Windows PowerShell, local NTFS profile and working IPv4 and IPv6 loopback |
+| Linux | `/bin/sh` in a fresh Bubblewrap namespace | Python 3.9 or newer, Bubblewrap with `--disable-userns` and unprivileged user namespaces |
+| Other platforms | Commands unavailable | No host-shell fallback |
+
+Windows uses a fresh private copy for each command. Shell startups skip profile scripts. Checks and planning discard their writes. Foreground edits can propose only validated text, and a named data stream invalidates the proposal. Background jobs use a read-only copy. The private scratch directory uses local disk and does not have the Linux memory filesystem quota. Do not place the Windows profile or tool installations inside an untrusted checkout.
+
+The Windows backend supports offline commands only. Its process cannot use the Linux download broker. Shell proxy requests, hooks, stdio MCP servers and external agents that depend on the Linux bridge remain unavailable. Ordinary model access and approved web tools are separate host operations. If the native check fails, commands stay disabled. The client never switches to a host shell or a different platform automatically.
+
+On upgrade, a previous desktop sandbox approval needs a new native check. Explicit read-only choices remain in effect. Review stored commands before resuming a project, including `--check` values and project checks. Use PowerShell syntax on Windows. No conversion of shell source is attempted.
+
+Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together.
 
 ```sh
 ievolve sandbox check
-ievolve exec --json --sandbox "Use wc to count the lines in cart.js"
+ievolve exec --json --sandbox "Count the lines in cart.js using the available shell"
 ```
 
-The self-check uses synthetic files. It tries to write outside the project, read a private file, connect to an external address and edit a dedicated writable test project. The first three probes must be blocked. The last must succeed.
+The Windows check runs a fixed script on a synthetic project with IPv4 and IPv6 TCP and UDP listeners. A restricted positive control must reach all four sockets. The same script under the offline policy must reach none of them, fail to access the synthetic private files and edit the disposable project. A missing control result cannot pass. Separate [integration tests](experiments/sandbox.md) cover inbound connections, public TCP and DNS. The routine check makes no request to public sites.
 
-`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated Linux process tree, a clean environment, no network and its own view of permitted project text. The view is transferred through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Commands can use the programs in `/usr/bin`, including GCC, and the folders you add below. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated process tree, a clean environment, no network and its own view of permitted project text. On Linux the view is sent through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Linux commands can use the programs in `/usr/bin`. Both backends can use the tools you approve below. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
 
 ### Let commands use a toolchain
 
-Compilers and runtimes installed under `/opt`, `/usr/local` or a home directory are hidden until you add their folders. A folder inside `/usr/lib` or `/usr/share` can be added too.
+On Windows, use absolute paths to trusted tool installations. For Rust, point to the installed toolchain containing `bin` and `lib`, rather than a directory of user configuration and shims. Run this from PowerShell and adjust the paths to your installations.
+
+```powershell
+$toolchain = rustc --print sysroot
+ievolve sandbox tools set 'C:\Program Files\Git' 'C:\Program Files\nodejs' $toolchain
+ievolve sandbox tools status
+```
+
+Windows keeps a separate `sandbox-tools.windows.json` so previously authorized Linux folders are never treated as local grants. A missing, linked or overlapping directory prevents dispatch. Review the list and run `ievolve sandbox tools clear` to remove it.
+
+On Linux, compilers and runtimes installed under `/opt`, `/usr/local` or a home directory are hidden until you add their folders. A folder inside `/usr/lib` or `/usr/share` can be added too.
 
 ```sh
 ievolve sandbox tools set /home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu
@@ -1545,13 +1573,13 @@ ievolve sandbox tools status
 ievolve sandbox tools clear
 ```
 
-Use the full path in the Linux environment. On Windows this is the path inside the default WSL2 distribution. `set` replaces the whole list, accepts up to 16 folders and asks for confirmation in the terminal. Commands in every project see them read-only at the same path. If a folder contains `bin`, its programs come first in `PATH`. Links, whole home directories, Windows drives and folders with credential files directly inside them are refused. Files deeper in a folder are not checked, so choose the smallest folder that works. A command can read everything in it, and its output goes to the selected model.
+`set` replaces the whole list, accepts up to 16 folders and asks for confirmation in the terminal. Commands in every project see them read-only at the same path. If a folder contains `bin`, its programs come first in `PATH`. Links, whole home directories, drive roots and folders with credential files directly inside them are refused. Files deeper in a folder are not checked, so choose the smallest folder that works. A command can read everything in it, and its output goes to the selected model.
 
-The list belongs to you and is stored outside the project. A project file or model cannot change it. A folder that disappears or becomes unsafe is left out, and commands that need it report a missing program. Running sessions keep the list that they started with.
+The list belongs to you and is stored outside the project. A project file or model cannot change it. On Linux, a folder that disappears or becomes unsafe is left out, and commands that need it report a missing program. Running sessions keep the list that they started with.
 
 Commands have a 60-second timeout and a 64 KiB output budget. Checks and plan-mode commands can take up to 10 minutes. The time limit of the run still applies, so raise `--max-seconds` for a slow test suite. A command that reaches its limit returns the output so far and a note, and none of its file changes are saved. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
 
-For local verification build the process helper first and run `cargo test -p ievolve-sandbox -p ievolve-runtime -- --include-ignored`. The default offline suite marks the live sandbox cases ignored on hosts that may lack namespace support.
+For Windows verification follow the [native test commands](experiments/sandbox.md). On Linux, build the process helper first and run `cargo test -p ievolve-sandbox -p ievolve-runtime -- --include-ignored`. The default offline suite marks the live sandbox cases ignored on hosts that may lack namespace support.
 
 ## Edit files, run checks and undo
 
@@ -1630,6 +1658,8 @@ Only acceptance checks appear in `Checked` and `Summary.checks`. [Pack actions](
 Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, the error identifies that limit. Review the saved changes before resuming.
 
 ## External agents
+
+The external worker protocols described here require Linux. Use the native kernel for Windows tasks.
 
 The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 

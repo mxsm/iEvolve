@@ -32,7 +32,7 @@
   "importTime": "Import date unknown",
   "importKey": "Import OpenAI key",
   "blocked": "Import requires a project with OpenAI access.",
-  "folders": "Read-only Linux folders for all projects, one per line",
+  "folders": "Read-only tool folders for all projects, one per line",
   "replace": "Review folders",
   "recall": "Recall project memory at the start of a task",
   "learningOff": "This build does not include learning.",

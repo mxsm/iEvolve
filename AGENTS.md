@@ -25,7 +25,11 @@ cargo xtask check-deps
 cargo deny check
 cargo run -p ievolve-cli -- --version
 
-cargo build -p ievolve-process   # needed by the next command
+cargo build -p ievolve-process   # needed by the live tests
+# Windows, after setting the tool roots in docs/experiments/sandbox.md
+cargo test -p ievolve-sandbox --lib windows:: -- --include-ignored --test-threads=3
+cargo test -p ievolve-runtime --lib verification::dual:: -- --ignored --test-threads=2
+# Linux
 cargo test -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --skip offline_cart_question --skip selected_registry --skip docker
 
 npm ci --prefix ievolve-app/ui
@@ -40,7 +44,7 @@ npm --prefix ievolve-app/ui run test:packaged
 ```
 
 - The Rust commands do not need the UI to be built first.
-- The last Rust command runs the tests that start the real sandbox. Use it after changing `sandbox`, `process` or `runtime`. It needs Bubblewrap, GCC and Python 3 on Linux or in the default WSL2 distribution. Set `IEVOLVE_TEST_RUST_TOOLCHAIN` to the Linux path of an installed Rust toolchain. The skipped tests need Ollama, the npm registry or a Docker image.
+- Run the platform-specific live tests after changing `sandbox`, `process` or `runtime`. The Windows tests require native process containers and include an explicit public TCP and DNS control. The last Rust command needs Bubblewrap, GCC and Python 3 on Linux. Set `IEVOLVE_TEST_RUST_TOOLCHAIN` to the Linux path of an installed Rust toolchain. The skipped tests need Ollama, the npm registry or a Docker image.
 - Start the Tauri CLI with `exec` as shown. `npm run tauri` runs inside `ui/` and cannot find `tauri.conf.json` in the parent folder.
 - Install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`. Rustup reads the toolchain pin from `rust-toolchain.toml`.
 - CI (`.github/workflows/ci.yml`) runs these checks on Windows and Linux. The Windows job also builds the app without the installer, and the Linux job runs the sandbox tests. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.

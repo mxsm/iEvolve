@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { root, bridges, executables, payload, verifyBridge, companions, nsisImage } from './tools.mjs';
+import { root, executables, verifyNative, companions, nsisImage } from './tools.mjs';
 
 test('an installed desktop image must match every byte including the NSIS marker', () => {
   const input = Buffer.from('before__TAURI_BUNDLE_TYPE_VAR_UNKafter');
@@ -18,18 +18,15 @@ test('the CLI and host use one output directory with normalized separators', () 
   assert.throws(() => companions([cli, join(root, 'elsewhere/ievolve-host.exe')]));
 });
 
-test('missing or stale Linux code cannot be bundled', () => {
-  assert.throws(() => verifyBridge('helper', Buffer.alloc(0), Buffer.alloc(0)));
-  assert.throws(() => verifyBridge('helper', Buffer.from('new'), Buffer.from('old')));
-});
-
-test('package only the Linux bridges that are also compiled into the clients', () => {
-  const sources = payload();
-  assert.deepEqual([...sources.keys()], ['ievolve-host.py', 'ievolve-agent.py', 'ievolve-mcp.py']);
-  for (const bridge of bridges) {
-    const bytes = bridge.parts.map(p => readFileSync(join(root, 'crates/sandbox/src', p + '.py'), 'utf8')).join('\n');
-    assert.equal(sources.get(bridge.name).toString(), bytes);
-  }
+test('Windows binaries contain the native probe and no Linux bridge', () => {
+  const probe = readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1'));
+  verifyNative(probe);
+  assert.throws(() => verifyNative(Buffer.from('stale')));
+  assert.throws(() => verifyNative(Buffer.concat([probe, Buffer.from('/usr/bin/bwrap')])));
+  const hooks = readFileSync(join(root, 'ievolve-app/packaging/tools.nsh'), 'utf8');
+  const updater = readFileSync(join(root, 'ievolve-app/packaging/apply.ps1'), 'utf8');
+  assert.doesNotMatch(hooks, /linux|\.py"/i);
+  assert.doesNotMatch(updater, /linux|\.py/i);
 });
 
 test('the installer cannot require elevation, replace an unrelated install or remove the shared profile', () => {
@@ -43,7 +40,7 @@ test('the installer cannot require elevation, replace an unrelated install or re
   assert.doesNotMatch(hooks, /\$PROFILE|IEVOLVE_HOME|\.ievolve[\\"]|HKLM|RMDir\s+\/r|taskkill|ExecShell/i);
   assert.match(hooks, /NSIS_HOOK_PREINSTALL[\s\S]*?Abort/);
   assert.match(hooks, /NSIS_HOOK_PREUNINSTALL[\s\S]*?Abort/);
-  for (const file of [...executables, ...bridges.map(b => b.name), 'LICENSE']) {
+  for (const file of [...executables, 'LICENSE']) {
     const lines = hooks.split(/\r?\n/).filter(l => l.includes(file + '"'));
     assert.ok(lines.some(line => line.trim().startsWith('File ')), file);
     assert.ok(lines.some(line => line.trim().startsWith('Delete ')), file);

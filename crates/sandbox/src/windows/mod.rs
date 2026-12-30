@@ -6,7 +6,7 @@ mod staging;
 mod tests;
 
 use super::{MAX_OUTPUT, POLL, TRUNCATED, Update, check, unavailable, wait_for};
-pub use assessment::assess;
+pub use assessment::{assess, self_check};
 use ievolve_process::{Cancellation, Outcome, Process};
 use mxc_sdk::{
     mxc_common::cmdline::{CommandLineContext, cmdline_from_argv_for_context},
@@ -16,7 +16,8 @@ use mxc_sdk::{
         configs::{ProcessContainerConfig, ProcessContainerUi, ProcessContainerUiIsolation},
     },
 };
-use staging::{Stage, absolute, text};
+pub(super) use staging::Stage;
+use staging::{absolute, text};
 use std::{
     env, io,
     path::Path,
@@ -256,6 +257,71 @@ foreach ($name in [IO.File]::ReadAllLines("names")) {
     Ok(())
 }
 
+pub fn unusable_tools(tools: &[String]) -> io::Result<Vec<String>> {
+    if tools.len() > super::MAX_TOOLS {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(tools
+        .iter()
+        .filter(|name| staging::tool(name).is_err())
+        .cloned()
+        .collect())
+}
+
+// Desktop projects need not be the process working directory. Reject
+// overlapping tool grants: a more specific MXC allow would override a deny.
+fn protect_project(spec: &mut ContainerRequest, project: Option<&Path>) -> io::Result<()> {
+    let Some(project) = project else {
+        return Ok(());
+    };
+    let project = text(&project.canonicalize()?)?;
+    let normal = project.strip_prefix(r"\\?\").unwrap_or(&project);
+    let root = absolute(normal.as_ref())?;
+    let lower = text(&root)?.to_lowercase();
+    let files = spec.filesystem.as_mut().ok_or_else(unavailable)?;
+    for grant in files.readwrite_paths.iter().chain(&files.readonly_paths) {
+        let grant = grant.to_lowercase();
+        if Path::new(&grant).starts_with(&lower) || Path::new(&lower).starts_with(&grant) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    if !files.denied_paths.iter().any(|s| s.to_lowercase() == lower) {
+        files.denied_paths.push(text(&root)?);
+    }
+    Ok(())
+}
+
+pub(super) fn spawn(
+    files: Files,
+    command: &str,
+    background: bool,
+    tools: &[String],
+    cancelled: &impl Fn() -> bool,
+    project: Option<&Path>,
+) -> io::Result<super::Job> {
+    self_check()?;
+    check(cancelled)?;
+    let stage = Stage::new(&files, cancelled)?;
+    let mut spec = request(
+        &stage,
+        Workspace::ReadOnly,
+        command,
+        tools,
+        Duration::from_secs(60),
+    )?;
+    check(cancelled)?;
+    protect_project(&mut spec, project)?;
+    let process = start(spec, background, false)?;
+    Ok(super::Job {
+        process: Some(process),
+        stage: Some(stage),
+        background,
+        offset: 0,
+        remaining: Some(MAX_OUTPUT - TRUNCATED.len()),
+        status: None,
+    })
+}
+
 /// The caller supplies a filtered project snapshot, never a host mount.
 pub fn run(
     files: Files,
@@ -265,14 +331,32 @@ pub fn run(
     tools: &[String],
     cancelled: impl Fn() -> bool,
 ) -> io::Result<(Update, Files)> {
+    run_scoped(files, command, mode, timeout, tools, cancelled, None)
+}
+
+pub(super) fn run_scoped(
+    files: Files,
+    command: &str,
+    mode: Workspace,
+    timeout: Duration,
+    tools: &[String],
+    cancelled: impl Fn() -> bool,
+    project: Option<&Path>,
+) -> io::Result<(Update, Files)> {
     check(&cancelled)?;
+    if timeout.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     let start_time = Instant::now();
+    self_check()?;
+    check(&cancelled)?;
     let stage = Stage::new(&files, &cancelled)?;
     let remaining = timeout.saturating_sub(start_time.elapsed());
     if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
-    let spec = request(&stage, mode, command, tools, remaining)?;
+    let mut spec = request(&stage, mode, command, tools, remaining)?;
+    protect_project(&mut spec, project)?;
     check(&cancelled)?;
     let process = start(spec, false, false)?;
     wait_for(&process, &cancelled)?;

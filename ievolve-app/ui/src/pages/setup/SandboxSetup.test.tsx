@@ -31,7 +31,7 @@ function open(checks: boolean[] | null, missing: string | null) {
   return invoke;
 }
 
-test.each(['wsl','bubblewrap','python','inconclusive'])('missing %s cannot authorize normal tasks or key import', async missing => {
+test.each(['windows','unsupported','bubblewrap','python','inconclusive'])('missing %s cannot authorize normal tasks or key import', async missing => {
   const invoke=open(null,missing);
   await screen.findByText('Sandbox checks failed');
   expect(screen.queryByRole('button',{name:/Import OpenAI/})).toBeNull();
@@ -110,7 +110,7 @@ test('checking a draft uses the selected project and requires a separate approva
   expect(actions).toHaveLength(0);
   await userEvent.keyboard('{End}{Enter}');
   await screen.findByText('Sandbox checks failed');
-  expect(document.querySelector('[data-passed=false]')?.textContent).toContain('Connect to an external address');
+  expect(document.querySelector('[data-passed=false]')?.textContent).toContain('Connect to an isolated network endpoint');
   expect(button('Review and enable').disabled).toBe(true);
   expect(actions).toEqual([{type:'inspectSandbox'}]);
   await userEvent.click(button('Check again'));

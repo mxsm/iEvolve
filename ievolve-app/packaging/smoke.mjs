@@ -8,7 +8,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, isAbsolute } from 'node:path';
-import { bridges, executables, payload, root, verifyBridge, nsisImage } from './tools.mjs';
+import { executables, root, verifyNative, nsisImage } from './tools.mjs';
 
 assert.equal(process.platform, 'win32');
 assert.equal(process.arch, 'x64');
@@ -90,17 +90,15 @@ function exercise() {
     assert.equal(hash(join(folder, file)), createHash('sha256').update(expected).digest('hex'), file);
   }
   assert.equal(hash(join(folder,'LICENSE')), hash(join(root,'LICENSE')));
-  for (const [name, bytes] of payload()) {
-    assert.deepEqual(readFileSync(join(folder,'linux',name)),bytes);
-    for (const client of ['ievolve.exe', 'ievolve-app.exe']) {
-      verifyBridge(name, bytes, readFileSync(join(folder,client)));
-    }
+  assert.equal(existsSync(join(folder, 'linux')), false);
+  for (const client of ['ievolve.exe', 'ievolve-app.exe']) {
+    verifyNative(readFileSync(join(folder, client)));
   }
   const cli = join(folder,'ievolve.exe');
   const command = { cwd: test, env, windowsHide: true, encoding: 'utf8' };
   assert.equal(execFileSync(cli, ['--version'],command).trim(), 'ievolve ' + base.version);
   execFileSync(cli, ['sandbox','check'],command);
-  console.log('Verified installed binaries, license and Linux helpers. The installed CLI passed the sandbox check.');
+  console.log('Verified installed binaries, license and native sandbox. The installed CLI passed the sandbox check.');
   execFileSync(node,[npm, '--prefix', ui, 'run', 'test:packaged'],{cwd:test,env,stdio:'inherit',windowsHide:true});
   if (signed) {
     // Build a second version under this same test identity. Neither artifact is distributable.
@@ -133,13 +131,18 @@ try {
     assert.ok(existsSync(uninstaller) && !lstatSync(uninstaller).isSymbolicLink());
     const foreign = join(folder,'user-note.txt');
     writeFileSync(foreign, 'retain', { flag: 'wx' });
+    // A filename used by an old release is not proof that this build owns it.
+    const legacy = join(folder, 'linux', 'ievolve-host.py');
+    mkdirSync(dirname(legacy), { recursive: true });
+    writeFileSync(legacy, 'unrelated', { flag: 'wx' });
     // Keep the uninstaller in place so the child exit code is authoritative.
     assert.equal(run(uninstaller, ['/S','_?=' + folder]), 0);
-    for (const file of [...executables,'ievolve-app.exe','LICENSE','ievolve.install',...bridges.map(b => join('linux',b.name))]) {
+    for (const file of [...executables,'ievolve-app.exe','LICENSE','ievolve.install']) {
       assert.ok(!existsSync(join(folder,file)), 'Left installed file ' + file);
     }
     assert.equal(readFileSync(data,'utf8'),'retain');
     assert.equal(readFileSync(foreign,'utf8'),'retain');
+    assert.equal(readFileSync(legacy, 'utf8'), 'unrelated');
     console.log('Uninstalled only the isolated build. Both shared data and unrelated files survived.');
   }
   assert.equal(dirname(resolve(test)), resolve(tmpdir()));

@@ -500,7 +500,7 @@ fn going_through_the_modes_skips_auto_without_a_sandbox() -> Result<(), Box<dyn 
     assert_eq!(app.options.launch.session_mode(), Plan);
     assert!(app.hint().is_none() && app.chat.lines.is_empty());
     app.options.launch.choose(Ask);
-    app.sandbox = checking(Some(Fault::Wsl));
+    app.sandbox = checking(Some(Fault::Windows));
     assert!(app.sandbox_checked());
     assert_eq!(app.options.launch.session_mode(), Plan);
     assert_eq!(app.chat.lines.len(), 1);

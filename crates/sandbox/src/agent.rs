@@ -16,11 +16,12 @@ pub enum Frame {
     Line(Vec<u8>),
     Finished,
 }
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(target_os = "linux")]
 pub(super) const BRIDGE: &str = "import sys;exec(compile(sys.stdin.buffer.read(int(sys.stdin.buffer.readline())), '<sandbox>', 'exec'))";
-// Sent as a fixed, length-delimited prefix before any caller data. WSL has a
-// much smaller argument limit than Linux. No host file is created.
+// Send code as a fixed, length-delimited prefix before any caller data.
+#[cfg(target_os = "linux")]
 const CODE: &str = concat!(
     include_str!("writable.py"),
     "\n",
@@ -32,6 +33,7 @@ const CODE: &str = concat!(
     "\n",
     include_str!("host.py")
 );
+#[cfg(target_os = "linux")]
 const LIMIT: usize = 16 * 1024 * 1024;
 type Files = Vec<(String, String)>;
 
@@ -101,6 +103,22 @@ impl Agent {
             },
         )
     }
+    #[cfg(not(target_os = "linux"))]
+    fn launch(
+        _files: Files,
+        _args: &[String],
+        _env: &BTreeMap<String, String>,
+        _tools: &[String],
+        _limit: Duration,
+        _endpoint: Endpoint,
+    ) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "external agents require the Linux sandbox",
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
     fn launch(
         files: Files,
         args: &[String],

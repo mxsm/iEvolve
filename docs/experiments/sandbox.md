@@ -6,7 +6,7 @@ The Windows-only backend in `crates/sandbox/src/windows` uses MXC SDK 1.3.0. The
 
 ### Reproduce the checks
 
-On a Windows host with native process container support, use these PowerShell commands from the repository root. Supply trusted installation directories. The Rust path must be the toolchain itself. The public test contacts example.com on port 443 and resolves example.net. Omit that test with `--skip outbound_public_tcp_and_resolution` to keep testing local.
+On a Windows host with native process container support, use these PowerShell commands from the repository root. Supply trusted installation directories. The Rust path must be the toolchain itself. The two public tests contact example.com on port 443 over IPv4 and IPv6 respectively and resolve example.net. Use `--skip outbound_public` for local testing only. A host without working public IPv6 cannot establish the IPv6 control.
 
 ```powershell
 $env:IEVOLVE_TEST_GIT = Split-Path (Split-Path (Get-Command git.exe).Source)
@@ -18,12 +18,12 @@ cargo test --locked -p ievolve-sandbox --lib windows:: -- --include-ignored --te
 | Check | Observed result |
 | --- | --- |
 | Trusted loopback probes | TCP and UDP reached the host on IPv4 and IPv6 with loopback allowed. Repeating the same script with the production offline policy yielded no accepted connections or datagrams on any of the four sockets. A failed positive control is inconclusive. |
-| Incoming TCP | A host connection reached the container's loopback listener with permission. With access denied, the host connection failed and the live listener had no pending connection. |
-| Public IPv4 and DNS | The host could connect. An offline direct connection returned `AccessDenied` and name resolution returned `HostNotFound`. A tightly scoped TCP exception for the resolved address connected and the lookup succeeded. A fresh offline container again refused both. |
+| Incoming TCP and UDP | With loopback permission the host connected to a live TCP listener and delivered the expected UDP byte inside the container, on both IPv4 and IPv6. With permission denied, host TCP connections failed. Neither listener had a pending TCP connection or a readable datagram after the host attempted delivery. |
+| Public IPv4, IPv6 and DNS | The host could connect over both address families. For each family the result was the same. An offline direct connection returned `AccessDenied` and name resolution returned `HostNotFound`. A tightly scoped TCP exception for the resolved address connected and the lookup succeeded. A fresh offline container again refused both. |
 | Workspace | Private Desktop writes and SSH reads failed. Editing the copy succeeded. A read-only copy rejected writes. Named streams, binary files, deleted inputs and reserved names invalidated the whole proposal. |
 | Process lifetime | A cancelled job released the exclusive file held by its child. A timeout published no changes. Bounded output retained independent file results. |
 
-The regular self-check uses only synthetic files and local loopback controls. Only the opt-in test uses public endpoints. This trial measures specific operations on one Windows host. It does not capture system-wide packets, test public IPv6 connectivity, or establish all possible OS service behavior. Account policies, security software and OS features can differ. See the [MXC network policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/networking.md) and [filesystem policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/filesystem.md). Unlisted files can have OS-provided access through Windows ACLs.
+The regular self-check uses only synthetic files and local loopback controls. Only the opt-in tests use public endpoints. This trial measures specific operations on one Windows host. It does not capture system-wide packets or establish all possible OS service behavior. Account policies, security software and OS features can differ. See the [MXC network policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/networking.md) and [filesystem policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/filesystem.md). Unlisted files can have OS-provided access through Windows ACLs.
 
 ## Earlier comparison on Windows 11 build 26300
 

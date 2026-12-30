@@ -48,9 +48,10 @@ export function SetupChecks({ label, ready, checks }: { label: string; ready: bo
 }
 
 const fixes = {
-  wsl: ['missingWsl', 'wsl --list --verbose', 'wsl --install -d Ubuntu', 'wsl --set-version <distribution> 2'],
-  python: ['missingPython', 'wsl -- sudo apt-get install python3'],
-  bubblewrap: ['missingBubblewrap', 'wsl -- sudo apt-get install bubblewrap'],
+  windows: ['missingWindows'],
+  unsupported: ['unsupported'],
+  python: ['missingPython', 'sudo apt-get install python3'],
+  bubblewrap: ['missingBubblewrap', 'sudo apt-get install bubblewrap'],
   inconclusive: ['incomplete'],
 } as const;
 

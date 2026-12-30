@@ -245,7 +245,7 @@ async fn replay_approved_cart_call_and_check_all_requests() -> Result {
 }
 
 #[tokio::test]
-async fn changed_launch_settings_require_another_interactive_answer() -> Result {
+async fn changed_launch_settings_require_a_supported_transport_and_a_fresh_answer() -> Result {
     struct Owner;
     impl crate::User for Owner {
         fn interactive(&self) -> bool {
@@ -281,9 +281,14 @@ async fn changed_launch_settings_require_another_interactive_answer() -> Result 
                         Ok(())
                     })?
                     .len(),
-                1
+                usize::from(cfg!(target_os = "linux"))
             );
         }
+    }
+    if !cfg!(target_os = "linux") {
+        assert_eq!(log.len(), 4);
+        assert!(log.iter().all(|event| matches!(event, AgentEvent::Notice(t) if t.contains("local stdio servers require the Linux sandbox"))));
+        return Ok(());
     }
     assert_eq!(log.len(), 2);
     for (event, file) in log.iter().zip(["a.py", "b.py"]) {
@@ -399,12 +404,19 @@ async fn unusable_servers_are_named_and_do_not_affect_others() -> Result {
     assert!(
         text.contains("\nold: type \"sse\"") && text.contains("\nissues: the project does not")
     );
-    assert!(!text.contains("cart:") && !text.contains("bare:"));
+    assert_eq!(text.contains("cart:"), !cfg!(target_os = "linux"));
+    assert_eq!(text.contains("bare:"), !cfg!(target_os = "linux"));
 
-    // An approved server keeps working next to the others.
+    // Prior approval cannot turn on a missing local transport.
     access.mcp_approve(&p, &access.mcp_plan(&p, "cart", &[])?)?;
-    let text = notices(true).err().ok_or("an approved server")?.to_string();
-    assert_eq!(text, "1 approved");
+    if cfg!(target_os = "linux") {
+        let text = notices(true).err().ok_or("an approved server")?.to_string();
+        assert_eq!(text, "1 approved");
+    } else {
+        assert!(
+            matches!(notices(true)?.as_slice(), [AgentEvent::Notice(t)] if t.contains("cart: local stdio"))
+        );
+    }
 
     for (file, reason) in [
         ("{", "JSON at line 1"),

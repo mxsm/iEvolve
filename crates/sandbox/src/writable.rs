@@ -2,10 +2,11 @@ use super::*;
 
 type Files = Vec<(String, String)>;
 
+type Broker<'a> = dyn Fn(&str) -> (u16, Vec<u8>) + 'a;
 enum Channel<'a> {
     Closed,
     Hook(&'a str),
-    Proxy(&'a proxy::Broker<'a>),
+    Proxy(&'a Broker<'a>),
 }
 
 /// Run a user hook with one bounded JSON object on stdin and no proxy.
@@ -32,7 +33,7 @@ pub fn run_hook(
 /// Sent in place of the number of changes. Keep in step with writable.py.
 const UNSUPPORTED: u32 = u32::MAX;
 
-/// Run in a disposable memory filesystem. The caller must authorize and
+/// Run in a disposable workspace. The caller must authorize and
 /// revalidate each proposed write against the current project before use.
 pub fn run_writable(
     files: Files,
@@ -97,7 +98,7 @@ pub fn run_proxied(
 
 /// A command that changes the project should be short. Checks and plan-mode
 /// commands discard their files and may build and test the whole project.
-fn time_limit(collect_changes: bool, remaining: Duration) -> Duration {
+pub(super) fn time_limit(collect_changes: bool, remaining: Duration) -> Duration {
     Duration::from_secs(if collect_changes { 60 } else { 600 }).min(remaining)
 }
 
@@ -126,60 +127,87 @@ fn run(
             (None, Some(data))
         }
     };
-    validate(&files)?;
-    let mode = match (broker.is_some(), collect_changes) {
-        (true, true) => "proxy-collect",
-        (true, false) => "proxy-discard",
-        (false, true) => "collect",
-        (false, false) => "discard",
-    };
-    let mut spec = launcher(mode, tools)?;
-    // The bridge stops the command itself, so its output is kept. The process
-    // timeout is only a fallback for a bridge that does not respond.
-    let limit = time_limit(collect_changes, remaining);
-    let seconds = limit.as_millis().div_ceil(1000) as u64;
-    spec.timeout = limit + Duration::from_secs(5);
-    // Magic, status, output length + bytes, count and two NULs per file.
-    spec.output_limit =
-        12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
-    if broker.is_some() {
-        spec.output_limit += proxy::MAX_PREFIX;
+    #[cfg(not(target_os = "linux"))]
+    {
+        if broker.is_some() || input.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "proxy and hook protocols require the Linux sandbox",
+            ));
+        }
+        let limit = time_limit(collect_changes, remaining);
+        #[cfg(windows)]
+        {
+            let mode = if collect_changes {
+                windows::Workspace::CollectText
+            } else {
+                windows::Workspace::Discard
+            };
+            windows::run(files, command, mode, limit, tools, cancelled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (files, command, tools, limit);
+            Err(io::ErrorKind::Unsupported.into())
+        }
     }
-    let process = start_process(
-        spec,
-        files,
-        command,
-        false,
-        Some(seconds),
-        input,
-        &cancelled,
-    )?;
-    let offset = if let Some(broker) = broker {
-        proxy::service(&process, &cancelled, broker)?
-    } else {
-        0
-    };
-    wait_for(&process, &cancelled)?;
-    let report = process.wait()?;
-    if report.outcome == Outcome::TimedOut {
-        return Ok((
-            Update {
-                output: "[Stopped at the time limit.]".into(),
-                status: Some(124),
-                unsupported: false,
-            },
-            vec![],
-        ));
+    #[cfg(target_os = "linux")]
+    {
+        validate(&files)?;
+        let mode = match (broker.is_some(), collect_changes) {
+            (true, true) => "proxy-collect",
+            (true, false) => "proxy-discard",
+            (false, true) => "collect",
+            (false, false) => "discard",
+        };
+        let mut spec = launcher(mode, tools)?;
+        // The bridge stops the command itself, so its output is kept. The process
+        // timeout is only a fallback for a bridge that does not respond.
+        let limit = time_limit(collect_changes, remaining);
+        let seconds = limit.as_millis().div_ceil(1000) as u64;
+        spec.timeout = limit + Duration::from_secs(5);
+        // Magic, status, output length + bytes, count and two NULs per file.
+        spec.output_limit =
+            12 + MAX_OUTPUT + snapshot::MAX_NAMES + snapshot::MAX_BYTES + 2 * snapshot::MAX_FILES;
+        if broker.is_some() {
+            spec.output_limit += proxy::MAX_PREFIX;
+        }
+        let process = start_process(
+            spec,
+            files,
+            command,
+            false,
+            Some(seconds),
+            input,
+            &cancelled,
+        )?;
+        let offset = if let Some(broker) = broker {
+            proxy::service(&process, &cancelled, broker)?
+        } else {
+            0
+        };
+        wait_for(&process, &cancelled)?;
+        let report = process.wait()?;
+        if report.outcome == Outcome::TimedOut {
+            return Ok((
+                Update {
+                    output: "[Stopped at the time limit.]".into(),
+                    status: Some(124),
+                    unsupported: false,
+                },
+                vec![],
+            ));
+        }
+        if report.outcome != Outcome::Exited(0) || report.total != report.output.len() as u64 {
+            return Err(unavailable());
+        }
+        let result = decode(&report.output[offset..])?;
+        check(&cancelled)?;
+        if !collect_changes && !result.1.is_empty() {
+            return Err(unavailable());
+        }
+        Ok(result)
     }
-    if report.outcome != Outcome::Exited(0) || report.total != report.output.len() as u64 {
-        return Err(unavailable());
-    }
-    let result = decode(&report.output[offset..])?;
-    check(&cancelled)?;
-    if !collect_changes && !result.1.is_empty() {
-        return Err(unavailable());
-    }
-    Ok(result)
 }
 
 pub(super) fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
@@ -273,8 +301,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "needs a live sandbox and helper"]
     fn a_check_uses_only_the_remaining_time() -> io::Result<()> {
+        use std::time::Instant;
         let start = Instant::now();
         for collect in [true, false] {
             let command = "echo progress; echo new > file; sleep 30";
@@ -298,6 +328,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn a_check_has_room_for_build_output() -> io::Result<()> {
         let command = "head -c 100000000 /dev/zero > /tmp/a && head -c 100000000 /dev/zero > b";
@@ -355,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn changes_come_only_from_the_private_tree() -> io::Result<()> {
         let command = r#"set -eu
@@ -384,6 +416,7 @@ exit 7"#;
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn writable_mounts_are_bounded_and_the_network_is_private() -> io::Result<()> {
         let command = r#"python3 -I -S -B -c '
@@ -402,6 +435,7 @@ assert all(name == "lo" for _, name in socket.if_nameindex())
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn checks_discard_everything_and_start_fresh() -> io::Result<()> {
         let command = r#"set -eu
@@ -424,6 +458,7 @@ echo done"#;
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn unsafe_changes_reject_the_entire_batch_but_keep_the_output() -> io::Result<()> {
         for command in [
@@ -451,6 +486,7 @@ echo done"#;
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn generated_directories_are_scratch_output() -> io::Result<()> {
         let files = vec![
@@ -479,6 +515,7 @@ echo passed | tee report"#;
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn full_snapshot_leaves_room_for_command_output() -> io::Result<()> {
         let files = (0..snapshot::MAX_FILES)
@@ -493,6 +530,7 @@ echo passed | tee report"#;
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     #[ignore = "requires Bubblewrap with working unprivileged user namespaces"]
     fn output_truncation_does_not_truncate_the_changes() -> io::Result<()> {
         let (update, changes) =

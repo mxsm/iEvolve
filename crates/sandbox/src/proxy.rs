@@ -95,6 +95,7 @@ pub(super) fn service(
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
+    use std::time::Instant;
 
     #[test]
     fn only_complete_bounded_single_get_frames_reach_the_broker() -> io::Result<()> {

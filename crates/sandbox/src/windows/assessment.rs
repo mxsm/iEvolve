@@ -131,11 +131,40 @@ fn probe() -> io::Result<Assessment> {
     Ok(result)
 }
 
-pub fn assess() -> Result<Assessment, Fault> {
-    if !supported(None) {
-        return Err(Fault::Inconclusive);
+// Only a successful live check may be reused briefly. An explicit assessment
+// always refreshes it, including on failure. Every request also probes the SDK.
+static VERIFIED: std::sync::Mutex<Option<(std::time::Instant, Assessment)>> =
+    std::sync::Mutex::new(None);
+
+fn check(force: bool) -> Result<Assessment, Fault> {
+    let mut verified = VERIFIED.lock().map_err(|_| Fault::Inconclusive)?;
+    if !force
+        && let Some((when, result)) = *verified
+        && when.elapsed() < Duration::from_secs(60)
+    {
+        return Ok(result);
     }
-    probe().map_err(|_| Fault::Inconclusive)
+    *verified = None;
+    if !supported(None) {
+        return Err(Fault::Windows);
+    }
+    let result = probe().map_err(|_| Fault::Inconclusive)?;
+    if result.passed() {
+        *verified = Some((std::time::Instant::now(), result));
+    }
+    Ok(result)
+}
+
+pub fn assess() -> Result<Assessment, Fault> {
+    check(true)
+}
+
+pub fn self_check() -> io::Result<()> {
+    if check(false).is_ok_and(|result| result.passed()) {
+        Ok(())
+    } else {
+        Err(unavailable())
+    }
 }
 
 #[test]

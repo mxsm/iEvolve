@@ -1,7 +1,8 @@
 //! A successful launch alone cannot establish confinement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
-    Wsl,
+    Windows,
+    Unsupported,
     Python,
     Bubblewrap,
     Inconclusive,
@@ -21,6 +22,7 @@ impl Assessment {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn decode(output: &[u8]) -> Result<Assessment, Fault> {
     let Some([a, b, c, d, b'\n']) = output.strip_prefix(b"IEVOLVE-PROBES ") else {
         return Err(Fault::Inconclusive);
@@ -38,35 +40,35 @@ fn decode(output: &[u8]) -> Result<Assessment, Fault> {
     })
 }
 
+#[cfg(windows)]
+pub use super::windows::assess;
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn assess() -> Result<Assessment, Fault> {
+    Err(Fault::Unsupported)
+}
+
+#[cfg(target_os = "linux")]
 use super::{Duration, Outcome, Process};
 
+#[cfg(target_os = "linux")]
 /// Check fixed prerequisites separately so a missing tool never masquerades as isolation.
 pub fn assess() -> Result<Assessment, Fault> {
-    let unavailable = if cfg!(windows) {
-        Fault::Wsl
-    } else {
-        Fault::Inconclusive
-    };
-    let mut spec = super::environment().map_err(|_| unavailable)?;
+    let mut spec = super::linux::environment();
     let check = "test -x /usr/bin/python3 || exit 11; test -x /usr/bin/bwrap || exit 12";
-    let check = if cfg!(windows) {
-        format!("grep -qi wsl2 /proc/sys/kernel/osrelease || exit 13; {check}")
-    } else {
-        check.to_owned()
-    };
     spec.args
-        .extend(["/bin/sh", "-c", &check].map(std::ffi::OsString::from));
+        .extend(["/bin/sh", "-c", check].map(std::ffi::OsString::from));
     spec.timeout = Duration::from_secs(15);
     spec.stdout_only = true;
     match Process::spawn(spec)
         .and_then(Process::wait)
-        .map_err(|_| unavailable)?
+        .map_err(|_| Fault::Inconclusive)?
         .outcome
     {
         Outcome::Exited(0) => {}
         Outcome::Exited(11) => return Err(Fault::Python),
         Outcome::Exited(12) => return Err(Fault::Bubblewrap),
-        _ => return Err(unavailable),
+        _ => return Err(Fault::Inconclusive),
     }
     let mut spec = super::launcher("probe", &[]).map_err(|_| Fault::Inconclusive)?;
     spec.timeout = Duration::from_secs(20);

@@ -94,7 +94,7 @@ impl User for CommandsOnly {
 }
 
 #[tokio::test]
-#[ignore = "runs the WSL2 or Linux sandbox"]
+#[ignore = "runs the Linux sandbox"]
 async fn denied_domain_is_not_retried_through_a_second_command_or_check() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

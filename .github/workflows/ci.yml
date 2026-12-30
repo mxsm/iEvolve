@@ -62,19 +62,6 @@ jobs:
         run: cargo test --workspace ${{ matrix.workspace_args }} --no-default-features --locked
       - name: Run workspace tests with learning
         run: cargo test --workspace ${{ matrix.workspace_args }} --features learning --locked
-      - name: Install Bubblewrap and allow unprivileged user namespaces
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap
-          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-      # The skipped tests need Ollama, the npm registry or a Docker image.
-      - name: Run the live sandbox tests
-        if: runner.os == 'Linux'
-        run: |
-          cargo build --locked -p ievolve-process
-          export IEVOLVE_TEST_RUST_TOOLCHAIN="$(rustc --print sysroot)"
-          cargo test --locked -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --test-threads=4 --skip offline_cart_question --skip selected_registry --skip docker
       - run: cargo run --locked -p ievolve-cli -- --version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Windows'
@@ -82,9 +69,31 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ievolve-app/ui/package-lock.json
-      - run: node --test packaging/cli.test.mjs
+      - run: node --test packaging/cli.test.mjs ievolve-app/packaging/tools.test.mjs
         if: runner.os == 'Windows'
       - run: npm ci --prefix ievolve-app/ui
         if: runner.os == 'Windows'
       - run: npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked
         if: runner.os == 'Windows'
+
+  # Change the user namespace policy only on the disposable sandbox runner.
+  linux-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      # The skipped tests need Ollama, the npm registry or a Docker image.
+      - name: Run the live sandbox tests
+        run: |
+          cargo build --locked -p ievolve-process
+          export IEVOLVE_TEST_RUST_TOOLCHAIN="$(rustc --print sysroot)"
+          cargo test --locked -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --test-threads=4 --skip offline_cart_question --skip selected_registry --skip docker

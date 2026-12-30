@@ -12,7 +12,7 @@ pub enum ToolsError {
 }
 
 impl CloudAccess {
-    /// Linux folders that sandboxed commands can read, such as a toolchain.
+    /// Platform-specific folders that sandboxed commands can read, such as a toolchain.
     pub fn sandbox_tools(&self, project: &Path) -> Result<Vec<String>, AccessError> {
         self.consent
             .tools(project)

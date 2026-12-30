@@ -1,6 +1,6 @@
 # Install the iEvolve CLI on Windows x64
 
-Use PowerShell in a folder containing the ZIP and its matching `.sha256` file. The CLI needs Windows Credential Manager. To run commands, the default WSL2 distribution needs Python 3.9 or later at `/usr/bin/python3`, Bubblewrap at `/usr/bin/bwrap` with `--disable-userns`, and working unprivileged user namespaces. Running the CLI needs no source checkout, Rust installation or desktop installer.
+Use PowerShell in a folder containing the ZIP and its matching `.sha256` file. The CLI needs Windows Credential Manager. Sandboxed commands require Windows 11 with MXC process containers, deny-path support, Windows PowerShell and a local NTFS profile. Update Windows and retry the live check if it fails. No Linux distribution, Docker or Python installation is required. Running the CLI needs no source checkout, Rust installation or desktop installer.
 
 ## Verify and extract
 
@@ -18,7 +18,7 @@ Expand-Archive -LiteralPath $zip -DestinationPath $install
 $files = Get-Content -LiteralPath (Join-Path $install 'SHA256SUMS')
 if ($files.Count -ne 8) { throw 'Incomplete manifest' }
 foreach ($line in $files) {
-    if ($line -notmatch '^([0-9a-f]{64})  ((linux/)?[a-zA-Z0-9.-]+)$') { throw 'Invalid manifest entry' }
+    if ($line -notmatch '^([0-9a-f]{64})  ([a-zA-Z0-9.-]+)$') { throw 'Invalid manifest entry' }
     $file = Join-Path $install $Matches[2]
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $Matches[1]) {
         throw "File checksum mismatch for $file"
@@ -28,7 +28,7 @@ $cli = Join-Path $install 'ievolve.exe'
 & $cli --version
 ```
 
-Keep `ievolve-host.exe` beside `ievolve.exe`. The three Python files in `linux/` match the helpers embedded in the CLI. No separate Linux installation step is needed for them.
+Keep `ievolve-host.exe` beside `ievolve.exe`. The native sandbox is included in the client. Do not copy helper scripts from older releases.
 
 ## Run a read-only task
 

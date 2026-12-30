@@ -402,10 +402,9 @@ Each dotted entry gives the action's `type` followed by its `op`. The declaratio
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
 | `setup.readonly`, `setup.start` | Sample | Production uses `finishSetup`. |
-| `setup.wsl` | Unavailable | No action to install or select a WSL distribution. |
+| `setup.windows` | Sample | Simulates a successful check after updating Windows. Production uses the native MXC assessment. |
 | `setup.retry` | Sample | Production uses `inspectSandbox`. |
 | `setup.update` | Unavailable | No OS update action. |
-| `setup.docker` | Unavailable | No Docker setup action. |
 | `setup.model`, `setup.project` | Sample | Production uses `configure` and `chooseProject`. |
 | `setup.learn`, `setup.skip` | Sample | Production uses `projectSetting.learning` for explicit changes only. |
 | `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review or pack evaluation. Use the shared profile for task notifications. Run checks are specified explicitly. |

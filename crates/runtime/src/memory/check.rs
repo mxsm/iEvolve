@@ -91,17 +91,11 @@ impl CloudAccess {
         let tools = self.sandbox_tools(p).map_err(|_| RunError {
             code: "sandbox_tools_unavailable".into(),
         })?;
-        let (result, _) = ievolve_sandbox::run_cancellable(
-            files,
-            &check.command,
-            false,
-            TIME_LIMIT,
-            &tools,
-            || false,
-        )
-        .map_err(|_| RunError {
-            code: "sandbox_unavailable".into(),
-        })?;
+        let (result, _) = ievolve_sandbox::ProjectSandbox::new(p, &tools)
+            .run(files, &check.command, false, TIME_LIMIT, || false)
+            .map_err(|_| RunError {
+                code: "sandbox_unavailable".into(),
+            })?;
         let status = result.status.map(i64::from);
         let verdict = check_verdict(status, status == Some(0));
         let mut view = MemoryView::default();

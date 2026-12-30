@@ -19,7 +19,8 @@ pub enum StartupMode {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum Missing {
-    Wsl,
+    Windows,
+    Unsupported,
     Python,
     Bubblewrap,
     Inconclusive,
@@ -88,7 +89,8 @@ impl Desktop {
             }
             Err(fault) => {
                 state.missing = Some(match fault {
-                    Fault::Wsl => Missing::Wsl,
+                    Fault::Windows => Missing::Windows,
+                    Fault::Unsupported => Missing::Unsupported,
                     Fault::Python => Missing::Python,
                     Fault::Bubblewrap => Missing::Bubblewrap,
                     Fault::Inconclusive => Missing::Inconclusive,

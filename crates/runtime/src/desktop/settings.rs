@@ -128,10 +128,9 @@ pub enum SetupStep {
     #[serde(rename = "readonly")]
     ReadOnly,
     Start,
-    Wsl,
+    Windows,
     Retry,
     Update,
-    Docker,
     Model,
     Project,
     Learn,

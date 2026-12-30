@@ -222,7 +222,7 @@ pub(crate) struct Commands {
     pub(crate) log: RunLog,
     /// Tells the active controller what a command does.
     pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::ToolUpdate>>,
-    /// Linux folders with toolchains, chosen by the user outside the project.
+    /// Platform-specific folders with toolchains, chosen by the user outside the project.
     pub(crate) tools: Vec<String>,
     jobs: Mutex<BTreeMap<String, Background>>,
 }
@@ -428,14 +428,9 @@ impl Commands {
                         unavailable(e)
                     }
                 };
-                let job = ievolve_sandbox::spawn_cancellable(
-                    snapshot,
-                    &command,
-                    background,
-                    &self.tools,
-                    cancelled,
-                )
-                .map_err(failed)?;
+                let job = ievolve_sandbox::ProjectSandbox::new(self.root.root(), &self.tools)
+                    .spawn(snapshot, &command, background, cancelled)
+                    .map_err(failed)?;
                 if background {
                     let mut bytes = [0; 16];
                     getrandom::fill(&mut bytes).map_err(unavailable)?;

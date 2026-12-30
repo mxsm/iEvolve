@@ -56,12 +56,10 @@ test('failed checks show alternatives and cannot be bypassed by a retry', async 
   expect(screen.queryByRole('button', { name: '开始' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '查看更新步骤' }));
   await screen.findByText(/不会打开系统设置/);
-  await user.click(screen.getByRole('button', { name: '看怎么装' }));
-  await screen.findByText(/不会安装软件/);
   await user.click(screen.getByRole('button', { name: '再检查一次' }));
   await screen.findByText(/复查仍未通过/);
   expect((await backend.act({ type: 'setup', op: 'start', scene: 'sandbox' })).kind).toBe('refused');
-  await user.click(screen.getByRole('button', { name: '用 WSL2' }));
+  await user.click(screen.getByRole('button', { name: '模拟更新后复查' }));
   await screen.findByText('该拦的都拦住了');
   expect(screen.getByRole('button', { name: '开始' })).toBeTruthy();
 });
@@ -116,7 +114,7 @@ test('failed sandbox checks keep the language control and all read-only safeguar
 test('failed setup operations translate their alert without starting a session', async () => {
   const { user, backend } = open('sandbox');
   vi.spyOn(backend, 'act').mockRejectedValueOnce(new Error('sample failure'));
-  await user.click(await screen.findByRole('button', { name: '用 WSL2' }));
+  await user.click(await screen.findByRole('button', { name: '模拟更新后复查' }));
   expect(screen.getByRole('alert').textContent).toBe('操作失败，请重试。');
   await user.click(screen.getByRole('radio', { name: 'English' }));
   expect(screen.getByRole('alert').textContent).toBe('The operation failed. Try again.');

@@ -289,7 +289,16 @@ async fn shell_publication_stops_after_one_locked_destination() -> Result {
     vault.save(NAME, &FAKE.into())?;
     let access = temporary(temp.path(), &server, vault);
     access.set(&root, true)?;
-    mock(&server, json!([call("batch", "shell", json!({"command":"printf first > code; printf second > locked; printf third > third","background":false}))])).await;
+    let command = "[IO.File]::WriteAllText('code', 'first'); [IO.File]::WriteAllText('locked', 'second'); [IO.File]::WriteAllText('third', 'third')";
+    mock(
+        &server,
+        json!([call(
+            "batch",
+            "shell",
+            json!({"command":command,"background":false})
+        )]),
+    )
+    .await;
     complete(&server).await;
     let mut events = vec![];
     let result = access

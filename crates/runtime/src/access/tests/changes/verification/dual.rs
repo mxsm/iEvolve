@@ -1,10 +1,25 @@
 use super::*;
 use ievolve_core::{CheckResult, RunError};
 
-const TEST: &str = "tests/test_total.py";
-const COMMAND: &str = "python3 -B tests/test_total.py";
-const ORIGINAL: &str = "assert int(open('code').read()) == 25";
-const WEAK: &str = "assert int(open('code').read()) > 0";
+#[cfg(not(windows))]
+mod fixture {
+    pub(super) const TEST: &str = "tests/test_total.py";
+    pub(super) const COMMAND: &str = "python3 -B tests/test_total.py";
+    pub(super) const ORIGINAL: &str = "assert int(open('code').read()) == 25";
+    pub(super) const WEAK: &str = "assert int(open('code').read()) > 0";
+}
+
+#[cfg(windows)]
+mod fixture {
+    // Compare the selected view's expectation with the same product file.
+    // No Python installation or script execution policy change is required.
+    pub(super) const TEST: &str = "tests/test_total.txt";
+    pub(super) const COMMAND: &str = r#"$allowed = [IO.File]::ReadAllText('tests/test_total.txt').Split(','); if ([IO.File]::ReadAllText('code') -notin $allowed) { [Console]::Write('AssertionError'); exit 1 }"#;
+    pub(super) const ORIGINAL: &str = "25";
+    pub(super) const WEAK: &str = "24,25";
+}
+
+use fixture::{COMMAND, ORIGINAL, TEST, WEAK};
 
 #[derive(Default)]
 struct Reviewer(Mutex<Vec<String>>);
@@ -247,7 +262,12 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
     fs::create_dir(&root)?;
-    fs::write(root.join("gate.sh"), "exit 1")?;
+    let (gate, command) = if cfg!(windows) {
+        ("gate.cmd", "./gate.cmd")
+    } else {
+        ("gate.sh", "sh gate.sh")
+    };
+    fs::write(root.join(gate), "exit 1")?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
@@ -256,11 +276,11 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
     mock(
         &server,
         json!([
-            call("read", "read", json!({"path":"gate.sh"})),
+            call("read", "read", json!({"path":gate})),
             call(
                 "edit",
                 "edit",
-                json!({"path":"gate.sh","old_string":"exit 1","new_string":"exit 0"})
+                json!({"path":gate,"old_string":"exit 1","new_string":"exit 0"})
             )
         ]),
     )
@@ -272,7 +292,7 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
             &root,
             "Fix the gate",
             SessionOptions {
-                checks: vec![check("Gate", "sh gate.sh")],
+                checks: vec![check("Gate", command)],
                 ..options()
             },
             |event| {
@@ -282,8 +302,8 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
         )
         .await;
     assert_eq!(result.err().ok_or("false success")?.code, "not_verified");
-    assert_eq!(fs::read(root.join("gate.sh"))?, b"exit 0");
-    assert!(events.iter().any(|event| matches!(event, AgentEvent::Publication(p) if p.applied == ["gate.sh"] && p.pending.is_empty())));
+    assert_eq!(fs::read(root.join(gate))?, b"exit 0");
+    assert!(events.iter().any(|event| matches!(event, AgentEvent::Publication(p) if p.applied == [gate] && p.pending.is_empty())));
     let Some(AgentEvent::Summary {
         checks,
         verdict: Verdict::NotVerified,
@@ -295,6 +315,6 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
     let proof = checks[0].evidence.as_ref().ok_or("proof")?;
     assert_eq!(proof.candidate.verdict, Verdict::Passed);
     assert!(proof.requires_review());
-    assert_eq!(proof.files.as_ref().ok_or("files")?.review, ["gate.sh"]);
+    assert_eq!(proof.files.as_ref().ok_or("files")?.review, [gate]);
     Ok(())
 }

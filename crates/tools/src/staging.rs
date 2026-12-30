@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 pub struct Project(pub(super) super::files::Directory);
 
 impl Project {
+    /// Canonical project root for host-side sandbox denials.
+    pub fn root(&self) -> &Path {
+        self.0.path()
+    }
+
     /// Re-read a permitted target using the original project identity and
     /// fresh ignore rules. Only the final component may be missing.
     pub fn current(&self, path: &str) -> Result<Option<Vec<u8>>, RunError> {

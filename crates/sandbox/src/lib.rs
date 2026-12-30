@@ -1,6 +1,13 @@
-//! Each command gets a fresh Bubblewrap namespace and private project snapshot.
+//! Select exactly one command backend at build time. No fallback to a host shell.
 mod assessment;
 pub use assessment::{Assessment, Fault, assess};
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{launch, launcher, start_process, started};
+#[cfg(target_os = "linux")]
+pub use linux::{self_check, unusable_tools};
+#[cfg(target_os = "linux")]
 mod proxy;
 mod stdio;
 pub use stdio::Stdio;
@@ -8,33 +15,26 @@ mod agent;
 pub use agent::{Agent, Frame};
 mod snapshot;
 #[cfg(windows)]
-pub mod windows;
+mod windows;
+#[cfg(windows)]
+pub use windows::{self_check, unusable_tools};
 mod writable;
 
 pub use writable::{run_bounded, run_cancellable, run_hook, run_proxied, run_writable};
 
-use ievolve_process::{Outcome, Process, ProcessSpec};
-use std::{
-    io,
-    path::Path,
-    thread,
-    time::{Duration, Instant},
-};
+use ievolve_process::{Outcome, Process};
+use std::{io, path::Path, thread, time::Duration};
 
 const START: &[u8] = b"IEVOLVE-START\n";
-const HOST: &str = concat!(
-    include_str!("proxy.py"),
-    "\n",
-    include_str!("writable.py"),
-    "\n",
-    include_str!("host.py")
-);
 const MAX_OUTPUT: usize = 64 * 1024;
 const TRUNCATED: &str = "\n[truncated]\n";
 const POLL: Duration = Duration::from_millis(10);
 
 pub struct Job {
     process: Option<Process>,
+    // Drop the process and reap its children before releasing their files.
+    #[cfg(windows)]
+    stage: Option<windows::Stage>,
     background: bool,
     offset: usize,
     remaining: Option<usize>,
@@ -56,77 +56,87 @@ fn unavailable() -> io::Error {
 
 const MAX_TOOLS: usize = 16;
 
-// These become arguments of the fixed bridge. Allow only plain characters.
-fn tool_path(path: &str) -> bool {
-    path.len() <= 512
-        && path.strip_prefix('/').is_some_and(|rest| {
-            rest.split('/').all(|part| {
-                !matches!(part, "" | "." | "..")
-                    && part
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._+@-".contains(&b))
-            })
-        })
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn self_check() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
-/// Return the folders that must not be mounted. Links and permissions can only
-/// be checked on the Linux side, where the commands run.
-pub fn unusable_tools(tools: &[String]) -> io::Result<Vec<String>> {
-    if tools.len() > MAX_TOOLS {
-        return Err(io::ErrorKind::InvalidInput.into());
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn unusable_tools(_tools: &[String]) -> io::Result<Vec<String>> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// The HTTP broker, stdio bridge and external-agent protocols require Linux.
+pub const HAS_LINUX_BRIDGE: bool = cfg!(target_os = "linux");
+
+/// Bind a command to its original project. Only a filtered copy is made
+/// available. Windows must also deny access via ambient filesystem ACLs.
+pub struct ProjectSandbox<'a> {
+    project: &'a Path,
+    tools: &'a [String],
+}
+
+impl<'a> ProjectSandbox<'a> {
+    pub fn new(project: &'a Path, tools: &'a [String]) -> Self {
+        Self { project, tools }
     }
-    let (plain, mut refused): (Vec<_>, Vec<_>) =
-        tools.iter().cloned().partition(|path| tool_path(path));
-    let report = Process::spawn(launcher("tools", &plain)?)?.wait()?;
-    let output = String::from_utf8(report.output).map_err(|_| unavailable())?;
-    let rest = output
-        .strip_prefix("IEVOLVE-TOOLS\n")
-        .filter(|_| report.outcome == Outcome::Exited(0))
-        .ok_or_else(unavailable)?;
-    refused.extend(rest.lines().filter(|s| !s.is_empty()).map(str::to_owned));
-    Ok(refused)
-}
 
-fn environment() -> io::Result<ProcessSpec> {
-    #[cfg(windows)]
-    let mut spec = {
-        let system =
-            std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(unavailable)?)
-                .join("System32");
-        let mut spec = ProcessSpec::new(system.join("wsl.exe"), system);
-        spec.args
-            .extend(["--cd", "/tmp", "--exec", "/usr/bin/env", "-i"].map(std::ffi::OsString::from));
-        spec
-    };
-    #[cfg(not(windows))]
-    let mut spec = ProcessSpec::new("/usr/bin/env", "/tmp");
-    spec.args
-        .extend(["PATH=/usr/bin:/bin", "HOME=/nonexistent"].map(std::ffi::OsString::from));
-    Ok(spec)
-}
-
-fn launcher(mode: &str, tools: &[String]) -> io::Result<ProcessSpec> {
-    if tools.len() > MAX_TOOLS || !tools.iter().all(|path| tool_path(path)) {
-        return Err(io::ErrorKind::InvalidInput.into());
+    pub fn spawn(
+        self,
+        files: Vec<(String, String)>,
+        command: &str,
+        background: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<Job> {
+        check(&cancelled)?;
+        #[cfg(windows)]
+        {
+            windows::spawn(
+                files,
+                command,
+                background,
+                self.tools,
+                &cancelled,
+                Some(self.project),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = self.project;
+            spawn_cancellable(files, command, background, self.tools, cancelled)
+        }
     }
-    let mut spec = environment()?;
-    spec.args.extend(
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-S",
-            "-B",
-            "-u",
-            "-c",
-            if mode == "agent" { agent::BRIDGE } else { HOST },
-            mode,
-        ]
-        .map(std::ffi::OsString::from),
-    );
-    spec.args.extend(tools.iter().map(Into::into));
-    spec.stdout_only = true;
-    spec.output_limit = MAX_OUTPUT - TRUNCATED.len() + START.len();
-    Ok(spec)
+
+    pub fn run(
+        self,
+        files: Vec<(String, String)>,
+        command: &str,
+        collect: bool,
+        remaining: Duration,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<(Update, Vec<(String, String)>)> {
+        #[cfg(windows)]
+        {
+            let mode = if collect {
+                windows::Workspace::CollectText
+            } else {
+                windows::Workspace::Discard
+            };
+            windows::run_scoped(
+                files,
+                command,
+                mode,
+                writable::time_limit(collect, remaining),
+                self.tools,
+                cancelled,
+                Some(self.project),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            run_cancellable(files, command, collect, remaining, self.tools, cancelled)
+        }
+    }
 }
 
 /// Only pass a filtered, private snapshot of ordinary project text files.
@@ -148,8 +158,7 @@ pub fn spawn_files(
     spawn_cancellable(files, command, background, &[], || false)
 }
 
-/// Check for interruption while transferring the snapshot and waiting for
-/// Bubblewrap to confirm that the command is inside its private namespace.
+/// Check for interruption while preparing the private workspace and launching.
 pub fn spawn_cancellable(
     files: Vec<(String, String)>,
     command: &str,
@@ -158,6 +167,16 @@ pub fn spawn_cancellable(
     cancelled: impl Fn() -> bool,
 ) -> io::Result<Job> {
     check(&cancelled)?;
+    #[cfg(windows)]
+    {
+        windows::spawn(files, command, background, tools, &cancelled, None)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (files, command, background, tools);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    #[cfg(target_os = "linux")]
     launch(
         launcher("run", tools)?,
         files,
@@ -182,76 +201,6 @@ fn wait_for(process: &Process, cancelled: &impl Fn() -> bool) -> io::Result<()> 
         thread::sleep(POLL);
     }
     check(cancelled)
-}
-
-fn launch(
-    spec: ProcessSpec,
-    files: Vec<(String, String)>,
-    command: &str,
-    background: bool,
-    cancelled: &impl Fn() -> bool,
-) -> io::Result<Job> {
-    started(
-        start_process(spec, files, command, background, None, None, cancelled)?,
-        background,
-        0,
-        cancelled,
-    )
-}
-
-fn start_process(
-    spec: ProcessSpec,
-    files: Vec<(String, String)>,
-    command: &str,
-    background: bool,
-    limit: Option<u64>,
-    hook_input: Option<&str>,
-    cancelled: &impl Fn() -> bool,
-) -> io::Result<Process> {
-    if command.trim().is_empty() || command.len() > 32 * 1024 || command.contains('\0') {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    snapshot::validate(&files)?;
-    let mut input = match hook_input {
-        Some(data) => serde_json::to_vec(&(command, background, files, limit, data)),
-        None => serde_json::to_vec(&(command, background, files, limit)),
-    }
-    .map_err(|_| unavailable())?;
-    input.push(b'\n');
-    check(cancelled)?;
-    let process = Process::spawn(spec).map_err(|_| unavailable())?;
-    for chunk in input.chunks(64 * 1024) {
-        check(cancelled)?;
-        process.send(chunk).map_err(|_| unavailable())?;
-    }
-    Ok(process)
-}
-
-fn started(
-    process: Process,
-    background: bool,
-    offset: usize,
-    cancelled: &impl Fn() -> bool,
-) -> io::Result<Job> {
-    let start = Instant::now();
-    loop {
-        check(cancelled)?;
-        let finished = process.is_finished();
-        let prefix = process.output_since(offset)?;
-        if prefix.starts_with(START) {
-            return Ok(Job {
-                process: Some(process),
-                background,
-                offset: offset + START.len(),
-                remaining: Some(MAX_OUTPUT - TRUNCATED.len()),
-                status: None,
-            });
-        }
-        if !START.starts_with(&prefix) || finished || start.elapsed() >= Duration::from_secs(20) {
-            return Err(unavailable());
-        }
-        thread::sleep(POLL);
-    }
 }
 
 impl Job {
@@ -312,7 +261,11 @@ impl Job {
     }
 
     pub fn stop(mut self) -> io::Result<Update> {
-        // Close the keepalive pipe. The bridge kills and waits for Bubblewrap.
+        // The Linux bridge uses EOF. MXC owns an independent process tree.
+        #[cfg(windows)]
+        if let Some(process) = &self.process {
+            process.cancel();
+        }
         self.finish()
     }
 
@@ -332,6 +285,10 @@ impl Job {
             return self.poll();
         };
         let report = process.wait()?;
+        #[cfg(windows)]
+        if let Some(stage) = self.stage.take() {
+            stage.close()?;
+        }
         self.status = Some(match report.outcome {
             Outcome::Exited(code) => code,
             Outcome::TimedOut => 124,
@@ -354,13 +311,5 @@ impl Job {
     }
 }
 
-pub fn self_check() -> io::Result<()> {
-    let result = Process::spawn(launcher("check", &[])?)?.wait()?;
-    if result.outcome != Outcome::Exited(0) || result.output != b"IEVOLVE-CHECKED\n" {
-        return Err(unavailable());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

@@ -39,8 +39,7 @@ def usable(path):
 
 
 def base(tools=()):
-    # WSL mounts host driver files below /usr/lib/wsl. Bind the individual
-    # runtime directories, never all of /usr or /usr/lib.
+    # Bind individual runtime directories, never all of /usr or /usr/lib.
     multiarch = "/usr/lib/" + sys.implementation._multiarch
     stdlib = "/usr/lib/python%d.%d" % sys.version_info[:2]
     programs = [p if p.endswith("/bin") else p + "/bin" for p in tools]
@@ -157,8 +156,7 @@ def drain(pipe, output):
 
 
 def supervise(child, output=None, proxy=None, limit=None, initial=b""):
-    # The Windows job or native owner holds the other end of stdin. Even if
-    # WSL outlives wsl.exe, EOF ends this individual namespace and its PID 1.
+    # EOF from the owner ends this namespace and its PID 1.
     pending = bytearray(initial)
     deadline = None if limit is None else time.monotonic() + limit
     if child.stdin:

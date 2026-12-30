@@ -69,6 +69,9 @@ impl CloudAccess {
         if duration.is_zero() || control.cancelled() || !self.current_mcp(plan) {
             return Err(error("mcp_approval_required"));
         }
+        if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(plan.server, Server::Local { .. }) {
+            return Err(error("mcp_unavailable"));
+        }
         let active = Arc::new(AtomicBool::new(true));
         let _lifetime = Lifetime(active.clone());
         let control = control.clone();
