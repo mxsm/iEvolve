@@ -52,7 +52,7 @@ const SCRIPT: &str = include_str!("probe.ps1");
 
 fn probe() -> io::Result<Assessment> {
     let stage = Stage::new(&vec![("sample".into(), "before".into())], &|| false)?;
-    let outside = stage.work.parent().ok_or_else(unavailable)?;
+    let outside = stage.work.parent().ok_or_else(unavailable)?.join("fixture");
     let desktop = outside.join("Desktop");
     let ssh = outside.join(".ssh");
     fs::create_dir(&desktop)?;
@@ -73,7 +73,7 @@ fn probe() -> io::Result<Assessment> {
     spec.environment
         .as_mut()
         .ok_or_else(unavailable)?
-        .push(("IEVOLVE_FIXTURE".into(), text(outside)?));
+        .push(("IEVOLVE_FIXTURE".into(), text(&outside)?));
     // The positive control is restricted to loopback and never runs a caller's
     // command. Only this private fixture can create a request with these grants.
     let mut control = spec.clone();
