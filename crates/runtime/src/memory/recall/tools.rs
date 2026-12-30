@@ -82,6 +82,10 @@ impl MemoryRun {
         {
             return success("[]".into());
         }
+        let reason = match &action {
+            Action::Search { .. } => super::SelectionReason::Search,
+            Action::Read { .. } | Action::Note(_) => super::SelectionReason::Read,
+        };
         let entries = match action {
             Action::Search { query } => self.recall(&store, &query, Recall::Search, &[])?,
             Action::Read { id } if !self.permits(id) => Vec::new(),
@@ -100,6 +104,14 @@ impl MemoryRun {
                 return success(format!("Candidate {id} awaits user confirmation."));
             }
         };
+        store
+            .select_memory(
+                &self.session,
+                self.run,
+                self.audience,
+                &entries.iter().map(|e| (e, reason)).collect::<Vec<_>>(),
+            )
+            .map_err(store_error)?;
         let mut state = self.state.lock().map_err(|_| unavailable())?;
         self.record(&store, &mut state, &entries)?;
         success(json!(references(&entries)).to_string())

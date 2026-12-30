@@ -80,6 +80,8 @@ pub struct Conversation {
     pub reason: &'static str,
 }
 
+mod attribution;
+pub use attribution::{MemoryTrace, SelectionReason, TraceRow};
 mod delete;
 mod details;
 mod recall;

@@ -676,3 +676,119 @@ async fn recall_rechecks_project_and_scope_when_a_file_cue_arrives_after_restart
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn memory_attribution_follows_the_sanitized_request_and_survives_restart() -> Result {
+    use crate::{evidence::Collector, memory::recall::MemoryRun};
+    use ievolve_core::{ModelRequest, NewInput};
+    use ievolve_kernel::context::{Carry, compact};
+    use ievolve_model::{encode, openai::OpenAi};
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    let a = temp.path().join("a");
+    let b = temp.path().join("b");
+    for project in [&a, &b] {
+        fs::create_dir(project)?;
+        fs::write(project.join("item.txt"), "identical contents")?;
+        access.set(project, true)?;
+        access.memory_command(
+            project,
+            "/remember Catalog | parser | sku | private SKU protocol",
+        )?;
+    }
+    let selection = crate::Selection::default();
+    let goal = "Explain sku";
+    let session = access.project_store(&a)?.create_session()?;
+    let collector = Collector {
+        access: &access,
+        project: &a,
+        session: session.clone(),
+        key: FAKE.into(),
+        user: None,
+        sequence: std::sync::atomic::AtomicU64::new(1),
+    };
+    let memory = MemoryRun::open(&collector, &selection, None, goal, None)?;
+    let encoder = OpenAi::ollama(|request| Ok(request.clone()), |_| {})?;
+    let mut request = ModelRequest {
+        model: selection.model,
+        effort: selection.effort,
+        max_output_tokens: 2048,
+        tools: [].into(),
+        items: vec![
+            encode(NewInput::Guidance("Inspect sources".into()))?,
+            encode(NewInput::User(goal.into()))?,
+        ],
+    };
+    memory.prepare(&encoder, &mut request)?;
+    let (mut small, _) = compact(encode, &request, &Carry::default())?;
+    memory.restart(&encoder, &mut small, 200)?;
+    memory.dispatched(&small)?;
+    memory.observe(&AgentEvent::Text("Invented [M1]".into()))?;
+    assert!(memory.take_citations()?.is_none());
+    assert!(memory.take_events()?.is_empty());
+    let command = format!("/memory used {session}");
+    let inspect = |client: &crate::CloudAccess| -> Result<Value> {
+        let lines = client.memory_command(&a, &command)?.lines;
+        assert_eq!(lines.len(), 1);
+        assert!(!lines[0].contains("private SKU") && !lines[0].contains("Invented"));
+        Ok(serde_json::from_str(&lines[0])?)
+    };
+    let dropped = inspect(&access)?;
+    assert_eq!(dropped["reasons"]["1"], "task");
+    assert_eq!(dropped["selected"], json!([1]));
+    for field in ["delivered", "loaded", "cited", "verified"] {
+        assert_eq!(dropped[field], json!([]), "{field}");
+    }
+    assert!(
+        access
+            .project_store(&a)?
+            .loaded_memory(&session)?
+            .is_empty()
+    );
+    let mut disguised = request.clone();
+    let last = disguised.items.last_mut().ok_or("missing memory")?;
+    *last = serde_json::from_str(&last.raw.get().replace("private SKU", "changed SKU"))?;
+    memory.dispatched(&disguised)?;
+    assert_eq!(inspect(&access)?, dropped);
+    memory.dispatched(&request)?;
+    memory.dispatched(&request)?;
+    assert!(
+        matches!(memory.take_events()?.as_slice(), [AgentEvent::MemoryLoaded { entries, .. }] if entries == &[1])
+    );
+    memory.observe(&AgentEvent::Text("Use [M1, M1]".into()))?;
+    assert!(
+        matches!(memory.take_citations()?,Some(AgentEvent::MemoryCited {entries,..}) if entries==[1])
+    );
+    memory.observe(&AgentEvent::Text("Repeat [M1]".into()))?;
+    assert!(memory.take_citations()?.is_none());
+    let sent = inspect(&access)?;
+    assert_eq!(
+        sent["counts"],
+        json!({"selected":1,"delivered":1,"cited":1,"verified":0,"unknown":1})
+    );
+    let reopened = temporary(temp.path(), &server, vault);
+    assert_eq!(inspect(&reopened)?, sent);
+    assert!(reopened.memory_command(&b, &command)?.lines.is_empty());
+    reopened.memory_command(&a, "/memory off")?;
+    assert!(reopened.memory_command(&a, &command)?.lines.is_empty());
+    reopened.memory_command(&a, "/memory on")?;
+    reopened.memory_command(&a, "/memory local 1")?;
+    assert!(reopened.memory_command(&a, &command)?.lines.is_empty());
+    let plan = reopened
+        .memory_command(&a, "/memory delete 1")?
+        .deletion
+        .ok_or("missing deletion")?;
+    reopened.forget_memory(&a, &plan, false)?;
+    assert!(
+        reopened
+            .project_store(&a)?
+            .memory_trace(&session)?
+            .rows
+            .is_empty()
+    );
+    assert_eq!(reopened.project_store(&b)?.entries()?.len(), 1);
+    Ok(())
+}

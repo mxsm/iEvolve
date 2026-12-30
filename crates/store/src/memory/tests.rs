@@ -22,6 +22,7 @@ fn key() -> SecretString {
 
 /// Undo the schema changes after version 6.
 const DOWN: &str = "
+DROP TABLE memory_selection;
     ALTER TABLE session DROP COLUMN journal_since;
 DROP TRIGGER withdraw_pack_source;
 DROP TABLE pack_withdrawal;
@@ -971,5 +972,71 @@ fn recall_only_ranks_eligible_entries_and_records_only_selected_topics() -> Test
     );
     store.memory_local(pinned)?;
     assert!(!store.history_allowed(&second, Audience::Cloud)?);
+    Ok(())
+}
+
+#[test]
+fn memory_trace_separates_selection_from_prepared_and_historical_rows() -> Test {
+    let dir = tempdir()?;
+    let vault = Vault::default();
+    let store = Store::open_in(dir.path(), &vault)?;
+    let session = store.create_session()?;
+    let other = store.create_session()?;
+    let id = store.remember(sentence("Keep the test clock frozen"), &key())?;
+    let source = entry(&store.db, id)?;
+    let local = Audience::Local;
+    store.record_load(&session, 1, &[id])?;
+    store.select_memory(&session, 2, local, &[(&source, SelectionReason::Task)])?;
+    store.select_memory(&session, 2, local, &[(&source, SelectionReason::Search)])?;
+    store.record_citation(&session, 2, &[id])?;
+    assert!(store.dispatch_memory(&other, 2, local, &[id])?.is_empty());
+    let before = store.memory_trace(&session)?;
+    assert_eq!(before.rows.len(), 2);
+    assert_eq!(before.rows[0].reason.as_deref(), Some("task"));
+    assert!(!before.rows[0].delivered && !before.rows[0].cited);
+    assert!(before.rows[1].reason.is_none() && !before.rows[1].delivered);
+    assert_eq!(store.loaded_memory(&session)?, [(1, id, false)]);
+    assert_eq!(store.dispatch_memory(&session, 2, local, &[id, id])?, [id]);
+    store.record_citation(&session, 2, &[id])?;
+    assert_eq!(store.dispatch_memory(&session, 3, local, &[id])?, [id]);
+    drop(store);
+    let store = Store::open_in(dir.path(), &vault)?;
+    let after = store.memory_trace(&session)?;
+    assert_eq!(after.rows.len(), 3);
+    assert_eq!(after.rows[0].reason.as_deref(), Some("history"));
+    assert!(after.rows[0].delivered && !after.rows[0].cited);
+    assert!(after.rows[1].delivered && after.rows[1].cited);
+    assert_eq!(
+        store.loaded_memory(&session)?,
+        [(1, id, false), (2, id, true)]
+    );
+    assert!(store.memory_trace(&other)?.rows.is_empty());
+    store.forget(&store.deletion(id)?, false)?;
+    assert!(store.memory_trace(&session)?.rows.is_empty());
+    assert!(
+        !store
+            .db
+            .prepare("SELECT 1 FROM memory_selection")?
+            .exists([])?
+    );
+    Ok(())
+}
+
+#[test]
+fn memory_trace_limits_work_to_the_latest_sources() -> Test {
+    let dir = tempdir()?;
+    let store = Store::open_in(dir.path(), &Vault::default())?;
+    let session = store.create_session()?;
+    let id = store.remember(sentence("Use a civil date"), &key())?;
+    store.db.execute(
+        "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<1025)
+         INSERT INTO memory_use(session,run,entry) SELECT ?1,n,?2 FROM seq",
+        rusqlite::params![session, id],
+    )?;
+    let result = store.memory_trace(&session)?;
+    assert_eq!(result.rows.len(), 1024);
+    assert!(result.truncated);
+    assert_eq!(result.rows[0].run, 1025);
+    assert_eq!(result.rows[1023].run, 2);
     Ok(())
 }

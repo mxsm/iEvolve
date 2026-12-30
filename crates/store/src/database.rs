@@ -45,6 +45,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("database/018.sql"),
     include_str!("database/019.sql"),
     include_str!("database/020.sql"),
+    include_str!("database/021.sql"),
 ];
 
 /// Read one consistent catalog without creating or upgrading it.

@@ -531,13 +531,17 @@ impl CloudAccess {
         let changes = Arc::new(changes.with_tracker(tracker));
         let requests = log.clone();
         let delivered = changes.clone();
+        let memory_request = memory.clone();
         let provider = self.metered_transport(
             &project,
             Route::new(&selection, &key)?,
             meter.clone(),
             move |request| {
                 requests.sent(request)?;
-                delivered.delivered(&request.items)
+                delivered.delivered(&request.items)?;
+                memory_request
+                    .dispatched(request)
+                    .map_err(|e| ModelError::NeedsUser { code: e.code })
             },
             move || {
                 validate
@@ -1033,6 +1037,12 @@ impl CloudAccess {
                         verdict = Verdict::NotVerified;
                     }
                     publish(AgentEvent::Publication(status))?;
+                }
+                if result.is_ok()
+                    && verdict == Verdict::Passed
+                    && let Some(snapshot) = verified
+                {
+                    memory.verified(&snapshot.to_string(), &results)?;
                 }
                 publish(AgentEvent::Summary {
                     changed,
