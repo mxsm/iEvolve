@@ -322,7 +322,17 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const picker = page.locator('.model-popover');
   await picker.locator('.model-name').click();
   await picker.getByRole('radio', { name: 'gpt-6.3-astra' }).click();
+  await picker.getByRole('slider').press('Home');
+  assert.equal(await picker.locator('.effort-flow').count(), 0);
   await picker.getByRole('slider').press('End');
+  assert.equal(await picker.getByRole('slider').inputValue(), '4');
+  const glow = picker.locator('.effort-flow');
+  const motion = () => glow.evaluate(el => el.getAnimations({ subtree: true }).length);
+  await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
+  assert.ok(await motion() > 0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await motion(), 0);
+  await page.emulateMedia({ reducedMotion: null, forcedColors: null });
   assert.equal(await picker.getByRole('slider').inputValue(), '4');
   await page.keyboard.press('Escape');
   await page.locator('.home[data-ready]').waitFor();

@@ -130,6 +130,7 @@ export function ModelPicker({ preview, choice, disabled, fallback, onChange }: P
             <div className="effort-ticks" aria-hidden="true">
               {current.efforts.map(value => <i key={value}/>)}
             </div>
+            {index > 0 && <span className="effort-flow" aria-hidden="true"/>}
             <input type="range" min={0} max={max} step={1} value={index}
               aria-label={t('home.effort')} aria-valuetext={level} aria-describedby={id + '-hint'}
               onChange={event => onChange({ model: current.name, effort: current.efforts[event.target.valueAsNumber]! })}/>

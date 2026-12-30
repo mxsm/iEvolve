@@ -109,6 +109,32 @@
   justify-content: space-between;
 }
 .effort-ticks i { width: 3px; height: 3px; border-radius: 50%; background: var(--ws-muted); }
+/* Clip only the light. The thumb and focus ring extend beyond the track. */
+.effort-flow {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill);
+  border-radius: inherit;
+  overflow: clip;
+  pointer-events: none;
+}
+.effort-flow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(circle, var(--effort-light) 2px, transparent 2.7px),
+    radial-gradient(circle, var(--effort-light), transparent 10px),
+    linear-gradient(90deg, transparent, var(--effort-light)) calc(50% - 21px) center / 42px 1.5px no-repeat,
+    radial-gradient(ellipse 28px 6px at calc(50% - 15px) center, color-mix(in srgb, var(--effort-light) 46%, transparent), transparent);
+  animation: effort-glide 2.8s linear infinite;
+}
+@keyframes effort-glide {
+  0% { transform: translateX(-50%); opacity: 0; }
+  10%, 62% { opacity: 1; }
+  80%, 100% { transform: translateX(50%); opacity: 0; }
+}
 .effort-track input {
   appearance: none;
   position: absolute;
@@ -167,5 +193,5 @@
 }
 @media (forced-colors: active) {
   .effort-track input { appearance: auto; }
-  .effort-track::before, .effort-track::after, .effort-ticks { display: none; }
+  .effort-track::before, .effort-track::after, .effort-ticks, .effort-flow { display: none; }
 }
