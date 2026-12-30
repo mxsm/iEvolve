@@ -75,6 +75,9 @@ enum Record {
     Event {
         sequence: u64,
         event: AgentEvent,
+        // Child receipts are billed here but describe a different request.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        child_usage: bool,
     },
     ModelSelected {
         model: String,
@@ -228,6 +231,7 @@ pub struct Session {
 #[derive(Default)]
 struct History {
     last_event: u64,
+    children: BTreeMap<String, ievolve_core::ChildTask>,
     progress: segments::Progress,
     // Destination is a user preference, independent of rewindable context.
     selection: Option<(String, String)>,
@@ -365,6 +369,11 @@ impl History {
                 ..
             } if !manifest.matches(request) => Err(failed()),
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
+            Record::Event {
+                child_usage: true,
+                event,
+                ..
+            } if !matches!(event, AgentEvent::Usage { .. }) => Err(failed()),
             Record::PacksPinned { pins, approvals }
                 if self.pack_pins.is_some() || !packs::valid_pins(pins, approvals) =>
             {
@@ -546,15 +555,28 @@ impl History {
             | Record::DisplayInput { .. }
             | Record::DesktopScope(_)
             | Record::ChangeMapping { .. } => {}
-            Record::Event { sequence, event } => {
+            Record::Event {
+                sequence,
+                event,
+                child_usage,
+            } => {
                 self.last_event = sequence;
+                if let AgentEvent::Child(task) = &event {
+                    if task.state == ievolve_core::ChildState::Running {
+                        self.children.insert(task.child.clone(), task.clone());
+                    } else {
+                        self.children.remove(&task.child);
+                    }
+                }
                 if matches!(event, AgentEvent::Plan(_) | AgentEvent::PlanUpdated(_)) {
                     self.invalidate_plan_evidence();
                     if self.plan.pending().is_some() {
                         self.plan = Plan::Drafting;
                     }
                 }
-                self.progress.observe(&event);
+                if !child_usage {
+                    self.progress.observe(&event);
+                }
                 self.observe_verification(&event);
                 return Ok(Some(Observation::Event(sequence, event)));
             }
@@ -818,13 +840,37 @@ impl Session {
         })
     }
 
+    /// A new controller can report unfinished readers, never adopt live work
+    /// or recover a conclusion from the child journal.
+    pub fn interrupted_children(&self) -> Vec<ievolve_core::ChildTask> {
+        self.history
+            .children
+            .values()
+            .cloned()
+            .map(|mut task| {
+                task.state = ievolve_core::ChildState::Interrupted;
+                task
+            })
+            .collect()
+    }
+
     /// Persist a sanitized event before publishing it. Sequence numbers start
     /// at one and remain part of the session's audit history after undo.
     pub fn record_event(&mut self, event: &AgentEvent) -> Result<u64, RunError> {
+        self.append_event(event, false)
+    }
+
+    /// Charge the parent without changing its next compaction boundary.
+    pub fn record_child_usage(&mut self, event: &AgentEvent) -> Result<u64, RunError> {
+        self.append_event(event, true)
+    }
+
+    fn append_event(&mut self, event: &AgentEvent, child_usage: bool) -> Result<u64, RunError> {
         let sequence = self.history.next_sequence()?;
         self.append(Record::Event {
             sequence,
             event: event.clone(),
+            child_usage,
         })?;
         Ok(sequence)
     }

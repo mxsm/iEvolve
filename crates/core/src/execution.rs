@@ -243,6 +243,29 @@ pub enum WorkerProgress {
     Limited,
 }
 
+/// Lifecycle facts for a read-only worker. The child journal holds the
+/// model requests and read evidence. This summary never carries its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildTask {
+    pub child: String,
+    pub baseline: String,
+    pub state: ChildState,
+    pub requests: u32,
+    pub tokens: Usage,
+    pub usd_micros: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChildState {
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+    Interrupted,
+    Stale,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
     Session {
@@ -273,6 +296,7 @@ pub enum AgentEvent {
     /// Execution diagnostics stay in the local journal.
     Timing(crate::Timing),
     Worker(WorkerProgress),
+    Child(ChildTask),
     /// An audit entry. It never requests or conveys approval.
     Pack(PackEvent),
     /// Local project monitoring advice. Never forward this event to a model.

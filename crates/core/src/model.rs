@@ -135,10 +135,12 @@ pub enum NativeTools {
     Scoped = 3,
     Results = 4,
     PowerShell = 5,
-    #[cfg_attr(not(windows), default)]
     Plans = 6,
-    #[cfg_attr(windows, default)]
     PowerShellPlans = 7,
+    #[cfg_attr(not(windows), default)]
+    Background = 8,
+    #[cfg_attr(windows, default)]
+    PowerShellBackground = 9,
 }
 
 impl NativeTools {
@@ -148,7 +150,9 @@ impl NativeTools {
 
     pub const fn shell(self) -> crate::CheckShell {
         match self {
-            Self::PowerShell | Self::PowerShellPlans => crate::CheckShell::PowerShell,
+            Self::PowerShell | Self::PowerShellPlans | Self::PowerShellBackground => {
+                crate::CheckShell::PowerShell
+            }
             _ => crate::CheckShell::PosixSh,
         }
     }
@@ -158,7 +162,13 @@ impl NativeTools {
             "read_range" => self != Self::Original,
             "search_scope" => !matches!(self, Self::Original | Self::Paged),
             "read_result" => !matches!(self, Self::Original | Self::Paged | Self::Scoped),
-            "plan_status" => matches!(self, Self::Plans | Self::PowerShellPlans),
+            "plan_status" => matches!(
+                self,
+                Self::Plans | Self::PowerShellPlans | Self::Background | Self::PowerShellBackground
+            ),
+            "delegate_start" | "delegate_status" | "delegate_wait" | "delegate_cancel" => {
+                matches!(self, Self::Background | Self::PowerShellBackground)
+            }
             _ => true,
         }
     }
@@ -176,11 +186,15 @@ impl ModelRequest {
                 tool.name == "shell" && tool.description.starts_with(NativeTools::POWERSHELL_PREFIX)
             })
         }) {
-            if self.has_tool("plan_status") {
+            if self.has_tool("delegate_start") {
+                NativeTools::PowerShellBackground
+            } else if self.has_tool("plan_status") {
                 NativeTools::PowerShellPlans
             } else {
                 NativeTools::PowerShell
             }
+        } else if self.has_tool("delegate_start") {
+            NativeTools::Background
         } else if self.has_tool("plan_status") {
             NativeTools::Plans
         } else if self.has_tool("read_result") {

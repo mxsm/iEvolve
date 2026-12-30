@@ -472,7 +472,14 @@ impl Tool for Guard {
             };
             // A command intent cannot overlap an outstanding read in this journal.
             // A delegate has its own journal and may recursively enter this guard.
-            let nested = matches!(call.name.as_str(), "delegate" | "delegate_edit");
+            let nested = matches!(
+                call.name.as_str(),
+                "delegate"
+                    | "delegate_edit"
+                    | "delegate_start"
+                    | "delegate_wait"
+                    | "delegate_cancel"
+            );
             let mut permit = Some(self.hooks.dispatch.lock().await);
             if let Some(reason) = self.run_hooks(context.clone(), true, call, None).await? {
                 return Ok(failure(&reason));

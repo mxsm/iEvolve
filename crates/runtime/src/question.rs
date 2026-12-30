@@ -1,4 +1,5 @@
 mod delegation;
+pub(crate) use delegation::background::Readers;
 
 use crate::{
     CloudAccess, Phase,
@@ -264,6 +265,9 @@ impl CloudAccess {
         let mut control = control;
         control.kernel = control.kernel.with_timeline(timeline.clone());
         send(started)?;
+        for child in session.interrupted_children() {
+            send(first.record(&mut session, AgentEvent::Child(child))?)?;
+        }
         #[cfg(feature = "learning")]
         if !isolated && !deepseek {
             for notice in self
@@ -597,12 +601,12 @@ impl CloudAccess {
         let receipts = || {
             meter
                 .lock()
-                .map(|mut m| m.receipts())
+                .map(|m| m.task_receipts())
                 .map_err(|_| error("meter_unavailable"))
         };
         let mut proposal = crate::interaction::Proposal::default();
         let mut failed_checks = vec![];
-        let mut emit = |event| {
+        let mut emit = |event, child_usage: bool| {
             let update = {
                 let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
                 if control.context.is_some() {
@@ -616,7 +620,13 @@ impl CloudAccess {
                             .display_input(ievolve_store::redact::redact(&text, &collector.key))?;
                     }
                 }
-                feed.record(&mut session, event)?
+                if child_usage {
+                    let event = feed.mask(event)?;
+                    let sequence = session.record_child_usage(&event)?;
+                    crate::Update { sequence, event }
+                } else {
+                    feed.record(&mut session, event)?
+                }
             };
             #[cfg(feature = "learning")]
             if let AgentEvent::Pack(event) = &update.event {
@@ -638,11 +648,12 @@ impl CloudAccess {
         let prior_failure =
             prior_failure.filter(|_| allow && !plan && mode != crate::PermissionMode::ReadOnly);
         let mut recorded_time = false;
+        let readers = Arc::new(delegation::background::Readers::default());
         let result = {
             let mut batch = crate::stream::Batch::new();
             let output = Mutex::new(|event: Option<AgentEvent>| {
                 let Some(event) = event else {
-                    return batch.flush(&mut emit);
+                    return batch.flush(&mut |event| emit(event, false));
                 };
                 // No model replies to a typed command.
                 let event = match event {
@@ -659,21 +670,21 @@ impl CloudAccess {
                 }
                 memory.observe(&event)?;
                 if matches!(event, AgentEvent::Usage { .. }) {
-                    batch.flush(&mut emit)?;
+                    batch.flush(&mut |event| emit(event, false))?;
                     if let Some(user) = options.user {
                         user.phase(Phase::Working);
                     }
                     let mut events = memory.take_events()?;
                     events.extend(memory.take_citations()?);
                     for event in events {
-                        emit(event)?;
+                        emit(event, false)?;
                     }
-                    for receipt in receipts()? {
-                        emit(receipt)?;
+                    for (receipt, child_usage) in receipts()? {
+                        emit(receipt, child_usage)?;
                     }
                     Ok(())
                 } else {
-                    batch.push(event, &mut emit)
+                    batch.push(event, &mut |event| emit(event, false))
                 }
             });
             let output_event = |event| output.lock().map_err(|_| error("output_failed"))?(event);
@@ -766,7 +777,15 @@ impl CloudAccess {
                         });
                         extensions.push(delegation::tool(host.clone(), false, named)?);
                         if delegation::enabled(&selection, history.as_ref(), "delegate_edit") {
-                            extensions.push(delegation::tool(host, true, named)?);
+                            extensions.push(delegation::tool(host.clone(), true, named)?);
+                        }
+                        if toolset.includes("delegate_start") {
+                            delegation::background::install(
+                                &mut extensions,
+                                host,
+                                named,
+                                &readers,
+                            )?;
                         }
                     }
                 }
@@ -816,6 +835,7 @@ impl CloudAccess {
                         crate::context::Continuity {
                             memory: memory.clone(),
                             results,
+                            readers: readers.clone(),
                         },
                         #[cfg(feature = "learning")]
                         packs.clone(),
@@ -867,6 +887,7 @@ impl CloudAccess {
                         publish,
                     )
                     .await;
+                    readers.shutdown().await?;
                     services.recovery.clear();
                     services.extra_context.clear();
                     services.images.clear();
@@ -1115,6 +1136,9 @@ impl CloudAccess {
                 }
             }
         };
+        // If the output stream broke, release prompts before joining readers.
+        drop(inbox);
+        let drained = readers.shutdown().await;
         // The run can finish before the last report was read.
         while let Ok(update) = reports.try_recv() {
             if let Some(user) = options.user {
@@ -1124,14 +1148,14 @@ impl CloudAccess {
         tokio::task::spawn_blocking(move || commands.shutdown())
             .await
             .map_err(|_| error("shutdown_failed"))??;
-        for receipt in receipts()? {
-            emit(receipt)?;
+        for (receipt, child_usage) in receipts()? {
+            emit(receipt, child_usage)?;
         }
         if let Some(event) = memory.take_citations()? {
-            emit(event)?;
+            emit(event, false)?;
         }
         if !recorded_time {
-            emit(timeline.finish(&result))?;
+            emit(timeline.finish(&result), false)?;
         }
         #[cfg(feature = "learning")]
         if !isolated
@@ -1164,6 +1188,7 @@ impl CloudAccess {
             }
         }
         result?;
+        drained?;
         if plan && !direct {
             let content = proposal.content();
             let key = log
@@ -1337,6 +1362,13 @@ pub(crate) async fn replay_interactive(
     if !plan && !approved && !selection.local() && !selection.deepseek() {
         extensions.push(delegation::tool(None, false, false)?);
         extensions.push(delegation::tool(None, true, false)?);
+        if provider
+            .native_tools()
+            .map_err(|_| error("replay_unavailable"))?
+            .includes("delegate_start")
+        {
+            delegation::background::install(&mut extensions, None, false, &Arc::default())?;
+        }
     }
     let services = Services {
         hooks: None,
