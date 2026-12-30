@@ -357,6 +357,11 @@ and DeepSeek Flash (`deepseek-flash`, text and image input) and V4 Pro
 defaulting to high. A listed model does not grant access. Existing local preferences
 stay on disk and never silently select a cloud model. The terminal picker retains Ollama.
 
+DeepSeek uses the stateless [Responses API](https://api-docs.deepseek.com/guides/responses_api/).
+The host replays the current conversation and tool results to the same provider. A tool
+call becomes eligible only after a completed response. Dropping a partial stream cancels
+retries. Raw reasoning is excluded from the live display and exported recordings.
+
 All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. Profiles that support images accept up to two per message. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.

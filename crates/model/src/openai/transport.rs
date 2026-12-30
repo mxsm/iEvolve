@@ -223,7 +223,9 @@ impl OpenAi {
     ) -> Result<Response, (Option<u16>, ModelError)> {
         let authorize = match &self.access {
             Access::Cloud(authorize) => authorize.clone(),
-            Access::DeepSeek(authorize) if matches!(op, Operation::List) => authorize.clone(),
+            Access::DeepSeek(authorize) if matches!(op, Operation::List | Operation::Create(_)) => {
+                authorize.clone()
+            }
             Access::DeepSeek(_) => return Err((None, ModelError::InvalidItem)),
             Access::Ollama(before) => return self.send_local(op, before.clone()).await,
         };
@@ -245,6 +247,10 @@ impl OpenAi {
         }
         let mut url = self.base.clone();
         let (path, body) = match (op, request.as_ref()) {
+            (Operation::Create(_), Some(r)) if matches!(&self.access, Access::DeepSeek(_)) => (
+                "responses",
+                Some(super::deepseek::body(r).map_err(|e| (None, e))?),
+            ),
             (Operation::Create(_), Some(r)) => {
                 ("responses", Some(response_body(r).map_err(|e| (None, e))?))
             }
