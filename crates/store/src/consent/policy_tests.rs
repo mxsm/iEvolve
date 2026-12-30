@@ -40,6 +40,7 @@ fn legacy_grants_are_provider_only_and_the_repository_has_no_vote() -> Test {
         )?;
         let settings = store.settings(&project)?;
         assert_eq!(settings.openai, value);
+        assert!(!settings.deepseek);
         assert_eq!(
             settings.level,
             if value { Level::Selected } else { Level::Local }
@@ -50,6 +51,43 @@ fn legacy_grants_are_provider_only_and_the_repository_has_no_vote() -> Test {
     }
     store.set(&project, false)?;
     assert_eq!(store.settings(&project)?, Settings::default());
+    Ok(())
+}
+
+#[test]
+fn adding_deepseek_to_a_pre_memory_record_never_upgrades_its_openai_grant() -> Test {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("work");
+    fs::create_dir(&project)?;
+    let store = ConsentStore::new(temp.path().join("state"));
+    let (path, id) = store.location(&project, true)?;
+    for legacy in [
+        serde_json::json!({"project":id,"openai":true}),
+        serde_json::json!({"project":id,"openai":true,"level":"Selected","domains":[]}),
+    ] {
+        fs::write(&path, serde_json::to_vec(&legacy)?)?;
+        let before = store.settings(&project)?;
+        assert!(before.openai && !before.deepseek);
+        assert_eq!(store.settings(&project)?, before);
+        let mut both = before.clone();
+        both.deepseek = true;
+        store.replace_settings(&project, &before, &both, false)?;
+        let reopened = ConsentStore::new(store.home.clone());
+        assert_eq!(reopened.settings(&project)?, both);
+        assert!(!reopened.memory_allowed(&project)?);
+        assert!(
+            store
+                .replace_settings(&project, &before, &before, false)
+                .is_err()
+        );
+        store.set(&project, false)?;
+        let isolated = store.settings(&project)?;
+        assert!(isolated.deepseek && !isolated.openai);
+        assert_eq!(isolated.level, Level::Selected);
+        let mut invalid = isolated;
+        invalid.level = Level::Local;
+        assert!(store.configure(&project, &invalid).is_err());
+    }
     Ok(())
 }
 
@@ -77,6 +115,7 @@ fn approvals_for_model_and_commands_are_independent() -> Test {
     let selected = Settings {
         level: Level::Selected,
         openai: true,
+        deepseek: false,
         search: false,
         fetch: false,
         domains: BTreeSet::from(["example.org".into()]),

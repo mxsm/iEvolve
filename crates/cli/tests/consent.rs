@@ -58,6 +58,20 @@ fn only_interactive_users_can_raise_a_level() -> Result<(), Box<dyn std::error::
     for bad in ["localhost", "127.0.0.1", "*", "api.openai.com:443", "a/b"] {
         assert!(!invoke(&["selected", bad])?.status.success());
     }
+    for args in [&["allow", "deepseek"][..], &["selected", "deepseek"]] {
+        let output = invoke(args)?;
+        let reason = String::from_utf8(output.stderr)?;
+        assert!(!output.status.success());
+        assert!(
+            reason.contains("api.deepseek.com") && reason.contains("terminal"),
+            "{reason}"
+        );
+    }
+    assert!(
+        !invoke(&["selected", "deepseek", "search"])?
+            .status
+            .success()
+    );
     assert!(invoke(&["status"])?.status.success());
     assert!(invoke(&["log"])?.stdout.is_empty());
     assert!(!temp.path().join(".ievolve").exists());

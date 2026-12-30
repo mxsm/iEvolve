@@ -25,6 +25,7 @@ async fn replay_a_blocked_download_and_match_the_audit_log() -> Result {
         &Settings {
             level: Level::Selected,
             openai: true,
+            deepseek: false,
             search: false,
             fetch: false,
             domains: ["registry.npmjs.org".into()].into(),
@@ -164,6 +165,7 @@ async fn selected_registry_reaches_one_verified_archive_and_no_other_host() -> R
         &Settings {
             level: Level::Selected,
             openai: true,
+            deepseek: false,
             search: false,
             fetch: false,
             domains: ["registry.npmjs.org".into()].into(),

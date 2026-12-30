@@ -2,7 +2,7 @@ use crate::{
     args::{Egress, usage},
     confirm::{ask, confirm, confirm_typed},
 };
-use ievolve_runtime::{CloudAccess, Level, OPENAI_NOTICE, Settings, domain};
+use ievolve_runtime::{CloudAccess, Level, NativeProvider, Settings, domain};
 use std::{error::Error, path::Path};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -15,6 +15,8 @@ fn selected(names: &[String]) -> Result<Settings> {
     for name in names {
         if name == "openai" {
             settings.openai = true;
+        } else if name == "deepseek" {
+            settings.deepseek = true;
         } else if name == "search" {
             settings.search = true;
         } else {
@@ -51,17 +53,25 @@ pub(super) fn run(project: &Path, command: &Egress) -> Result {
                 println!("{}", serde_json::to_string(&entry)?);
             }
         }
-        Egress::Allow(_) | Egress::Revoke(_) => {
+        Egress::Allow(target) | Egress::Revoke(target) => {
+            let provider = NativeProvider::ALL
+                .into_iter()
+                .find(|p| p.id() == target.name)
+                .ok_or_else(|| usage("Unknown native provider."))?;
             let allow = matches!(command, Egress::Allow(_));
             if allow {
                 confirm(
-                    &format!("Project {label}\n{OPENAI_NOTICE}"),
+                    &format!("Project {label}\n{}", provider.notice()),
                     "the current project",
                 )?;
             }
-            access.set(project, allow)?;
+            access.set_provider(project, provider, allow)?;
             println!(
-                "OpenAI access {} for {label}.",
+                "{} access {} for {label}.",
+                match provider {
+                    NativeProvider::OpenAi => "OpenAI",
+                    NativeProvider::DeepSeek => "DeepSeek",
+                },
                 if allow { "allowed" } else { "revoked" }
             );
         }
@@ -89,7 +99,9 @@ pub(super) fn run(project: &Path, command: &Egress) -> Result {
             println!("Egress permissions saved for {label}.");
         }
     }
-    if matches!(command, Egress::Allow(_) | Egress::Selected { .. }) {
+    if matches!(command, Egress::Allow(p) if p.name == "openai")
+        || matches!(command, Egress::Selected { names } if names.iter().any(|n| n == "openai"))
+    {
         let pending = access.older_memories(project)?;
         if pending > 0 {
             let yes = ask(

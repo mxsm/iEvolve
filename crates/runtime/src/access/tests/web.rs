@@ -37,6 +37,7 @@ fn grant() -> Settings {
     Settings {
         level: Level::Selected,
         openai: true,
+        deepseek: false,
         search: true,
         fetch: true,
         domains: ["example.org".into()].into(),

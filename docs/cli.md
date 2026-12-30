@@ -281,7 +281,9 @@ Run these commands at the project root. The runtime keeps the settings and conne
 | `ievolve egress selected openai registry.npmjs.org` | Replace the list after interactive confirmation. Omit `openai` for a local model with approved downloads. |
 | `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. Commands, web tools and remote MCP servers are available. |
 | `ievolve egress allow openai` | Authorize OpenAI while keeping other domain choices. |
-| `ievolve egress revoke openai` | Withdraw the provider grant. Use `local` to withdraw every grant. |
+| `ievolve egress allow deepseek` | Review and grant DeepSeek access to this project only. This never grants memory, OpenAI search or an external worker access. |
+| `ievolve egress revoke deepseek` | Stop native DeepSeek requests. Keep other grants, credentials and connection history. |
+| `ievolve egress revoke openai` | Withdraw OpenAI and its search grant. Use `local` to withdraw every grant. |
 | `ievolve egress log` | Print connection metadata as JSON lines for this project. |
 
 The OpenAI provider grant covers only model requests. A command needs its own domain grant, even for the same host. Domain grants match one ASCII name. A command sending a path or query can disclose project text. Confirm only commands and destinations you trust. Revocation applies to new requests. Already dispatched requests can still finish.

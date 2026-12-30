@@ -95,7 +95,7 @@ impl CloudAccess {
                 report,
             )
             .map_err(|_| error("ollama_unavailable"))?
-            .with_audit(self.model_audit(project.to_owned(), true)))
+            .with_audit(self.model_audit(project.to_owned(), None)))
         } else {
             self.checked_provider(project.to_owned(), prices, before, report)
                 .map_err(|_| error("provider_unavailable"))

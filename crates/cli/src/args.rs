@@ -725,7 +725,7 @@ pub(super) enum Egress {
     Local,
     /// Replace the list of allowed services and domains
     Selected {
-        /// openai, search or an exact public domain
+        /// openai, deepseek, search or an exact public domain
         #[arg(value_name = "NAME", required = true)]
         names: Vec<String>,
     },
@@ -735,7 +735,7 @@ pub(super) enum Egress {
 
 #[derive(Debug, Args)]
 pub(super) struct Provider {
-    #[arg(value_name = "PROVIDER", value_parser = ["openai"])]
+    #[arg(value_name = "PROVIDER", value_parser = ["openai", "deepseek"])]
     pub name: String,
 }
 

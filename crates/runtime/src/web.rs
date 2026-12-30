@@ -178,7 +178,9 @@ impl Web {
         key: &secrecy::SecretString,
     ) -> Result<ToolOutput> {
         let web = self.clone();
-        let audit = self.access.model_audit(self.project.clone(), false);
+        let audit = self
+            .access
+            .model_audit(self.project.clone(), Some(crate::NativeProvider::OpenAi));
         let authorize = move |host: &str| {
             let invalid = || ievolve_core::ModelError::InvalidItem;
             if !web
@@ -405,6 +407,7 @@ mod tests {
         let selected = Settings {
             level: crate::Level::Selected,
             openai: true,
+            deepseek: false,
             search: true,
             fetch: true,
             domains: ["example.org".into()].into(),

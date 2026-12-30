@@ -96,7 +96,7 @@ impl CloudAccess {
         record: Option<&Path>,
     ) -> Result<Progress, StoreError> {
         loop {
-            let audit = self.model_audit(project.to_path_buf(), true);
+            let audit = self.model_audit(project.to_path_buf(), None);
             let progress = self
                 .organize(project, manual, record, move || {
                     ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
@@ -126,7 +126,7 @@ impl CloudAccess {
         project: &Path,
         record: Option<&Path>,
     ) -> Result<Progress, StoreError> {
-        let audit = self.model_audit(project.to_path_buf(), true);
+        let audit = self.model_audit(project.to_path_buf(), None);
         self.round(project, Round::Retrospect, record, move || {
             ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
         })
@@ -139,7 +139,7 @@ impl CloudAccess {
         project: &Path,
         record: Option<&Path>,
     ) -> Result<Progress, StoreError> {
-        let audit = self.model_audit(project.to_path_buf(), true);
+        let audit = self.model_audit(project.to_path_buf(), None);
         self.round(project, Round::Practice, record, move || {
             ievolve_netproxy::model::local_ready(|host| audit(host).is_ok())
         })

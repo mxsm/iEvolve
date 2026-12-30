@@ -137,7 +137,9 @@ fn outbound_counts_match_the_log_and_a_local_downgrade_blocks_further_requests()
     ));
     assert_eq!(a.egress(&path)?, crate::Settings::default());
     assert!(!a.check_consent(&path));
-    assert!(a.model_audit(path.clone(), false)("api.openai.com").is_err());
+    assert!(
+        a.model_audit(path.clone(), Some(crate::NativeProvider::OpenAi))("api.openai.com").is_err()
+    );
     assert_eq!(a.connections(&path)?.len(), 3);
     Ok(())
 }
