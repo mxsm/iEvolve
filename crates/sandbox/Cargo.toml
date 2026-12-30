@@ -16,7 +16,10 @@ serde_json.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+mxc-sdk.workspace = true
+tempfile.workspace = true
 winapi-util.workspace = true
+winsafe.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

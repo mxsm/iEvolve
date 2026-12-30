@@ -1512,6 +1512,8 @@ In the interface, use `/plan`. When the plan is ready, choose whether to start w
 
 ## Run commands in a read-only sandbox
 
+The [native Windows process container trial](experiments/sandbox.md) includes reproducible PowerShell, isolation and developer tool checks. This first backend change does not switch the CLI launcher.
+
 Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together. The backend uses Bubblewrap and Python 3 on Linux. On Windows it runs them in the default WSL2 distribution. It requires working unprivileged user namespaces. A missing backend fails closed.
 
 ```sh
