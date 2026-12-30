@@ -4,6 +4,7 @@ pub(crate) mod choices;
 mod editing;
 mod events;
 mod modes;
+mod sandbox;
 mod session;
 mod setup;
 use crate::{
@@ -34,6 +35,7 @@ enum Sandbox {
     #[default]
     Unknown,
     Checking(Receiver<Option<Fault>>, modes::Next),
+    Inspecting(Receiver<ievolve_runtime::SandboxStatus>),
     Ready,
     /// The conversation says why.
     Broken,

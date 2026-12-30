@@ -277,25 +277,47 @@ pub fn unusable_tools(tools: &[String]) -> io::Result<Vec<String>> {
         .collect())
 }
 
+fn disjoint_project<'a>(
+    project: &Path,
+    grants: impl Iterator<Item = &'a String>,
+) -> io::Result<String> {
+    let project = text(&project.canonicalize()?)?;
+    let normal = project.strip_prefix(r"\\?\").unwrap_or(&project);
+    let root = absolute(normal.as_ref())?;
+    let lower = text(&root)?.to_lowercase();
+    for grant in grants {
+        let grant = grant.to_lowercase();
+        if Path::new(&grant).starts_with(&lower) || Path::new(&lower).starts_with(&grant) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    text(&root)
+}
+
+pub(super) fn project_ready(project: &Path, tools: &[String]) -> io::Result<()> {
+    let system = absolute(&env::var_os("SystemRoot").ok_or_else(unavailable)?)?;
+    let local = absolute(&env::var_os("LOCALAPPDATA").ok_or_else(unavailable)?)?;
+    let roots = [
+        text(&system.join("System32"))?,
+        text(&local.join(lease::CACHE))?,
+    ];
+    disjoint_project(project, tools.iter().chain(&roots)).map(drop)
+}
+
 // Desktop projects need not be the process working directory. Reject
 // overlapping tool grants: a more specific MXC allow would override a deny.
 fn protect_project(spec: &mut ContainerRequest, project: Option<&Path>) -> io::Result<()> {
     let Some(project) = project else {
         return Ok(());
     };
-    let project = text(&project.canonicalize()?)?;
-    let normal = project.strip_prefix(r"\\?\").unwrap_or(&project);
-    let root = absolute(normal.as_ref())?;
-    let lower = text(&root)?.to_lowercase();
     let files = spec.filesystem.as_mut().ok_or_else(unavailable)?;
-    for grant in files.readwrite_paths.iter().chain(&files.readonly_paths) {
-        let grant = grant.to_lowercase();
-        if Path::new(&grant).starts_with(&lower) || Path::new(&lower).starts_with(&grant) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-    }
+    let root = disjoint_project(
+        project,
+        files.readwrite_paths.iter().chain(&files.readonly_paths),
+    )?;
+    let lower = root.to_lowercase();
     if !files.denied_paths.iter().any(|s| s.to_lowercase() == lower) {
-        files.denied_paths.push(text(&root)?);
+        files.denied_paths.push(root);
     }
     Ok(())
 }

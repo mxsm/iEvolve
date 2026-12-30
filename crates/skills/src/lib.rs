@@ -58,6 +58,7 @@ pub const COMMANDS: &[&str] = &[
     "remember",
     "resume",
     "review",
+    "sandbox",
     "skills",
     "status",
     "tui",

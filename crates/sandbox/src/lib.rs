@@ -81,6 +81,15 @@ impl<'a> ProjectSandbox<'a> {
         Self { project, tools }
     }
 
+    /// Check known path conflicts without copying any project data.
+    /// Always validate the actual paths again when building the request.
+    pub fn check_paths(&self) -> io::Result<()> {
+        #[cfg(windows)]
+        return windows::project_ready(self.project, self.tools);
+        #[cfg(not(windows))]
+        Ok(())
+    }
+
     pub fn spawn(
         self,
         files: Vec<(String, String)>,

@@ -180,7 +180,8 @@ impl SessionApprovals {
             .unwrap_or(true)
     }
 
-    pub(crate) fn clear(&self) {
+    /// Discard grants after a failed isolation check. Keep refusals in effect.
+    pub fn clear(&self) {
         self.edit(|state| state.allowed.clear());
     }
 

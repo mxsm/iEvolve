@@ -36,11 +36,17 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
+    fn isolation_available(&self) -> bool {
+        *self.available.get_or_init(|| {
+            ievolve_sandbox::ProjectSandbox::new(self.commands.root.root(), &self.commands.tools)
+                .check_paths()
+                .is_ok()
+                && ievolve_sandbox::self_check().is_ok()
+        })
+    }
+
     pub(crate) fn sandbox(&self) -> bool {
-        let ready = self.mode != PermissionMode::ReadOnly
-            && *self
-                .available
-                .get_or_init(|| ievolve_sandbox::self_check().is_ok());
+        let ready = self.mode != PermissionMode::ReadOnly && self.isolation_available();
         if !ready {
             self.commands.control.approvals.clear();
         }
@@ -54,9 +60,7 @@ impl Gate {
         let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
         Ok(evaluation.sandbox.is_some()
             && evaluation.decision != Decision::Deny
-            && *self
-                .available
-                .get_or_init(|| ievolve_sandbox::self_check().is_ok()))
+            && self.isolation_available())
     }
 
     pub(crate) fn authorize(

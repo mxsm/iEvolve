@@ -28,6 +28,7 @@ mod project;
 mod question;
 #[cfg(feature = "learning")]
 mod queue;
+mod sandbox;
 mod sessions;
 mod toolchains;
 
@@ -69,6 +70,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Some(Command::Evidence(evidence)) => evidence::run(root, &evidence)?,
         Some(Command::Egress(egress)) => egress::run(root, &egress)?,
         Some(Command::Mcp(mcp)) => mcp::run(root, &mcp).await?,
+        Some(Command::Sandbox(Sandbox::Status { json })) => sandbox::status(root, json)?,
         Some(Command::Sandbox(Sandbox::Check)) => {
             doctor::check_sandbox()?;
             #[cfg(windows)]

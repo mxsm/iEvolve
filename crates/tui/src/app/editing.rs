@@ -152,9 +152,9 @@ impl App {
 
     pub(super) fn hint(&self) -> Option<&'static str> {
         let l = self.options.display.language;
-        if self.again.is_none() && matches!(self.sandbox, Sandbox::Checking(..)) {
+        if self.again.is_none() && self.sandbox.pending() {
             return Some(match self.sandbox {
-                Sandbox::Checking(_, Next::Report) => {
+                Sandbox::Checking(_, Next::Report) | Sandbox::Inspecting(_) => {
                     l.text("Checking the sandbox…", "正在检查沙箱…")
                 }
                 _ => l.text(

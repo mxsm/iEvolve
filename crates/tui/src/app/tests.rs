@@ -1006,10 +1006,71 @@ fn help_and_status_answer_during_a_task() -> Result<(), Box<dyn std::error::Erro
     for part in [
         "Session: not started",
         "Permissions: read-only",
+        "Sandbox: required",
         "Checks: none",
     ] {
         assert!(status.contains(part), "{status}");
     }
     assert_eq!(app.handle(Intent::Busy), Err("task_running".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn sandbox_inspection_is_localized_and_cannot_change_permissions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_runtime::{Assessment, SandboxStatus, ToolReadiness};
+    let mut app = app()?;
+    let launch = app.options.launch.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.sandbox = Sandbox::Inspecting(rx);
+    app.handle(Intent::Sandbox)?;
+    assert!(!app.sandbox_checked());
+    assert_eq!(app.hint(), Some("Checking the sandbox…"));
+    tx.send(SandboxStatus {
+        assessment: Ok(Assessment {
+            desktop_blocked: true,
+            ssh_blocked: true,
+            network_blocked: true,
+            edit_allowed: true,
+        }),
+        tools: ToolReadiness::NeedsReview,
+    })?;
+    assert!(app.sandbox_checked());
+    assert!(matches!(app.sandbox, Sandbox::Broken));
+    let Some(Entry::Label { text, .. }) = app.chat.lines.last() else {
+        return Err("missing report".into());
+    };
+    assert!(
+        text.render(Language::English)
+            .contains("Network blocked · passed")
+    );
+    assert!(text.render(Language::Chinese).contains("重新确认工具目录"));
+    assert_eq!(app.options.launch, launch);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.sandbox = Sandbox::Inspecting(rx);
+    drop(tx);
+    assert!(app.sandbox_checked());
+    assert!(matches!(app.sandbox, Sandbox::Broken));
+    let Some(Entry::Label { text, .. }) = app.chat.lines.last() else {
+        return Err("missing failure".into());
+    };
+    assert!(
+        text.render(Language::Chinese)
+            .contains("没有可确认的探测结果")
+    );
+    assert!(
+        !text
+            .render(Language::English)
+            .contains("Network blocked · passed")
+    );
+    assert_eq!(app.options.launch, launch);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.sandbox = Sandbox::Checking(rx, modes::Next::Mode);
+    app.handle(Intent::Sandbox)?;
+    tx.send(None)?;
+    assert!(app.sandbox_checked());
+    assert_eq!(app.mode_label(), "auto");
     Ok(())
 }

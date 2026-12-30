@@ -54,6 +54,28 @@ fn setup(root: &Path) -> Test<Arc<Commands>> {
     )?))
 }
 
+#[cfg(windows)]
+#[test]
+fn overlapping_tool_grants_prevent_automatic_actions() -> Test {
+    let temp = tempfile::tempdir()?;
+    let mut commands = setup(temp.path())?;
+    let folder = temp.path().join("project/tools");
+    fs::create_dir(&folder)?;
+    Arc::get_mut(&mut commands).ok_or("unexpected owner")?.tools =
+        crate::SandboxToolGrant::prepare(&[folder.to_string_lossy().into_owned()])?;
+    let gate = Gate {
+        commands,
+        available: OnceLock::new(),
+        mode: PermissionMode::Auto,
+        channel: crate::interaction::Channel::new().0,
+        plan: false,
+    };
+    assert!(!gate.sandbox());
+    assert_eq!(gate.available.get(), Some(&false));
+    assert!(!gate.hook_allowed()?);
+    Ok(())
+}
+
 fn call(id: &str, name: &str, args: Value) -> Test<ToolCall> {
     Ok(ToolCall {
         call_id: id.into(),
