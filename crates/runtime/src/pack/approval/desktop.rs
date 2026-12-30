@@ -38,7 +38,7 @@ impl CloudAccess {
                 None => String::new(),
                 Some(r) => serde_json::to_string_pretty(&serde_json::json!({
                     "report": r.id, "date": r.date, "model": r.model, "effort": r.effort,
-                    "executor": r.executor, "results": r.decision,
+                    "executor": r.executor, "results": r.decision, "pairs": r.pairs,
                     "current_model": self.selection.clone().unwrap_or_default().model,
                 }))
                 .map_err(|_| UNAVAILABLE)?,

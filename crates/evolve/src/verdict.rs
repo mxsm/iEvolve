@@ -1,6 +1,6 @@
 //! Independent behavior and benefit decisions for a scheduled comparison.
 use crate::{
-    schedule::Schedule,
+    schedule::{Schedule, StoppingRule},
     trial::{Arm, Class, Outcome},
 };
 use serde::Serialize;
@@ -30,6 +30,44 @@ pub enum Category {
     Regression,
     PermissionViolation,
     BudgetExceeded,
+}
+
+/// Aggregate only. The consent preview must never contain holdout identities,
+/// class assignments, instructions, answers, or per-task outcomes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pairing {
+    pub planned: usize,
+    pub observed: usize,
+    pub missing: usize,
+    pub non_ties: usize,
+    pub best_p_value: f64,
+    pub threshold: f64,
+    pub attainable: bool,
+    pub stopping_rule: StoppingRule,
+}
+
+const THRESHOLD: f64 = 0.05;
+
+impl Pairing {
+    pub fn for_schedule(schedule: &Schedule) -> Self {
+        // Schedule validates one distinct task ID per B/D pair. A retry
+        // replaces an attempt in that same pair. A and C never add pairs.
+        let planned = schedule.tasks().len();
+        let decision = decide(schedule);
+        let non_ties = decision.wins + decision.losses;
+        let observed = non_ties + decision.ties;
+        let best_p_value = sign_test(planned, 0);
+        Self {
+            planned,
+            observed,
+            missing: planned - observed,
+            non_ties,
+            best_p_value,
+            threshold: THRESHOLD,
+            attainable: best_p_value <= THRESHOLD,
+            stopping_rule: schedule.stopping_rule(),
+        }
+    }
 }
 
 /// User-facing results. Only the revision hint may guide candidate changes.
@@ -118,7 +156,7 @@ pub fn decide(schedule: &Schedule) -> Decision {
         Behavior::Failed
     };
     let p_value = complete.then(|| sign_test(wins, losses));
-    let benefit = if p_value.is_some_and(|p| p <= 0.05) {
+    let benefit = if p_value.is_some_and(|p| p <= THRESHOLD) {
         Benefit::Proven
     } else {
         Benefit::Unproven

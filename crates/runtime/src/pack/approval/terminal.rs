@@ -242,6 +242,7 @@ fn report(out: &mut impl Write, report: &Report) -> io::Result<()> {
         "D vs B    {} wins, {} losses, {} ties    {} positive, {} negative",
         decision.wins, decision.losses, decision.ties, decision.positives, decision.negatives
     )?;
+    writeln!(out, "{}", crate::eval::pairing_notice(&report.pairs))?;
     if let Some(p) = decision.p_value {
         writeln!(out, "One-sided sign test p = {p:?}")?;
     }

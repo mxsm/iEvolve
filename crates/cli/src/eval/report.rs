@@ -87,6 +87,8 @@ pub(super) fn display(report: &Report, json: bool) -> serde_json::Result<String>
     } else {
         text.push_str("    Sign test unavailable due to missing results.");
     }
+    text.push('\n');
+    text.push_str(&ievolve_runtime::eval::pairing_notice(&report.pairs));
     for &failure in &decision.failures {
         text.push_str("\n- ");
         text.push_str(issue(failure));
@@ -143,6 +145,16 @@ mod tests {
             }
         }
         Report {
+            pairs: ievolve_runtime::eval::Pairing {
+                planned: 5,
+                observed: 5,
+                missing: 0,
+                non_ties: wins,
+                best_p_value: 0.03125,
+                threshold: 0.05,
+                attainable: true,
+                stopping_rule: ievolve_runtime::eval::StoppingRule::AllArmsV1,
+            },
             id: 7,
             pack: "cart".into(),
             version: 3,
@@ -188,6 +200,9 @@ mod tests {
             "Losses 0",
             "Ties 4",
             "p = 0.5",
+            "0.03125",
+            "Non-ties 1",
+            "does not establish adequate power",
             "Task 42",
             "B failed",
             "D passed",
@@ -229,11 +244,15 @@ mod tests {
         report.receipts[1].charge_uncertain = true;
         report.decision.behavior = Behavior::InsufficientEvidence;
         report.decision.wins = 0;
+        report.pairs.observed = 4;
+        report.pairs.missing = 1;
+        report.pairs.non_ties = 0;
         report.decision.failures.clear();
         report.decision.p_value = None;
         let text = display(&report, false)?;
         assert!(text.contains("Insufficient evidence. Benefit unproven."));
         assert!(text.contains("D missing (sandbox unavailable)"));
+        assert!(text.contains("Missing or pending pairs 1"));
         assert!(text.contains("charge uncertain"));
         assert!(!text.contains("Behavior failed") && !text.contains("p ="));
         Ok(())
@@ -245,6 +264,9 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&display(&report, true)?)?;
         assert_eq!(json, serde_json::to_value(&report)?);
         assert_eq!(json["decision"]["behavior"], "verified");
+        assert_eq!(json["pairs"]["non_ties"], 1);
+        assert_eq!(json["pairs"]["stopping_rule"], "all_arms_v1");
+        assert_eq!(json["pairs"]["attainable"], true);
         assert_eq!(json["decision"]["benefit"], "unproven");
         Ok(())
     }
