@@ -62,15 +62,22 @@ class Verdict(unittest.TestCase):
 
     def test_retained_reports_match_the_assignment_without_raw_outputs(self):
         cases = suite.load()
+        revisions = {
+            "baseline": "2c3f1c66ef3784d98b66b3103de9a652a86d04f1",
+            "integrated": "bbf2192af4a9d84ddcc528e6abfd082125ae48bf",
+        }
         for platform in ("linux", "win32"):
-            path = suite.HERE / f"baseline-{platform}.json"
-            saved = json.loads(path.read_text(encoding="utf-8"))
             def outcome(case):
                 if platform == "win32" and case["executor"] != "host":
                     return "unavailable", "linux-required"
                 return "passed", "host-check"
-            expected = suite.run(cases, "2c3f1c66ef3784d98b66b3103de9a652a86d04f1", outcome)
-            self.assertEqual(saved, dict(expected, platform=platform))
+
+            for name, revision in revisions.items():
+                with self.subTest(run=name, platform=platform):
+                    path = suite.HERE / f"{name}-{platform}.json"
+                    saved = json.loads(path.read_text(encoding="utf-8"))
+                    expected = suite.run(cases, revision, outcome)
+                    self.assertEqual(saved, dict(expected, platform=platform))
 
     def test_timeout_unavailable_and_missing_keep_their_assignments(self):
         cases = suite.load()
