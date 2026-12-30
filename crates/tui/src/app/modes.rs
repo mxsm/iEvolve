@@ -152,9 +152,9 @@ impl App {
             self.chat.push_localized(
                 "Setup",
                 format!(
-                    "Commands cannot run yet. {en} Reading and editing files works without it."
+                    "Commands cannot run yet. {en} You can read files or use /permissions ask to review one text edit at a time."
                 ),
-                format!("还不能运行命令。{zh}读取和修改文件不受影响。"),
+                format!("还不能运行命令。{zh}仍可读取文件，也可以用 /permissions ask 逐次审批文本修改。"),
             );
             return true;
         }

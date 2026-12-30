@@ -68,9 +68,16 @@ impl User for Terminal {
             _ => Ok(None),
         }
     }
-    fn approve(&self, event: &AgentEvent, _: Offer<'_>) -> Result<Option<ApprovalReply>, RunError> {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        offer: Offer<'_>,
+    ) -> Result<Option<ApprovalReply>, RunError> {
         if self.piped || !matches!(event, AgentEvent::ApprovalRequested { .. }) {
             return Ok(None);
+        }
+        if offer.file_only {
+            eprintln!("Command sandbox unavailable. This edit will remain unverified.");
         }
         Ok(ask(event)?.map(|text| ApprovalReply::typed(&text)))
     }

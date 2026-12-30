@@ -37,10 +37,14 @@ pub(crate) struct Gate {
 
 impl Gate {
     pub(crate) fn sandbox(&self) -> bool {
-        self.mode != PermissionMode::ReadOnly
+        let ready = self.mode != PermissionMode::ReadOnly
             && *self
                 .available
-                .get_or_init(|| ievolve_sandbox::self_check().is_ok())
+                .get_or_init(|| ievolve_sandbox::self_check().is_ok());
+        if !ready {
+            self.commands.control.approvals.clear();
+        }
+        ready
     }
     /// The user's own settings are the approval for a hook. It runs without a
     /// network in a disposable copy, so the mode only limits publishing edits.
@@ -119,9 +123,13 @@ impl Gate {
         self.commands.ensure_running()?;
         match decision {
             Decision::Deny => {
-                return Ok(Some(failure(
-                    "Only file reads are available. The command was not run.",
-                )));
+                let reason =
+                    if self.mode == PermissionMode::Ask && self.available.get() == Some(&false) {
+                        "The command sandbox is unavailable. The command was not run."
+                    } else {
+                        "Only file reads are available. The command was not run."
+                    };
+                return Ok(Some(failure(reason)));
             }
             Decision::Ask => {
                 self.commands.checked_key(call)?;
@@ -141,7 +149,7 @@ impl Gate {
                         effects: effects.clone(),
                     },
                     None,
-                    offer,
+                    crate::interaction::ApprovalScope::standard(offer),
                 )?;
                 // An explicit refusal is durable even if Esc races the reply.
                 if let Some(ApprovalReply::Refuse(_)) = reply {

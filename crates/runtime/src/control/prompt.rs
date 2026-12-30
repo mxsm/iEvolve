@@ -177,6 +177,7 @@ mod tests {
         let offer = Offer {
             preview: Some(&preview),
             session: false,
+            file_only: false,
         };
         assert!(matches!(user.approve(&approval, offer), Err(e) if e.code == "user_disconnected"));
         assert_eq!(lease.waiting_for(&path), Some(false));

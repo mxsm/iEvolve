@@ -267,7 +267,7 @@ fn a_session_approval_matches_the_exact_command_until_something_changes() -> Res
         let mut offered = None;
         while !worker.is_finished() {
             if let Ok(prompt) = prompts.try_recv() {
-                offered = Some(prompt.session);
+                offered = Some(prompt.scope == crate::interaction::ApprovalScope::Session);
                 let _ = prompt
                     .reply
                     .send(Reply::Decision(ApprovalReply::clone(&reply)));

@@ -176,6 +176,11 @@ pub(crate) fn approval(
             "If you refuse, later commands ask one by one.",
             "拒绝后，之后的命令会逐条询问。",
         ))
+    } else if decision.file_only {
+        Some(l.text(
+            "Command sandbox unavailable. This edit will remain unverified.",
+            "命令沙箱不可用。本次修改无法运行验收检查。",
+        ))
     } else if file.is_some() {
         Some(l.text(
             "Verification commands require a separate decision.",
@@ -368,6 +373,9 @@ pub(crate) fn approval(
     let offset = decision.position.get().unwrap_or_default();
     let hidden = total.saturating_sub(offset + height);
     let mut flags = Vec::new();
+    if decision.file_only && !wide {
+        flags.push(l.text("No checks", "无法验收").to_string());
+    }
     if command.is_some_and(|c| c.proxy) {
         flags.push(l.text("Download proxy", "下载代理").to_string());
     }

@@ -115,6 +115,7 @@ impl User for Dialog {
         }
         let details = Details::new(request, effects);
         let mut decision = Decision::new(offer.preview.cloned(), details, offer.session);
+        decision.file_only = offer.file_only;
         decision.command = crate::decision::Command::parse(event);
         let (reply, answers) = mpsc::channel();
         let started = Instant::now();
@@ -319,6 +320,7 @@ fn script(dialog: &Dialog) -> Result<(), RunError> {
     let offer = Offer {
         preview: Some(&preview),
         session: true,
+        file_only: false,
     };
     let event = AgentEvent::ApprovalRequested {
         request: "write".into(),
@@ -389,6 +391,7 @@ mod tests {
             let offer = Offer {
                 preview: Some(&preview),
                 session: true,
+                file_only: false,
             };
             let refused = dialog.approve(&event, offer)?;
             Ok::<_, RunError>((refused, dialog.approve(&event, Offer::default())?))

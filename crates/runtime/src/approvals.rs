@@ -42,6 +42,8 @@ pub struct Offer<'a> {
     /// Whether [`ApprovalReply::Session`] is available. Otherwise it counts
     /// as [`ApprovalReply::Once`].
     pub session: bool,
+    /// This individual edit has no command sandbox for verification.
+    pub file_only: bool,
 }
 
 /// One action, compared character by character.

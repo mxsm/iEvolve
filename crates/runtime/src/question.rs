@@ -507,6 +507,10 @@ impl CloudAccess {
             channel: channel.clone(),
             available: Default::default(),
         };
+        #[cfg(test)]
+        if control.no_command_sandbox {
+            let _ = gate.available.set(false);
+        }
         let writes = if history.as_ref().is_some_and(|r| !r.has_tool("write")) {
             &crate::Writes::Disabled
         } else {
@@ -520,6 +524,9 @@ impl CloudAccess {
             .with_model_shell(toolset.shell());
         if !isolated {
             changes = changes.with_egress(self.consent.clone());
+            if control.typed.is_none() {
+                changes = changes.with_interactive_edits(options.user);
+            }
         }
         let changes = Arc::new(changes.with_tracker(tracker));
         let requests = log.clone();
@@ -1063,7 +1070,12 @@ impl CloudAccess {
                         if let Some(user)=options.user {user.tool(update);}
                     }
                     Some(prompt)=inbox.recv()=>{
-                        let offer=crate::Offer{preview:prompt.preview.as_ref(),session:prompt.session};
+                        use crate::interaction::ApprovalScope;
+                        let offer = crate::Offer {
+                            preview: prompt.preview.as_ref(),
+                            session: prompt.scope == ApprovalScope::Session,
+                            file_only: prompt.scope == ApprovalScope::FileOnly,
+                        };
                         let answer=crate::interaction::present(prompt.event,offer,options.user,&mut forward);
                         match answer{
                             Ok(value)=>{

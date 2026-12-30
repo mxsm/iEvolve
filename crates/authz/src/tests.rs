@@ -55,6 +55,45 @@ fn modes_can_only_tighten_policy_and_plan_cannot_grant_write_access() -> io::Res
 }
 
 #[test]
+fn only_a_single_policy_permitted_write_in_ask_mode_can_be_reviewed() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    for limit in [Allow, Ask, Deny] {
+        let mut policy = Policy::new(root.path(), Layer::new(limit), open(), open())?;
+        policy.refuse(write("locked"))?;
+        for mode in [
+            PermissionMode::Ask,
+            PermissionMode::Auto,
+            PermissionMode::ReadOnly,
+        ] {
+            for plan in [false, true] {
+                let review =
+                    |effects: &[Effect]| reviewed_edit(mode, plan, &policy.evaluate(effects));
+                let expected = if !plan && mode == PermissionMode::Ask {
+                    Ask.max(limit)
+                } else {
+                    Deny
+                };
+                assert_eq!(review(&[write("notes")]), expected);
+                assert_eq!(review(&[write("locked/file")]), Deny);
+                assert_eq!(review(&[write("../outside")]), Deny);
+                assert_eq!(review(&[]), Deny);
+                for effect in [
+                    Effect::Unknown,
+                    command(),
+                    net("example.test"),
+                    Effect::Read("notes".into()),
+                ] {
+                    assert_eq!(review(std::slice::from_ref(&effect)), Deny);
+                    assert_eq!(review(&[write("notes"), effect]), Deny);
+                }
+                assert_eq!(review(&[write("notes"), write("other")]), Deny);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_missing_sandbox_contract_blocks_unknown_and_execute_effects() {
     for effects in [
         vec![],
