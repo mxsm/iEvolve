@@ -353,6 +353,18 @@ Later, a path, name, command or error that contains one of an entry's cues adds 
 
 The agent cites an entry by its ID, such as `[M12]`, when the entry decides part of an answer or a plan. Only a citation counts as a use and raises the entry's rank in later sessions, at most once per run. The terminal reports loaded and used entries separately.
 
+`/memory used SESSION` groups the most recent 1,024 source records by run. Each ID counts once in each category per run, even after a retry. The report sets `truncated` if earlier rows were skipped. It rechecks recall settings and the original audience before listing entries.
+
+| Field | What it counts |
+| --- | --- |
+| `selected`, `reasons` | Entries considered before the message budget, with the first reason for each ID. Reasons include a task match, pin, reminder, correction, tool lookup and a reference carried in history. A directory title alone does not count. |
+| `delivered` | Complete host references in the final sanitized request at local dispatch, after compaction. This does not confirm receipt by a remote service. |
+| `cited` | Current entries visible in the request and cited in an accepted answer or plan. An expired entry shown by search cannot earn a citation. |
+| `verified` | Delivered entries with a matching command and interpreter in a passing host check suite. The entry definition, latest verified candidate and current project files must still agree. A check can substantiate the requirement independently of a citation. |
+| `counts.unknown` | Delivered entries without current check evidence. This includes cited requirements without a matching check. |
+
+The project database stores IDs, reason, audience, definition digest, dispatch flag, citation time and, when available, the candidate snapshot and check input digest. The attribution record contains no copy of the request, reply, memory text or command. Deleting an entry removes its records. Older loads appear under `historical` and in the compatibility fields `loaded` and `used`. They cannot establish dispatch or verification.
+
 When a project has eligible memory, the model can use `memory_search` (top ten), `memory_read` (by ID) and `memory_note` (a candidate for review). To offer the tools in an empty project, run `/memory on` before starting a new session. Resuming keeps the original memory tools. Turning recall off stops new loads and makes installed memory tools return empty results.
 
 You can correct an entry in the middle of a session. The next message tells the model which entry was replaced and what applies now. Earlier messages stay unchanged. If a summary dropped the loaded entries from the context, the current versions are loaded again.

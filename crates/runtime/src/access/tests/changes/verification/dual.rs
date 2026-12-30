@@ -425,3 +425,74 @@ async fn a_plan_needs_distinct_edit_consent_and_a_current_check_before_verificat
     assert_eq!(fs::read(root.join("code"))?, b"25");
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn memory_verification_needs_the_current_definition_command_and_candidate() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("tests"))?;
+    fs::write(root.join("code"), "24")?;
+    fs::write(root.join(TEST), ORIGINAL)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    access.set(&root, true)?;
+    access.memory_command(
+        &root,
+        "/remember Total | project | total | Keep the validated total",
+    )?;
+    access.memory_command(&root, &format!("/memory set 1 check command {COMMAND}"))?;
+    access.memory_command(
+        &root,
+        "/remember Style | project | style | Keep a separate style rule",
+    )?;
+    mock(&server, json!([
+        call("plan","update_plan",json!({"revision":0,"steps":[{
+            "id":"","title":"Check style [M2]","state":"pending","requirement_ids":[],"references":[]
+        }]})),
+        call("r","read",json!({"path":"code"})),
+        call("e","edit",json!({"path":"code","old_string":"24","new_string":"25"}))
+    ])).await;
+    complete(&server).await;
+    let mut id = None;
+    let task = SessionOptions {
+        checks: vec![check("Total equals 25", COMMAND)],
+        ..options()
+    };
+    access
+        .run(&root, "Repair total", task, |event| {
+            if let AgentEvent::Session { id: current } = event {
+                id = Some(current);
+            }
+            Ok(())
+        })
+        .await?;
+    drop(access);
+    let access = temporary(temp.path(), &server, vault);
+    let command = format!("/memory used {}", id.ok_or("missing session")?);
+    let stats = || -> Result<Value> {
+        let lines = access.memory_command(&root, &command)?.lines;
+        assert_eq!(lines.len(), 1);
+        assert!(!lines[0].contains("Keep the validated") && !lines[0].contains(COMMAND));
+        Ok(serde_json::from_str(&lines[0])?)
+    };
+    let report = stats()?;
+    assert_eq!(report["selected"], json!([1, 2]));
+    assert_eq!(report["delivered"], json!([1, 2]));
+    assert_eq!(report["cited"], json!([2]));
+    assert_eq!(report["verified"], json!([1]));
+    assert_eq!(report["counts"]["unknown"], 1);
+    assert_eq!(stats()?, report);
+    // Same-size edits must invalidate evidence without updating the shadow.
+    fs::write(root.join("code"), "26")?;
+    assert_eq!(stats()?["verified"], json!([]));
+    fs::write(root.join("code"), "25")?;
+    assert_eq!(stats()?["verified"], json!([1]));
+    access.memory_command(&root, "/memory set 1 check command exit 0")?;
+    assert_eq!(stats()?["verified"], json!([]));
+    access.memory_command(&root, "/memory local 2")?;
+    assert_eq!(stats()?["selected"], json!([1]));
+    Ok(())
+}

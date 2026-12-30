@@ -140,6 +140,33 @@ impl Workspace {
         })
     }
 
+    /// Inspect the latest candidate without creating a new snapshot. Check
+    /// the same files and executable bits as capture, including same-size edits.
+    pub fn current_snapshot(&self) -> Result<Option<Snapshot>> {
+        self.check_root()?;
+        let head = self.repo.head()?.peel_to_commit()?;
+        let files = scan::scan(&self.project)?;
+        let mut index = Index::new()?;
+        index.read_tree(&head.tree()?)?;
+        if index.len() != files.len() {
+            return Ok(None);
+        }
+        let mut buf = Vec::new();
+        for (relative, executable) in files {
+            let Some(entry) = index.get_path(&relative, 0) else {
+                return Ok(None);
+            };
+            buf.clear();
+            open_file(&self.project.join(relative))?.read_to_end(&mut buf)?;
+            let mode = if executable { 0o100755 } else { 0o100644 };
+            if entry.mode != mode || entry.id != Oid::hash_object(ObjectType::Blob, &buf)? {
+                return Ok(None);
+            }
+        }
+        self.check_root()?;
+        Ok((self.repo.head()?.target() == Some(head.id())).then_some(Snapshot(head.id())))
+    }
+
     /// Stop writers before capturing or restoring. Directory traversal is
     /// not an atomic filesystem snapshot and does not replace a sandbox.
     pub fn snapshot(&mut self) -> Result<Snapshot> {

@@ -3,6 +3,7 @@ pub(crate) mod check;
 #[cfg(feature = "learning")]
 mod proposals;
 pub(crate) mod recall;
+mod usage;
 use crate::CloudAccess;
 pub use check::MemoryCheck;
 use ievolve_core::{CheckShell, RunError};
@@ -10,7 +11,7 @@ pub use ievolve_store::memory::Deletion;
 use ievolve_store::memory::{Details, Draft, Entry, Kind, Proof, State, When};
 use ievolve_store::{Store, StoreError, credentials::CredentialError};
 use secrecy::SecretString;
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 #[derive(Debug, Default)]
 pub struct MemoryView {
@@ -430,21 +431,7 @@ impl CloudAccess {
                 "recall":store.recall_enabled().map_err(store_error)?,
                 "new_memory_openai":store.sharing_enabled().map_err(store_error)?
             }))?)),
-            ["used", session] => {
-                let mut runs = BTreeMap::<i64, (Vec<i64>, Vec<i64>)>::new();
-                for (run, id, cited) in store.loaded_memory(session).map_err(store_error)? {
-                    let (loaded, used) = runs.entry(run).or_default();
-                    loaded.push(id);
-                    used.extend(cited.then_some(id));
-                }
-                let mut view = MemoryView::default();
-                for (run, (loaded, used)) in runs {
-                    view.lines.push(json(
-                        &serde_json::json!({"run":run,"loaded":loaded,"used":used}),
-                    )?);
-                }
-                Ok(view)
-            }
+            ["used", session] => usage::inspect(self, p, &store, session),
             ["show", n] => {
                 let entry = find(&store, id(n)?)?;
                 let view = MemoryView::show(&store, &entry)?;

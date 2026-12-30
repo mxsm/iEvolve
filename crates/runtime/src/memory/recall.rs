@@ -2,7 +2,7 @@ use crate::CloudAccess;
 use ievolve_core::{AgentEvent, ItemKind, ModelProvider, ModelRequest, NewInput, RunError};
 use ievolve_store::{
     Store,
-    memory::{Audience, Entry, Recall, When},
+    memory::{Audience, Entry, Recall, SelectionReason, When},
 };
 use secrecy::SecretString;
 use std::{
@@ -37,6 +37,8 @@ struct State {
     seen: Vec<i64>,
     pending: Vec<i64>,
     loaded: Vec<i64>,
+    dispatched: HashSet<i64>,
+    visible: HashSet<i64>,
     /// To-dos to show at the start, and what to tell the user later.
     due: Vec<Entry>,
     notices: Vec<String>,
@@ -270,9 +272,10 @@ impl MemoryRun {
         let store = self.access.project_store(&self.project)?;
         let mut state = self.state.lock().map_err(|_| unavailable())?;
         let mut entries = vec![];
+        let mut reasons = vec![];
         let mut topics = vec![];
         let mut replaced = vec![];
-        state.context.scan(request)?;
+        state.context.scan(request, |_, _| {})?;
         if let Some(goal) = state.goal.take() {
             for entry in &state.due {
                 entries.extend(
@@ -292,6 +295,7 @@ impl MemoryRun {
                         topics = initial.topics;
                     }
                     entries.extend(initial.entries);
+                    reasons.extend(entries.iter().map(SelectionReason::initial));
                     break;
                 }
             }
@@ -324,6 +328,13 @@ impl MemoryRun {
                 .filter_map(|record| record["by"].as_i64())
                 .collect::<HashSet<_>>();
             entries.sort_by_key(|entry| (!corrections.contains(&entry.id), !entry.pinned));
+            reasons.extend(entries.iter().map(|entry| {
+                if corrections.contains(&entry.id) {
+                    SelectionReason::Correction
+                } else {
+                    SelectionReason::Reload
+                }
+            }));
             let mut excluded = state.seen.clone();
             excluded.extend(entries.iter().map(|e| e.id));
             for cue in cues(request, state.offset)? {
@@ -334,6 +345,7 @@ impl MemoryRun {
                         state.notices.push(super::reminder(entry)?);
                     }
                 }
+                reasons.extend(std::iter::repeat_n(SelectionReason::Cue, found.len()));
                 entries.extend(found);
             }
         }
@@ -348,6 +360,14 @@ impl MemoryRun {
                 .map(|e| (e.id, e.draft.topic.clone()))
                 .collect();
         }
+        store
+            .select_memory(
+                &self.session,
+                self.run,
+                self.audience,
+                &entries.iter().zip(reasons).collect::<Vec<_>>(),
+            )
+            .map_err(store_error)?;
         let considered = entries.iter().map(|e| e.id).collect::<Vec<_>>();
         budget::Budget::for_request(request)?.select(&mut entries, &mut topics);
         if let Some(item) = budget::guidance(provider, room, &mut entries, &mut topics, &replaced)?
@@ -401,8 +421,64 @@ impl MemoryRun {
             .record_load(&self.session, self.run, &ids)
             .map_err(store_error)?;
         state.seen.extend(&ids);
-        state.pending.extend(&ids);
         state.loaded.extend(ids);
+        Ok(())
+    }
+
+    /// Called on the final sanitized request after compaction. Only complete
+    /// host references count. The last request determines what can be cited.
+    pub(crate) fn dispatched(&self, request: &ModelRequest) -> Result<()> {
+        if !self.enabled {
+            return Ok(());
+        }
+        let mut state = self.state.lock().map_err(|_| unavailable())?;
+        let mut sent = Context::default();
+        let mut references = std::collections::BTreeMap::new();
+        sent.scan(request, |id, item| {
+            references.insert(id, item.clone());
+        })?;
+        state.visible.clear();
+        if references.is_empty() {
+            return Ok(());
+        }
+        let store = self.access.project_store(&self.project)?;
+        let mut ids = Vec::new();
+        for (id, value) in references {
+            if self.permits(id)
+                && let Some(entry) = store.read_memory(id, self.audience).map_err(store_error)?
+                && super::reference(&entry) == value
+            {
+                ids.push(id);
+            }
+        }
+        let delivered = store
+            .dispatch_memory(&self.session, self.run, self.audience, &ids)
+            .map_err(store_error)?;
+        state.visible.extend(
+            delivered
+                .iter()
+                .filter(|id| sent.shown.contains(id) && !sent.replaced.contains(id)),
+        );
+        // Keep the order of prepared guidance for the existing UI event.
+        for id in state.loaded.clone() {
+            if delivered.contains(&id) && state.dispatched.insert(id) {
+                state.pending.push(id);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn verified(
+        &self,
+        snapshot: &str,
+        results: &[ievolve_core::CheckResult],
+    ) -> Result<()> {
+        if self.enabled {
+            self.access
+                .project_store(&self.project)?
+                .verify_memory(&self.session, self.run, self.audience, snapshot, results)
+                .map_err(store_error)?;
+        }
         Ok(())
     }
 
@@ -467,7 +543,7 @@ impl State {
             for id in list.split(',') {
                 let id = id.trim().trim_start_matches('M').parse::<i64>();
                 if let Ok(id) = id
-                    && self.seen.contains(&id)
+                    && self.visible.contains(&id)
                     && self.counted.insert(id)
                 {
                     self.cited.push(id);
@@ -478,7 +554,19 @@ impl State {
 }
 
 impl Context {
-    fn scan(&mut self, request: &ModelRequest) -> Result<()> {
+    fn references_from(list: &Value, reference: &mut impl FnMut(i64, &Value)) {
+        for item in list.as_array().into_iter().flatten() {
+            if let Some(id) = item["id"].as_i64() {
+                reference(id, item);
+            }
+        }
+    }
+
+    fn scan(
+        &mut self,
+        request: &ModelRequest,
+        mut reference: impl FnMut(i64, &Value),
+    ) -> Result<()> {
         for item in request.items.iter().skip(self.scanned) {
             let content = match item.kind().map_err(|_| unavailable())? {
                 ItemKind::ToolCall { call_id, name, .. } => {
@@ -503,12 +591,14 @@ impl Context {
             };
             if content == "output" {
                 let found = serde_json::from_str(text).unwrap_or(Value::Null);
+                Self::references_from(&found, &mut reference);
                 self.shown.extend(ids(&found));
             } else if item["role"] == "developer"
                 && text.starts_with(HEADING)
                 && let Some(start) = text.find('{')
             {
                 let data = serde_json::from_str(&text[start..]).unwrap_or(Value::Null);
+                Self::references_from(&data["entries"], &mut reference);
                 for id in ids(&data["entries"]) {
                     self.shown.insert(id);
                     self.replaced.remove(&id);

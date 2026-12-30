@@ -241,7 +241,7 @@ impl Store {
         let seen = seen.iter().copied().collect::<HashSet<_>>();
         let usage = format!("SELECT m.id,m.pinned,3600.0/max(3600,unixepoch()-m.created)
             +coalesce((SELECT sum(3600.0/max(3600,unixepoch()-cited)) FROM memory_use WHERE entry=m.id AND cited IS NOT NULL),0.0),
-            m.topic, m.due IS NOT NULL OR lower(m.scope) IN ('project','global','all','*','全局','整个项目')
+            m.topic, m.due IS NOT NULL, m.scope
             FROM memory m WHERE {scope} AND (?1 OR sharing='allowed')");
         let mut statement = self.db.prepare(&usage)?;
         let mut rows = statement.query([local])?;
@@ -252,7 +252,10 @@ impl Store {
             } else if row.get::<_, bool>(1)? {
                 2
             } else {
-                u8::from(row.get::<_, bool>(4)?)
+                u8::from(
+                    row.get::<_, bool>(4)?
+                        || super::attribution::project_scope(&row.get::<_, String>(5)?),
+                )
             };
             if seen.contains(&id) || (priority == 0 && !scores.contains_key(&id)) {
                 continue;
@@ -322,12 +325,15 @@ impl Store {
         let tx = self.db.unchecked_transaction()?;
         tx.execute(
             "INSERT OR IGNORE INTO memory_use(session,run,entry)
-             SELECT ?2,1,entry FROM memory_use WHERE session=?1",
+             SELECT ?2,1,u.entry FROM memory_use u LEFT JOIN memory_selection s USING(session,run,entry)
+             WHERE u.session=?1 AND (s.entry IS NULL OR s.delivered)",
             params![parent, child],
         )?;
         tx.execute(
             "INSERT OR IGNORE INTO memory_directory(session,entry)
-             SELECT ?2,entry FROM memory_directory WHERE session=?1",
+             SELECT ?2,entry FROM memory_directory WHERE session=?1
+             UNION SELECT ?2,u.entry FROM memory_use u JOIN memory_selection s USING(session,run,entry)
+             WHERE u.session=?1 AND NOT s.delivered",
             params![parent, child],
         )?;
         tx.commit()?;
@@ -352,14 +358,19 @@ impl Store {
     /// Record that the agent referred to these entries. Repeating one within a
     /// run does not count again.
     pub fn record_citation(&self, session: &str, run: u64, ids: &[i64]) -> Result<()> {
-        self.record_load(session, run, ids)?;
         let run = i64::try_from(run).map_err(|_| StoreError::InvalidMemory)?;
+        let tx = self.db.unchecked_transaction()?;
         for id in ids {
-            self.db.execute(
-                "UPDATE memory_use SET cited=unixepoch() WHERE session=?1 AND run=?2 AND entry=?3 AND cited IS NULL",
+            tx.execute(
+                "INSERT INTO memory_use(session,run,entry,cited)
+                 SELECT ?1,?2,?3,unixepoch() WHERE NOT EXISTS(
+                   SELECT 1 FROM memory_selection WHERE session=?1 AND run=?2 AND entry=?3 AND NOT delivered
+                 )
+                 ON CONFLICT(session,run,entry) DO UPDATE SET cited=excluded.cited WHERE cited IS NULL",
                 params![session, run, id],
             )?;
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -367,7 +378,11 @@ impl Store {
     pub fn loaded_memory(&self, session: &str) -> Result<Vec<(i64, i64, bool)>> {
         Ok(self
             .db
-            .prepare("SELECT run,entry,cited IS NOT NULL FROM memory_use WHERE session=?1 ORDER BY run,entry")?
+            .prepare(
+                "SELECT u.run,u.entry,u.cited IS NOT NULL FROM memory_use u
+                LEFT JOIN memory_selection s USING(session,run,entry)
+                WHERE u.session=?1 AND (s.entry IS NULL OR s.delivered) ORDER BY u.run,u.entry",
+            )?
             .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
