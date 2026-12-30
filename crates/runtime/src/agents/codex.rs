@@ -213,7 +213,7 @@ impl Session {
             return Ok(json!({"id":m["id"],"result":result}));
         }
         let item = &p["item"];
-        let update = match method {
+        let mut update = match method {
             "item/started" if item["type"] == "mcpToolCall" => {
                 let id = identifier(&item["id"])?;
                 let detail = json!({"name":item["tool"],"arguments":item["arguments"]});
@@ -257,6 +257,11 @@ impl Session {
             }
             _ => m.clone(),
         };
+        if matches!(method, "item/started" | "item/completed")
+            && let Some(id) = item["id"].as_str()
+        {
+            update["toolCallId"] = Value::String(id.into());
+        }
         owner.progress(&update);
         Ok(Value::Null)
     }

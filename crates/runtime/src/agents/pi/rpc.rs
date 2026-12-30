@@ -141,7 +141,7 @@ impl Session<'_> {
             approved: false,
             after,
         });
-        owner.progress(&json!({"sessionUpdate":"tool_call","title":tool}));
+        owner.progress(&json!({"sessionUpdate":"tool_call","title":tool,"toolCallId":key}));
         Ok(())
     }
 
@@ -197,7 +197,7 @@ impl Session<'_> {
         }
         self.responded = false;
         owner.progress(
-            &json!({"sessionUpdate":"tool_call_update","title":m["toolName"],"status":"completed"}),
+            &json!({"sessionUpdate":"tool_call_update","title":m["toolName"],"toolCallId":m["toolCallId"],"status":"completed"}),
         );
         Ok(())
     }

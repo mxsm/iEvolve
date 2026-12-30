@@ -572,6 +572,9 @@ pub(super) struct Events {
     /// Include only host timing records, without tool or message content
     #[arg(long)]
     pub timings: bool,
+    /// Print external worker progress and host check outcomes without raw details
+    #[arg(long, conflicts_with = "timings")]
+    pub progress: bool,
     /// Print only events after this sequence number. Use 0 for all
     #[arg(long, value_name = "SEQUENCE", value_parser = sequence, allow_negative_numbers = true)]
     pub after: u64,

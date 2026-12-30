@@ -216,6 +216,7 @@ impl Batch {
             .map_err(reason)?;
         let mut owner = Owner {
             journal,
+            progress: Default::default(),
             feed: Feed::new(credential(client)?),
             context: worker.context,
             agent: worker.who,

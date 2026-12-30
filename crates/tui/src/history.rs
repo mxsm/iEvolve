@@ -716,6 +716,9 @@ impl Transcript {
                 _ => {}
             },
             Timing(_) => {}
+            Worker(step) => {
+                self.push(ievolve_runtime::agents::progress::ProgressLine::from(step).to_string())
+            }
             ToolFinished { id, ok } => {
                 if let Some(index) = self.active.remove(&id)
                     && let Entry::Tool(tool) = &mut self.lines[index]

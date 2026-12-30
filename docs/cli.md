@@ -1521,6 +1521,7 @@ The first event of an authorized run gives the session ID. Keep that ID to conti
 ievolve watch --json <session-id>
 ievolve events --json <session-id> --after 0
 ievolve events --json <session-id> --after 0 --timings
+ievolve events --json <session-id> --after 0 --progress
 ievolve exec resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 ```
 
@@ -1529,6 +1530,8 @@ ievolve exec resume --json <session-id> --max-usd 0.25 "Which tests cover that c
 `events` reads a snapshot of saved events from the local encrypted journal, even while another terminal controls the session. Each line includes the event and its sequence number. For example, a text update can look like `{"sequence":12,"event":{"Text":"Parser found."}}`. Live `exec --json` output continues to contain just the event on each line.
 
 Use `--after 0` to read all recorded events. To catch up, run the command again with the last sequence number you processed. For example, `--after 12` starts at 13 and prints nothing if 12 is the latest event. A cursor past the end returns `invalid_cursor`. Sequence numbers start at one in each session and continue across resume and undo. Keep event output private because it can include conversation text and command results.
+
+Use `--progress` for worker updates and host check outcomes from a saved session. Each row has its original `sequence` and a `step` with an action and, where applicable, a tool number or a decimal token total. Continue with the last sequence displayed. This view omits conversation text, worker identifiers, arguments, output and check commands. It also works on older sessions that only contain check receipts. Choose one of `--progress` and `--timings`.
 
 Use `--timings` to read only native execution timings. Version 1 records share the session event sequence. Resume with the last sequence you processed and deduplicate by project, session and sequence when retrying a read. The `run` is the sequence of the opening session event. Turns, calls within a turn and checks within a verification attempt count from one. A tool's ordinal follows the model's call order. A child ID links to its own journal. Check ordinals and candidate snapshots identify the corresponding host receipts.
 
@@ -1758,6 +1761,10 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 The external worker protocols described here require Linux. Use the native kernel for Windows tasks.
 
 The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
+
+In the terminal and desktop conversation, tool numbers are local to one attempt. Hook notices describe the decision without copying the hook output. Token updates are worker-reported totals and do not add charges. A completed worker tool says nothing about acceptance. Only the host reports a check result, once per requirement even when it compares two suites. The terminal also shows the underlying observations for review.
+
+Each attempt shows up to 256 worker progress updates. A notice marks further omitted updates. Conversation text and host results continue separately. Stopping the task discards later worker updates. Reopening a desktop session reads the same ordered progress and results without rerunning a tool, check or approval. For terminal inspection of a saved desktop session use [`events --progress`](#inspect-and-resume-a-session) with the session ID, which is distinct from a proposal receipt.
 
 When a worker exits on its own, the controller collects its final report without sending another shutdown request after the end marker. A truncated report or failed bridge still prevents acceptance.
 

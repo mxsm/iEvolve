@@ -377,6 +377,10 @@ pub enum StepIcon {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SessionItem {
+    Progress {
+        seq: super::Sequence,
+        step: crate::agents::progress::ProgressLine,
+    },
     User {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]

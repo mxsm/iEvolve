@@ -47,7 +47,26 @@ impl Error for Interrupted {}
 pub(super) fn events(project: &Path, events: &Events) -> Result<(), Box<dyn Error>> {
     let id = sessions::matching(project, &events.session)?;
     let updates = CloudAccess::system()?.events(project, &id, events.after)?;
+    if events.progress {
+        return Ok(write_progress(io::stdout().lock(), &updates)?);
+    }
     Ok(write_events(io::stdout().lock(), &updates, events.timings)?)
+}
+
+fn write_progress(
+    mut out: impl Write,
+    updates: &[ievolve_runtime::Update],
+) -> Result<(), ievolve_core::RunError> {
+    use ievolve_runtime::agents::progress::ProgressLine;
+    for update in updates {
+        if let Some(step) = ProgressLine::from_event(&update.event) {
+            write_line(
+                &mut out,
+                &serde_json::json!({"sequence":update.sequence,"step":step}),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn write_events(
@@ -467,6 +486,62 @@ mod tests {
     type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
     const SESSION: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn progress_replays_the_desktop_stream_without_private_payloads_or_extra_charges() -> Result {
+        use ievolve_runtime::agents::progress::ProgressStream;
+        let fixture: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/external-progress.json"
+        ))?;
+        let mut stream = ProgressStream::default();
+        let updates = fixture
+            .iter()
+            .filter_map(|raw| stream.observe(raw))
+            .enumerate()
+            .map(|(i, event)| Update {
+                sequence: 10 + i as u64,
+                event,
+            })
+            .collect::<Vec<_>>();
+        let mut output = vec![];
+        write_progress(&mut output, &updates)?;
+        let text = String::from_utf8(output)?;
+        assert!(
+            !text.contains("sentinel") && !text.contains("<button>") && !text.contains("Finished")
+        );
+        let rows = text
+            .lines()
+            .map(serde_json::from_str::<serde_json::Value>)
+            .collect::<serde_json::Result<Vec<_>>>()?;
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["step"]["action"].as_str().unwrap_or_default())
+                .collect::<Vec<_>>(),
+            [
+                "read",
+                "usage",
+                "hookWarning",
+                "completed",
+                "tool",
+                "failed",
+                "usage"
+            ]
+        );
+        assert_eq!(rows[6]["step"]["value"], "9007199254740993");
+        let cursor = rows[3]["sequence"].as_u64().ok_or("cursor")?;
+        let tail = updates
+            .iter()
+            .filter(|e| e.sequence > cursor)
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut again = vec![];
+        write_progress(&mut again, &tail)?;
+        assert_eq!(
+            String::from_utf8(again)?.lines().collect::<Vec<_>>(),
+            text.lines().skip(4).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
 
     #[test]
     fn timings_exclude_conversation_and_keep_the_original_sequence() -> Result {

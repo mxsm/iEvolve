@@ -106,6 +106,16 @@ impl SessionPages {
                     });
                     writing = false;
                 }
+                if self.transcript.agent.is_some()
+                    && let Some(step) = crate::agents::progress::ProgressLine::from_event(event)
+                {
+                    items.push(SessionItem::Progress {
+                        seq: Sequence::try_from(*sequence).map_err(error)?,
+                        step,
+                    });
+                    writing = false;
+                    continue;
+                }
                 match event {
                     AgentEvent::Session { .. } => {
                         // Older terminal journals may have no display input.

@@ -218,6 +218,31 @@ pub struct PackEvent {
     pub effect_claim: String,
 }
 
+/// Advisory updates from an isolated worker. Only local ordinals, categories
+/// and a token gauge cross this boundary. They never carry check authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerProgress {
+    Read(u32),
+    Search(u32),
+    Edit(u32),
+    Command(u32),
+    Tool(u32),
+    Running(u32),
+    Completed(u32),
+    Failed(u32),
+    Cancelled(u32),
+    Hook,
+    HookAllowed,
+    HookWarning,
+    HookCheck,
+    HookBlocked,
+    HookIgnored,
+    Pack,
+    Usage(u64),
+    Limited,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
     Session {
@@ -247,6 +272,7 @@ pub enum AgentEvent {
     Notice(String),
     /// Execution diagnostics stay in the local journal.
     Timing(crate::Timing),
+    Worker(WorkerProgress),
     /// An audit entry. It never requests or conveys approval.
     Pack(PackEvent),
     /// Local project monitoring advice. Never forward this event to a model.
