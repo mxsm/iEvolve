@@ -1,7 +1,7 @@
 //! Find out whether an entry is still true.
 use super::{MemoryView, Result, invalid, store_error};
 use crate::{CloudAccess, terminal, verification::check_verdict};
-use ievolve_core::{RunError, Verdict};
+use ievolve_core::{CheckShell, RunError, Verdict};
 use ievolve_store::{
     Store,
     memory::{Entry, Proof},
@@ -13,10 +13,42 @@ use std::{path::Path, time::Duration};
 const TIME_LIMIT: Duration = Duration::from_secs(60);
 
 /// A command that the user has to approve before it runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct MemoryCheck {
-    pub id: i64,
-    pub command: String,
+    root: std::path::PathBuf,
+    id: i64,
+    shell: CheckShell,
+    command: String,
+}
+
+impl MemoryCheck {
+    pub(super) fn new(
+        access: &CloudAccess,
+        p: &Path,
+        id: i64,
+        command: &str,
+        shell: CheckShell,
+    ) -> Result<Self> {
+        let root = access.consent.state_root(p, false).map_err(|_| invalid())?;
+        Ok(Self {
+            root,
+            id,
+            shell,
+            command: command.into(),
+        })
+    }
+
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+
+    pub fn shell(&self) -> CheckShell {
+        self.shell
+    }
 }
 
 /// Whether the text contains this exact name, not only a part of a longer one.
@@ -38,7 +70,7 @@ pub(crate) fn present(project: &Project, proof: &Proof) -> Option<bool> {
         Proof::Symbol { name, path } => {
             Some(read(path).is_some_and(|b| mentions(&String::from_utf8_lossy(&b), name)))
         }
-        Proof::Command(_) | Proof::Question(_) => None,
+        Proof::Command(_) | Proof::PowerShell(_) | Proof::Question(_) => None,
     }
 }
 
@@ -80,10 +112,18 @@ pub(crate) fn recheck(
 impl CloudAccess {
     /// Run the command of an entry on a copy of the project, without network
     /// access. Call this only after the user approved this exact command.
-    pub fn run_memory_check(&self, p: &Path, check: &MemoryCheck) -> Result<MemoryView> {
+    pub fn run_memory_check(&self, p: &Path, check: MemoryCheck) -> Result<MemoryView> {
+        if check.shell != CheckShell::native()
+            || self.consent.state_root(p, false).map_err(|_| invalid())? != check.root
+        {
+            return Err(invalid());
+        }
         let store = self.project_store(p)?;
-        let current = super::find(&store, check.id)?.details.check;
-        if current != Some(Proof::Command(check.command.clone())) {
+        let current = super::find(&store, check.id)?;
+        let proof = current.details.check.as_ref().ok_or_else(invalid)?;
+        if current.status == "retired"
+            || proof.as_command() != Some((check.shell, check.command.as_str()))
+        {
             return Err(invalid());
         }
         let key = self.memory_key(&store)?;
@@ -113,7 +153,7 @@ impl CloudAccess {
                 .push("The command could not run to its end, so the entry did not change.".into());
         } else {
             store
-                .record_check(check.id, &check.command, verdict == Verdict::Passed)
+                .record_check(check.id, proof, verdict == Verdict::Passed)
                 .map_err(store_error)?;
         }
         let shown = MemoryView::show(&store, &super::find(&store, check.id)?)?;

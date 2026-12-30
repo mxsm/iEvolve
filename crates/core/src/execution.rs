@@ -93,8 +93,8 @@ impl CheckShell {
         }
     }
 
-    // Preserve old journal bytes and check identities on Linux.
-    fn is_posix(&self) -> bool {
+    /// Preserve legacy journal and evaluation identities on Linux.
+    pub fn is_posix(&self) -> bool {
         *self == Self::PosixSh
     }
 }

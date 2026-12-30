@@ -277,13 +277,34 @@ fn details_limit_when_an_entry_applies_and_only_a_search_finds_the_rest() -> Tes
     set(plain, &|d| {
         d.check = Some(Proof::Command("make test".into()))
     })?;
-    assert!(store.record_check(plain, "make other", true).is_err());
-    store.record_check(plain, "make test", false)?;
+    let legacy = Proof::Command("make test".into());
+    let windows = Proof::PowerShell("make test".into());
+    assert_eq!(
+        serde_json::to_string(&legacy)?,
+        r#"{"command":"make test"}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&windows)?,
+        r#"{"powershell":"make test"}"#
+    );
+    assert!(
+        store
+            .record_check(plain, &Proof::Command("make other".into()), true)
+            .is_err()
+    );
+    assert!(store.record_check(plain, &windows, true).is_err());
+    store.record_check(plain, &legacy, false)?;
     assert_eq!(entry(&store.db, plain)?.state, Some(State::Failed));
     assert!(!store.set_gone(plain, false)?);
     store.confirm_memory(plain)?;
     assert_eq!(entry(&store.db, plain)?.state, None);
-    store.record_check(plain, "make test", true)?;
+    set(plain, &|d| d.check = Some(windows.clone()))?;
+    assert!(store.record_check(plain, &legacy, false).is_err());
+    assert_eq!(
+        entry(&store.db, plain)?.details.check.as_ref(),
+        Some(&windows)
+    );
+    store.record_check(plain, &windows, true)?;
     assert!(
         entry(&store.db, plain)?
             .known

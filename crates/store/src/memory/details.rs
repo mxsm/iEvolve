@@ -29,8 +29,27 @@ pub enum Kind {
 pub enum Proof {
     File(String),
     Symbol { name: String, path: String },
+    // Keep the original {"command":"..."} representation for POSIX sh.
     Command(String),
+    PowerShell(String),
     Question(String),
+}
+
+impl Proof {
+    pub fn command(shell: ievolve_core::CheckShell, source: String) -> Self {
+        match shell {
+            ievolve_core::CheckShell::PosixSh => Self::Command(source),
+            ievolve_core::CheckShell::PowerShell => Self::PowerShell(source),
+        }
+    }
+
+    pub fn as_command(&self) -> Option<(ievolve_core::CheckShell, &str)> {
+        match self {
+            Self::Command(text) => Some((ievolve_core::CheckShell::PosixSh, text)),
+            Self::PowerShell(text) => Some((ievolve_core::CheckShell::PowerShell, text)),
+            _ => None,
+        }
+    }
 }
 
 /// What brings up a to-do.
@@ -104,7 +123,7 @@ impl Details {
                     return Err(StoreError::InvalidMemory);
                 }
             }
-            Some(Proof::Command(command)) => exact(command)?,
+            Some(Proof::Command(command) | Proof::PowerShell(command)) => exact(command)?,
             Some(Proof::Question(text)) => {
                 *text = redact(text.trim(), key);
                 valid(text, 500)?;
@@ -218,13 +237,15 @@ impl Store {
     }
 
     /// Record the result of a command, unless the user has changed the check.
-    pub fn record_check(&self, id: i64, command: &str, passed: bool) -> Result<()> {
-        let proof = serde_json::to_string(&Proof::Command(command.into()))
-            .map_err(|_| StoreError::InvalidMemory)?;
+    pub fn record_check(&self, id: i64, check: &Proof, passed: bool) -> Result<()> {
+        if check.as_command().is_none() {
+            return Err(StoreError::InvalidMemory);
+        }
+        let proof = serde_json::to_string(check).map_err(|_| StoreError::InvalidMemory)?;
         let sql = if passed {
-            "UPDATE memory SET checked=unixepoch(),doubt=NULL WHERE id=?1 AND proof=?2"
+            "UPDATE memory SET checked=unixepoch(),doubt=NULL WHERE id=?1 AND proof=?2 AND status!='retired'"
         } else {
-            "UPDATE memory SET doubt='failed' WHERE id=?1 AND proof=?2"
+            "UPDATE memory SET doubt='failed' WHERE id=?1 AND proof=?2 AND status!='retired'"
         };
         if self.db.execute(sql, params![id, proof])? == 0 {
             return Err(StoreError::Missing);

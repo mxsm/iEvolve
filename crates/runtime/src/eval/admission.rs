@@ -52,16 +52,19 @@ pub(super) fn change_key(initial: &Files, changes: &Files) -> String {
 /// tests themselves. Only the observed status can leave the sandbox boundary.
 pub(super) fn check(
     files: Files,
-    command: &str,
+    description: &Description,
     tools: &[String],
     deadline: Option<Instant>,
 ) -> Verdict {
+    if description.shell != ievolve_core::CheckShell::native() {
+        return Verdict::NotVerified;
+    }
     let end = Instant::now() + Duration::from_secs(60);
     let end = deadline.map_or(end, |limit| limit.min(end));
     let expired = || Instant::now() >= end;
     let result = ievolve_sandbox::spawn_cancellable(
         files.into_iter().collect(),
-        command,
+        &description.command,
         false,
         tools,
         expired,
@@ -80,13 +83,18 @@ pub(super) fn check(
 
 impl Problem {
     fn qualify(&self, class: Class, tools: &[String]) -> Result<(), String> {
+        if self.description.shell != ievolve_core::CheckShell::native() {
+            return Err(
+                "shell_mismatch. Review this evaluation command for the current platform.".into(),
+            );
+        }
         let run = |with_reference: bool| {
             let mut files = self.initial.clone();
             if with_reference {
                 files.extend(self.reference.clone());
             }
             files.extend(self.hidden.clone());
-            check(files, &self.description.command, tools, None)
+            check(files, &self.description, tools, None)
         };
         match (class, run(false)) {
             (_, Verdict::NotVerified) => Err(UNVERIFIED.into()),
@@ -102,6 +110,30 @@ impl Problem {
             _ => Err("The hidden tests must fail before applying the reference change.".into()),
         }
     }
+}
+
+#[test]
+fn hidden_checks_keep_their_original_interpreter() -> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_core::CheckShell;
+    let legacy = r#"{"goal":"Case","command":"exit 0"}"#;
+    let mut description: Description = serde_json::from_str(legacy)?;
+    assert_eq!(description.shell, CheckShell::PosixSh);
+    assert_eq!(serde_json::to_string(&description)?, legacy);
+    description.shell = CheckShell::PowerShell;
+    let stored = serde_json::to_string(&description)?;
+    assert_eq!(
+        serde_json::from_str::<Description>(&stored)?.shell,
+        description.shell
+    );
+    description.shell = match CheckShell::native() {
+        CheckShell::PowerShell => CheckShell::PosixSh,
+        CheckShell::PosixSh => CheckShell::PowerShell,
+    };
+    assert_eq!(
+        check(Files::new(), &description, &[], None),
+        Verdict::NotVerified
+    );
+    Ok(())
 }
 
 impl CloudAccess {

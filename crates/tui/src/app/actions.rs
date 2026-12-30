@@ -44,7 +44,7 @@ impl App {
             self.chat.push(format!("Memory  {line}"));
         }
         if let Some(check) = view.check {
-            let id = check.id;
+            let id = check.id();
             self.chat.push_localized(
                 "Memory",
                 format!("To run the command, use ievolve memory check {id} in a shell."),

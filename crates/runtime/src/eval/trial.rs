@@ -244,7 +244,7 @@ fn verify(
         }
         attempt.insert(path.clone(), contents.clone());
     }
-    match admission::check(attempt, &problem.description.command, tools, deadline) {
+    match admission::check(attempt, &problem.description, tools, deadline) {
         Verdict::Passed => Outcome::Passed,
         Verdict::Failed => Outcome::Failed,
         Verdict::NotVerified => Outcome::Missing(Missing::Sandbox),

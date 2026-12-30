@@ -71,11 +71,12 @@ fn apply(project: &Path, line: &str) -> Result<(), Box<dyn Error>> {
         }
         if let Some(check) = view.check {
             let notice = format!(
-                "Run this command in the sandbox, on a copy of the project and without network access?\n{}",
-                check.command
+                "Run this {} command on an offline sandbox copy of the project?\n{}",
+                check.shell().name(),
+                check.command()
             );
             if super::confirm::ask(&notice, "this check")? {
-                for line in access.run_memory_check(project, &check)?.lines {
+                for line in access.run_memory_check(project, check)?.lines {
                     println!("{line}");
                 }
             }

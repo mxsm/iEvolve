@@ -86,6 +86,36 @@ exit 7"#;
 
 #[test]
 #[ignore = "requires native Windows process containers"]
+fn a_missing_program_is_distinct_from_a_failed_check() -> io::Result<()> {
+    for (script, expected) in [
+        ("ievolve-missing-tool-782c; exit 0", 127),
+        (
+            "[Console]::Error.WriteLine('Command not found.'); exit 3",
+            3,
+        ),
+        (
+            "try { ievolve-missing-tool-782c } catch [System.Management.Automation.CommandNotFoundException] { exit 8 }",
+            8,
+        ),
+    ] {
+        // Negative lookup may scan all PowerShell modules on a cold machine.
+        // Use the same bound as the memory check that depends on this status.
+        let (update, files) = run(
+            sample(),
+            script,
+            Workspace::Discard,
+            Duration::from_secs(60),
+            &[],
+            || false,
+        )?;
+        assert_eq!(update.status, Some(expected), "{update:?}");
+        assert!(files.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native Windows process containers"]
 fn read_only_discard_and_failed_collection_keep_the_host_clean() -> io::Result<()> {
     for (mode, script, expected) in [
         (

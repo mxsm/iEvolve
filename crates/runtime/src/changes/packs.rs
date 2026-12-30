@@ -31,7 +31,7 @@ impl Changes {
         let receipt = |verdict, output| CheckResult {
             evidence: None,
             check: Check {
-                shell: ievolve_core::CheckShell::native(),
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: format!("Pack {pack}: {name}"),
                 command: name.to_owned(),
             },
@@ -44,6 +44,11 @@ impl Changes {
         let timeout = || missing("The pack check reached its time limit.");
         if !in_budget()? {
             return timeout();
+        }
+
+        // The current checks.toml schema predates native Windows commands.
+        if !ievolve_core::CheckShell::native().is_posix() {
+            return missing("shell_mismatch. This pack check requires POSIX sh.");
         }
 
         // A pack cannot grant a fresh approval, lift a session refusal or
@@ -259,6 +264,23 @@ mod tests {
         assert_eq!(session.refusals(), [Effect::Unknown]);
         assert!(session.unreported().is_empty());
         assert!(session.pending_command().is_none());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn untagged_pack_commands_do_not_reach_the_windows_sandbox() -> Test {
+        let dir = tempfile::tempdir()?;
+        let mut changes = setup(dir.path())?;
+        changes.gate.available = Default::default();
+        let (result, snapshot) =
+            changes.pack_check("compat", "reader", "exit 0", changes.deadline)?;
+        assert_eq!(result.verdict, Verdict::NotVerified);
+        assert!(result.check.shell.is_posix());
+        assert!(result.output.contains("shell_mismatch"));
+        assert!(result.evidence.is_none() && snapshot.is_none());
+        assert!(changes.gate.available.get().is_none());
+        assert!(changes.session()?.pending_command().is_none());
         Ok(())
     }
 

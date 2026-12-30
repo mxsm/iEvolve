@@ -41,8 +41,15 @@ fn powershell(command: &str, system: &Path) -> io::Result<String> {
     let shell = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
     // Keep the whole script in one argument. Do not involve cmd.exe, PATH
     // lookup, a user profile script, or an extra command interpreter.
+    // An unhandled missing executable must not look like a failing test.
+    // Reserve the same status as sh. Explicit try/catch in the user's script
+    // still runs first. Never infer the status from untrusted console output.
     let script = format!(
-        "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(); if ((Get-Location).ProviderPath -ne [Environment]::CurrentDirectory) {{ throw 'Cannot enter the command workspace' }}; {command}"
+        "$ProgressPreference='SilentlyContinue'; \
+         [Console]::OutputEncoding=[Text.UTF8Encoding]::new(); \
+         if ((Get-Location).ProviderPath -ne [Environment]::CurrentDirectory) {{ throw 'Cannot enter the command workspace' }}; \
+         trap [System.Management.Automation.CommandNotFoundException] {{ [Console]::Error.WriteLine('Command not found.'); exit 127 }}; \
+         {command}"
     );
     let line = cmdline_from_argv_for_context(
         &[

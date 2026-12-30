@@ -126,6 +126,10 @@ pub(crate) fn for_check(
     version: u32,
     saved: Option<Source>,
 ) -> Result<Proposal, String> {
+    // An untagged checks.toml can only preserve a POSIX command.
+    if !check.shell.is_posix() {
+        return Err(INVALID.into());
+    }
     let paths = verified_paths(review)?;
     let path = paths.first().ok_or(INVALID)?;
     let scope = Scope {
