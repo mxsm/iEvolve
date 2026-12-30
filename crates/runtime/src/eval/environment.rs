@@ -191,6 +191,7 @@ mod tests {
         let settings = Settings {
             level: Level::Unrestricted,
             openai: true,
+            deepseek: false,
             search: true,
             fetch: true,
             domains: ["example.org".into()].into(),
@@ -286,7 +287,7 @@ mod tests {
         )?;
         assert_eq!(run.egress(&work)?, Settings::default());
         assert!(run.credentials.get(NAME).is_err());
-        let audit = run.model_audit(work.clone(), true);
+        let audit = run.model_audit(work.clone(), None);
         audit("localhost")?;
         live.store(false, Ordering::SeqCst);
         assert!(audit("localhost").is_err());

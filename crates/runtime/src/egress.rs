@@ -1,5 +1,5 @@
 use crate::terminal::Gate;
-use crate::{AccessError, ApprovalReply, CloudAccess, User};
+use crate::{AccessError, ApprovalReply, CloudAccess, NativeProvider, User};
 use ievolve_core::{AgentEvent, Effect, ModelError, RunError};
 pub use ievolve_netproxy::domain;
 use ievolve_store::consent::ConsentStore;
@@ -173,7 +173,68 @@ pub(crate) fn record(
         .map_err(|_| AccessError::Consent)
 }
 
+impl NativeProvider {
+    pub fn permitted(self, settings: &Settings) -> bool {
+        settings.level != Level::Local
+            && match self {
+                Self::OpenAi => settings.openai,
+                Self::DeepSeek => settings.deepseek,
+            }
+    }
+
+    pub fn notice(self) -> &'static str {
+        match self {
+            Self::OpenAi => OPENAI_NOTICE,
+            Self::DeepSeek => DEEPSEEK_NOTICE,
+        }
+    }
+
+    pub(crate) fn change(self, current: &Settings, allow: bool) -> Settings {
+        let mut next = current.clone();
+        match self {
+            Self::OpenAi => {
+                next.openai = allow;
+                next.search &= allow;
+            }
+            Self::DeepSeek => next.deepseek = allow,
+        }
+        if allow && next.level == Level::Local {
+            next.level = Level::Selected;
+        } else if next.level == Level::Selected
+            && !next.openai
+            && !next.deepseek
+            && next.domains.is_empty()
+        {
+            next.level = Level::Local;
+        }
+        next
+    }
+}
+
 impl CloudAccess {
+    pub fn permits_provider(&self, project: &Path, provider: NativeProvider) -> bool {
+        self.egress(project)
+            .is_ok_and(|settings| provider.permitted(&settings))
+    }
+
+    /// Only trusted clients can change a grant after presenting the provider disclosure.
+    pub fn set_provider(
+        &self,
+        project: &Path,
+        provider: NativeProvider,
+        allow: bool,
+    ) -> Result<(), AccessError> {
+        let current = self.egress(project)?;
+        self.consent
+            .replace_settings(
+                project,
+                &current,
+                &provider.change(&current, allow),
+                allow && provider == NativeProvider::OpenAi,
+            )
+            .map_err(|_| AccessError::Consent)
+    }
+
     pub fn egress(&self, project: &Path) -> Result<Settings, AccessError> {
         self.consent
             .settings(project)
@@ -203,24 +264,27 @@ impl CloudAccess {
     pub(crate) fn model_audit(
         &self,
         project: PathBuf,
-        local: bool,
+        provider: Option<NativeProvider>,
     ) -> impl Fn(&str) -> Result<(), ModelError> + Send + Sync + 'static {
         let store = self.consent.clone();
         #[cfg(feature = "learning")]
         let vault = self.credentials.clone();
         move |host| {
-            if !local && !matches!(store.allowed(&project), Ok(true)) {
+            if let Some(api) = provider
+                && ((!cfg!(test) || host != "127.0.0.1") && host != api.host()
+                    || !store.settings(&project).is_ok_and(|s| api.permitted(&s)))
+            {
                 return Err(ModelError::NeedsUser {
                     code: "project_consent_required".into(),
                 });
             }
             #[cfg(feature = "learning")]
-            if !vault.permits_model(local) {
+            if !vault.permits_model(provider.is_none()) {
                 return Err(ModelError::NeedsUser {
                     code: "permission_revoked".into(),
                 });
             }
-            let kind = if local { "ollama" } else { "openai" };
+            let kind = provider.map_or("ollama", NativeProvider::id);
             record(&store, &project, kind, host, "attempt").map_err(|_| ModelError::NeedsUser {
                 code: "connection_log_failed".into(),
             })
@@ -261,6 +325,13 @@ impl CloudAccess {
         }
     }
 }
+const DEEPSEEK_NOTICE: &str =
+    "DeepSeek (api.deepseek.com) will receive the conversation, project instructions,
+files read by the model, command output, skills and tool results. Attached images
+may include visible secrets. Key detection cannot recognize every secret.
+API requests may incur charges. Project memory and OpenAI search are excluded.
+Withdraw permission with 'ievolve egress revoke deepseek'.";
+
 pub const OPENAI_NOTICE: &str =
     "OpenAI (api.openai.com) will receive the conversation, files the model reads,
 command output and instructions from AGENTS.md or CLAUDE.md.
@@ -279,8 +350,11 @@ Withdraw permission with 'ievolve egress revoke openai'.";
 
 pub fn egress_disclosure(settings: &Settings) -> String {
     let mut notice = String::from("Replace this project's existing permissions. ");
-    if settings.openai {
-        notice.push_str(OPENAI_NOTICE);
+    for provider in NativeProvider::ALL {
+        if provider.permitted(settings) {
+            notice.push_str(provider.notice());
+            notice.push('\n');
+        }
     }
     if settings.search || settings.level == Level::Unrestricted {
         notice.push_str("\nIf OpenAI is allowed, it can search the public web for individually approved queries. This can disclose project data beyond approved domains. Source paths are logged locally.");

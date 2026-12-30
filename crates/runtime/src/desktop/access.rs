@@ -313,7 +313,7 @@ fn policy(settings: &Settings, change: AccessChange) -> Result<(Settings, bool)>
             search,
             domains,
         } => {
-            if !openai && (search || domains.is_empty()) {
+            if !openai && (search || (!settings.deepseek && domains.is_empty())) {
                 return Err(invalid());
             }
             let domains = domains
@@ -324,6 +324,7 @@ fn policy(settings: &Settings, change: AccessChange) -> Result<(Settings, bool)>
                 Settings {
                     level: Level::Selected,
                     openai,
+                    deepseek: settings.deepseek,
                     search,
                     fetch: !domains.is_empty(),
                     domains,
@@ -340,7 +341,7 @@ fn policy(settings: &Settings, change: AccessChange) -> Result<(Settings, bool)>
         }
         _ => return Err(invalid()),
     }
-    if next.level == Level::Selected && !next.openai && next.domains.is_empty() {
+    if next.level == Level::Selected && !next.openai && !next.deepseek && next.domains.is_empty() {
         next.level = Level::Local;
     }
     Ok((next, false))

@@ -23,6 +23,8 @@ pub struct Settings {
     pub level: Level,
     pub openai: bool,
     #[serde(default)]
+    pub deepseek: bool,
+    #[serde(default)]
     pub search: bool,
     #[serde(default)]
     pub fetch: bool,
@@ -85,7 +87,8 @@ impl Settings {
     fn validate(&self) -> Result<(), ConsentError> {
         if (self.search && !self.openai)
             || (self.fetch && self.domains.is_empty())
-            || self.level == Level::Local && (self.openai || !self.domains.is_empty())
+            || self.level == Level::Local
+                && (self.openai || self.deepseek || !self.domains.is_empty())
             || !self.domains.iter().all(|d| domain(d))
         {
             return Err(ConsentError::Invalid);
@@ -120,6 +123,8 @@ struct Record {
     #[serde(default)]
     fetch: bool,
     openai: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    deepseek: bool,
     level: Level,
     domains: BTreeSet<String>,
 }
@@ -285,7 +290,11 @@ impl ConsentStore {
             current.search &= allow;
             if allow && current.level == Level::Local {
                 current.level = Level::Selected;
-            } else if !allow && current.level == Level::Selected && current.domains.is_empty() {
+            } else if !allow
+                && !current.deepseek
+                && current.level == Level::Selected
+                && current.domains.is_empty()
+            {
                 current.level = Level::Local;
             }
             Ok(())
@@ -314,6 +323,7 @@ impl ConsentStore {
             memory: current.openai && (previous || provider_notice),
             level: current.level,
             openai: current.openai,
+            deepseek: current.deepseek,
             domains: current.domains,
         };
         let data = serde_json::to_vec(&record).map_err(|_| ConsentError::Invalid)?;
@@ -424,6 +434,7 @@ fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
                 fetch: false,
                 memory: false,
                 openai: old.openai,
+                deepseek: false,
                 level: if old.openai {
                     Level::Selected
                 } else {
@@ -441,6 +452,7 @@ fn read(path: &Path, id: &str) -> Result<(Settings, bool), ConsentError> {
         search: record.search,
         fetch: record.fetch,
         openai: record.openai,
+        deepseek: record.deepseek,
         domains: record.domains,
     };
     settings.validate()?;

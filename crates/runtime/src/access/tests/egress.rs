@@ -18,6 +18,50 @@ fn a_direct_network_error_explains_why_ignoring_the_proxy_fails() {
 }
 
 #[tokio::test]
+async fn native_grants_are_bound_to_project_provider_and_actual_host() -> Result {
+    use crate::NativeProvider::{DeepSeek, OpenAi};
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let (a, b) = (temp.path().join("one"), temp.path().join("two"));
+    fs::create_dir(&a)?;
+    fs::create_dir(&b)?;
+    access.configure_egress(
+        &a,
+        &Settings {
+            level: Level::Unrestricted,
+            domains: [DeepSeek.host().into()].into(),
+            ..Settings::default()
+        },
+    )?;
+    let audit = access.model_audit(a.clone(), Some(DeepSeek));
+    assert!(audit(DeepSeek.host()).is_err());
+    access.set_provider(&a, OpenAi, true)?;
+    assert!(audit(DeepSeek.host()).is_err());
+    access.set_provider(&a, DeepSeek, true)?;
+    assert!(audit(OpenAi.host()).is_err());
+    assert!(audit("api.deepseek.com.example.org").is_err());
+    audit(DeepSeek.host())?;
+    assert!(access.connections(&b)?.is_empty());
+    assert!(!access.permits_provider(&b, DeepSeek));
+    access.set_provider(&b, DeepSeek, true)?;
+    assert!(!access.permits_provider(&b, OpenAi));
+    access.set_provider(&a, DeepSeek, false)?;
+    assert!(audit(DeepSeek.host()).is_err());
+    assert!(access.permits_provider(&a, OpenAi));
+    assert!(access.permits_provider(&b, DeepSeek));
+    assert!(access.egress(&a)?.domains.contains(DeepSeek.host()));
+    let log = access.connections(&a)?;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].kind, "deepseek");
+    assert_eq!(log[0].domain, DeepSeek.host());
+    assert!(log[0].address.is_none());
+    access.set_provider(&b, DeepSeek, false)?;
+    assert_eq!(access.egress(&b)?, Settings::default());
+    Ok(())
+}
+
+#[tokio::test]
 async fn failing_audit_stops_before_any_request() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

@@ -256,7 +256,7 @@ pub(crate) async fn generate(
             |_| {},
         )
         .map_err(invalid)?
-        .with_audit(access.model_audit(project.clone(), true))
+        .with_audit(access.model_audit(project.clone(), None))
     } else {
         access
             .checked_provider(project.clone(), PriceTable::default(), before, |_| {})

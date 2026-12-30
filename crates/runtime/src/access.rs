@@ -145,7 +145,7 @@ impl CloudAccess {
             |_| {},
         )?;
         let validator = if let Some(project) = project {
-            validator.with_audit(self.model_audit(project, false))
+            validator.with_audit(self.model_audit(project, Some(crate::NativeProvider::OpenAi)))
         } else {
             validator
         };
@@ -180,7 +180,7 @@ impl CloudAccess {
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<OpenAi, AccessError> {
         let project = project.canonicalize().map_err(|_| AccessError::Consent)?;
-        let audit = self.model_audit(project.clone(), false);
+        let audit = self.model_audit(project.clone(), Some(crate::NativeProvider::OpenAi));
         let consent = self.consent.clone();
         let vault = self.credentials.clone();
         Ok(OpenAi::new(
