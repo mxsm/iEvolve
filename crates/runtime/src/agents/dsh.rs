@@ -80,6 +80,7 @@ impl ComparisonBase {
 }
 
 pub struct Proposal {
+    verification: review::Verification,
     pack_events: Vec<ievolve_core::PackEvent>,
     pub id: String,
     /// Results with the original version of every existing test.
@@ -123,6 +124,23 @@ pub(crate) fn example_proposal(
     valid: bool,
 ) -> io::Result<Proposal> {
     let field = if valid { "quantity\n" } else { "cents\n" };
+    example_changes(
+        access,
+        project,
+        task,
+        agent,
+        vec![("field.txt".into(), field.into())],
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn example_changes(
+    access: &CloudAccess,
+    project: &Path,
+    task: Task<'_>,
+    agent: &str,
+    changes: Files,
+) -> io::Result<Proposal> {
     access
         .evaluate_agent(
             project,
@@ -135,7 +153,7 @@ pub(crate) fn example_proposal(
                     status: Some(0),
                     unsupported: false,
                 },
-                changes: vec![("field.txt".into(), field.into())],
+                changes,
             },
             Usage::default(),
             review::Checks {

@@ -138,39 +138,17 @@ impl Verification {
         } else {
             None
         };
-        let (candidate, mut output) = self.run_view(check.clone(), attempt.clone(), false).await?;
-        let original = first.map(|(observation, diagnostic)| {
-            // Keep a noisy passing run from obscuring the failure in the
-            // bounded repair prompt. Both diagnostics stay in the receipt.
-            let first = format!("Original tests ({:?})\n{diagnostic}", observation.verdict);
-            let second = format!("Proposed tests ({:?})\n{output}", candidate.verdict);
-            output =
-                if observation.verdict == Verdict::Passed && candidate.verdict != Verdict::Passed {
-                    format!("{second}\n{first}")
-                } else {
-                    format!("{first}\n{second}")
-                };
-            observation
-        });
-        let started_ms = original.as_ref().unwrap_or(&candidate).started_ms;
-        let duration_ms = candidate
-            .duration_ms
-            .saturating_add(original.as_ref().map_or(0, |r| r.duration_ms));
+        let (candidate, output) = self.run_view(check.clone(), attempt.clone(), false).await?;
+        let (original, diagnostic) = first.unzip();
         let evidence = CheckEvidence {
             baseline: attempt.baseline.to_string(),
             snapshot: attempt.candidate.to_string(),
             inputs_sha256: attempt.inputs_sha256.clone(),
             original,
             candidate,
+            files: attempt.judges.clone(),
         };
-        Ok(CheckResult {
-            check,
-            started_ms,
-            duration_ms,
-            verdict: evidence.verdict(),
-            evidence: Some(Box::new(evidence)),
-            output,
-        })
+        Ok(receipt(check, evidence, output, diagnostic))
     }
 
     pub fn remaining(&self) -> Result<crate::Limits> {
@@ -228,6 +206,39 @@ impl Verification {
             ievolve_supervisor::verdict(&self.required, results),
             snapshot,
         ))
+    }
+}
+
+/// The host constructs observations independently of any text in the output.
+pub(crate) fn receipt(
+    check: Check,
+    evidence: CheckEvidence,
+    mut output: String,
+    diagnostic: Option<String>,
+) -> CheckResult {
+    let candidate = &evidence.candidate;
+    if let Some(observation) = &evidence.original {
+        let diagnostic = diagnostic.unwrap_or_default();
+        let first = format!("Original tests ({:?})\n{diagnostic}", observation.verdict);
+        let second = format!("Proposed tests ({:?})\n{output}", candidate.verdict);
+        // Put the failure first in the bounded repair prompt.
+        output = if observation.verdict == Verdict::Passed && candidate.verdict != Verdict::Passed {
+            format!("{second}\n{first}")
+        } else {
+            format!("{first}\n{second}")
+        };
+    }
+    let started_ms = evidence.original.as_ref().unwrap_or(candidate).started_ms;
+    let duration_ms = candidate
+        .duration_ms
+        .saturating_add(evidence.original.as_ref().map_or(0, |r| r.duration_ms));
+    CheckResult {
+        check,
+        started_ms,
+        duration_ms,
+        verdict: evidence.verdict(),
+        evidence: Some(Box::new(evidence)),
+        output,
     }
 }
 

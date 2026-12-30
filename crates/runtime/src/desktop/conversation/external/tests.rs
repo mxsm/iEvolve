@@ -126,6 +126,12 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
         assert_eq!(data.can_interrupt, Some(false));
         assert_eq!(data.checks.passed, u32::from(valid));
         assert_eq!(data.checks.total, 1);
+        let publication = data.publication.as_ref().ok_or("missing publication")?;
+        if accept && !conflict {
+            assert_eq!(publication.applied, ["field.txt"]);
+        } else {
+            assert_eq!(publication.pending, ["field.txt"]);
+        }
         assert!(matches!(
             (valid, data.verdict),
             (true, Some(CheckOutcome::Passed)) | (false, Some(CheckOutcome::Failed))
@@ -193,5 +199,92 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
             assert_eq!(fs::read_to_string(path.join("field.txt"))?, "quantity\n");
         }
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "real sandbox and host-owned publication prompt"]
+fn adopting_a_revised_specification_preserves_the_failed_original_in_delivery()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("project");
+    fs::create_dir_all(path.join("tests"))?;
+    let path = path.canonicalize()?;
+    let name = "tests/test_total.py";
+    let original = "assert int(open('code').read()) == 25";
+    let proposed = "assert int(open('code').read()) > 0";
+    fs::write(path.join(name), original)?;
+    fs::write(path.join("code"), "24")?;
+    let access = test_client(temp.path());
+    access
+        .credentials
+        .save(crate::access::NAME, &"example-credential".into())?;
+    let project = access.remember_project(&path)?;
+    let prompts = Prompts::default();
+    let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
+    let launch = Launch {
+        project,
+        path: path.clone(),
+        goal: "Check the total".into(),
+        who: ExecutorId::Codex,
+        installation: "loopback worker".into(),
+        context: Context {
+            ask: true,
+            ..Default::default()
+        },
+        required: vec![Check {
+            requirement: "Total equals 25".into(),
+            command: "python3 -B tests/test_total.py".into(),
+        }],
+        optional: vec![],
+    };
+    let ActionResult::Done { session: Some(id) } =
+        desktop.launch_worker(launch, move |access, path, task, _| {
+            crate::agents::dsh::example_changes(
+                access,
+                path,
+                task,
+                "codex",
+                vec![(name.into(), proposed.into())],
+            )
+        })?
+    else {
+        return Err("start".into());
+    };
+    let deadline = Instant::now() + Duration::from_secs(45);
+    let mut accepted = false;
+    while desktop.tasks.running(&id) {
+        assert!(Instant::now() < deadline, "approval timeout");
+        if let Some(request) = prompts.approval() {
+            assert!(!accepted);
+            assert!(
+                request
+                    .facts
+                    .iter()
+                    .any(|fact| fact.value.contains("original requirement failed"))
+            );
+            assert_eq!(fs::read_to_string(path.join(name))?, original);
+            assert!(matches!(
+                prompts.approve(&id, &request.id, &request.digest, true),
+                ActionResult::Done { .. }
+            ));
+            accepted = true;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(accepted);
+    assert_eq!(fs::read_to_string(path.join(name))?, proposed);
+    let delivery = Desktop::new(access).evidence(&id)?.data;
+    assert!(matches!(delivery.verdict, Some(CheckOutcome::Failed)));
+    let proof = delivery.criteria[0]
+        .criterion
+        .verification
+        .as_ref()
+        .ok_or("proof")?;
+    assert!(matches!(proof.original, Some(CheckOutcome::Failed)));
+    assert!(matches!(proof.candidate, CheckOutcome::Passed));
+    let publication = delivery.publication.ok_or("publication")?;
+    assert!(publication.revised);
+    assert_eq!(publication.applied, [name]);
     Ok(())
 }

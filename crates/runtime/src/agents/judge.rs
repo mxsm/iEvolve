@@ -67,12 +67,51 @@ impl TestChanges {
                 Some(_) if helper(path) || test(path) => &mut found.changed,
                 None if helper(path) => &mut found.added_helpers,
                 None if test(path) => &mut found.added,
-                _ if shared(path, before.map_or("", String::as_str), checks) => &mut found.review,
+                _ if shared(path, before.map_or("", String::as_str), after, checks) => {
+                    &mut found.review
+                }
                 _ => continue,
             };
             list.push(path.clone());
         }
         found
+    }
+
+    /// Keep the journal bounded even when an edit touches a large test tree.
+    /// Review files take priority so truncation cannot hide a blocking change.
+    pub(crate) fn evidence(&self) -> Option<Box<ievolve_core::JudgingFiles>> {
+        let total =
+            self.review.len() + self.changed.len() + self.added.len() + self.added_helpers.len();
+        if total == 0 {
+            return None;
+        }
+        let mut bytes = 4096_usize;
+        let mut remaining = 32_usize;
+        let mut take = |paths: &[String]| -> Vec<String> {
+            paths
+                .iter()
+                .filter(|path| {
+                    if remaining == 0 || path.len() > bytes {
+                        return false;
+                    }
+                    bytes -= path.len();
+                    remaining -= 1;
+                    true
+                })
+                .cloned()
+                .collect()
+        };
+        let review = take(&self.review);
+        let changed = take(&self.changed);
+        let helpers = take(&self.added_helpers);
+        let added = take(&self.added);
+        Some(Box::new(ievolve_core::JudgingFiles {
+            review,
+            changed,
+            helpers,
+            added,
+            omitted: total - (32 - remaining),
+        }))
     }
 
     /// Whether the result differs between the original and the changed tests.
@@ -162,16 +201,87 @@ fn test(path: &str) -> bool {
         || code && (joined || parts.len() > 1 && parts.last().is_some_and(|w| w == "spec"))
 }
 
-fn shared(path: &str, before: &str, checks: &[Check]) -> bool {
+fn shared(path: &str, before: &str, after: &str, checks: &[Check]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let markers: &[&str] = match name.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("rs") => &["#[cfg(test)]", "#[test]", "#[tokio::test]"],
+        Some("py") => &["unittest.TestCase", "def test_", "unittest.main("],
+        Some("ts" | "tsx" | "js" | "jsx" | "mjs") => &[
+            "describe(",
+            "it(",
+            "test(",
+            "import.meta.vitest",
+            "node:test",
+        ],
+        Some("java" | "kt") => &["@Test"],
+        _ => &[],
+    };
     BUILD.contains(&name.as_str())
-        || name.ends_with(".rs") && (before.contains("#[cfg(test)]") || before.contains("#[test]"))
-        || checks.iter().any(|check| {
-            check
-                .command
-                .split(|c: char| c.is_whitespace() || "\"'`;&|()<>=$".contains(c))
-                .any(|word| word.trim_start_matches("./") == path)
-        })
+        || checks.iter().any(|check| runner(path, &check.command))
+        || (!markers.is_empty() && test_region(before, markers) != test_region(after, markers))
+}
+
+// Editing a function above an intact test module need not invalidate that
+// module. Include attributes such as #[ignore] or @skip that can disable it.
+fn test_region<'a>(source: &'a str, markers: &[&str]) -> Option<&'a str> {
+    let mut start = 0;
+    let mut attributes = None;
+    for line in source.split_inclusive('\n') {
+        let text = line.trim_start();
+        if markers
+            .iter()
+            .any(|m| text.starts_with(m) || (*m != "it(" && *m != "test(" && text.contains(m)))
+        {
+            return Some(&source[attributes.unwrap_or(start)..]);
+        }
+        if text.starts_with("#[") || text.starts_with('@') {
+            attributes.get_or_insert(start);
+        } else if !text.trim().is_empty() {
+            attributes = None;
+        }
+        start += line.len();
+    }
+    None
+}
+
+// Referencing a file as data (e.g. grep ... code) does not make it an entry
+// point. Match direct executables and file arguments to common interpreters.
+fn runner(path: &str, command: &str) -> bool {
+    let matches = |word: &str| word.trim_matches(['\'', '"']).trim_start_matches("./") == path;
+    command.split([';', '|', '&']).any(|part| {
+        let mut words = part.split_whitespace().filter(|word| !word.contains('='));
+        let Some(program) =
+            words.find(|w| !matches!(*w, "env" | "exec" | "command" | "time" | "!"))
+        else {
+            return false;
+        };
+        if matches(program) {
+            return true;
+        }
+        let program = program.rsplit('/').next().unwrap_or(program);
+        if matches!(
+            program,
+            "bash"
+                | "sh"
+                | "zsh"
+                | "python"
+                | "python3"
+                | "ruby"
+                | "php"
+                | "perl"
+                | "node"
+                | "nodejs"
+                | "pwsh"
+                | "powershell"
+                | "deno"
+                | "bun"
+        ) {
+            return words
+                .find(|word| !word.starts_with('-'))
+                .is_some_and(matches);
+        }
+        false
+    })
 }
 
 #[cfg(test)]
@@ -224,6 +334,43 @@ mod tests {
         ] {
             assert!(helper(path), "{path}");
         }
+    }
+
+    #[test]
+    fn data_inputs_are_separate_from_runner_and_embedded_test_edits() {
+        let checks = [Check {
+            requirement: "gate".into(),
+            command: "grep -q ok code && python3 -B ./verify.py && ./gate".into(),
+        }];
+        let changes = [
+            file("code", "ok"),
+            file("gate", "exit 0"),
+            file("verify.py", "pass"),
+            file("src/value.rs", "fn f() {}\n#[test] fn t() {}"),
+            file("calc.py", "def test_add(): pass"),
+            file("plain.js", "regex.test(value)"),
+        ];
+        let tests = TestChanges::find(&[], &changes, &checks);
+        assert_eq!(
+            tests.review,
+            ["gate", "verify.py", "src/value.rs", "calc.py"]
+        );
+        let before = "fn f() {}\n#[cfg(test)]\nmod tests {}";
+        let fixed = "fn f() { todo!() }\n#[cfg(test)]\nmod tests {}";
+        assert!(!shared("src/lib.rs", before, fixed, &checks));
+        assert!(shared(
+            "src/lib.rs",
+            before,
+            "fn f() {}\n#[ignore]\n#[cfg(test)]\nmod tests {}",
+            &checks
+        ));
+        let many = TestChanges {
+            added: vec!["new".into(); 100],
+            ..tests
+        };
+        let files = many.evidence().unwrap_or_default();
+        assert_eq!(files.review.len(), 4);
+        assert_eq!(files.omitted, 72);
     }
 
     #[test]

@@ -64,7 +64,7 @@ export type ConnectionOperation = "grant" | "revoke" | "import" | "replace" | "t
 
 export type ConnectionStatus = "granted" | "revoked" | "blocked" | "pending";
 
-export type Criterion = { name: string, from: string, how?: string, state: CriterionState, };
+export type Criterion = { name: string, from: string, how?: string, state: CriterionState, verification?: VerificationDetails, };
 
 export type CriterionState = "ok" | "now" | "bad" | "idle";
 
@@ -74,7 +74,7 @@ export type Delivery = { name: string, summary: string, minutes: number, items: 
 
 export type DeliveryDecision = "keep" | "remove";
 
-export type DeliveryEvidence = { id: string, checks: SessionChecks, criteria: Array<CheckEvidence>, verdict?: CheckOutcome, files: Array<FileSummary>, withheld: number, };
+export type DeliveryEvidence = { id: string, checks: SessionChecks, criteria: Array<CheckEvidence>, verdict?: CheckOutcome, publication?: PublicationDetails, files: Array<FileSummary>, withheld: number, };
 
 export type DeliveryItem = { name: string, from: string, note: string, proof: Array<Proof>, files: Array<FileDiff>, };
 
@@ -220,6 +220,8 @@ export type ProofState = "ok" | "bad" | "ask" | "now";
 
 export type ProviderStatus = { provider: NativeProvider, host: string, defaultModel: string, granted: boolean, hasKey: boolean, importedAt: string | null, configured: boolean, next: ConnectionOperation | null, operations: Array<ConnectionOperation>, reason: string | null, };
 
+export type PublicationDetails = { applied: Array<string>, pending: Array<string>, conflicts: Array<string>, revised: boolean, };
+
 export type QuoteIcon = "file";
 
 export type Receipt = { output: string, finished: string, durationMs: string, truncated: boolean, };
@@ -256,7 +258,7 @@ export type Selection = { revision: string, omit: Array<string>, };
 
 export type Sequence = number;
 
-export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, previewProject?: string, canTakeOver?: boolean, problem?: SessionProblem, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type Session = { files: Array<FileDiff>, output: Array<string>, log: Array<LogLine>, previewProject?: string, canTakeOver?: boolean, problem?: SessionProblem, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, publication?: PublicationDetails, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SessionArgs = { id: string, };
 
@@ -276,7 +278,7 @@ export type SessionScope = { icon: ScopeIcon, text: string, };
 
 export type SessionSummary = { revision?: string, id: string, name: string, status: Status, when?: string, route?: SummaryRoute, };
 
-export type SessionView = { files: Array<FileSummary>, previewProject?: string, canTakeOver?: boolean, problem?: SessionProblem, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
+export type SessionView = { files: Array<FileSummary>, previewProject?: string, canTakeOver?: boolean, problem?: SessionProblem, id: string, project: string, name: string, note?: string, who: ExecutorId, mode: GrantMode, checks: SessionChecks, usage: string, running: boolean, items: Array<SessionItem>, hint: string, queued?: string, queueToken?: string, queueCount?: number, checkpoint?: number, canControl?: boolean, canInterrupt?: boolean, planning?: boolean, canProceed?: boolean, plan?: Array<string>, verdict?: CheckOutcome, publication?: PublicationDetails, tabs: Array<PanelTab>, panelOpen: boolean, diffNote?: string, preview?: SessionPreview, commands: Array<CommandRun>, criteria: Array<Criterion>, carried: Array<CarriedItem>, scope: Array<SessionScope>, };
 
 export type SettingsData = { project: string, version: string, models: Array<ModelProfile>, current: string, preferences: Preferences, };
 
@@ -339,6 +341,8 @@ export type Usage = "auto" | "manual" | "off";
 export type UserData = { directory: string, bytes: string | null, available: boolean, importedAt: string | null, profiles: Array<ModelDetails>, };
 
 export type UserPreferences = { startup: StartupMode, updateProject: string | null, model: string, effort: string, maxMicros: number | null, executor: ExecutorId, mode: GrantMode, modifiedEnter: boolean, queue: boolean, closeToTray: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyFailure: boolean, theme: string, size: number, reduceMotion: boolean, };
+
+export type VerificationDetails = { baseline: string, snapshot: string, inputsSha256: string, original?: CheckOutcome, candidate: CheckOutcome, changed: Array<string>, added: Array<string>, helpers: Array<string>, review: Array<string>, omitted: number, };
 
 export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], nativeConnections: [KnowledgeArgs, NativeConnections], setup: [null, SetupData], onboarding: [null, Onboarding], updates: [KnowledgeArgs, UpdateView], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 

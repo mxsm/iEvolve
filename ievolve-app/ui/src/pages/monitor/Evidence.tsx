@@ -4,6 +4,7 @@ import { useView } from '../../backend/context';
 import { Icon, Mark } from '../../components/ui';
 import type { FileSummary, Project, SessionSummary } from '../../domain/generated';
 import { formatNumber, useT } from '../../i18n';
+import { Publication, Verification } from '../../components/Verification';
 import './delivery.css';
 
 function Changes({ files }: { files: FileSummary[] }) {
@@ -31,6 +32,7 @@ function Report({ session }: { session: SessionSummary }) {
         {verdict ? t(`panel.task.${verdict}`) : t('monitor.provisional')}</p>
       <a className="end btn" href={href(`/session/${id}`)}><Icon name="back" size={16}/>{t('monitor.back')}</a>
     </header>
+    <Publication status={snapshot.data.publication}/>
     <div className="delivery-layout">
       <div>
         {!criteria.length && <p className="mute">{t('panel.emptyCriteria')}</p>}
@@ -45,6 +47,7 @@ function Report({ session }: { session: SessionSummary }) {
               <div>
                 <h3 className="label">{t('monitor.evidence')}</h3>
                 {criterion.how && <code className="evidence-command">{criterion.how}</code>}
+                <Verification proof={criterion.verification}/>
                 {receipt ? <>
                   <p className="small mute">{receipt.finished} · {receipt.durationMs} ms</p>
                   <pre className="evidence-output scroll" tabIndex={0} role="region" aria-label={t('panel.output')}>{receipt.output}</pre>

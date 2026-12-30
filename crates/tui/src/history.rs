@@ -719,6 +719,29 @@ impl Transcript {
                 self.run.required = Some(checks.clone());
                 self.lines.push(Entry::Acceptance(checks));
             }
+            Publication(status) => {
+                let counts = (
+                    status.applied.len(),
+                    status.pending.len(),
+                    status.conflicts.len(),
+                );
+                self.push_localized(
+                    "Notice",
+                    format!(
+                        "Files on disk {} · Pending {} · Conflicts {}",
+                        counts.0, counts.1, counts.2
+                    ),
+                    format!(
+                        "已写入 {} · 待写入 {} · 冲突 {}",
+                        counts.0, counts.1, counts.2
+                    ),
+                );
+                if status.revised {
+                    self.push_localized("Notice",
+                        "The revised specification passed a fresh check. The original requirement failed.".into(),
+                        "新规格已重新验收通过，原要求仍未通过。".into());
+                }
+            }
             Checked(receipt) => {
                 self.clear_pending_writes();
                 self.lines.push(Entry::Checked(

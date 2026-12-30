@@ -18,6 +18,8 @@ struct Report {
     status: &'static str,
     answer: Option<String>,
     changed: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publication: Option<ievolve_core::Publication>,
     checks: Vec<CheckResult>,
     verdict: Option<Verdict>,
     usage: Usage,
@@ -100,6 +102,15 @@ fn describe(name: &str, effects: &[Effect]) -> String {
 /// Explain why a finished change still counts as a failure.
 fn reason(code: &str, checks: &[CheckResult]) -> Option<&'static str> {
     match code {
+        "not_verified"
+            if checks
+                .iter()
+                .any(|r| r.evidence.as_ref().is_some_and(|e| e.requires_review())) =>
+        {
+            Some(
+                "The change was saved. Review the modified test runner, build settings or embedded tests and verify the requirement independently.",
+            )
+        }
         "not_verified" if checks.is_empty() => Some(
             "The change was saved, but no check is configured to verify it. Add --check NAME=COMMAND or an ievolve-checks.json file.",
         ),
@@ -192,6 +203,14 @@ impl Printer {
                 let verdict = match result.verdict {
                     Verdict::Passed => "Passed",
                     Verdict::Failed => "Failed",
+                    Verdict::NotVerified
+                        if result
+                            .evidence
+                            .as_ref()
+                            .is_some_and(|e| e.requires_review()) =>
+                    {
+                        "Review required"
+                    }
                     Verdict::NotVerified => "Could not run",
                 };
                 lines.push(format!(
@@ -199,11 +218,46 @@ impl Printer {
                     brief(&result.check.requirement),
                     result.duration_ms as f64 / 1000.0
                 ));
+                if let Some(evidence) = &result.evidence {
+                    if let Some(original) = &evidence.original {
+                        lines.push(format!(
+                            "  Original tests {:?} · Proposed tests {:?}",
+                            original.verdict, evidence.candidate.verdict
+                        ));
+                    }
+                    if let Some(files) = &evidence.files {
+                        for (label, paths) in [
+                            ("Review before trusting this check", &files.review),
+                            ("Changed tests", &files.changed),
+                            ("New tests", &files.added),
+                            ("New helpers", &files.helpers),
+                        ] {
+                            if !paths.is_empty() {
+                                lines.push(format!("  {label} {paths:?}"));
+                            }
+                        }
+                        if files.omitted > 0 {
+                            lines.push(format!("  {} more files", files.omitted));
+                        }
+                    }
+                }
                 if result.verdict != Verdict::Passed {
                     let excerpt = ievolve_tui::check_excerpt(result);
                     if !excerpt.is_empty() {
                         lines.push(format!("  {excerpt}"));
                     }
+                }
+            }
+            AgentEvent::Publication(p) => {
+                self.report.publication = Some(p.clone());
+                lines.push(format!(
+                    "Files on disk {} · Pending {} · Conflicts {}",
+                    p.applied.len(),
+                    p.pending.len(),
+                    p.conflicts.len()
+                ));
+                if p.revised {
+                    lines.push("Revised specification accepted after fresh checks. Original requirement failed.".into());
                 }
             }
             AgentEvent::Summary {
@@ -213,6 +267,15 @@ impl Printer {
             } => {
                 if !changed.is_empty() {
                     lines.push(format!("Changed: {}", changed.join(", ")));
+                }
+                if *verdict != Verdict::Passed
+                    && self
+                        .report
+                        .publication
+                        .as_ref()
+                        .is_some_and(|p| !p.applied.is_empty())
+                {
+                    lines.push("Files have already changed on disk. Review the unmet requirements before continuing.".into());
                 }
                 self.report.changed.clone_from(changed);
                 self.report.checks.clone_from(checks);

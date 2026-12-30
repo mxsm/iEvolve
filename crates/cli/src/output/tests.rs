@@ -221,3 +221,52 @@ fn json_formats_keep_their_shape() -> Result<(), Box<dyn std::error::Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn text_and_json_keep_the_original_failure_and_publication_separate()
+-> Result<(), serde_json::Error> {
+    let observation = |verdict| ievolve_core::CheckObservation {
+        started_ms: 1,
+        duration_ms: 2,
+        verdict,
+    };
+    let mut check = checked(Verdict::Failed);
+    check.evidence = Some(Box::new(ievolve_core::CheckEvidence {
+        baseline: "before".into(),
+        snapshot: "after".into(),
+        inputs_sha256: "a".repeat(64),
+        original: Some(observation(Verdict::Failed)),
+        candidate: observation(Verdict::Passed),
+        files: Some(Box::new(ievolve_core::JudgingFiles {
+            changed: vec!["cart.test.js".into()],
+            ..Default::default()
+        })),
+    }));
+    let mut printer = printer(Format::Text, true);
+    let changed = vec!["cart.test.js".into()];
+    let message = lines(
+        &mut printer,
+        &[
+            AgentEvent::Checked(check.clone()),
+            AgentEvent::Publication(ievolve_core::Publication {
+                applied: changed.clone(),
+                ..Default::default()
+            }),
+            AgentEvent::Summary {
+                changed,
+                checks: vec![check],
+                verdict: Verdict::Failed,
+            },
+        ],
+    )
+    .join("\n");
+    assert!(message.contains("Original tests Failed · Proposed tests Passed"));
+    assert!(message.contains("already changed on disk"));
+    let report = serde_json::to_value(&printer.report)?;
+    assert_eq!(report["publication"]["applied"][0], "cart.test.js");
+    assert_eq!(
+        report["checks"][0]["evidence"]["original"]["verdict"],
+        "failed"
+    );
+    Ok(())
+}

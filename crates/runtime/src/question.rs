@@ -993,6 +993,12 @@ impl CloudAccess {
                 {
                     publish(event)?;
                 }
+                if !changed.is_empty() {
+                    publish(AgentEvent::Publication(ievolve_core::Publication {
+                        applied: changed.clone(),
+                        ..Default::default()
+                    }))?;
+                }
                 publish(AgentEvent::Summary {
                     changed,
                     checks: results,

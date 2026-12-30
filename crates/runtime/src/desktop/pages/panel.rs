@@ -11,6 +11,7 @@ pub(in crate::desktop) struct Panel {
     pub checks: SessionChecks,
     pub criteria: Vec<Criterion>,
     pub verdict: Option<CheckOutcome>,
+    pub publication: Option<crate::desktop::PublicationDetails>,
     pub commands: Vec<CommandRun>,
     pub plan: Vec<String>,
 }
@@ -52,6 +53,29 @@ impl SessionPages {
         self.read(|key| {
             let t = &self.transcript;
             let (results, verdict) = attempt(&t.events);
+            let paths = |names: &[String]| names.iter().map(|p| redact(p, key)).collect::<Vec<_>>();
+            let publication = t
+                .events
+                .iter()
+                .rev()
+                .take_while(|(_, event)| {
+                    !matches!(
+                        event,
+                        AgentEvent::Session { .. }
+                            | AgentEvent::Acceptance(_)
+                            | AgentEvent::Checkpoint { .. }
+                            | AgentEvent::Rewound { .. }
+                    )
+                })
+                .find_map(|(_, event)| match event {
+                    AgentEvent::Publication(p) => Some(crate::desktop::PublicationDetails {
+                        applied: paths(&p.applied),
+                        pending: paths(&p.pending),
+                        conflicts: paths(&p.conflicts),
+                        revised: p.revised,
+                    }),
+                    _ => None,
+                });
             let checking = t
                 .commands
                 .last()
@@ -82,7 +106,27 @@ impl SessionPages {
                             _ => CriterionState::Idle,
                         }
                     };
+                    let verification = results
+                        .iter()
+                        .find(|r| r.check == *check && !matches!(state, CriterionState::Now))
+                        .and_then(|r| r.evidence.as_deref())
+                        .map(|proof| {
+                            let files = proof.files.as_deref().cloned().unwrap_or_default();
+                            crate::desktop::VerificationDetails {
+                                baseline: proof.baseline.clone(),
+                                snapshot: proof.snapshot.clone(),
+                                inputs_sha256: proof.inputs_sha256.clone(),
+                                original: proof.original.as_ref().map(|r| outcome(r.verdict)),
+                                candidate: outcome(proof.candidate.verdict),
+                                changed: paths(&files.changed),
+                                added: paths(&files.added),
+                                helpers: paths(&files.helpers),
+                                review: paths(&files.review),
+                                omitted: u32::try_from(files.omitted).unwrap_or(u32::MAX),
+                            }
+                        });
                     Criterion {
+                        verification,
                         name: redact(&check.requirement, key),
                         from: if t.project_checks.contains(&check.requirement) {
                             crate::verification::CONFIG.into()
@@ -119,6 +163,7 @@ impl SessionPages {
                 checks,
                 criteria,
                 verdict,
+                publication,
                 commands,
                 plan,
             })

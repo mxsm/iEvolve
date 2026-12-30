@@ -209,3 +209,47 @@ test('a local preview cannot request a URL or forward a read-only session', asyn
   await user.click(screen.getByRole('button', {name:'Add to chat'}));
   expect(act).toHaveBeenLastCalledWith({type:'citePreview',id:'demo',revision:'picked',text:'Make it shorter'});
 });
+
+test('keeps the original outcome separate from a reviewed specification and file publication', async () => {
+  setLanguage('en');
+  const { container, act, user } = setup('check', {
+    tabs: ['check'], verdict: 'failed', canControl: true,
+    checks: { total: 1, passed: 0, running: 0 },
+    publication: { applied: [untrusted], conflicts: [], pending: [], revised: true },
+    criteria: [{ name: 'Total equals 25', state: 'bad', from: 'session', verification: {
+      baseline: 'prior', snapshot: 'candidate-revision', inputsSha256: 'digest',
+      original: 'failed', candidate: 'passed', changed: ['tests/test_total.py'],
+      helpers: [], added: [], review: [], omitted: 0,
+    } }],
+  });
+  expect(screen.getByText('Original tests · failed')).toBeTruthy();
+  expect(screen.getByText('Proposed tests · passed')).toBeTruthy();
+  expect(screen.getByText(/Files written to disk/)).toBeTruthy();
+  expect(screen.getByText(/revised specification passed/)).toBeTruthy();
+  await user.click(screen.getByText('Check inputs and affected files'));
+  expect(screen.getByText('tests/test_total.py')).toBeTruthy();
+  expect(screen.getByText('candidate-revision')).toBeTruthy();
+  update(() => { setLanguage('zh-CN'); });
+  expect(screen.getByText('原测试 · 失败')).toBeTruthy();
+  expect(screen.getByText('候选测试 · 通过')).toBeTruthy();
+  expect(screen.getByText(/已写入磁盘/)).toBeTruthy();
+  expect(container.querySelector('script,form')).toBeNull();
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('flags mixed files even when the candidate command passed', () => {
+  setLanguage('en');
+  setup('check', {
+    tabs: ['check'], verdict: 'notVerified', canControl: true,
+    checks: { total: 1, passed: 0, running: 0 },
+    publication: { pending: ['package.json'], applied: [], conflicts: [], revised: false },
+    criteria: [{ name: 'Build', state: 'idle', from: 'session', verification: {
+      baseline: 'prior', snapshot: 'current', inputsSha256: 'digest', candidate: 'passed',
+      changed: [], helpers: [], added: [], review: ['package.json'], omitted: 0,
+    } }],
+  });
+  expect(screen.getByText(/Review the changed runner/)).toBeTruthy();
+  expect(screen.getByText('Task not verified')).toBeTruthy();
+  expect(screen.getByText(/Files awaiting publication/)).toBeTruthy();
+  expect(screen.queryByText(/Files written to disk/)).toBeNull();
+});

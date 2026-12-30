@@ -96,6 +96,17 @@ fn run_check(
     })
 }
 
+/// Private frozen inputs for showing a combined report and rerunning an
+/// explicitly revised specification. Presentation fields grant no authority.
+pub(super) struct Verification {
+    required: Vec<Check>,
+    tools: Vec<String>,
+    pub(super) deadline: Instant,
+    baseline: String,
+    snapshot: String,
+    inputs_sha256: String,
+}
+
 pub(super) struct Checks<'a> {
     pub required: &'a [Check],
     pub tools: &'a [String],
@@ -145,13 +156,32 @@ impl CloudAccess {
                 verdict = ievolve_supervisor::verdict(checks.required, &results);
             }
         }
+        if !tests.review.is_empty() {
+            verdict = verdict.and(Verdict::NotVerified);
+        }
         // Only a failure of the original tests is a decision about the tests.
-        let depends_on_tests = ievolve_supervisor::verdict(checks.required, &results)
-            == Verdict::Failed
+        let depends_on_tests = tests.review.is_empty()
+            && results.len() == checks.required.len()
+            && results.iter().all(|r| r.verdict != Verdict::NotVerified)
+            && ievolve_supervisor::verdict(checks.required, &results) == Verdict::Failed
             && changed_results.as_ref().is_some_and(|changed| {
                 ievolve_supervisor::verdict(checks.required, changed) == Verdict::Passed
             });
         Ok(Proposal {
+            verification: Verification {
+                required: checks.required.to_vec(),
+                tools: checks.tools.to_vec(),
+                deadline: checks.deadline,
+                baseline: changes::acceptance::tree(&original),
+                snapshot: changes::acceptance::tree(&proposed),
+                inputs_sha256: changes::acceptance::identity(
+                    &original,
+                    &proposed,
+                    checks.required,
+                    checks.tools,
+                )
+                .map_err(io::Error::other)?,
+            },
             pack_events: vec![],
             id: String::new(),
             project: project.into(),
@@ -255,6 +285,52 @@ impl Proposal {
         )?;
         Ok(self)
     }
+    /// One requirement per journal row, even when its two observations differ.
+    pub fn verification_results(&self) -> Vec<CheckResult> {
+        use ievolve_core::{CheckEvidence, CheckObservation};
+        let observed = |r: &CheckResult| CheckObservation {
+            verdict: r.verdict,
+            started_ms: r.started_ms,
+            duration_ms: r.duration_ms,
+        };
+        let proof = &self.verification;
+        proof
+            .required
+            .iter()
+            .filter_map(|check| {
+                let first = self.results.iter().find(|r| r.check == *check);
+                let second = match &self.changed_results {
+                    Some(results) => results.iter().find(|r| r.check == *check),
+                    None => first,
+                };
+                let start = first.or(second)?.started_ms;
+                let missing = || CheckObservation {
+                    verdict: Verdict::NotVerified,
+                    started_ms: start,
+                    duration_ms: 0,
+                };
+                let original = self
+                    .changed_results
+                    .is_some()
+                    .then(|| first.map_or_else(missing, observed));
+                let evidence = CheckEvidence {
+                    baseline: proof.baseline.clone(),
+                    snapshot: proof.snapshot.clone(),
+                    inputs_sha256: proof.inputs_sha256.clone(),
+                    original,
+                    candidate: second.map_or_else(missing, observed),
+                    files: self.tests.evidence(),
+                };
+                Some(verification::receipt(
+                    check.clone(),
+                    evidence,
+                    second.map(|r| r.output.clone()).unwrap_or_default(),
+                    first.map(|r| r.output.clone()),
+                ))
+            })
+            .collect()
+    }
+
     pub fn verdict(&self) -> Verdict {
         self.verdict
     }
@@ -287,7 +363,7 @@ impl Proposal {
         if self.verdict != Verdict::Passed {
             return Err(refused());
         }
-        self.publish(access)
+        self.publish(access, false)
     }
 
     /// Call only after the user saw both results and the changed tests, and
@@ -296,10 +372,10 @@ impl Proposal {
         if !self.depends_on_tests {
             return Err(refused());
         }
-        self.publish(access)
+        self.publish(access, true)
     }
 
-    fn publish(self, access: &CloudAccess) -> io::Result<()> {
+    fn publish(self, access: &CloudAccess, revised: bool) -> io::Result<()> {
         #[cfg(feature = "learning")]
         let _foreground = access.foreground(&self.project)?;
         if self.attempt.changes.is_empty() {
@@ -310,8 +386,36 @@ impl Proposal {
             .state_root(&self.project, false)
             .map_err(io::Error::other)?;
         let lock = changes::Files::open(&self.project, &state).map_err(io::Error::other)?;
-        if snapshot(&self.project)? != self.original {
+        let proof = &self.verification;
+        let fresh = || -> io::Result<bool> {
+            Ok(snapshot(&self.project)? == self.original
+                && access
+                    .sandbox_tools(&self.project)
+                    .map_err(io::Error::other)?
+                    == proof.tools)
+        };
+        if !fresh()? {
             return Err(refused());
+        }
+        if revised {
+            let candidate = overlay(&self.original, &self.attempt.changes)?;
+            let checks = Checks {
+                required: &proof.required,
+                tools: &proof.tools,
+                deadline: proof.deadline,
+            };
+            if Instant::now() >= proof.deadline
+                || changes::acceptance::tree(&candidate) != proof.snapshot
+            {
+                return Err(refused());
+            }
+            let results = access.run_checks(&self.project, &candidate, &checks)?;
+            if ievolve_supervisor::verdict(checks.required, &results) != Verdict::Passed
+                || Instant::now() >= proof.deadline
+                || !fresh()?
+            {
+                return Err(refused());
+            }
         }
         let root = Project::open(&self.project).map_err(io::Error::other)?;
         for (path, before, _) in self.preview() {

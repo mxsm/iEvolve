@@ -15,6 +15,7 @@ pub(crate) struct Attempt {
     pub baseline: Snapshot,
     pub candidate: Snapshot,
     pub inputs_sha256: String,
+    pub judges: Option<Box<ievolve_core::JudgingFiles>>,
     files: Text,
     original: Option<Text>,
 }
@@ -65,6 +66,26 @@ fn digest_text(digest: &mut Sha256, files: &Text) {
             digest.update(field.as_bytes());
         }
     }
+}
+
+pub(crate) fn tree(files: &Text) -> String {
+    let mut digest = Sha256::new();
+    digest_text(&mut digest, files);
+    hex::encode(digest.finalize())
+}
+
+pub(crate) fn identity(
+    original: &Text,
+    proposed: &Text,
+    checks: &[Check],
+    tools: &[String],
+) -> Result<String> {
+    let mut digest = Sha256::new();
+    digest.update(b"ievolve/acceptance/v1\0");
+    digest.update(serde_json::to_vec(&(checks, tools)).map_err(|_| error("invalid_check"))?);
+    digest_text(&mut digest, original);
+    digest_text(&mut digest, proposed);
+    Ok(hex::encode(digest.finalize()))
 }
 
 impl Changes {
@@ -154,17 +175,12 @@ impl Changes {
         }
         let tests = TestChanges::find(&baseline.files, &files, checks);
         let original = tests.original_view(&baseline.files, &files);
-        let mut digest = Sha256::new();
-        digest.update(b"ievolve/acceptance/v1\0");
-        digest.update(
-            serde_json::to_vec(&(checks, &commands.tools)).map_err(|_| error("invalid_check"))?,
-        );
-        digest_text(&mut digest, &baseline.files);
-        digest_text(&mut digest, &files);
+        let inputs_sha256 = identity(&baseline.files, &files, checks, &commands.tools)?;
         Ok(Attempt {
             baseline: baseline.snapshot,
             candidate,
-            inputs_sha256: hex::encode(digest.finalize()),
+            inputs_sha256,
+            judges: tests.evidence(),
             files,
             original,
         })

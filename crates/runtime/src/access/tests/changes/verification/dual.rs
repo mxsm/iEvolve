@@ -240,3 +240,61 @@ async fn only_added_shared_helpers_require_two_views() -> Result {
     exercise(Scenario::Add).await?;
     exercise(Scenario::Helper).await
 }
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("gate.sh"), "exit 1")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    mock(
+        &server,
+        json!([
+            call("read", "read", json!({"path":"gate.sh"})),
+            call(
+                "edit",
+                "edit",
+                json!({"path":"gate.sh","old_string":"exit 1","new_string":"exit 0"})
+            )
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let mut events = vec![];
+    let result = access
+        .run(
+            &root,
+            "Fix the gate",
+            SessionOptions {
+                checks: vec![check("Gate", "sh gate.sh")],
+                ..options()
+            },
+            |event| {
+                events.push(event);
+                Ok(())
+            },
+        )
+        .await;
+    assert_eq!(result.err().ok_or("false success")?.code, "not_verified");
+    assert_eq!(fs::read(root.join("gate.sh"))?, b"exit 0");
+    assert!(events.iter().any(|event| matches!(event, AgentEvent::Publication(p) if p.applied == ["gate.sh"] && p.pending.is_empty())));
+    let Some(AgentEvent::Summary {
+        checks,
+        verdict: Verdict::NotVerified,
+        ..
+    }) = events.last()
+    else {
+        return Err("missing unverified summary".into());
+    };
+    let proof = checks[0].evidence.as_ref().ok_or("proof")?;
+    assert_eq!(proof.candidate.verdict, Verdict::Passed);
+    assert!(proof.requires_review());
+    assert_eq!(proof.files.as_ref().ok_or("files")?.review, ["gate.sh"]);
+    Ok(())
+}
