@@ -23,6 +23,12 @@ cargo test --locked -p ievolve-sandbox --lib windows:: -- --include-ignored --te
 | Workspace | Private Desktop writes and SSH reads failed. Editing the copy succeeded. A read-only copy rejected writes. Named streams, binary files, deleted inputs and reserved names invalidated the whole proposal. |
 | Process lifetime | A cancelled job released the exclusive file held by its child. A timeout published no changes. Bounded output retained independent file results. |
 
+### Interrupted jobs and concurrent copies
+
+The controller test starts a second instance of the test executable with a private staging location. Three generations of PowerShell each hold an exclusive file open in one writable copy. The observer confirms all three locks, terminates only its child controller and checks the locks again. On this host all three files were readable within five seconds of controller exit. The project stayed unchanged. Without a destructor the private copy remained. The next stage removed it while a second live container kept its copy and answered through its original pipes.
+
+Separate tests give a concurrent command the exact names of another job's source and scratch files. Reading and overwriting those files failed while writing its own file succeeded. Recovery tests cover a locked file, a copied lease, a replaced directory, hard links, symbolic links, a junction and a redirected cache. The ownership check is local to the account. It does not defend against an administrator or a malicious program already running with unrestricted access to that account.
+
 The regular self-check uses only synthetic files and local loopback controls. Only the opt-in tests use public endpoints. This trial measures specific operations on one Windows host. It does not capture system-wide packets or establish all possible OS service behavior. Account policies, security software and OS features can differ. See the [MXC network policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/networking.md) and [filesystem policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/filesystem.md). Unlisted files can have OS-provided access through Windows ACLs.
 
 ## Earlier comparison on Windows 11 build 26300

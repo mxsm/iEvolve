@@ -1,6 +1,7 @@
 //! Offline commands run in a native Windows process container. There is no
 //! host command path in this module, including when the SDK rejects a policy.
 mod assessment;
+mod lease;
 mod staging;
 #[cfg(test)]
 mod tests;

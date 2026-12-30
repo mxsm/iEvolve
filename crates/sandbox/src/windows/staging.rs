@@ -1,3 +1,4 @@
+use super::lease::{CACHE, CopyRoot};
 use super::{Files, check, unavailable};
 use crate::{snapshot, writable};
 use std::{
@@ -9,7 +10,6 @@ use std::{
     os::windows::fs::MetadataExt,
     path::{Component, Path, PathBuf, Prefix},
 };
-use tempfile::TempDir;
 
 pub(super) fn text(p: &Path) -> io::Result<String> {
     p.to_str().map(str::to_owned).ok_or_else(unavailable)
@@ -76,6 +76,7 @@ pub(super) fn tool(value: &str) -> io::Result<PathBuf> {
         }
     }
     let private = [
+        CACHE,
         ".ssh",
         ".aws",
         ".azure",
@@ -115,28 +116,33 @@ pub(super) fn tools(roots: &[String]) -> io::Result<Vec<PathBuf>> {
 pub(crate) struct Stage {
     pub(super) work: PathBuf,
     pub(super) scratch: PathBuf,
-    root: TempDir,
+    root: CopyRoot,
 }
 
 impl Stage {
     pub(super) fn new(files: &Files, cancelled: &impl Fn() -> bool) -> io::Result<Self> {
-        writable::validate(files)?;
         // Do not let a project-specific TMP/TEMP move the copy into the
         // original checkout or a shared, remote or reparse-point directory.
-        let local = absolute(&env::var_os("LOCALAPPDATA").ok_or_else(unavailable)?)?;
+        let local = env::var_os("LOCALAPPDATA").ok_or_else(unavailable)?;
+        Self::prepare(Path::new(&local), files, cancelled)
+    }
+
+    pub(super) fn prepare(
+        local: &Path,
+        files: &Files,
+        cancelled: &impl Fn() -> bool,
+    ) -> io::Result<Self> {
+        writable::validate(files)?;
+        check(cancelled)?;
+        let local = absolute(local.as_os_str())?;
         let home = absolute(&env::var_os("USERPROFILE").ok_or_else(unavailable)?)?;
         if !local.starts_with(&home) || local == home {
             return Err(unavailable());
         }
-        let root = tempfile::Builder::new()
-            .prefix("ievolve-mxc-")
-            .rand_bytes(22)
-            .tempdir_in(local)?;
+        let root = CopyRoot::new(&local)?;
         let base = absolute(root.path().as_os_str())?;
         let work = base.join("work");
         let scratch = base.join("scratch");
-        fs::create_dir(&work)?;
-        fs::create_dir(&scratch)?;
         for (name, body) in files {
             check(cancelled)?;
             let file = work.join(name);
@@ -156,7 +162,8 @@ impl Stage {
         // whole profile, including as a read-only tool.
         let home = absolute(&env::var_os("USERPROFILE").ok_or_else(unavailable)?)?;
         let mut denied = Vec::new();
-        for base in [home.as_path(), self.root.path()] {
+        let fixture = self.root.path().join("fixture");
+        for base in [home.as_path(), &fixture] {
             for name in [
                 ".ssh",
                 ".aws",
