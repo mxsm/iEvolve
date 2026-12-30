@@ -68,6 +68,7 @@ mod tests {
         CheckResult {
             evidence: None,
             check: Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "Cart suite".into(),
                 command: "python3 -m unittest".into(),
             },

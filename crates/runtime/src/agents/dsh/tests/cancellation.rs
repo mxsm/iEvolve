@@ -16,6 +16,7 @@ fn attempt() -> Attempt {
 
 fn check(name: &str, command: &str) -> Check {
     Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: name.into(),
         command: command.into(),
     }
@@ -23,6 +24,42 @@ fn check(name: &str, command: &str) -> Check {
 
 fn original() -> Files {
     vec![("tests/cart.sh".into(), "false\n".into())]
+}
+
+#[test]
+fn the_wrong_shell_cannot_dispatch_either_view_of_an_external_proposal() -> Test {
+    use ievolve_core::CheckShell;
+    let tmp = tempfile::tempdir()?;
+    let access = isolated(tmp.path())?;
+    let project = tmp.path().join("project");
+    fs::create_dir(&project)?;
+    let before = review::DISPATCHES.get();
+    let mut required = check("portable", "exit 0");
+    required.shell = match CheckShell::native() {
+        CheckShell::PowerShell => CheckShell::PosixSh,
+        CheckShell::PosixSh => CheckShell::PowerShell,
+    };
+    let result = access.evaluate_cancellable(
+        &project,
+        original(),
+        attempt(),
+        Usage::default(),
+        review::Checks {
+            required: std::slice::from_ref(&required),
+            tools: &[],
+            deadline: Instant::now() + Duration::from_secs(30),
+        },
+        &|| false,
+    )?;
+    assert_eq!(result.verdict(), Verdict::NotVerified);
+    assert_eq!(result.results.len(), 1);
+    let first = &result.results[0];
+    assert_eq!(first.check, required);
+    assert!(first.output.contains("shell_mismatch"));
+    assert!(first.evidence.is_none());
+    assert_eq!(review::DISPATCHES.get(), before);
+    assert!(result.receipt(&access, "pi")?.accept(&access).is_err());
+    Ok(())
 }
 
 #[test]

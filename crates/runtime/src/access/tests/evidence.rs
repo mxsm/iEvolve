@@ -68,6 +68,7 @@ async fn collect_result(output: String) -> Result {
     let mut check = CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "tests".into(),
             command: "cargo test".into(),
         },

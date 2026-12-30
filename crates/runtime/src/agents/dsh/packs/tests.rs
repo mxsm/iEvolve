@@ -266,6 +266,7 @@ fn independent_checks_cannot_supply_missing_quotes_or_publish_their_writes() -> 
         packs.prepare(&mut brief, &mut json!({}))?;
         let files = review::snapshot(&root)?;
         let required = [Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "host".into(),
             command: "test ! -f scratch".into(),
         }];
@@ -361,6 +362,7 @@ fn cancelling_a_running_pack_check_withholds_publication_and_preserves_prior_evi
     packs.prepare(&mut brief, &mut json!({}))?;
     let files = review::snapshot(&root)?;
     let required = [Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "ordinary".into(),
         command: "true".into(),
     }];

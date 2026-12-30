@@ -251,6 +251,7 @@ fn run(
     let mut hooks = hooks.ok_or("no hooks")?;
     halted = halted.or(hooks.finish(&mut attempt, &mut user));
     let check = ievolve_core::Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "retries".into(),
         command: "grep -q 5 client.ini".into(),
     };

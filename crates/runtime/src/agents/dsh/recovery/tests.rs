@@ -10,6 +10,7 @@ fn pending(root: &Path) -> io::Result<Pending> {
         goal: "Change retries to five".into(),
         changes: vec![("client.ini".into(), "retries=3".into())],
         checks: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "exact".into(),
             command: "grep -qx retries=5 client.ini".into(),
         }],

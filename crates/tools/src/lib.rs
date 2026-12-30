@@ -25,7 +25,7 @@ pub use discussion::{Discussion, discussion};
 pub use editing::{Change, Editor, editing, replace_exact};
 pub use instructions::instructions;
 pub use staging::{Project, sensitive_snapshot_file};
-pub use terminal::{Terminal, TerminalAction, terminal, writable_terminal};
+pub use terminal::{Terminal, TerminalAction, terminal, terminal_for, writable_terminal};
 
 use files::Directory;
 use ievolve_core::{BoxFut, Effect, RetrySafety, RunError, Tool, ToolCall, ToolOutput, ToolSpec};

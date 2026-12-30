@@ -180,7 +180,7 @@ pub(super) struct Launch {
     /// Keep this project path unchanged. Repeat for more paths
     #[arg(long, value_name = "PATH", value_parser = denied, allow_hyphen_values = true)]
     pub deny_write: Vec<PathBuf>,
-    /// Require this command to pass. Repeat for more checks
+    /// Require a native command to pass (Windows PowerShell or POSIX sh). Repeat for more checks
     #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
     pub check: Vec<Check>,
     /// Drop a check given earlier in the session. Repeat for more names
@@ -831,7 +831,7 @@ pub(super) struct Delegate {
     /// Stop after this many seconds, up to 3600 [default: 300]
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=3600))]
     pub max_seconds: Option<u64>,
-    /// Require this command to pass. Repeat for more checks
+    /// Require a native command to pass (Windows PowerShell or POSIX sh). Repeat for more checks
     #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
     pub check: Vec<Check>,
     #[command(flatten)]
@@ -1257,6 +1257,7 @@ fn check(text: &str) -> Result<Check, &'static str> {
     text.split_once('=')
         .filter(|(name, command)| field(name, 512) && field(command, 4096))
         .map(|(name, command)| Check {
+            shell: ievolve_core::CheckShell::native(),
             requirement: name.into(),
             command: command.into(),
         })

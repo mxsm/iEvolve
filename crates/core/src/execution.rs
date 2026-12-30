@@ -65,11 +65,47 @@ pub enum Command {
     Cancel,
 }
 
+/// A command is source text for one interpreter. The original journal and
+/// project file format predate the native Windows backend and always meant sh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CheckShell {
+    #[default]
+    #[serde(rename = "posix-sh")]
+    PosixSh,
+    #[serde(rename = "powershell")]
+    PowerShell,
+}
+
+impl CheckShell {
+    /// Bind newly entered command text to this build's interpreter.
+    pub const fn native() -> Self {
+        if cfg!(windows) {
+            Self::PowerShell
+        } else {
+            Self::PosixSh
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::PosixSh => "posix-sh",
+            Self::PowerShell => "powershell",
+        }
+    }
+
+    // Preserve old journal bytes and check identities on Linux.
+    fn is_posix(&self) -> bool {
+        *self == Self::PosixSh
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Check {
     pub requirement: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "CheckShell::is_posix")]
+    pub shell: CheckShell,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

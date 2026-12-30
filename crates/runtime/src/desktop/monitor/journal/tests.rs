@@ -19,6 +19,7 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     let id = format!("{key}-{}", writer.id());
     let desktop = Desktop::new(access.clone());
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "Cart totals".into(),
         command: "verify".into(),
     };
@@ -46,6 +47,7 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     };
     let wrong = CheckResult {
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: check.requirement.clone(),
             command: "other".into(),
         },
@@ -122,6 +124,7 @@ fn evidence_keeps_unmapped_changes_separate_and_never_reads_working_tree_edits()
     let mut writer = Session::open(&root, &*access.credentials, None)?;
     let id = format!("{key}-{}", writer.id());
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "cart.js".into(),
         command: "verify".into(),
     };

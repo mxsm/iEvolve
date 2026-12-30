@@ -53,6 +53,7 @@ async fn native_turn(access: &CloudAccess, project: &Path, server: &MockServer) 
         mode: PermissionMode::Auto,
         writes: Writes::Project { denied: vec![] },
         checks: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: REQUIREMENT.into(),
             command: "python3 -B test_cart.py".into(),
         }],

@@ -1082,6 +1082,7 @@ mod tests {
         CheckResult {
             evidence: None,
             check: Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "Empty cart default".into(),
                 command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),
             },

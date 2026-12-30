@@ -63,6 +63,7 @@ fn copies_the_original_goal_latest_permissions_and_exact_required_state() -> Tes
     ])?;
     let carry = Carry {
         checks: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Checkout".into(),
             command: "python3 tests.py".into(),
         }],

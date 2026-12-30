@@ -57,6 +57,7 @@ fn only_the_chosen_proposal_can_publish_on_the_original_baseline() -> Test {
         let prompts = Prompts::default();
         let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
         let check = Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "One field".into(),
             command: "test ! -e touched && touch touched && grep -Ex 'quantity|cents' field.txt"
                 .into(),

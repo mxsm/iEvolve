@@ -314,6 +314,7 @@ impl Desktop {
             who,
             &programs.selected,
             ask,
+            &required,
             &view,
         ))
         .map_err(|_| refused("invalid_preview"))?;

@@ -7,6 +7,7 @@ use super::{A, BODY, Session, Store, Test, Vault, code, command, request};
 
 fn check(requirement: &str, command: &str) -> Check {
     Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: requirement.into(),
         command: command.into(),
     }
@@ -21,6 +22,37 @@ fn result(check: &Check, verdict: Verdict) -> CheckResult {
         verdict,
         output: "private check output".into(),
     }
+}
+
+#[test]
+fn a_different_shell_requires_explicit_replacement_even_for_identical_source() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    let legacy = check("Build", "cargo build");
+    let windows = Check {
+        shell: ievolve_core::CheckShell::PowerShell,
+        ..legacy.clone()
+    };
+    session.add_project_checks(from_ref(&legacy))?;
+    drop(session);
+    let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+    assert_eq!(
+        code(session.add_project_checks(from_ref(&windows))).as_deref(),
+        Some("check_conflict")
+    );
+    assert_eq!(session.checks(), from_ref(&legacy));
+    session.update_checks(from_ref(&windows), from_ref(&legacy.requirement))?;
+    drop(session);
+    let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+    session.add_project_checks(from_ref(&legacy))?;
+    assert_eq!(session.checks(), from_ref(&windows));
+    assert_eq!(
+        verdict(session.checks(), &[result(&legacy, Verdict::Passed)]),
+        Verdict::NotVerified
+    );
+    Ok(())
 }
 
 #[test]

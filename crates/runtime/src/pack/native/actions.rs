@@ -284,6 +284,7 @@ fn failed_checks_require_one_pack_and_one_snapshot() -> Result<()> {
         receipt: ievolve_core::CheckResult {
             evidence: None,
             check: ievolve_core::Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "reader".into(),
                 command: "test".into(),
             },

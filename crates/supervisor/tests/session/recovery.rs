@@ -129,6 +129,7 @@ fn delayed_parent_verification_tracks_proposal_changes_at_each_checkpoint() -> T
     let receipt = CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "works".into(),
             command: "cargo test".into(),
         },

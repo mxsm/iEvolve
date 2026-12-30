@@ -130,7 +130,12 @@ pub(crate) fn report_lines(
             &mut rows,
             width,
             "○",
-            &format!("{}  ·  {}", missing.requirement, missing.command),
+            &format!(
+                "{}  ·  {}  ·  {}",
+                missing.requirement,
+                missing.shell.name(),
+                missing.command
+            ),
             AMBER,
         );
     }
@@ -439,7 +444,12 @@ pub(crate) fn entry_rows(
                     width,
                     l.text("Planned", "计划检查"),
                     &if audit {
-                        format!("{}  ·  {}", check.requirement, check.command)
+                        format!(
+                            "{}  ·  {}  ·  {}",
+                            check.requirement,
+                            check.shell.name(),
+                            check.command
+                        )
                     } else {
                         check.requirement.clone()
                     },

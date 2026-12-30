@@ -19,6 +19,10 @@ pub(super) struct Worker {
 }
 
 pub(super) fn view(desktop: &Desktop, project: &str, path: &Path) -> Result<ComparisonView> {
+    menu(desktop, project, path).map(|(view, _)| view)
+}
+
+fn menu(desktop: &Desktop, project: &str, path: &Path) -> Result<(ComparisonView, Vec<Check>)> {
     let programs = desktop.programs(path, ExecutorId::All, false);
     let executors = programs
         .options
@@ -37,27 +41,32 @@ pub(super) fn view(desktop: &Desktop, project: &str, path: &Path) -> Result<Comp
             from: crate::verification::CONFIG.into(),
         })
         .collect::<Vec<_>>();
+    let mut checks = required;
     let hooks =
         crate::hooks::load(desktop.access.consent.config_root(), path, &key).map_err(reason)?;
     for check in hooks.optional_checks() {
-        if !required.iter().any(|c| c.requirement == check.requirement) {
+        if !checks.iter().any(|c| c.requirement == check.requirement) {
             criteria.push(PreflightCriterion {
                 choice: Some(format!("check-{}", check.requirement)),
-                name: check.requirement,
-                how: check.command,
+                name: check.requirement.clone(),
+                how: check.command.clone(),
                 mark: PreflightMark::You,
                 from: "hooks.json".into(),
             });
+            checks.push(check);
         }
     }
-    let content = serde_json::to_vec(&(project, &executors, &criteria))
+    let content = serde_json::to_vec(&(project, &executors, &criteria, &checks))
         .map_err(|_| refused("invalid_preview"))?;
-    Ok(ComparisonView {
-        executors,
-        criteria,
-        revision: hex::encode(Sha256::digest(content)),
-        run: None,
-    })
+    Ok((
+        ComparisonView {
+            executors,
+            criteria,
+            revision: hex::encode(Sha256::digest(content)),
+            run: None,
+        },
+        checks,
+    ))
 }
 
 impl Desktop {
@@ -83,7 +92,7 @@ impl Desktop {
         }
         let path = self.access.recent_project(&project).map_err(reason)?;
         self.tasks.space(&self.access, &path)?;
-        let mut menu = view(self, &project, &path)?;
+        let (menu, checks) = menu(self, &project, &path)?;
         if menu.revision != selection.revision
             || selection
                 .omit
@@ -92,32 +101,24 @@ impl Desktop {
         {
             return Ok(ActionResult::Stale);
         }
-        menu.criteria.retain(|c| {
-            c.choice
-                .as_ref()
-                .is_none_or(|k| !selection.omit.contains(k))
-        });
-        if menu.criteria.is_empty() {
+        // The preview is display-only. Keep each check and its interpreter together.
+        let (checks, criteria): (Vec<_>, Vec<_>) = checks
+            .into_iter()
+            .zip(menu.criteria)
+            .filter(|(_, c)| {
+                c.choice
+                    .as_ref()
+                    .is_none_or(|k| !selection.omit.contains(k))
+            })
+            .unzip();
+        if criteria.is_empty() {
             return Err(refused("operation_unavailable"));
         }
-        let checks = menu
-            .criteria
-            .iter()
-            .map(|c| Check {
-                requirement: c.name.clone(),
-                command: c.how.clone(),
-            })
-            .collect::<Vec<_>>();
         let mut workers = vec![];
         for who in executors {
             let mut preview =
                 self.preview(&path, &project, &text, &selection.omit, (true, who), true)?;
-            if !preview
-                .required
-                .iter()
-                .chain(&preview.optional)
-                .eq(checks.iter())
-            {
+            if !preview.required.iter().chain(&preview.optional).eq(&checks) {
                 return Ok(ActionResult::Stale);
             }
             // A comparison never opts in to optional recalled memory. Pack restrictions remain active.
@@ -138,7 +139,7 @@ impl Desktop {
                 path,
                 goal: text,
                 checks,
-                criteria: menu.criteria,
+                criteria,
                 workers,
                 base,
             },

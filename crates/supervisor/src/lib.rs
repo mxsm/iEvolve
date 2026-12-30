@@ -10,7 +10,9 @@ mod transcript;
 
 #[cfg(feature = "learning")]
 pub use checkpoints::VerifiedTask;
-pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, verdict};
+pub use checks::{
+    MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_checks, valid_check, verdict,
+};
 #[cfg(feature = "learning")]
 pub use packs::PackFailure;
 pub use packs::PackPin;

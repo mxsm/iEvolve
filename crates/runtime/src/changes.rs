@@ -211,6 +211,7 @@ pub(crate) struct Changes {
     egress: Option<Arc<ievolve_store::consent::ConsentStore>>,
     project: PathBuf,
     publish: bool,
+    model_shell: ievolve_core::CheckShell,
     reads: Mutex<Reads>,
     files: Mutex<Files>,
     pub deadline: Instant,
@@ -292,6 +293,18 @@ fn replacement_previews_preserve_bytes_and_reject_sensitive_content() -> Result<
 }
 
 impl Changes {
+    pub fn with_model_shell(mut self, shell: ievolve_core::CheckShell) -> Self {
+        self.model_shell = shell;
+        self
+    }
+
+    // Restored tool definitions are immutable. User checks have their own
+    // interpreter and are verified independently of model tools.
+    fn incompatible_shell(&self) -> Option<ToolOutput> {
+        (self.model_shell != ievolve_core::CheckShell::native())
+            .then(|| failure("shell_mismatch. Start a new session for commands on this platform."))
+    }
+
     pub fn with_egress(mut self, store: Arc<ievolve_store::consent::ConsentStore>) -> Self {
         self.egress = Some(store);
         self
@@ -322,6 +335,7 @@ impl Changes {
             egress: None,
             project: project.into(),
             publish,
+            model_shell: ievolve_core::CheckShell::native(),
             reads: Mutex::default(),
             files: Mutex::new(files),
             deadline,
@@ -796,7 +810,12 @@ impl Changes {
 impl Editor for Changes {
     fn perform(&self, call: &ToolCall, action: Change) -> Result<ToolOutput> {
         let name = match &action {
-            Change::Check { command } => return self.command(call, command, false),
+            Change::Check { command } => {
+                if let Some(refused) = self.incompatible_shell() {
+                    return Ok(refused);
+                }
+                return self.command(call, command, false);
+            }
             Change::Edit { path, .. } | Change::Write { path, .. } => path.clone(),
         };
         let key = self.gate.commands.checked_key(call)?;
@@ -858,6 +877,9 @@ impl Editor for Changes {
 
 impl Terminal for Changes {
     fn perform(&self, call: &ToolCall, action: TerminalAction) -> Result<ToolOutput> {
+        if let Some(refused) = self.incompatible_shell() {
+            return Ok(refused);
+        }
         if let TerminalAction::Shell {
             command,
             background: false,

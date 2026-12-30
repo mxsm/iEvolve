@@ -141,6 +141,7 @@ fn command_approval_keeps_scope_and_raw_details() -> io::Result<()> {
     let text = show(&d)?;
     for part in [
         "grep cart.js",
+        ievolve_core::CheckShell::native().name(),
         "Unknown impact",
         "example.org",
         "F2 Raw",
@@ -991,6 +992,7 @@ fn short_report_keeps_repair_evidence_and_project_count() -> io::Result<()> {
     use ievolve_core::{AgentEvent::*, Check, CheckResult, Effect, Verdict};
     let mut chat = crate::history::Transcript::default();
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "cart".into(),
         command: "node --test --test-reporter=./brief.mjs cart.test.js".into(),
     };
@@ -1063,7 +1065,7 @@ fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
     let error = "TypeError: Cannot read properties of null (reading 'reduce')";
     let lines = [Entry::Checked(CheckResult {
     evidence: None,
-        check: Check { requirement: "Cart behavior".into(), command: command.into() },
+        check: Check { shell: ievolve_core::CheckShell::PosixSh, requirement: "Cart behavior".into(), command: command.into() },
         started_ms: 0, duration_ms: 1, verdict: Verdict::Failed,
         output: serde_json::json!({"exit":1,"output":format!("FAIL omitted | {error}\n2/3 passed\n")}).to_string(),
     }, Default::default())];
@@ -1127,6 +1129,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
     let receipt = CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "cart".into(),
             command: "node --test".into(),
         },
@@ -1176,7 +1179,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
 fn failure_excerpt_preserves_the_original_for_audit() {
     let r = ievolve_core::CheckResult{
         evidence: None,
-        check:ievolve_core::Check{requirement:"cart".into(), command:"node --test --test-reporter=./brief.mjs cart.test.js".into()},
+        check:ievolve_core::Check{shell: ievolve_core::CheckShell::PosixSh,requirement:"cart".into(), command:"node --test --test-reporter=./brief.mjs cart.test.js".into()},
         started_ms:0,duration_ms:1,verdict:ievolve_core::Verdict::Failed,
         output:serde_json::json!({"exit":1,"output":"FAIL cart | TypeError\u{1b}[0m\nsource code\n2/3 passed\n"}).to_string(),
     };
@@ -1225,6 +1228,7 @@ fn early_claim_cannot_verify_a_write() -> io::Result<()> {
             chat.apply(Checked(CheckResult {
                 evidence: None,
                 check: Check {
+                    shell: ievolve_core::CheckShell::PosixSh,
                     command: "node --test".into(),
                     requirement: "cart".into(),
                 },
@@ -1269,6 +1273,7 @@ fn early_claim_cannot_verify_a_write() -> io::Result<()> {
 fn final_report_keeps_the_first_failure_and_counts_the_last_check_only() -> io::Result<()> {
     use ievolve_core::{AgentEvent::*, Check, CheckResult, Verdict};
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "cart default".into(),
         command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),
     };

@@ -25,6 +25,7 @@ impl Settings {
         self.checks
             .iter()
             .map(|(name, command)| ievolve_core::Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: name.clone(),
                 command: command.clone(),
             })

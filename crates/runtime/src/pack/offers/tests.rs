@@ -27,6 +27,7 @@ pub(in crate::pack) fn record_with_quote(store: &Store, trusted: bool, quote: &s
     let receipt = CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Read older orders".into(),
             command: COMMAND.into(),
         },

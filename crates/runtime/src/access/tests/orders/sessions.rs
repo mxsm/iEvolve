@@ -128,6 +128,7 @@ pub(super) async fn run(
             denied: denied.into_iter().map(Into::into).collect(),
         },
         checks: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: requirement.into(),
             command: command.into(),
         }],

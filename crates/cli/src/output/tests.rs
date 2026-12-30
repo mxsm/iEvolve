@@ -41,6 +41,7 @@ fn checked(verdict: Verdict) -> CheckResult {
     CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Tests".into(),
             command: "npm test".into(),
         },

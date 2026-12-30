@@ -46,6 +46,7 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
                 ..Default::default()
             },
             required: vec![Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "Record the quantity field".into(),
                 command: "grep -x quantity field.txt".into(),
             }],
@@ -233,6 +234,7 @@ fn adopting_a_revised_specification_preserves_the_failed_original_in_delivery()
             ..Default::default()
         },
         required: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Total equals 25".into(),
             command: "python3 -B tests/test_total.py".into(),
         }],
@@ -367,6 +369,7 @@ fn late_cancellation_cannot_offer_a_passing_copy_for_publication()
         installation: "fixture".into(),
         context: Context::default(),
         required: vec![Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "field".into(),
             command: "grep -x quantity field.txt".into(),
         }],

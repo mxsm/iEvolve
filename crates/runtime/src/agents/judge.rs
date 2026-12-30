@@ -339,6 +339,7 @@ mod tests {
     #[test]
     fn data_inputs_are_separate_from_runner_and_embedded_test_edits() {
         let checks = [Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "gate".into(),
             command: "grep -q ok code && python3 -B ./verify.py && ./gate".into(),
         }];
@@ -394,6 +395,7 @@ mod tests {
             file("check.sh", "true"),
         ];
         let checks = [Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "unit".into(),
             command: "sh ./check.sh && echo done".into(),
         }];
