@@ -791,6 +791,15 @@ pub(super) enum Sandbox {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect permitted verification inputs without running project commands
+    Preflight {
+        /// Include a native check in the analysis
+        #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
+        check: Vec<Check>,
+        /// Write a single machine-readable report
+        #[arg(long)]
+        json: bool,
+    },
     /// Test that the sandbox blocks writes, private reads and network access
     Check,
     /// Manage extra folders that sandboxed commands can read

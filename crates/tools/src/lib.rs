@@ -24,6 +24,7 @@ mod terminal;
 pub use discussion::{Discussion, discussion, discussion_for};
 pub use editing::{Change, Editor, editing, replace_exact};
 pub use instructions::instructions;
+pub use scan::ScanStats;
 pub use staging::{Project, sensitive_snapshot_file};
 pub use terminal::{Terminal, TerminalAction, terminal, terminal_for, writable_terminal};
 

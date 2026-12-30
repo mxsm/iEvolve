@@ -1634,6 +1634,28 @@ The Windows check runs a fixed script on a synthetic project with IPv4 and IPv6 
 
 `--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated process tree, a clean environment, no network and its own view of permitted project text. On Linux the view is sent through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Linux commands can use the programs in `/usr/bin`. Both backends can use the tools you approve below. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
 
+### Inspect verification inputs
+
+```sh
+ievolve sandbox preflight
+ievolve sandbox preflight --json --check "tests=npm test"
+```
+
+Use this read-only report before a fresh task. It reads `ievolve-checks.json`, combines repeated `--check` values under the same conflict and native shell rules as a new session, and measures the permitted text copy. It runs the fixed isolation probes and looks up common developer tools on the sandbox's own search path in an empty copy. It never runs project commands, invokes a model, downloads packages, edits the project or saves permissions. It prints aggregate sizes, fixed program names and check ordinals. Raw commands, output and private paths stay out of the report.
+
+A successful exit means a report was printed. `verified` is always false. Read `readiness` and the details for each stage.
+
+| Field | How to interpret it |
+| --- | --- |
+| `sandbox_reason` | A non-null value blocks verification. Run `ievolve sandbox status` to check isolation and the selected tool folders. |
+| `scan` | The walk can visit 20,000 entries and must stay below 32 MiB and 3 seconds. Each file can contain up to 1 MiB. A rules file can contain up to 64 KiB and 2,048 lines. Paths have at most 32 components and 1,024 UTF-8 bytes. The byte counter includes rules processing. A limit stops the copy, including a single oversized input. `blocked_by` names the first limit. |
+| `snapshot` | The command accepts up to 2,048 files and 32 MiB of redacted text. All paths together may use 256 KiB. Each component may use 255 bytes. A failed scan leaves this field null. Use a smaller, independently testable project if either stage is too large. |
+| `scan.filtered` | Counts excluded entries, including the subset `build_entries` for names such as `target` and `node_modules`. The scanner never descends into those directories to count their contents. |
+| `available_tools` and `checks` | A missing executable, shell mismatch, missing manifest or missing lockfile for `npm ci` or locked Cargo builds needs review. `node_modules_filtered` flags declared local packages for simple Node package scripts. Installed dependencies are outside the copy. Review approved tool folders and choose a self-contained offline check. |
+| `readiness` | `blocked` includes a failed prerequisite or no configured checks. `unknown` covers unclassified commands, complex scripts, uncertain offline dependencies, unavailable probes or provisional sizes when the credential service is unavailable. `eligible` means the measured inputs can proceed to a real check. |
+
+The report is scoped to permitted project text at measurement time. It does not predict the outcome or cover ignored files, online resources, session-only checks or later changes. Only independent checks on the actual candidate supply verification evidence.
+
 ### Let commands use a toolchain
 
 On Windows, use absolute paths to trusted tool installations. For Rust, point to the installed toolchain containing `bin` and `lib`, rather than a directory of user configuration and shims. Run this from PowerShell and adjust the paths to your installations.

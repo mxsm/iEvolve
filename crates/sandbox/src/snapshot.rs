@@ -11,30 +11,88 @@ pub(super) const MAX_FILES: usize = 2048;
 pub(super) const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub(super) const MAX_NAMES: usize = 256 * 1024;
 
-pub(super) fn validate(files: &[(String, String)]) -> io::Result<()> {
-    if files.len() > MAX_FILES {
-        return Err(unavailable());
+/// The same limits and measurements used to admit command inputs.
+/// Record only aggregate counts, even when a path is rejected.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SnapshotStats {
+    pub files: usize,
+    pub bytes: usize,
+    pub path_bytes: usize,
+    pub longest_path_bytes: usize,
+    pub blocked_by: Option<&'static str>,
+}
+
+const MAX_PATH: usize = 1024;
+const MAX_DEPTH: usize = 32;
+const MAX_PART: usize = 255;
+
+impl SnapshotStats {
+    pub fn limits() -> serde_json::Value {
+        serde_json::json!({
+            "files": MAX_FILES,
+            "bytes": MAX_BYTES,
+            "path_bytes": MAX_NAMES,
+            "single_path_bytes": MAX_PATH,
+            "depth": MAX_DEPTH,
+            "component_bytes": MAX_PART,
+        })
     }
-    let mut bytes = 0usize;
-    let mut names = 0usize;
-    let mut seen = std::collections::HashSet::new();
-    for (name, text) in files {
-        bytes = bytes.saturating_add(text.len());
-        names = names.saturating_add(name.len());
-        if bytes > MAX_BYTES
-            || names > MAX_NAMES
-            || text.contains('\0')
-            || name.len() > 1024
-            || !seen.insert(name)
-            || name.split('/').count() > 32
-            || name.contains([':', '\\'])
-            || name.chars().any(char::is_control)
-            || name
-                .split('/')
-                .any(|part| part.is_empty() || part.ends_with([' ', '.']) || part.len() > 255)
-        {
-            return Err(unavailable());
+
+    /// Both native verification backends require portable names.
+    pub fn inspect(files: &[(String, String)]) -> Self {
+        let mut stats = Self::measure(files);
+        if stats.blocked_by.is_none() && super::writable::portable_names(files).is_err() {
+            stats.blocked_by = Some("nonportable_names");
         }
+        stats
+    }
+
+    fn measure(files: &[(String, String)]) -> Self {
+        let mut stats = Self {
+            files: files.len(),
+            ..Self::default()
+        };
+        if stats.files > MAX_FILES {
+            stats.blocked_by = Some("files");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (name, text) in files {
+            stats.bytes = stats.bytes.saturating_add(text.len());
+            stats.path_bytes = stats.path_bytes.saturating_add(name.len());
+            stats.longest_path_bytes = stats.longest_path_bytes.max(name.len());
+            if stats.blocked_by.is_some() {
+                continue;
+            }
+            stats.blocked_by = if stats.bytes > MAX_BYTES {
+                Some("bytes")
+            } else if stats.path_bytes > MAX_NAMES {
+                Some("path_bytes")
+            } else if name.len() > MAX_PATH {
+                Some("single_path_bytes")
+            } else if name.split('/').count() > MAX_DEPTH {
+                Some("depth")
+            } else if name.split('/').any(|part| part.len() > MAX_PART) {
+                Some("component_bytes")
+            } else if text.contains('\0')
+                || !seen.insert(name)
+                || name.contains([':', '\\'])
+                || name.chars().any(char::is_control)
+                || name
+                    .split('/')
+                    .any(|part| part.is_empty() || part.ends_with([' ', '.']))
+            {
+                Some("invalid_input")
+            } else {
+                None
+            };
+        }
+        stats
+    }
+}
+
+pub(super) fn validate(files: &[(String, String)]) -> io::Result<()> {
+    if SnapshotStats::measure(files).blocked_by.is_some() {
+        return Err(unavailable());
     }
     Ok(())
 }
@@ -181,4 +239,33 @@ fn checked(path: &Path, directory: bool) -> io::Result<File> {
         return Err(unavailable());
     }
     Ok(file)
+}
+
+#[test]
+fn preflight_and_admission_share_inclusive_file_and_path_budgets() {
+    // 2048 names of 128 ASCII bytes exactly exhaust both budgets.
+    let mut files: Vec<_> = (0..2048)
+        .map(|n| (format!("{n:0128}"), String::new()))
+        .collect();
+    assert!(validate(&files).is_ok());
+    assert_eq!(SnapshotStats::inspect(&files).blocked_by, None);
+    files.push(("extra".into(), String::new()));
+    assert_eq!(SnapshotStats::inspect(&files).blocked_by, Some("files"));
+    assert!(validate(&files).is_err());
+    files.pop();
+    files[0].0.push('文');
+    let stats = SnapshotStats::inspect(&files);
+    assert_eq!(stats.path_bytes, MAX_NAMES + 3);
+    assert_eq!(stats.blocked_by, Some("path_bytes"));
+    assert!(validate(&files).is_err());
+    for (path, reason) in [
+        ("long/".repeat(16) + &"x".repeat(256), "component_bytes"),
+        ("file/".repeat(32) + "a", "depth"),
+        (("a".repeat(205) + "/").repeat(5) + "x", "single_path_bytes"),
+    ] {
+        assert_eq!(
+            SnapshotStats::inspect(&[(path, String::new())]).blocked_by,
+            Some(reason)
+        );
+    }
 }

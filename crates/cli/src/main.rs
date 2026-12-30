@@ -71,6 +71,9 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Some(Command::Egress(egress)) => egress::run(root, &egress)?,
         Some(Command::Mcp(mcp)) => mcp::run(root, &mcp).await?,
         Some(Command::Sandbox(Sandbox::Status { json })) => sandbox::status(root, json)?,
+        Some(Command::Sandbox(Sandbox::Preflight { check, json })) => {
+            sandbox::preflight(root, &check, json)?
+        }
         Some(Command::Sandbox(Sandbox::Check)) => {
             doctor::check_sandbox()?;
             #[cfg(windows)]

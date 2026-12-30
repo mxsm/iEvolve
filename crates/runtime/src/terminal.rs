@@ -269,15 +269,27 @@ pub(crate) fn stage(
     rules: &Policy,
     key: &SecretString,
 ) -> Result<Vec<(String, String)>, RunError> {
+    stage_measured(project, rules, key, &mut Default::default())
+}
+
+pub(crate) fn stage_measured(
+    project: &ievolve_tools::Project,
+    rules: &Policy,
+    key: &SecretString,
+    stats: &mut ievolve_tools::ScanStats,
+) -> Result<Vec<(String, String)>, RunError> {
     let check = rules.evaluate(&[Effect::Unknown]);
     let limits = check
         .sandbox
         .filter(|_| check.decision == Decision::Allow)
         .ok_or_else(|| error("sandbox_denied"))?;
-    let files = project.files(|relative| {
-        let name = relative.to_string_lossy();
-        redact(&name, key) == name && limits.permits(&Effect::Read(relative.into()))
-    })?;
+    let files = project.measured_files(
+        |relative| {
+            let name = relative.to_string_lossy();
+            redact(&name, key) == name && limits.permits(&Effect::Read(relative.into()))
+        },
+        stats,
+    )?;
     files
         .into_iter()
         .map(|(path, bytes)| {

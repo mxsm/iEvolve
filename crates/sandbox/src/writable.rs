@@ -258,6 +258,10 @@ pub(super) fn decode(wire: &[u8]) -> io::Result<(Update, Files)> {
 
 pub(super) fn validate(files: &Files) -> io::Result<()> {
     snapshot::validate(files)?;
+    portable_names(files)
+}
+
+pub(super) fn portable_names(files: &[(String, String)]) -> io::Result<()> {
     let mut seen = std::collections::HashSet::new();
     for (name, _) in files {
         if !seen.insert(name.to_lowercase()) || name.split('/').any(reserved) {

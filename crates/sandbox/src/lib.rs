@@ -14,6 +14,7 @@ pub use stdio::Stdio;
 mod agent;
 pub use agent::{Agent, Frame};
 mod snapshot;
+pub use snapshot::SnapshotStats;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
