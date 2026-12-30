@@ -4,6 +4,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Home } from '../pages/home/Home';
+import { SandboxSetup } from '../pages/setup/SandboxSetup';
 import { FirstRun } from '../pages/setup/FirstRun';
 import { Knowledge } from '../pages/manage/Knowledge';
 import { Equipment } from '../pages/manage/Equipment';
@@ -69,9 +70,11 @@ export function RuntimeApp() {
     if (result.kind === 'done' && project?.id === id) location.hash = href('/');
   }
   if (shared && (profile?.startup === 'initial' || requested.path === '/setup')) {
-    return <div className="app"><div className="main">
+    return <div className="app setup-window"><div className="main">
       <TitleBar live/>
-      <FirstRun projects={available} prefs={shared}/>
+      {profile?.startup !== 'initial' && requested.scene === 'sandbox'
+        ? <SandboxSetup projects={available} prefs={shared}/>
+        : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;
   }
   return <Defaults value={profile}><div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
@@ -86,7 +89,7 @@ export function RuntimeApp() {
           </div>}
         {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
         {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
-        {route.section !== 'develop' && <a className="tool-btn small" href={href('/setup')}>{t('common.startupChecks')}</a>}
+        {route.section !== 'develop' && <a className="tool-btn small" href={href('/setup', selected?.id ? {project:selected.id} : {})}>{t('native.setup')}</a>}
         {route.section !== 'develop' && selected && <LanguageSelector compact/>}
       </TitleBar>
       {failed && <p role="alert">{t('common.failed')}</p>}

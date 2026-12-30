@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
 import { setLanguage } from '../../i18n';
+import { cloudProfile, connections } from '../native/fixtures';
 import { RuntimeApp } from '../../app/RuntimeApp';
 
 afterEach(() => { cleanup(); setLanguage('system'); location.hash = ''; });
@@ -22,7 +23,8 @@ function start(page: string, allowImport: boolean, authorized = false, model = v
       projects:[{id:'shop', name:'Shop', available:true, sessions:[]}],
       preferences:{revision:'user', values:{...values, model}},
       updates:{configured:true,authorized,enabled:true,current:'0.1.0',available:'0.1.1',failed:false},
-      home:{carried:[],criteria:[],revision:'home'},
+      nativeConnections:connections('shop', [cloudProfile('gpt-6-luna')]),
+      home:{model,carried:[],criteria:[],revision:'home'},
       userData:{directory:'data', bytes:'800', available:true, importedAt:null,
         profiles:[{name:'gpt-6-luna', efforts:['none','low'], context:'1050000', tools:true, images:true, destination:'openai', results:null}]},
       projectSettings:{revision:'project', checks:[], instructions:false, folders:[], recall:true, learning:null, allowImport},

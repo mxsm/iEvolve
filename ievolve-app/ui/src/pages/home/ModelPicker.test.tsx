@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
 import type { HomeArgs, ModelDetails, Preflight } from '../../domain/generated';
+import { connections } from '../native/fixtures';
 import { Home } from './Home';
 
 const terra = 'gpt-6.1-terra';
@@ -24,6 +25,7 @@ function setup(beforeResponse?: (data: Preflight) => Promise<void> | void) {
     if (command === 'act') return { kind: 'stale' };
     const { view, args } = params.request as { view: string; args: HomeArgs };
     if (view === 'projects') return { seq: 0, data: [] };
+    if (view === 'nativeConnections') return {seq:0, data:connections('shop', profiles)};
     previews.push(args);
     const { model, effort } = args.modelChoice ?? { model: terra, effort: 'medium' };
     const external = args.who === 'codex';

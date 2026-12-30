@@ -10,6 +10,7 @@ import { TaskProblem } from '../../components/TaskProblem';
 import type { ModelChoice } from '../../domain/generated';
 import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/types';
 import { refusalText, useT } from '../../i18n';
+import { useConnections } from '../native/Connections';
 import { HomeEmblem } from './HomeEmblem';
 import { ModelPicker } from './ModelPicker';
 import './home.css';
@@ -105,7 +106,10 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
     reason ?? (id !== 'native' && mode !== 'each' ? 'executor_review' : undefined);
   const unavailable = executorProblem(who, configured?.find(o => o.id === who)?.reason);
   const mismatch = native && choice && data && (choice.model !== data.model || choice.effort !== data.effort);
-  const canSend = !!text.trim() && !busy && !error && (!live || (!!data?.revision && !unavailable && !mismatch));
+  const connections = useConnections(native ? project : undefined);
+  const destination = connections.data?.profiles.find(p => p.name === data?.model)?.destination;
+  const connected = !native || connections.data?.providers.some(p => p.provider === destination && p.configured);
+  const canSend = !!connected && !!text.trim() && !busy && !error && (!live || (!!data?.revision && !unavailable && !mismatch));
   const grant = modes.find(item => item.key === mode)?.name;
 
   function change(value: string) {
@@ -156,6 +160,8 @@ export function Home({ readOnly, live, project, projects, scene }: Props) {
       </div>}
 
       <div className="home-composer">
+        {native && !connected && (connections.error || (!!data && !!connections.data)) &&
+          <a className="tool-btn" href={href('/setup', {project})}><Icon name="cloud"/>{t('native.setup')}</a>}
         {mismatch && <p className="c-bad" role="alert">{t('home.modelMismatch')}</p>}
         {live && unavailable && <p className="c-bad" role="alert">{refusalText(t, { code: unavailable, details: {} })}</p>}
         {problem && typeof problem !== 'string' && problem.reason.code === 'disk_low'

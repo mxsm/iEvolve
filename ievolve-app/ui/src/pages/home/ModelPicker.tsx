@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon, IconButton } from '../../components/ui';
 import type { ModelChoice, ModelDetails, Preflight } from '../../domain/generated';
+import { displayName, knownEffort } from '../../domain/native';
 import { useT } from '../../i18n';
 import './model-picker.css';
 
@@ -11,15 +12,6 @@ type Props = {
   fallback: string;
   onChange: (choice?: ModelChoice) => void;
 };
-
-function displayName(id: string) {
-  return id.replace(/^gpt-([\d.]+)-([a-z])/, (_, version, first) => 'GPT-' + version + ' ' + first.toUpperCase());
-}
-
-function knownEffort(value: string) {
-  return value === 'none' || value === 'low' || value === 'medium' ||
-    value === 'high' || value === 'xhigh' || value === 'max';
-}
 
 export function ModelPicker({ preview, choice, disabled, fallback, onChange }: Props) {
   const t = useT();
