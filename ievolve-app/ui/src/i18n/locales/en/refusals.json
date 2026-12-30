@@ -67,6 +67,8 @@
     "model_unavailable": "The selected model is unavailable.",
     "model_not_found": "The selected model could not be found.",
     "ollama_unavailable": "Could not connect to Ollama.",
+    "original_model_unknown": "Could not confirm the original model. Start a new conversation.",
+    "new_session_required": "Start a blank conversation to change providers. Earlier messages stay here.",
     "session_missing": "Session not found",
     "session_busy": "Another controller is using this session.",
     "session_failed": "Could not access the session.",

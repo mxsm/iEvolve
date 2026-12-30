@@ -14,6 +14,7 @@ pub(super) fn public_code(code: &str) -> &'static str {
         "sandbox_tools_unavailable" | "sandbox_unavailable" | "no_sandbox" => "sandbox_unavailable",
         "interrupted" => "interrupted",
         "project_consent_required" => "project_consent_required",
+        "original_model_unknown" | "new_session_required" => "original_model_unknown",
         "time_limit" => "time_limit",
         "unknown_price" | "price_overflow" => "unknown_price",
         "context_limit" | "image_context_limit" => "context_limit",

@@ -208,10 +208,18 @@ impl CloudAccess {
             .map_err(|_| error("session_failed"))?;
         let vault = self.credentials.clone();
         let _lease = id.map(|id| self.control_for(&root, id)).transpose()?;
-        let selection = match (explicit, id) {
-            (Some(model), _) => model,
-            (None, Some(id)) => self.session_model(&project, id)?,
-            (None, None) => crate::Selection::default(),
+        let selection = if let Some(id) = id {
+            // Verify before appending a model selection, recovery event or new input.
+            // The controller lease prevents a competing switch during this turn.
+            let saved = self.session_model(&project, id)?;
+            if let Some(choice) = explicit {
+                crate::switching::same_destination(&saved, &choice)?;
+                choice
+            } else {
+                saved
+            }
+        } else {
+            explicit.unwrap_or_default()
         };
         self.authorize_model(&project, &selection)?;
         let provider = selection.provider()?;

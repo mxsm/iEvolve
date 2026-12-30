@@ -27,7 +27,8 @@ impl Desktop {
             return Ok(ActionResult::Stale);
         }
         self.tasks.space(&client, &path)?;
-        let selection = client.session_model(&path, session).map_err(reason)?;
+        let selection = crate::switching::restore(pages.transcript.selection).map_err(reason)?;
+        client.check_native(&path, &selection).map_err(reason)?;
         let task = Conversation {
             client: client.with_model(selection),
             path,
@@ -95,6 +96,7 @@ impl Conversation {
             .selection
             .as_ref()
             .ok_or_else(|| refused("model_unavailable"))?;
+        client.check_native(&self.path, selection).map_err(reason)?;
         let vault = client.redaction(selection);
         let key = vault
             .redaction_key()
@@ -127,6 +129,7 @@ impl Conversation {
         if control.cancelled() {
             return Err(refused("recovery_required"));
         }
+        client.check_native(&self.path, selection).map_err(reason)?;
         journal
             .desktop_scope((*self.scope).clone())
             .map_err(reason)?;

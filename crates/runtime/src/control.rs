@@ -231,6 +231,7 @@ impl CloudAccess {
                     ievolve_supervisor::Session::open(&root, &*self.credentials, None)?;
                 let choice = self.selection.clone().unwrap_or_default();
                 session.select_model(&choice.model, &choice.effort)?;
+                client.selection = Some(choice);
                 client.lease = Some(self.control_for(&root, session.id())?);
                 session.id().into()
             }

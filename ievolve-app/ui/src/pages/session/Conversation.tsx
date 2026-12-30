@@ -281,6 +281,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {settings && <section className="chat-settings scroll small" aria-label={t('session.execution')}>
         <b>{executors[session.who]} · {t(`home.${session.mode}`)}</b>
+        {session.who === 'native' && session.canControl && session.hint && <p>{session.hint}</p>}
         {session.scope.map(({ icon, text }, i) => <p key={i}><Icon name={icon} size={16}/>{text}</p>)}
         {session.usage && <p>{session.usage}</p>}
         <p>{help}</p>

@@ -53,6 +53,20 @@ impl Route {
     }
 }
 
+pub(crate) fn restore(saved: Option<(String, String)>) -> Result<Selection, RunError> {
+    let (model, effort) = saved.ok_or_else(|| error("original_model_unknown"))?;
+    select(&model, Some(&effort)).map_err(|_| error("original_model_unknown"))
+}
+
+pub(crate) fn same_destination(previous: &Selection, next: &Selection) -> Result<(), RunError> {
+    // Retain the explicit CLI transfer to local inference. DeepSeek has no
+    // permission to receive a prior segment, including a local summary.
+    if previous.deepseek() != next.deepseek() {
+        return Err(error("new_session_required"));
+    }
+    Ok(())
+}
+
 impl CloudAccess {
     pub fn with_model(mut self, selection: Selection) -> Self {
         self.selection = Some(selection);
@@ -64,10 +78,7 @@ impl CloudAccess {
             .consent
             .state_root(project, false)
             .map_err(|_| error("session_missing"))?;
-        match Session::selected(&root, &*self.credentials, id)? {
-            Some((model, effort)) => select(&model, Some(&effort)),
-            None => Ok(self.selection.clone().unwrap_or_default()),
-        }
+        restore(Session::selected(&root, &*self.credentials, id)?)
     }
 
     pub(crate) fn authorize_model(
@@ -126,6 +137,7 @@ impl CloudAccess {
                 .map_err(|_| error("session_missing"))?;
             let _lease = self.control_for(&state, id)?;
             let mut session = Session::open(&state, &*self.credentials, Some(id))?;
+            same_destination(&restore(session.current_selection())?, &selection)?;
             if let Some(summary) = transition(&mut session, &selection, mode)? {
                 session.record_event(&AgentEvent::Compacted {
                     summary: summary.clone(),
@@ -147,12 +159,8 @@ pub(crate) fn transition(
         session.select_model(&selection.model, &selection.effort)?;
         return Ok(None);
     };
-    let previous = crate::profile(&prior.model)?.provider;
-    if previous != selection.provider()?
-        && (selection.deepseek() || previous == Some(crate::NativeProvider::DeepSeek))
-    {
-        return Err(error("new_session_required"));
-    }
+    let previous = restore(Some((prior.model.clone(), prior.effort.clone())))?;
+    same_destination(&previous, selection)?;
     if !crate::profile(&selection.model)?.images
         && prior.items.iter().any(crate::pictures::has_image)
     {

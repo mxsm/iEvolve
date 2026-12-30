@@ -233,6 +233,9 @@ pub fn model_hint(code: &str) -> Option<&'static str> {
         "clipboard_image_unavailable" => {
             Some("No readable clipboard image. Use @path for a project PNG or JPEG.")
         }
+        "original_model_unknown" => Some(
+            "This saved conversation has no supported original destination. View the record or start a new session.",
+        ),
         "new_session_required" => Some(
             "Start a new session to change providers. The previous conversation stays separate.",
         ),

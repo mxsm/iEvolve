@@ -436,7 +436,7 @@ impl Desktop {
             .transcript
             .scope
             .ok_or_else(|| refused("read_only_session"))?;
-        let selection = client.session_model(&path, id).map_err(reason)?;
+        let selection = crate::switching::restore(pages.transcript.selection).map_err(reason)?;
         Ok(Conversation {
             client: client.with_model(selection),
             path,
@@ -666,6 +666,7 @@ impl Desktop {
                 if live.exclusive || live.control.cancelled() || self.tasks.prompts.waiting(id) {
                     return Ok(ActionResult::Stale);
                 }
+                live.verify(&path)?;
                 if queued {
                     let mut entries = live.client.pending(&path, session).map_err(reason)?;
                     entries.push(input);
@@ -718,6 +719,9 @@ impl Desktop {
         if entries.is_empty() || stored.as_deref() != Some(token) {
             return Ok(ActionResult::Stale);
         }
+        if send && let Some(live) = active {
+            live.verify(&path)?;
+        }
         let head = entries.remove(0);
         // Keep the controller lease through dispatch and rollback. Consent
         // can change between displaying the queue and sending its head.
@@ -753,6 +757,15 @@ fn done() -> ActionResult {
 }
 
 impl Live {
+    fn verify(&self, path: &Path) -> Result<()> {
+        let model = self
+            .client
+            .selection
+            .as_ref()
+            .ok_or_else(|| refused("original_model_unknown"))?;
+        self.client.check_native(path, model).map_err(reason)
+    }
+
     fn steer(&self, path: &Path, id: &str, input: Submission) -> Result<()> {
         self.client
             .record_steering(path, id, &input.text, input.pasted)
@@ -881,6 +894,14 @@ impl Conversation {
             .unwrap_or_default();
         let task_name = format!("{} · {}", redact(project, &"".into()), self.id);
         loop {
+            let model = self
+                .client
+                .selection
+                .as_ref()
+                .ok_or_else(|| refused("original_model_unknown"))?;
+            self.client
+                .check_native(&self.path, model)
+                .map_err(reason)?;
             running.tasks.space(&self.client, &self.path)?;
             running
                 .tasks
@@ -983,7 +1004,8 @@ impl Desktop {
             }
             return self.recover_worker(client, path, id, &pages.transcript, choice);
         }
-        let selection = client.session_model(&path, session).map_err(reason)?;
+        let selection = crate::switching::restore(pages.transcript.selection).map_err(reason)?;
+        client.check_native(&path, &selection).map_err(reason)?;
         let Some(scope) = pages.transcript.scope else {
             return Ok(ActionResult::Stale);
         };
