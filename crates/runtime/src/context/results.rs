@@ -107,9 +107,10 @@ impl Tool for Results {
         Box::pin(async move {
             let args = self.parse(call)?;
             let authorize = self.authorize.clone();
-            let secret = tokio::task::spawn_blocking(move || authorize())
-                .await
-                .map_err(|_| error("access_unavailable"))?;
+            let secret =
+                tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || authorize()))
+                    .await
+                    .map_err(|_| error("access_unavailable"))?;
             Ok(match secret.and_then(|secret| self.page(args, secret)) {
                 Some(output) => ToolOutput {
                     ok: true,

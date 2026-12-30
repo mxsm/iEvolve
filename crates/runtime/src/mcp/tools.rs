@@ -276,11 +276,12 @@ impl Calls {
                 "The server runs inside the read-only sandbox."
             }
         );
-        if let Some(refusal) = tokio::task::spawn_blocking(move || {
-            changes.gate.authorize_command(&request, confirm, &scope)
-        })
-        .await
-        .map_err(failed)??
+        if let Some(refusal) =
+            tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
+                changes.gate.authorize_command(&request, confirm, &scope)
+            }))
+            .await
+            .map_err(failed)??
         {
             return Ok(refusal);
         }

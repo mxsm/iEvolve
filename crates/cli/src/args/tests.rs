@@ -261,6 +261,7 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
     let lines = "
         watch --json SESSION
         events --json SESSION --after 0
+        events --json SESSION --after 3 --timings
         events --json SESSION --after 18446744073709551615
         undo SESSION 1
         undo abcd 1

@@ -243,6 +243,16 @@ async fn run(
             "{id}"
         );
     }
+    let attempts = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Timing(t) if matches!(t.work, ievolve_core::Work::Verification { .. }) => {
+                Some(t.outcome)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(attempts, [ievolve_core::TimingOutcome::Skipped]);
     assert!(grants.list().is_empty());
     for path in ["deploy/new", "ievolve-checks.json"] {
         assert!(!root.join(path).exists(), "{path}");

@@ -195,7 +195,10 @@ impl Channel {
         preview: Option<ReplacementPreview>,
         scope: ApprovalScope,
     ) -> Result<Option<ApprovalReply>, RunError> {
-        match self.send(event, preview, scope)? {
+        let start = std::time::Instant::now();
+        let reply = self.send(event, preview, scope);
+        ievolve_core::CallMetrics::waited(start.elapsed());
+        match reply? {
             Reply::Decision(ApprovalReply::Session) if scope != ApprovalScope::Session => {
                 Ok(Some(ApprovalReply::Once))
             }
@@ -455,4 +458,31 @@ impl Proposal {
             format!("{}\n\n{}", self.steps.join("\n"), self.answer)
         }
     }
+}
+
+#[tokio::test]
+async fn blocking_approval_belongs_to_one_worker_even_if_the_answer_is_no()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ievolve_core::CallMetrics;
+    let (channel, mut inbox) = Channel::new();
+    let scope = CallMetrics::default();
+    let other = CallMetrics::default();
+    let worker = scope.enter(|| {
+        tokio::task::spawn_blocking(CallMetrics::carry(move || {
+            channel.approve(AgentEvent::ApprovalRequested {
+                request: "private request".into(),
+                effects: vec![],
+            })
+        }))
+    });
+    let prompt = inbox.recv().await.ok_or("missing approval")?;
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    prompt
+        .reply
+        .send(Reply::Decision(ApprovalReply::Refuse(None)))
+        .map_err(|_| "gone")?;
+    assert_eq!(worker.await??, Some(ApprovalReply::Refuse(None)));
+    assert!(scope.measured().0 >= std::time::Duration::from_millis(10));
+    assert!(other.measured().0.is_zero());
+    Ok(())
 }

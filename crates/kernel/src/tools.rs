@@ -212,6 +212,8 @@ pub(super) async fn execute(
 ) -> Result<(), RunError> {
     // Only consecutive reads can share a group. Each edit, command or user
     // interaction finishes before the next call in model order starts.
+    let queued = Instant::now();
+    let mut ordinal = 0;
     let groups = batch.chunk_by(|left, right| {
         matches!(left.dispatch, Dispatch::Read) && matches!(right.dispatch, Dispatch::Read)
     });
@@ -230,12 +232,39 @@ pub(super) async fn execute(
                 effects: action.effects.clone(),
             })?;
             let control = control.clone();
+            ordinal += 1;
             tasks.spawn(async move {
+                let started = Instant::now();
+                let scope = ievolve_core::CallMetrics::default();
                 let result = match control.check().and_then(|()| check_time(deadline)) {
-                    Ok(()) => tool.run(&call).await,
+                    Ok(()) => crate::timing::measure(&scope, tool.run(&call)).await,
                     Err(error) => Err(error),
                 };
-                (index, result)
+                let elapsed = started.elapsed();
+                let timing = control.timeline.as_ref().map(|clock| {
+                    use crate::timing::{millis, outcome};
+                    use ievolve_core::{TimingOutcome, Work};
+                    let (wait, child) = scope.measured();
+                    let approval_ms = millis(wait.min(elapsed));
+                    let status = if result.as_ref().is_ok_and(|out| !out.ok) {
+                        TimingOutcome::Failed
+                    } else {
+                        outcome(&result)
+                    };
+                    clock.event(
+                        started,
+                        elapsed,
+                        status,
+                        Work::Tool {
+                            call: ordinal,
+                            queued_ms: millis(started.saturating_duration_since(queued)),
+                            running_ms: millis(elapsed) - approval_ms,
+                            approval_ms,
+                            child,
+                        },
+                    )
+                });
+                (index, result, timing)
             });
         }
         // Preserve the provider's call order regardless of completion order.
@@ -243,15 +272,18 @@ pub(super) async fn execute(
         while let Some(result) = tasks.join_next().await {
             results.push(result.map_err(|_| error("tool_failed"))?);
         }
-        results.sort_unstable_by_key(|(index, _)| *index);
-        for (index, result) in &results {
+        results.sort_unstable_by_key(|(index, _, _)| *index);
+        for (index, result, timing) in &mut results {
+            if let Some(event) = timing.take() {
+                emit(event)?;
+            }
             emit(AgentEvent::ToolFinished {
                 id: chunk[*index].call.call_id.clone(),
                 ok: result.as_ref().is_ok_and(|out| out.ok),
             })?;
         }
         control.check()?;
-        for (index, result) in results {
+        for (index, result, _) in results {
             let result = result?;
             let call = &chunk[index].call;
             let call_id = call.call_id.clone();

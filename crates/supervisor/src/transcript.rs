@@ -434,6 +434,42 @@ mod tests {
     }
 
     #[test]
+    fn timing_uses_the_existing_cursor_when_resuming_an_older_journal() -> Test {
+        let dir = tempfile::tempdir()?;
+        let vault = Vault::default();
+        let mut session = Session::open(dir.path(), &vault, None)?;
+        let id = session.id().to_owned();
+        let old: AgentEvent =
+            serde_json::from_str(r#"{"ToolFinished":{"id":"legacy-id","ok":true}}"#)?;
+        let cursor = session.record_event(&old)?;
+        drop(session);
+        let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+        let event = AgentEvent::Timing(ievolve_core::Timing {
+            version: 1,
+            run: cursor + 1,
+            turn: 1,
+            start_ms: 10,
+            elapsed_ms: 80,
+            outcome: ievolve_core::TimingOutcome::Failed,
+            work: ievolve_core::Work::Tool {
+                call: 1,
+                queued_ms: 10,
+                running_ms: 50,
+                approval_ms: 30,
+                child: None,
+            },
+        });
+        let last = session.record_event(&event)?;
+        drop(session);
+        let read = |after| Session::events(dir.path(), &vault, &id, after);
+        assert_eq!(read(0)?, [(cursor, old), (last, event.clone())]);
+        assert_eq!(read(cursor)?, [(last, event)]);
+        assert_eq!(read(cursor)?, read(cursor)?);
+        assert!(read(last)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn transcript_excludes_private_tool_and_model_data_while_the_writer_is_active() -> Test {
         let dir = tempfile::tempdir()?;
         let vault = Vault::default();

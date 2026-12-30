@@ -226,7 +226,10 @@ impl Host {
         let draft = if kind == Kind::Edit {
             let changes = self.changes.clone();
             let request = call.clone();
-            let prepared = tokio::task::spawn_blocking(move || changes.prepare_draft(&request))
+            let prepared =
+                tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
+                    changes.prepare_draft(&request)
+                }))
                 .await
                 .map_err(|_| error("workspace_unavailable"))??;
             let Some(draft) = prepared else {
@@ -238,7 +241,7 @@ impl Host {
         };
         let deadline = child.deadline();
         let limits = child.remaining_limits()?;
-        let control = self.control.child();
+        let mut control = self.control.child();
         let account = Arc::new(Mutex::new(child));
         let access = self.access.clone();
         let project = self.project.clone();
@@ -270,6 +273,15 @@ impl Host {
         .await
         .map_err(|_| error("session_failed"))??;
 
+        let child_log = log.session.clone();
+        let timeline = {
+            let mut session = child_log.lock().map_err(|_| error("session_failed"))?;
+            let id = session.id().to_owned();
+            ievolve_core::CallMetrics::child(&id);
+            let run = session.record_event(&AgentEvent::Session { id })?;
+            ievolve_kernel::timing::Timeline::new(run, true)
+        };
+        control.kernel = control.kernel.with_timeline(timeline.clone());
         let mut tools = match &draft {
             Some(copy) => copy.tools()?,
             None => ievolve_tools::readers(&self.project, None, false)?,
@@ -357,7 +369,7 @@ impl Host {
             progress: None,
         };
         let mut conclusion = String::new();
-        ievolve_kernel::run_controlled(
+        let result = ievolve_kernel::run_controlled(
             &recording,
             &tools,
             request,
@@ -365,6 +377,12 @@ impl Host {
             |tokens| prices.estimate(&selected.model, tokens),
             |event| {
                 match event {
+                    AgentEvent::Timing(_) => {
+                        child_log
+                            .lock()
+                            .map_err(|_| error("session_failed"))?
+                            .record_event(&event)?;
+                    }
                     AgentEvent::Text(text) => conclusion.push_str(&text),
                     AgentEvent::ToolStarted { .. } | AgentEvent::Discarded => conclusion.clear(),
                     _ => {}
@@ -373,7 +391,12 @@ impl Host {
             },
             (deadline, &control.kernel),
         )
-        .await?;
+        .await;
+        child_log
+            .lock()
+            .map_err(|_| error("session_failed"))?
+            .record_event(&timeline.finish(&result))?;
+        result?;
         if let (Some(c), Some(p)) = (capture, &self.record) {
             let n = self.next.fetch_add(1, Ordering::Relaxed) + 1;
             c.save(&p.with_extension(format!("child-{n}.json")))?;
@@ -387,9 +410,9 @@ impl Host {
         if let Some(draft) = draft {
             let changes = self.changes.clone();
             let request = call.clone();
-            return tokio::task::spawn_blocking(move || {
+            return tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
                 changes.publish_proposal(&request, draft.proposal()?, output)
-            })
+            }))
             .await
             .map_err(|_| error("workspace_unavailable"))?;
         }

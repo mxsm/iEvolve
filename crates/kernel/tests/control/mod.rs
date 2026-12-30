@@ -250,3 +250,144 @@ async fn cancellation_precedes_model_dispatch_and_an_always_ready_stream() -> Te
     }
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn timing_stops_in_the_worker_and_results_remain_in_call_order() -> Test {
+    use ievolve_kernel::timing::Timeline;
+    let timeline = Timeline::new(17, true);
+    let control = Control::default().with_timeline(timeline.clone());
+    let tools: Vec<Arc<dyn Tool>> = vec![Probe::new()?];
+    let ids = ["slow", "fast-80", "fast-40", "fast-60", "sentinel-call-id"];
+    let mut turn = vec![];
+    for id in ids {
+        turn.push(Ok(ModelEvent::Item(call(id, "sentinel-private-path")?)));
+    }
+    turn.push(Ok(finished(Stop::Complete, 1)));
+    let model = FakeModel::new([
+        turn,
+        vec![
+            Ok(ModelEvent::Text("sentinel-result".into())),
+            Ok(finished(Stop::Complete, 1)),
+        ],
+    ]);
+    let mut spans = vec![];
+    let mut finished_ids = vec![];
+    let result = run_controlled(
+        &model,
+        &tools,
+        request(&model, &tools)?,
+        LIMITS,
+        |_| Ok(1),
+        |event| {
+            match event {
+                AgentEvent::Timing(t) => spans.push(t),
+                AgentEvent::ToolFinished { id, .. } => finished_ids.push(id),
+                _ => {}
+            }
+            Ok(())
+        },
+        until(&control),
+    )
+    .await;
+    let AgentEvent::Timing(wall) = timeline.finish(&result) else {
+        return Err("missing wall".into());
+    };
+    result?;
+    assert_eq!(wall.elapsed_ms, 2000);
+    assert_eq!(wall.turn, 2);
+    assert_eq!(finished_ids, ids);
+    let requests = model.requests()?;
+    for (output, id) in requests[1].items[1 + ids.len()..].iter().zip(ids) {
+        assert_eq!(
+            output,
+            &model.encode(NewInput::ToolResult {
+                call_id: id.into(),
+                output: format!("result {id}")
+            })?
+        );
+    }
+    assert!(!serde_json::to_string(&spans)?.contains("sentinel"));
+    assert!(spans.iter().all(|s| s.version == 1 && s.run == 17));
+    assert_eq!(spans.iter().filter(|s| s.work == Work::Model).count(), 2);
+    let rows = spans
+        .iter()
+        .filter_map(|s| match s.work {
+            Work::Tool {
+                call,
+                queued_ms,
+                running_ms,
+                approval_ms,
+                ..
+            } => {
+                assert_eq!(s.turn, 1);
+                assert_eq!(s.elapsed_ms, running_ms + approval_ms);
+                Some((call, queued_ms, running_ms, approval_ms))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            (1, 0, 2000, 0),
+            (2, 0, 55, 25),
+            (3, 0, 40, 0),
+            (4, 0, 60, 0),
+            (5, 2000, 0, 0)
+        ]
+    );
+    assert!(rows.iter().map(|row| row.2).sum::<u64>() > wall.elapsed_ms);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_calls_and_cancelled_runs_keep_their_own_outcome() -> Test {
+    use ievolve_kernel::timing::Timeline;
+    for (id, status) in [
+        ("fail", TimingOutcome::Failed),
+        ("slow", TimingOutcome::Cancelled),
+    ] {
+        let clock = Timeline::new(51, true);
+        let control = Control::default().with_timeline(clock.clone());
+        let tools: Vec<Arc<dyn Tool>> = vec![Probe::new()?];
+        let model = FakeModel::new([vec![
+            Ok(ModelEvent::Item(call(id, "private")?)),
+            Ok(finished(Stop::Complete, 1)),
+        ]]);
+        let mut seen = vec![];
+        let run = run_controlled(
+            &model,
+            &tools,
+            request(&model, &tools)?,
+            LIMITS,
+            |_| Ok(1),
+            |event| {
+                if let AgentEvent::Timing(timing) = event {
+                    seen.push(timing);
+                }
+                Ok(())
+            },
+            until(&control),
+        );
+        let stop = async {
+            if id == "slow" {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                control.cancel();
+            }
+        };
+        let (result, ()) = tokio::join!(run, stop);
+        assert!(result.is_err());
+        assert!(matches!(clock.finish(&result), AgentEvent::Timing(t) if t.outcome==status));
+        assert_eq!(seen.len(), 2);
+        // Cancellation lets an in-flight operation finish.
+        assert_eq!(
+            seen[1].outcome,
+            if id == "slow" {
+                TimingOutcome::Completed
+            } else {
+                status
+            }
+        );
+    }
+    Ok(())
+}

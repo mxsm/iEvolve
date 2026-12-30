@@ -260,6 +260,9 @@ impl CloudAccess {
         let id = session.id().into();
         let started = first.record(&mut session, AgentEvent::Session { id })?;
         let sequence = started.sequence;
+        let timeline = ievolve_kernel::timing::Timeline::new(sequence, control.typed.is_none());
+        let mut control = control;
+        control.kernel = control.kernel.with_timeline(timeline.clone());
         send(started)?;
         #[cfg(feature = "learning")]
         if !isolated && !deepseek {
@@ -584,6 +587,7 @@ impl CloudAccess {
             packs.clone(),
         );
         let verification = crate::verification::Verification {
+            timeline: timeline.clone(),
             baseline: (!required.is_empty() && !direct).then(|| changes.baseline()),
             changes: changes.clone(),
             required,
@@ -633,6 +637,7 @@ impl CloudAccess {
         #[cfg(feature = "learning")]
         let prior_failure =
             prior_failure.filter(|_| allow && !plan && mode != crate::PermissionMode::ReadOnly);
+        let mut recorded_time = false;
         let result = {
             let mut batch = crate::stream::Batch::new();
             let output = Mutex::new(|event: Option<AgentEvent>| {
@@ -1052,6 +1057,9 @@ impl CloudAccess {
                 {
                     memory.verified(&snapshot.to_string(), &results)?;
                 }
+                // Preserve the final summary as the terminal event.
+                recorded_time = true;
+                publish(timeline.finish(&result))?;
                 publish(AgentEvent::Summary {
                     changed,
                     checks: results,
@@ -1121,6 +1129,9 @@ impl CloudAccess {
         }
         if let Some(event) = memory.take_citations()? {
             emit(event)?;
+        }
+        if !recorded_time {
+            emit(timeline.finish(&result))?;
         }
         #[cfg(feature = "learning")]
         if !isolated

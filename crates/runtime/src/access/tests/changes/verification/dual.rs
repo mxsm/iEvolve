@@ -136,11 +136,13 @@ async fn exercise(case: Scenario) -> Result {
         opts.user = Some(&reviewer);
     }
     opts.checks = vec![check("Total equals 25", COMMAND)];
+    let mut timings = vec![];
     let mut receipts: Vec<CheckResult> = vec![];
     let mut summary = None;
     let run = access
         .run(&root, "Update the total", opts, |event| {
             match event {
+                AgentEvent::Timing(t) => timings.push(t),
                 AgentEvent::Checked(receipt) => receipts.push(receipt),
                 AgentEvent::Summary {
                     verdict, checks, ..
@@ -154,6 +156,25 @@ async fn exercise(case: Scenario) -> Result {
         summary.ok_or_else(|| format!("no summary: {:?}", run.as_ref().err()))?;
     assert_eq!(checks.len(), 1);
     let observation = checks[0].evidence.as_ref().ok_or("missing proof")?;
+    let attempts = timings
+        .iter()
+        .filter_map(|timing| match &timing.work {
+            ievolve_core::Work::Verification {
+                check,
+                snapshot,
+                approval_ms,
+                running_ms,
+            } => {
+                assert_eq!(*check, 1);
+                assert_eq!(timing.elapsed_ms, approval_ms + running_ms);
+                Some(snapshot)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(attempts.len(), receipts.len());
+    assert_eq!(attempts.last().copied(), Some(&observation.snapshot));
+    assert!(!serde_json::to_string(&timings)?.contains(COMMAND));
     assert_eq!(observation.inputs_sha256.len(), 64);
     assert_eq!(checks[0].check.command, COMMAND);
     assert_eq!(observation.original.is_some(), !matches!(case, Add));

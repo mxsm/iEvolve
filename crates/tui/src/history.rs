@@ -272,6 +272,8 @@ pub struct Transcript {
     early: HashMap<String, (Option<Command>, Vec<crate::changes::FileChange>)>,
     pending_writes: Vec<usize>,
     check_wait: Option<Duration>,
+    /// A v1 tool span immediately precedes its ordered finish event.
+    measured: Option<(Duration, Duration)>,
     partial: Option<usize>,
     pub pending_goal: Option<String>,
     /// What the messages of this session cost so far.
@@ -513,6 +515,7 @@ impl Transcript {
     pub fn finish(&mut self) {
         self.clear_pending_writes();
         self.check_wait = None;
+        self.measured = None;
         self.partial = None;
         self.early.clear();
         for (_, index) in self.active.drain() {
@@ -555,7 +558,8 @@ impl Transcript {
 
     fn reduce(&mut self, event: AgentEvent, now: Option<Instant>) {
         use AgentEvent::*;
-        if !matches!(event, Text(_) | Thinking(_) | Discarded) {
+        let measured = self.measured.take();
+        if !matches!(event, Text(_) | Thinking(_) | Discarded | Timing(_)) {
             self.partial = None;
         }
         match event {
@@ -699,6 +703,19 @@ impl Transcript {
                     wait: Duration::ZERO,
                 }));
             }
+            Timing(t) if t.version == 1 => match t.work {
+                ievolve_core::Work::Tool { approval_ms, .. } => {
+                    self.measured = Some((
+                        Duration::from_millis(t.elapsed_ms),
+                        Duration::from_millis(approval_ms.min(t.elapsed_ms)),
+                    ));
+                }
+                ievolve_core::Work::Verification { approval_ms, .. } => {
+                    self.check_wait = Some(Duration::from_millis(approval_ms.min(t.elapsed_ms)));
+                }
+                _ => {}
+            },
+            Timing(_) => {}
             ToolFinished { id, ok } => {
                 if let Some(index) = self.active.remove(&id)
                     && let Entry::Tool(tool) = &mut self.lines[index]
@@ -709,11 +726,17 @@ impl Transcript {
                         tool.pending_check = true;
                         self.pending_writes.push(index);
                     }
-                    tool.elapsed = tool
+                    let observed = tool
                         .started
                         .take()
                         .zip(now)
                         .and_then(|(start, end)| end.checked_duration_since(start));
+                    if let Some((elapsed, wait)) = measured {
+                        tool.elapsed = Some(elapsed);
+                        tool.wait = wait;
+                    } else {
+                        tool.elapsed = observed;
+                    }
                 }
             }
             Acceptance(checks) => {
@@ -825,6 +848,45 @@ mod tests {
         assert_eq!((&*a.id, a.ok, a.elapsed), ("a", Some(true), Some(step * 3)));
         assert_eq!((&*b.id, b.ok, b.elapsed), ("b", Some(false), Some(step)));
         assert!(b.effects.is_empty() && a.active_since().is_none() && b.active_since().is_none());
+    }
+
+    #[test]
+    fn measured_time_replaces_arrival_delays_on_live_and_replayed_calls() {
+        for live in [true, false] {
+            let now = Instant::now();
+            let mut chat = Transcript::default();
+            for id in ["a", "b"] {
+                chat.reduce(start(id, vec![]), live.then_some(now));
+            }
+            let later = live.then_some(now + Duration::from_secs(6));
+            chat.reduce(end("a", true), later);
+            chat.waited(Duration::from_secs(1));
+            chat.reduce(
+                Timing(ievolve_core::Timing {
+                    version: 1,
+                    run: 1,
+                    turn: 1,
+                    start_ms: 0,
+                    elapsed_ms: 90,
+                    outcome: ievolve_core::TimingOutcome::Completed,
+                    work: ievolve_core::Work::Tool {
+                        call: 2,
+                        queued_ms: 10,
+                        running_ms: 60,
+                        approval_ms: 30,
+                        child: None,
+                    },
+                }),
+                later,
+            );
+            chat.reduce(end("b", true), later);
+            let [Entry::Tool(a), Entry::Tool(b)] = chat.lines.as_slice() else {
+                panic!("missing ordered tool rows")
+            };
+            assert_eq!(a.elapsed, live.then_some(Duration::from_secs(6)));
+            assert_eq!(b.elapsed, Some(Duration::from_millis(90)));
+            assert_eq!(b.wait, Duration::from_millis(30));
+        }
     }
 
     #[test]
