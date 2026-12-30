@@ -24,7 +24,7 @@ function start(page: string, allowImport: boolean, authorized = false, model = v
       preferences:{revision:'user', values:{...values, model}},
       updates:{configured:true,authorized,enabled:true,current:'0.1.0',available:'0.1.1',failed:false},
       nativeConnections:connections('shop', [cloudProfile('gpt-6-luna')]),
-      home:{model,carried:[],criteria:[],revision:'home'},
+      home:{model,effort:'none',carried:[],criteria:[],revision:'home'},
       userData:{directory:'data', bytes:'800', available:true, importedAt:null,
         profiles:[{name:'gpt-6-luna', efforts:['none','low'], context:'1050000', tools:true, images:true, destination:'openai', results:null}]},
       projectSettings:{revision:'project', checks:[], instructions:false, folders:[], recall:true, learning:null, allowImport},

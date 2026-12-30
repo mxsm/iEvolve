@@ -3,6 +3,7 @@ import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { Atom, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
+import { Drafts } from '../pages/home/drafts';
 import { Home } from '../pages/home/Home';
 import { SandboxSetup } from '../pages/setup/SandboxSetup';
 import { FirstRun } from '../pages/setup/FirstRun';
@@ -34,6 +35,7 @@ export function RuntimeApp() {
   const backend = useBackend();
   const t = useT();
   const address = useRoute();
+  const [drafts] = useState(() => new Drafts());
   const alias = address.path === '/manage/access' ? href('/settings/project',address.project ? {project:address.project} : {}) : undefined;
   const requested = alias ? parse(alias) : address;
   const returnTo = useRef<string | undefined>(undefined);
@@ -73,7 +75,10 @@ export function RuntimeApp() {
   async function forget(id: string) {
     const result = await backend.act({ type: 'forgetProject', id });
     fail(result.kind !== 'done');
-    if (result.kind === 'done' && project?.id === id) location.hash = href('/');
+    if (result.kind === 'done') {
+      drafts.forget(id);
+      if (project?.id === id || selected?.id === id) location.hash = href('/');
+    }
   }
   if (shared && (profile?.startup === 'initial' || requested.path === '/setup')) {
     return <div className="app setup-window"><div className="main">
@@ -107,7 +112,7 @@ export function RuntimeApp() {
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
-        selected?.id ? <Home live readOnly={profile?.startup === 'readOnly'} key={[selected.id, profile?.executor, profile?.mode, profile?.startup].join('/')} project={selected.id} projects={available}/> :
+        selected?.id ? <Home live drafts={drafts} readOnly={profile?.startup === 'readOnly'} key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
           <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>

@@ -61,7 +61,7 @@ export function ModelPicker({ preview, choice, disabled, fallback, onChange }: P
   const max = current.efforts.length - 1;
   function choose(profile: ModelDetails) {
     const options = profile.efforts;
-    const next = options.find(value => value === effort) ?? options.find(value => value === 'medium') ?? options[0];
+    const next = options.find(value => value === effort) ?? options.find(value => value === profile.defaultEffort);
     if (next) onChange({ model: profile.name, effort: next });
   }
   return <div className="model-control" data-local={local || undefined} ref={root} onKeyDown={event => {

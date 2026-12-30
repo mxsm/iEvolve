@@ -128,5 +128,22 @@
   "reviewUpdate": "检查更新使用当前项目的网络授权。",
   "noScore": "暂无数据",
   "pageMode": "选择新任务的执行方式。外部执行器需启用沙箱并逐项批准。",
-  "noOther": "此项目的其他服务商授权保持不变。"
+  "noOther": "此项目的其他服务商授权保持不变。",
+  "context": "上下文与检查",
+  "plan": "先制定计划",
+  "planOn": "已选择先制定计划，点击取消",
+  "reviewNext": "核对最新预览",
+  "reviewed": "已核对变更",
+  "draftMissing": "{{provider}} · {{step}}",
+  "draftChanged": "接入完成，已应用到当前草稿。确认后再发送。",
+  "providerDestination": "发送至 {{provider}}",
+  "loadingPreview": "正在更新预览",
+  "tasks": "快捷任务",
+  "worker": "执行器",
+  "legacyModel": "请为当前草稿选择可用模型。",
+  "setupMissing": "补齐接入",
+  "permissionNotice": "仅用于当前草稿。",
+  "connectedDraft": "当前草稿已接入。",
+  "checking": "正在读取连接状态…",
+  "defaultFallback": "选择可用模型"
 }

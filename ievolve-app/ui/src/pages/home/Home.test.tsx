@@ -140,7 +140,7 @@ test('only reviewed context identifiers cross the start boundary and a stale dra
     if ((params.request as { view: string }).view === 'nativeConnections') return { seq:0, data:connections('opaque', [cloudProfile('test-model')]) };
     if ((params.request as { view: string }).view === 'projects') return { seq: 0, data: [] };
     return { seq: 0, data: {
-      revision: 'preview', model: 'test-model', sample: '', carried: [
+      revision: 'preview', model: 'test-model', effort:'medium', sample: '', carried: [
         { kind: 'mem', choice: 'mem1', text: 'Totals', note: 'M1' },
         { kind: 'pack', choice: 'pack1', text: 'Compatibility', note: 'v1 · benefit unproven' },
       ], criteria: [
@@ -156,8 +156,10 @@ test('only reviewed context identifiers cross the start boundary and a stale dra
   const user = userEvent.setup();
   const input = screen.getByRole('textbox');
   await user.type(input, 'Inspect');
+  await user.click(screen.getByRole('button',{name:'上下文与检查'}));
   await screen.findByText('Required');
-  await user.click(screen.getByRole('checkbox', { name: '制定计划' }));
+  await user.click(screen.getByRole('button',{name:'快捷任务'}));
+  await user.click(screen.getByRole('menuitemcheckbox',{name:'先制定计划'}));
   expect(screen.queryByRole('checkbox', { name: 'Required' })).toBeNull();
   expect(screen.queryByRole('button', { name: '插入示例任务' })).toBeNull();
   for (const name of ['Totals', 'Optional', 'Compatibility']) {
@@ -192,12 +194,12 @@ test('an unavailable executor stays disabled and a ready choice needs a fresh re
   await screen.findByText('model-native');
   await user.click(screen.getByRole('button', { name: /授权方式/ }));
   await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
-  const menu = await screen.findByRole('combobox', { name: /执行器/ });
-  expect((screen.getByRole('option', { name: /DSH/ }) as HTMLOptionElement).disabled).toBe(true);
-  expect((screen.getByRole('option', { name: /Pi/ }) as HTMLOptionElement).disabled).toBe(true);
-  await user.selectOptions(menu, 'codex');
+  await user.click(screen.getByRole('button',{name:'快捷任务'}));
+  expect((await screen.findByRole<HTMLButtonElement>('menuitemradio',{name:'DSH'})).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('menuitemradio',{name:'Pi'}).disabled).toBe(true);
+  await user.click(screen.getByRole('menuitemradio',{name:'Codex'}));
   await user.type(screen.getByRole('textbox'), 'Fix');
-  await screen.findByText('model-codex');
+  await screen.findByText(/model-codex/);
   expect(screen.queryByRole('checkbox', {name:'制定计划'})).toBeNull();
   const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送任务' });
   await waitFor(() => expect(send.disabled).toBe(false));
@@ -213,7 +215,7 @@ test('live editing explicitly requests review and the preview follows the permis
     const query = params.request as { view: string; args?: { mode: string } };
     if (query.view === 'projects') return { seq: 0, data: [] };
     if (query.view === 'nativeConnections') return { seq:0, data:connections('shop', ['model-native','read','each'].map(name => cloudProfile(name))) };
-    return { seq: 0, data: { model: query.args?.mode, revision: query.args?.mode, sample: '', carried: [], criteria: [] } };
+    return { seq: 0, data: { model: query.args?.mode, effort:'medium', revision: query.args?.mode, sample: '', carried: [], criteria: [] } };
   });
   render(<BackendContext value={new RuntimeBackend(invoke)}>
     <Home live project="shop" projects={[{ name: 'shop', id: 'shop', sessions: [] }]}/>

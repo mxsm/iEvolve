@@ -44,11 +44,12 @@ function setup(beforeResponse?: (data: Preflight) => Promise<void> | void) {
     <Home live project="shop" projects={[{ name: 'shop', id: 'shop', sessions: [] }]}/>
   </BackendContext>);
   const user = userEvent.setup();
+  const expand = () => user.click(screen.getByRole('button',{name:'上下文与检查'}));
   const choose = async (name: string) => {
     await user.click(screen.getByRole('button', { name: /选择模型/ }));
     await user.click(screen.getByRole('radio', { name }));
   };
-  return { user, submit, previews, choose, input: screen.getByRole('textbox', { name: '任务描述' }) };
+  return { user, submit, previews, choose, expand, input: screen.getByRole('textbox', { name: '任务描述' }) };
 }
 
 const picker = () => screen.findByRole('button', { name: /^模型与推理强度/ });
@@ -58,10 +59,12 @@ const send = () => screen.getByRole<HTMLButtonElement>('button', { name: '发送
 test('a new effort needs its own reviewed preview and keeps the draft, plan and context choices', async () => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  const { user, submit, previews, input } = setup(data => data.effort === 'max' ? pending : undefined);
+  const { user, submit, previews, input, expand } = setup(data => data.effort === 'max' ? pending : undefined);
   await user.type(input, 'Check totals');
+  await expand();
   await user.click(await screen.findByRole('checkbox', { name: 'Optional memory' }));
-  await user.click(screen.getByRole('checkbox', { name: '制定计划' }));
+  await user.click(screen.getByRole('button',{name:'快捷任务'}));
+  await user.click(screen.getByRole('menuitemcheckbox',{name:'先制定计划'}));
   const trigger = await picker();
   trigger.focus();
   await user.keyboard('{Enter}');
@@ -115,6 +118,7 @@ test('a mismatched effort in a fresh response blocks sending until reset', async
     if (data.effort === 'max') data.effort = 'medium';
   });
   await user.type(input, 'Explain');
+  await user.click(screen.getByRole('button',{name:'上下文与检查'}));
   await screen.findByText('Check ' + terra + '-medium');
   await user.click(await picker());
   await user.click(screen.getByRole('button', { name: '设为最高推理强度' }));
@@ -134,6 +138,7 @@ test('a slow response from an earlier slider position cannot replace the current
   const pending = new Promise<void>(resolve => { release = resolve; });
   const { user, input, previews, submit } = setup(data => data.effort === 'high' ? pending : undefined);
   await user.type(input, 'Compare');
+  await user.click(screen.getByRole('button',{name:'上下文与检查'}));
   await screen.findByText('Check ' + terra + '-medium');
   await user.click(await picker());
   fireEvent.change(slider(), { target: { value: '3' } });
@@ -155,8 +160,10 @@ test('an external executor never receives the native model override', async () =
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: /授权方式/ }));
   await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
-  await user.selectOptions(screen.getByRole('combobox', { name: /执行器/ }), 'codex');
+  await user.click(screen.getByRole('button',{name:'快捷任务'}));
+  await user.click(await screen.findByRole('menuitemradio',{name:'Codex'}));
   await user.type(input, 'Inspect');
+  await user.click(screen.getByRole('button',{name:'上下文与检查'}));
   await screen.findByText('Check external');
   expect(screen.queryByRole('button', { name: /^模型与推理强度/ })).toBeNull();
   expect(previews.filter(p => p.who === 'codex').every(p => !p.modelChoice)).toBe(true);

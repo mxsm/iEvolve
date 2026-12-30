@@ -211,3 +211,52 @@
   .home-executor > .atom ~ .icon, .home-executor > .icon:first-child { display: none; }
   .home-executor > .icon + select { padding-left: 7px; }
 }
+
+.home[data-live] .home-body { width: min(100%, 880px); }
+.home[data-live] .home-box { padding: 14px 12px 10px; border-radius: 23px; }
+.home[data-live] .home-box textarea { min-height: 65px; }
+.home[data-live] .home-tools { font-size: var(--text-size, 14px); }
+.home[data-live] .home-tools > :is(.actions, .menu-wrap > .tool-btn) {
+  background: var(--ws-hover);
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--ws-sub);
+}
+.home[data-live] .home-dispatch { gap: 10px; }
+.draft-footer {
+  display: flex;
+  min-height: 41px;
+  gap: 9px;
+  align-items: center;
+  color: var(--ws-muted);
+  padding: 5px 5px 0;
+  font-size: var(--small-size, 13px);
+}
+.draft-footer .home-context { margin-right: auto; }
+.draft-footer .menu { max-width: min(300px, 92cqi); }
+.home-workers { padding-top: 5px; border-top: 1px solid var(--ws-rule); margin-block: 5px; }
+.home-workers > span { padding-inline: 10px; }
+.home[data-live] .home-tools .menu { max-height: min(54vh, 380px); }
+.home .plan-active, .home .home-connect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: var(--small-size, 13px);
+  color: var(--ws-selectink);
+  background: var(--ws-selected);
+}
+.home .home-connect { margin: 0 0 9px 6px; white-space: normal; height: auto; }
+.home[data-live] .home-composer > [role=status] { padding: 0 7px 9px; }
+.home[data-live] .home-review { width: 100%; }
+.home[data-live] .home-review > button { margin-top: 16px; }
+@container main (width < 660px) {
+  .home[data-live] .draft-footer { position: relative; }
+  .draft-footer .menu { right: 0; }
+}
+@container main (width < 440px) {
+  .home[data-live] .home-dispatch:has(.home-model) { flex-basis: auto; min-width: 125px; }
+  .home[data-live] .home-dispatch > :is(.home-model,.model-control) { margin-right: 0; min-width: 0; }
+  .draft-footer { flex-wrap: wrap; gap: 3px; }
+}
