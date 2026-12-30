@@ -13,7 +13,7 @@ const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 const profiles: ModelDetails[] = [terra, astra, local].map(name => ({
   name, context: name === local ? '8192' : '1050000', tools: true, images: name !== local,
   efforts: name === local ? ['none'] : name === terra ? ['none', ...efforts] : efforts,
-  destination: name === local ? 'local' : 'openai', results: null,
+  defaultEffort: name === local ? 'none' : 'medium', destination: name === local ? 'local' : 'openai', results: null,
 }));
 
 afterEach(cleanup);

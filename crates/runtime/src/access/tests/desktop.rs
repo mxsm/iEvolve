@@ -6,6 +6,7 @@ use ievolve_model::{Recording, openai::response_body};
 
 mod equipment;
 mod knowledge;
+mod native;
 mod onboarding;
 mod permissions;
 mod preview;

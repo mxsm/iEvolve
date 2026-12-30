@@ -30,6 +30,8 @@ type Result<T> = std::result::Result<T, Refusal>;
 
 #[derive(Clone, Default)]
 pub(super) struct Tasks {
+    pub(super) key_generation: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) key_writer: Arc<Mutex<()>>,
     pub(super) updates: Arc<Mutex<super::updates::LastCheck>>,
     pub(super) readiness: Arc<Mutex<super::Onboarding>>,
     pub(super) max_micros: Option<u32>,
@@ -115,6 +117,7 @@ impl Desktop {
                 return Err(refused("operation_unavailable"));
             }
             let model = crate::select(&choice.model, Some(&choice.effort)).map_err(reason)?;
+            crate::desktop_profile(&model.model).map_err(reason)?;
             task.access = task.access.with_model(model);
         }
         Ok(task)

@@ -254,6 +254,7 @@ impl Dialog {
                 }
                 SessionItem::Approval {
                     request: ApprovalRequest {
+                        native: None,
                         id,
                         digest: String::new(),
                         session: self.session.clone(),
@@ -296,6 +297,15 @@ impl Dialog {
     /// Only controller-generated reviews use this channel. Keep line breaks
     /// from the terminal renderer and bind every line to the live answer.
     pub(crate) fn review(&self, question: &str, details: &str) -> Result<bool, RunError> {
+        self.review_with(question, details, None)
+    }
+
+    pub(super) fn review_with(
+        &self,
+        question: &str,
+        details: &str,
+        native: Option<super::NativeReview>,
+    ) -> Result<bool, RunError> {
         if self.control.cancelled() || details.len() > 1024 * 1024 || question.is_empty() {
             return Err(invalid());
         }
@@ -303,6 +313,7 @@ impl Dialog {
         getrandom::fill(&mut nonce).map_err(|_| invalid())?;
         let id = hex::encode(nonce);
         let mut request = ApprovalRequest {
+            native,
             id: id.clone(),
             digest: String::new(),
             session: self.session.clone(),

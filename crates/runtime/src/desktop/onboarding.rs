@@ -148,6 +148,8 @@ impl Desktop {
                 | Action::Updates { .. }
                 | Action::InspectSandbox {}
                 | Action::FinishSetup { .. }
+                | Action::NativeConnection(_)
+                | Action::CompleteNativeSetup(_)
                 | Action::ChooseProject {}
                 | Action::Configure { .. }
                 | Action::ManageAccess { .. }
@@ -186,6 +188,8 @@ impl Desktop {
             action,
             Action::InspectSandbox {}
                 | Action::FinishSetup { .. }
+                | Action::NativeConnection(_)
+                | Action::CompleteNativeSetup(_)
                 | Action::ChooseProject {}
                 | Action::Configure { .. }
                 | Action::ManageAccess { .. }

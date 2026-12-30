@@ -50,6 +50,14 @@ cat key.txt | ievolve login --with-api-key
 
 Never write the key in the command itself, because shells keep a history. iEvolve refuses such a command without repeating the key. `ievolve logout` removes the saved key after you confirm. Projects keep their permissions, and [external agents](#external-agents) keep their own sign-in.
 
+**Desktop connections.** For each project the desktop reports which providers have
+consent and which credentials are present. “Configured” means both are present.
+Test the saved key separately to check whether the provider currently accepts it.
+Granting project access and replacing a credential are separate decisions. Only the
+main window can initiate a change. If another window changes a grant or a key,
+reload the connection details and review the new state. Revoking permission keeps
+the key for other projects. Removing a key affects every project of the current user.
+
 Native OpenAI and DeepSeek credentials have separate entries in your system credential
 store. They are shared across your projects, each of which needs its own grant. Replacing
 one key leaves the other untouched. The existing login and logout commands manage OpenAI.

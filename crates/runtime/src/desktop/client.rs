@@ -331,6 +331,12 @@ impl Desktop {
             return ActionResult::Refused { reason };
         }
         match action {
+            Action::NativeConnection(change) => self
+                .change_connection(change, || None)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::CompleteNativeSetup(request) => self
+                .complete_native_setup(request)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::InspectSandbox {} => self
                 .inspect_sandbox()
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

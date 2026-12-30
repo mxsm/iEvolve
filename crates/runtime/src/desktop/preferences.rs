@@ -58,7 +58,9 @@ pub struct SharedPreferences {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct ModelDetails {
+    pub default_effort: String,
     pub name: String,
     pub context: String,
     pub tools: bool,
@@ -73,6 +75,7 @@ pub(super) fn model_profiles() -> Vec<ModelDetails> {
         .iter()
         .map(|p| ModelDetails {
             name: p.name.into(),
+            default_effort: p.default_effort.into(),
             context: p.context.to_string(),
             tools: p.tools,
             images: p.images,
@@ -221,6 +224,9 @@ impl Desktop {
         values: UserPreferences,
     ) -> Result<ActionResult, Refusal> {
         let saved = self.preferences()?.data.values;
+        if values.model != saved.model {
+            crate::desktop_profile(&values.model).map_err(reason)?;
+        }
         if saved.update_project != values.update_project {
             return Err(refused("update_blocked"));
         }
@@ -337,12 +343,38 @@ impl Desktop {
         change: ProjectSetting,
         pick: impl FnOnce() -> Option<PathBuf>,
     ) -> Result<ActionResult, Refusal> {
-        let _review = self.acquire_review(project)?;
         let path = self.access.recent_project(project).map_err(reason)?;
         let state = self.project_settings(project)?.data;
         if state.revision != revision {
             return Ok(ActionResult::Stale);
         }
+        if matches!(change, ProjectSetting::ImportKey {}) {
+            // The legacy OpenAI entry point uses the same host review, picker and write lock.
+            if !state.allow_import {
+                return Err(refused("project_consent_required"));
+            }
+            let provider = crate::NativeProvider::OpenAi;
+            let view = self.native_connections(project)?.data;
+            let op = if view
+                .providers
+                .iter()
+                .any(|c| c.provider == provider && c.has_key)
+            {
+                super::ConnectionOperation::Replace
+            } else {
+                super::ConnectionOperation::Import
+            };
+            return self.change_connection(
+                super::ConnectionChange {
+                    project: project.into(),
+                    revision: view.revision,
+                    provider,
+                    op,
+                },
+                pick,
+            );
+        }
+        let _review = self.acquire_review(project)?;
         let details = match &change {
             ProjectSetting::Recall { .. } => None,
             ProjectSetting::Learning { .. } if state.learning.is_none() => {
@@ -360,12 +392,7 @@ impl Desktop {
                 }
                 Some(format!("Replace read-only sandbox folders for ALL projects with {paths:?}"))
             }
-            ProjectSetting::ImportKey {} if !state.allow_import => {
-                return Err(refused("project_consent_required"));
-            }
-            ProjectSetting::ImportKey {} => Some(
-                "Choose a file in the system dialog. Send the token to OpenAI for validation and replace the OpenAI credential for ALL projects.".into()
-            ),
+            ProjectSetting::ImportKey {} => return Err(refused("operation_unavailable")),
         };
         if let Some(details) = details {
             let message = format!("Project {path:?}\n{details}");
@@ -413,22 +440,7 @@ impl Desktop {
                 .access
                 .set_sandbox_tools(&path, &paths)
                 .map_err(unavailable)?,
-            ProjectSetting::ImportKey {} => {
-                let file = pick().ok_or_else(|| refused("approval_declined"))?;
-                if self.project_settings(project)?.data.revision != revision {
-                    return Ok(ActionResult::Stale);
-                }
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(unavailable)?
-                    .block_on(self.access.import_provider_key(
-                        &path,
-                        crate::NativeProvider::OpenAi,
-                        &file,
-                    ))
-                    .map_err(|err| err.connection_refusal(crate::NativeProvider::OpenAi))?;
-            }
+            ProjectSetting::ImportKey {} => return Err(refused("operation_unavailable")),
         }
         Ok(ActionResult::Done { session: None })
     }

@@ -10,13 +10,13 @@ export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<str
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "updates", project: string, op: UpdateStep, } | { "type": "chooseProject", } | { "type": "inspectSandbox", } | { "type": "finishSetup", revision: string, project: string | null, readOnly: boolean, } | { "type": "settings" } & SettingsOperation | { "type": "openPreview", project: string, port: number, sandbox?: string, } | { "type": "citePreview", id: string, revision: string, text: string, } | { "type": "configure", revision: string, values: UserPreferences, } | { "type": "projectSetting", project: string, revision: string, change: ProjectSetting, } | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "manageAccess", project: string, revision: string, change: AccessChange, } | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, modelChoice?: ModelChoice, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "updates", project: string, op: UpdateStep, } | { "type": "chooseProject", } | { "type": "nativeConnection" } & ConnectionChange | { "type": "completeNativeSetup" } & CompleteNativeSetup | { "type": "inspectSandbox", } | { "type": "finishSetup", revision: string, project: string | null, readOnly: boolean, } | { "type": "settings" } & SettingsOperation | { "type": "openPreview", project: string, port: number, sandbox?: string, } | { "type": "citePreview", id: string, revision: string, text: string, } | { "type": "configure", revision: string, values: UserPreferences, } | { "type": "projectSetting", project: string, revision: string, change: ProjectSetting, } | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "manageAccess", project: string, revision: string, change: AccessChange, } | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, modelChoice?: ModelChoice, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
 export type ApprovalFact = { label: string, value: string, code?: boolean, };
 
-export type ApprovalRequest = { live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
+export type ApprovalRequest = { native?: NativeReview, live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
 /**
  * Facts computed by the host, separate from the model's claim.
  */
@@ -54,7 +54,13 @@ export type ComparisonRun = { id: string, goal: string, phase: ComparisonPhase, 
 
 export type ComparisonView = { executors: Array<ExecutorChoice>, criteria: Array<PreflightCriterion>, revision: string, run?: ComparisonRun, };
 
+export type CompleteNativeSetup = { project: string, revision: string, preferences: string, provider: NativeProvider, };
+
 export type Connection = { agentId?: string, agent: string, destination: string, host: string, count: number, status: ConnectionStatus, payload: string, vendor?: boolean, session?: string, blocked?: Array<BlockedHost>, };
+
+export type ConnectionChange = { project: string, revision: string, provider: NativeProvider, op: ConnectionOperation, };
+
+export type ConnectionOperation = "grant" | "revoke" | "import" | "replace" | "test" | "remove";
 
 export type ConnectionStatus = "granted" | "revoked" | "blocked" | "pending";
 
@@ -144,7 +150,7 @@ export type Missing = "wsl" | "python" | "bubblewrap" | "inconclusive";
 
 export type ModelChoice = { model: string, effort: string, };
 
-export type ModelDetails = { name: string, context: string, tools: boolean, images: boolean, efforts: Array<string>, destination: string, results: string | null, };
+export type ModelDetails = { defaultEffort: string, name: string, context: string, tools: boolean, images: boolean, efforts: Array<string>, destination: string, results: string | null, };
 
 export type ModelProfile = { name: string, service: string, address: string, context: number, tools: string, images: string, edits: string, reasoning: string, results: Array<ModelResult>, advice: string, accuracy: number, speed: number, tested: string, };
 
@@ -155,6 +161,12 @@ export type MonitorEvent = { time: string, mark: EventMark, text: string, };
 export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
 
 export type MonitorTask = { canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+
+export type NativeConnections = { project: string, revision: string, providers: Array<ProviderStatus>, profiles: Array<ModelDetails>, };
+
+export type NativeProvider = "openai" | "deepseek";
+
+export type NativeReview = { project: string, host: string, provider: NativeProvider, op: ConnectionOperation, };
 
 export type Onboarding = { missing: Missing | null, checks: [boolean, boolean, boolean, boolean] | null, };
 
@@ -186,7 +198,7 @@ export type PreviewElement = { revision: string, tag: string, text: string, };
 
 export type Project = { id?: string, available?: boolean, name: string, sessions: Array<SessionSummary>, };
 
-export type ProjectAccess = { revision: string, policy: Policy, openai: boolean, search: boolean, fetch: boolean, domains: Array<string>, skills: Array<ProjectSkill>, directoryBytes: number, connections: Array<Traffic>, logAvailable: boolean, };
+export type ProjectAccess = { revision: string, policy: Policy, openai: boolean, deepseek: boolean, search: boolean, fetch: boolean, domains: Array<string>, skills: Array<ProjectSkill>, directoryBytes: number, connections: Array<Traffic>, logAvailable: boolean, };
 
 export type ProjectKnowledge = { revision: string, memories: Array<ProjectMemory>, proposals: Array<MemoryProposal>, packs: Array<ProjectPack>, learning: boolean, };
 
@@ -205,6 +217,8 @@ export type ProjectSkill = { name: string, purpose: string, origin: SkillOrigin,
 export type Proof = { state: ProofState, title: string, text: string, };
 
 export type ProofState = "ok" | "bad" | "ask" | "now";
+
+export type ProviderStatus = { provider: NativeProvider, host: string, defaultModel: string, granted: boolean, hasKey: boolean, importedAt: string | null, configured: boolean, next: ConnectionOperation | null, operations: Array<ConnectionOperation>, reason: string | null, };
 
 export type QuoteIcon = "file";
 
@@ -322,6 +336,6 @@ export type UserData = { directory: string, bytes: string | null, available: boo
 
 export type UserPreferences = { startup: StartupMode, updateProject: string | null, model: string, effort: string, maxMicros: number | null, executor: ExecutorId, mode: GrantMode, modifiedEnter: boolean, queue: boolean, closeToTray: boolean, notifyApproval: boolean, notifyCompletion: boolean, notifyFailure: boolean, theme: string, size: number, reduceMotion: boolean, };
 
-export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], setup: [null, SetupData], onboarding: [null, Onboarding], updates: [KnowledgeArgs, UpdateView], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
+export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], nativeConnections: [KnowledgeArgs, NativeConnections], setup: [null, SetupData], onboarding: [null, Onboarding], updates: [KnowledgeArgs, UpdateView], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 
 export type WorkerBalance = { seconds: number, turns: number, tokens: number, };

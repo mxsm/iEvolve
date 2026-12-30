@@ -52,8 +52,11 @@ export class RuntimeBackend implements Backend {
         this.changed('preferences');
         this.changed('projectAccess');
       }
+      if (action.type === 'nativeConnection' || action.type === 'manageAccess' || action.type === 'projectSetting') {
+        for (const view of ['nativeConnections', 'projectAccess', 'projectSettings', 'userData', 'home', 'session'] as const) this.changed(view);
+      }
       if (action.type === 'inspectSandbox') this.changed('onboarding');
-      if ((action.type === 'configure' || action.type === 'finishSetup') && result.kind !== 'refused') {
+      if ((action.type === 'configure' || action.type === 'completeNativeSetup' || action.type === 'finishSetup') && result.kind !== 'refused') {
         this.changed('preferences');
         this.changed('home');
       }
