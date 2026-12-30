@@ -39,7 +39,26 @@ pub fn verdict(required: &[Check], results: &[CheckResult]) -> Verdict {
             return Verdict::NotVerified;
         }
     }
+    let identity = |result: &CheckResult| {
+        result.evidence.as_ref().map(|proof| {
+            (
+                proof.baseline.clone(),
+                proof.snapshot.clone(),
+                proof.inputs_sha256.clone(),
+                proof.original.is_some(),
+            )
+        })
+    };
+    let attempt = results.first().and_then(identity);
     for result in results {
+        if identity(result) != attempt
+            || result
+                .evidence
+                .as_ref()
+                .is_some_and(|e| e.verdict() != result.verdict)
+        {
+            return Verdict::NotVerified;
+        }
         if result.verdict != Verdict::Passed
             || expected.remove(&result.check.requirement) != Some(&result.check)
         {

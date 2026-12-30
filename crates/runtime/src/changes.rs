@@ -1,4 +1,5 @@
 //! Staged command changes and direct edits share the same publication boundary.
+pub(crate) mod acceptance;
 pub(crate) mod draft;
 mod hooks;
 #[cfg(feature = "learning")]
@@ -705,6 +706,15 @@ impl Changes {
         Ok(Some(replacements))
     }
     pub fn command(&self, call: &ToolCall, command: &str, collect: bool) -> Result<ToolOutput> {
+        self.command_in(call, command, collect, None)
+    }
+    fn command_in(
+        &self,
+        call: &ToolCall,
+        command: &str,
+        collect: bool,
+        view: Option<acceptance::View<'_>>,
+    ) -> Result<ToolOutput> {
         // The sandbox has no direct network route. The separate broker
         // requires approval for this command even in automatic mode.
         let proxy = crate::egress::Proxy::new(
@@ -713,7 +723,10 @@ impl Changes {
             &self.gate,
             self.deadline,
         )?;
-        let scope = proxy.as_ref().map(|p| p.describe()).unwrap_or_default();
+        let mut scope = proxy.as_ref().map(|p| p.describe()).unwrap_or_default();
+        if let Some(view) = &view {
+            scope.push_str(view.label());
+        }
         let confirm = if proxy.is_some() {
             Confirm::Always
         } else {
@@ -724,9 +737,17 @@ impl Changes {
         }
         let commands = &self.gate.commands;
         let key = commands.checked_key(call)?;
-        let staged = stage(&commands.root, &commands.policy, &key)?;
-        let original = BTreeMap::from_iter(staged.iter().cloned());
-        self.snapshot(&[])?;
+        let mut staged = stage(&commands.root, &commands.policy, &key)?;
+        let snapshot = self.snapshot(&[])?;
+        if let Some(view) = view {
+            self.validate_tools()?;
+            staged = view.select(staged, snapshot)?;
+        }
+        let original = if collect {
+            BTreeMap::from_iter(staged.iter().cloned())
+        } else {
+            BTreeMap::new()
+        };
         self.session()?.command_started(call)?;
         let started = commands.command_begins(&call.call_id, command, &key);
         let done = |output: ToolOutput, applied: &[Replacement]| {

@@ -14,6 +14,7 @@ fn check(requirement: &str, command: &str) -> Check {
 
 fn result(check: &Check, verdict: Verdict) -> CheckResult {
     CheckResult {
+        evidence: None,
         check: check.clone(),
         started_ms: 1_800_000_000_123,
         duration_ms: 78,
@@ -238,5 +239,47 @@ fn audit_records_keep_exact_results_without_affecting_model_history_or_pending_i
                 .any(|bytes| bytes == value.as_bytes())
         );
     }
+    Ok(())
+}
+
+#[test]
+fn acceptance_cannot_mix_revisions_or_hide_an_incomplete_view() -> Test {
+    use Verdict::*;
+    use ievolve_core::{CheckEvidence, CheckObservation};
+    let checks = [check("A", "true"), check("B", "test -e code")];
+    let observation = CheckObservation {
+        started_ms: 123,
+        duration_ms: 5,
+        verdict: Passed,
+    };
+    let mut receipts = checks.each_ref().map(|check| {
+        let mut receipt = result(check, Passed);
+        receipt.evidence = Some(Box::new(CheckEvidence {
+            baseline: A.into(),
+            snapshot: A.into(),
+            inputs_sha256: "a".repeat(64),
+            original: Some(observation.clone()),
+            candidate: observation.clone(),
+        }));
+        receipt
+    });
+    assert_eq!(verdict(&checks, &receipts), Passed);
+    receipts[0]
+        .evidence
+        .as_mut()
+        .ok_or("proof")?
+        .candidate
+        .verdict = NotVerified;
+    assert_eq!(verdict(&checks, &receipts), NotVerified);
+    receipts[0]
+        .evidence
+        .as_mut()
+        .ok_or("proof")?
+        .candidate
+        .verdict = Passed;
+    receipts[1].evidence.as_mut().ok_or("proof")?.inputs_sha256 = "b".repeat(64);
+    assert_eq!(verdict(&checks, &receipts), NotVerified);
+    receipts[1].evidence = None;
+    assert_eq!(verdict(&checks, &receipts), NotVerified);
     Ok(())
 }

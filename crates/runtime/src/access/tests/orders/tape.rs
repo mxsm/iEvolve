@@ -271,6 +271,7 @@ fn the_trial_cites_the_actual_archived_refund_input() -> Test {
 fn order_replay_only_ignores_verifier_times_inside_review_evidence() -> Test {
     let review = |start: u64, duration: u64, result: &str| -> Test<ModelRequest> {
         let check = CheckResult {
+            evidence: None,
             check: ievolve_core::Check {
                 requirement: "Keep older orders readable".into(),
                 command: "python3 -B reader_check.py".into(),

@@ -127,6 +127,7 @@ fn delayed_parent_verification_tracks_proposal_changes_at_each_checkpoint() -> T
     let dir = tempfile::tempdir()?;
     let mut session = Session::open(dir.path(), &Vault::default(), None)?;
     let receipt = CheckResult {
+        evidence: None,
         check: Check {
             requirement: "works".into(),
             command: "cargo test".into(),
@@ -151,6 +152,8 @@ fn delayed_parent_verification_tracks_proposal_changes_at_each_checkpoint() -> T
         verdict: Verdict::NotVerified,
     })?;
     assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
+    assert_eq!(session.proposal_checkpoint("src/x"), Some(A));
+    assert_eq!(session.proposal_checkpoint("other"), None);
     session.record_check(&receipt)?;
     assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
     session.record_event(&AgentEvent::Summary {
@@ -159,8 +162,10 @@ fn delayed_parent_verification_tracks_proposal_changes_at_each_checkpoint() -> T
         verdict: Verdict::Passed,
     })?;
     assert!(session.unverified_proposal_paths().is_empty());
+    assert_eq!(session.proposal_checkpoint("src/x"), None);
     session.rewind(2)?;
     assert_eq!(session.unverified_proposal_paths(), ["src/x"]);
+    assert_eq!(session.proposal_checkpoint("src/x"), Some(A));
     Ok(())
 }
 

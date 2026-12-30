@@ -87,6 +87,7 @@ fn run_check(
     let verdict =
         verification::check_verdict(result.status.map(i64::from), result.status == Some(0));
     Ok(CheckResult {
+        evidence: None,
         check: check.clone(),
         started_ms,
         duration_ms: start.elapsed().as_millis() as u64,
@@ -132,15 +133,12 @@ impl CloudAccess {
             && !attempt.status.unsupported
             && attempt.status.status == Some(0)
         {
-            if tests.affect_checks() {
-                let judged = overlay(&original, &tests.without(&attempt.changes))?;
+            if let Some(judged) = tests.original_view(&original, &proposed) {
                 results = self.run_checks(project, &judged, &checks)?;
                 let changed = self.run_checks(project, &proposed, &checks)?;
                 verdict = ievolve_supervisor::verdict(checks.required, &results);
                 // Applying the proposal applies its tests too, so both must pass.
-                if verdict == Verdict::Passed {
-                    verdict = ievolve_supervisor::verdict(checks.required, &changed);
-                }
+                verdict = verdict.and(ievolve_supervisor::verdict(checks.required, &changed));
                 changed_results = Some(changed);
             } else {
                 results = self.run_checks(project, &proposed, &checks)?;

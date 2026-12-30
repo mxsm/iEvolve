@@ -82,8 +82,51 @@ pub enum Verdict {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CheckObservation {
+    pub started_ms: u64,
+    pub duration_ms: u64,
+    pub verdict: Verdict,
+}
+
+/// Host provenance for a native check. Content, tool paths and secrets stay out
+/// of the identity. Earlier journals and external receipts have no evidence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckEvidence {
+    pub baseline: String,
+    pub snapshot: String,
+    pub inputs_sha256: String,
+    pub original: Option<CheckObservation>,
+    pub candidate: CheckObservation,
+}
+
+impl CheckEvidence {
+    pub fn verdict(&self) -> Verdict {
+        self.original
+            .as_ref()
+            .map_or(self.candidate.verdict, |first| {
+                first.verdict.and(self.candidate.verdict)
+            })
+    }
+}
+
+impl Verdict {
+    /// A failed requirement is conclusive. Passing requires both observations.
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Failed, _) | (_, Self::Failed) => Self::Failed,
+            (Self::Passed, Self::Passed) => Self::Passed,
+            _ => Self::NotVerified,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CheckResult {
     pub check: Check,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Box<CheckEvidence>>,
     /// Milliseconds since the Unix epoch.
     pub started_ms: u64,
     pub duration_ms: u64,

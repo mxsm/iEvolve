@@ -18,6 +18,7 @@ fn usage(input: u64) -> AgentEvent {
 
 fn result(name: &str, verdict: Verdict) -> CheckResult {
     CheckResult {
+        evidence: None,
         check: Check {
             requirement: name.into(),
             command: format!("check {name}"),

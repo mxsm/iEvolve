@@ -39,6 +39,7 @@ fn started(id: &str, effects: Vec<Effect>) -> AgentEvent {
 
 fn checked(verdict: Verdict) -> CheckResult {
     CheckResult {
+        evidence: None,
         check: Check {
             requirement: "Tests".into(),
             command: "npm test".into(),

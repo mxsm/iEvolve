@@ -66,6 +66,7 @@ mod tests {
 
     fn receipt() -> CheckResult {
         CheckResult {
+            evidence: None,
             check: Check {
                 requirement: "Cart suite".into(),
                 command: "python3 -m unittest".into(),

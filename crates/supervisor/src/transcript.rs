@@ -469,6 +469,7 @@ mod tests {
         let mut session = Session::open(dir.path(), &vault, None)?;
         let check_output = "passed\n\x1b[32msecond\x1b[0m\n{\"exit\":0,\"output\":\"keep me\"}";
         let result = CheckResult {
+            evidence: None,
             check: Check {
                 requirement: "suite".into(),
                 command: "make test".into(),

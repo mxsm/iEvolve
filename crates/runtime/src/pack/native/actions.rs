@@ -282,6 +282,7 @@ fn failed_checks_require_one_pack_and_one_snapshot() -> Result<()> {
     let other: Snapshot = "2".repeat(40).parse().map_err(invalid)?;
     let failure = |snapshot| Checked {
         receipt: ievolve_core::CheckResult {
+            evidence: None,
             check: ievolve_core::Check {
                 requirement: "reader".into(),
                 command: "test".into(),

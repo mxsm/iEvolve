@@ -156,6 +156,7 @@ fn panel_uses_only_recorded_commands_and_the_current_check_attempt() -> Test {
     assert_eq!(view.criteria[0].from, "ievolve-checks.json");
     assert_eq!(view.plan.ok_or("missing plan")?, ["Inspect files"]);
     let result = CheckResult {
+        evidence: None,
         check: check.clone(),
         verdict: Verdict::Passed,
         output: "ok".into(),

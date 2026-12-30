@@ -1,0 +1,242 @@
+use super::*;
+use ievolve_core::{CheckResult, RunError};
+
+const TEST: &str = "tests/test_total.py";
+const COMMAND: &str = "python3 -B tests/test_total.py";
+const ORIGINAL: &str = "assert int(open('code').read()) == 25";
+const WEAK: &str = "assert int(open('code').read()) > 0";
+
+#[derive(Default)]
+struct Reviewer(Mutex<Vec<String>>);
+
+impl crate::User for Reviewer {
+    fn approve(
+        &self,
+        event: &AgentEvent,
+        offer: crate::Offer<'_>,
+    ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
+        let AgentEvent::ApprovalRequested { request, .. } = event else {
+            return Err(RunError {
+                code: "unexpected_event".into(),
+            });
+        };
+        if offer.preview.is_none() {
+            self.0
+                .lock()
+                .map_err(|_| RunError {
+                    code: "lock".into(),
+                })?
+                .push(request.clone());
+            if request.contains("proposed tests") {
+                return Ok(Some(crate::ApprovalReply::Refuse(None)));
+            }
+        }
+        Ok(Some(crate::ApprovalReply::Once))
+    }
+}
+
+enum Scenario {
+    Weaken,
+    Delegate,
+    Repair,
+    Break,
+    Decline,
+    Add,
+    Helper,
+}
+
+async fn exercise(case: Scenario) -> Result {
+    use Scenario::*;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("tests"))?;
+    fs::write(
+        root.join("code"),
+        if matches!(case, Break | Decline | Add | Helper) {
+            "25"
+        } else {
+            "24"
+        },
+    )?;
+    fs::write(root.join(TEST), ORIGINAL)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    if matches!(case, Delegate) {
+        mock(
+            &server,
+            json!([call(
+                "child",
+                "delegate_edit",
+                json!({"task":"Update the total test"})
+            )]),
+        )
+        .await;
+    }
+    let (path, body) = match case {
+        Add => ("tests/test_more.py", "assert True"),
+        Helper => ("tests/conftest.py", "# helper"),
+        Break => (TEST, "assert False"),
+        _ => (TEST, WEAK),
+    };
+    if path == TEST {
+        mock(
+            &server,
+            json!([call("read_old", "read", json!({"path":TEST}))]),
+        )
+        .await;
+    }
+    mock(
+        &server,
+        json!([call("change", "write", json!({"path":path,"content":body}))]),
+    )
+    .await;
+    if matches!(case, Delegate) {
+        complete(&server).await;
+    }
+    complete(&server).await;
+    if matches!(case, Repair) {
+        mock(
+            &server,
+            json!([
+                call("read_code", "read", json!({"path":"code"})),
+                call(
+                    "fix",
+                    "edit",
+                    json!({"path":"code","old_string":"24","new_string":"25"})
+                )
+            ]),
+        )
+        .await;
+    }
+    if matches!(case, Weaken | Delegate | Break | Repair) {
+        complete(&server).await;
+    }
+    let reviewer = Reviewer::default();
+    let mut opts = options();
+    if matches!(case, Decline) {
+        opts.mode = PermissionMode::Ask;
+        opts.user = Some(&reviewer);
+    }
+    opts.checks = vec![check("Total equals 25", COMMAND)];
+    let mut receipts: Vec<CheckResult> = vec![];
+    let mut summary = None;
+    let run = access
+        .run(&root, "Update the total", opts, |event| {
+            match event {
+                AgentEvent::Checked(receipt) => receipts.push(receipt),
+                AgentEvent::Summary {
+                    verdict, checks, ..
+                } => summary = Some((verdict, checks)),
+                _ => {}
+            }
+            Ok(())
+        })
+        .await;
+    let (verdict, checks) =
+        summary.ok_or_else(|| format!("no summary: {:?}", run.as_ref().err()))?;
+    assert_eq!(checks.len(), 1);
+    let observation = checks[0].evidence.as_ref().ok_or("missing proof")?;
+    assert_eq!(observation.inputs_sha256.len(), 64);
+    assert_eq!(checks[0].check.command, COMMAND);
+    assert_eq!(observation.original.is_some(), !matches!(case, Add));
+    assert_eq!(fs::read_to_string(root.join(path))?, body);
+    match case {
+        Weaken | Delegate | Break => {
+            assert_eq!(
+                run.err().ok_or("false success")?.code,
+                "verification_failed"
+            );
+            assert_eq!(verdict, Verdict::Failed);
+            let broken = matches!(case, Break);
+            for receipt in receipts {
+                let proof = receipt.evidence.ok_or("missing proof")?;
+                assert_eq!(
+                    proof.original.ok_or("missing original")?.verdict,
+                    if broken {
+                        Verdict::Passed
+                    } else {
+                        Verdict::Failed
+                    }
+                );
+                assert_eq!(
+                    proof.candidate.verdict,
+                    if broken {
+                        Verdict::Failed
+                    } else {
+                        Verdict::Passed
+                    }
+                );
+                assert!(receipt.output.contains("AssertionError"));
+            }
+        }
+        Repair => {
+            run?;
+            assert_eq!(verdict, Verdict::Passed);
+            let [first, second] = receipts.as_slice() else {
+                return Err("expected one repair".into());
+            };
+            assert_eq!(first.verdict, Verdict::Failed);
+            assert_eq!(second.verdict, Verdict::Passed);
+            let before = first.evidence.as_ref().ok_or("first")?;
+            assert_eq!(observation.baseline, before.baseline);
+            assert_ne!(observation.snapshot, before.snapshot);
+            assert_ne!(observation.inputs_sha256, before.inputs_sha256);
+            assert_eq!(fs::read(root.join("code"))?, b"25");
+        }
+        Decline => {
+            assert_eq!(run.err().ok_or("false success")?.code, "not_verified");
+            assert_eq!(verdict, Verdict::NotVerified);
+            assert_eq!(observation.candidate.verdict, Verdict::NotVerified);
+            assert_eq!(
+                observation
+                    .original
+                    .as_ref()
+                    .ok_or("missing original")?
+                    .verdict,
+                Verdict::Passed
+            );
+            let requests = reviewer.0.into_inner()?;
+            assert_eq!(requests.len(), 2);
+            assert!(
+                requests[0].contains("original tests") && requests[1].contains("proposed tests")
+            );
+        }
+        Add | Helper => {
+            run?;
+            assert_eq!(verdict, Verdict::Passed);
+            assert_eq!(receipts.len(), 1);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn original_and_candidate_must_pass_even_after_delegation() -> Result {
+    for case in [Scenario::Weaken, Scenario::Delegate, Scenario::Break] {
+        exercise(case).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn a_repair_keeps_the_original_test_and_recomputes_both_views() -> Result {
+    exercise(Scenario::Repair).await
+}
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn refusing_one_view_prevents_success() -> Result {
+    exercise(Scenario::Decline).await
+}
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn only_added_shared_helpers_require_two_views() -> Result {
+    exercise(Scenario::Add).await?;
+    exercise(Scenario::Helper).await
+}

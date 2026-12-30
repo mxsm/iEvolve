@@ -99,6 +99,7 @@ mod tests {
 
     fn receipt() -> CheckResult {
         CheckResult {
+            evidence: None,
             check: Check {
                 requirement: "Regression suite".into(),
                 command: "python test.py".into(),

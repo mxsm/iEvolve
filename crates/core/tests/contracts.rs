@@ -13,6 +13,7 @@ fn verification_events_preserve_requirements_evidence_and_status() -> Result<(),
         (Verdict::NotVerified, "not_verified"),
     ] {
         let result = CheckResult {
+            evidence: None,
             check: check.clone(),
             started_ms: 1_760_000_000_000,
             duration_ms: 89,
