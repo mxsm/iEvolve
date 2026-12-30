@@ -24,14 +24,20 @@ struct Reviewer<'a> {
 }
 
 impl crate::User for Reviewer<'_> {
+    fn interactive(&self) -> bool {
+        true
+    }
+
     fn approve(
         &self,
         event: &AgentEvent,
         offer: crate::Offer<'_>,
     ) -> std::result::Result<Option<crate::ApprovalReply>, RunError> {
         let Some(preview) = offer.preview else {
+            assert!(!offer.file_only);
             return self.check(event);
         };
+        assert!(offer.file_only && !offer.session);
         assert!(
             matches!(event, AgentEvent::ApprovalRequested { effects, .. }
             if effects.as_slice() == [Effect::Write("cart.js".into())])
@@ -85,6 +91,10 @@ impl Reviewer<'_> {
 }
 
 async fn direct_edit(decision: Decision) -> Result {
+    run_edit(decision, false).await
+}
+
+async fn run_edit(decision: Decision, tool_conflict: bool) -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("cart");
     copy_cart(&root)?;
@@ -113,6 +123,11 @@ async fn direct_edit(decision: Decision) -> Result {
     let access = temporary(temp.path(), &server, vault);
     access.set(&root, true)?;
     access.set_collection(&root, true)?;
+    if tool_conflict {
+        let tool = root.join("tools");
+        fs::create_dir(&tool)?;
+        access.set_sandbox_tools(&root, &[tool.to_string_lossy().into_owned()])?;
+    }
     mock(
         &server,
         json!([call("read", "read", json!({"path":"cart.js"}))]),
@@ -171,7 +186,7 @@ async fn direct_edit(decision: Decision) -> Result {
             .iter()
             .filter(|e| matches!(e, AgentEvent::ApprovalRequested { .. }))
             .count(),
-        1 + usize::from(published && !mismatch)
+        1 + usize::from(published && !mismatch && !tool_conflict)
     );
     if !published {
         result?;
@@ -188,18 +203,23 @@ async fn direct_edit(decision: Decision) -> Result {
         );
         return Ok(());
     }
-    if mismatch {
+    if mismatch || tool_conflict {
+        let reason = if mismatch {
+            "shell_mismatch"
+        } else {
+            "sandbox_unavailable"
+        };
         assert!(
             events
                 .iter()
                 .any(|event| matches!(event, AgentEvent::Checked(receipt)
             if receipt.check == required && receipt.duration_ms == 0
-                && receipt.evidence.is_none() && receipt.output.contains("shell_mismatch")))
+                && receipt.evidence.is_none() && receipt.output.contains(reason)))
         );
         assert!(!events.iter().any(|event| matches!(event,
             AgentEvent::ToolStarted { name, .. } if name == "run_check")));
     }
-    let verdict = if mismatch || matches!(decision, Decision::RefuseCheck) {
+    let verdict = if mismatch || tool_conflict || matches!(decision, Decision::RefuseCheck) {
         assert!(result.is_err_and(|e| e.code == "not_verified"));
         Verdict::NotVerified
     } else {
@@ -231,14 +251,18 @@ async fn direct_cart_edit_and_check_require_separate_approval() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for file approvals"]
 async fn refused_or_stale_cart_edits_cannot_start_verification() -> Result {
     direct_edit(Decision::RefuseWrite).await?;
     direct_edit(Decision::ExternalEdit).await
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for file approvals"]
 async fn incompatible_check_cannot_prompt_run_or_pass_after_a_real_edit() -> Result {
     direct_edit(Decision::MismatchedShell).await
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_failed_first_probe_after_an_edit_has_no_process_evidence() -> Result {
+    run_edit(Decision::Approve, true).await
 }

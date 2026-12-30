@@ -866,10 +866,10 @@ impl Editor for Changes {
         if !self.publish {
             return Ok(failure("Workspace writes are disabled."));
         }
-        let review = if self.gate.sandbox() {
-            Review::Standard
-        } else if self.interactive_edits && self.gate.mode == crate::PermissionMode::Ask {
+        let review = if self.gate.single_edit_only(self.interactive_edits) {
             Review::SingleTextEdit
+        } else if self.gate.sandbox() {
+            Review::Standard
         } else {
             return Ok(failure("Workspace writes are disabled."));
         };

@@ -1428,7 +1428,7 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
         }),
         Default::default(),
     );
-    let draw_decision = |decision: &Decision, w, h| {
+    let render = |decision: &Decision, w, h, language| {
         screen(
             w,
             h,
@@ -1436,6 +1436,7 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
                 status: Status::Approval,
                 decision: Some(decision),
                 display: DisplayOptions {
+                    language,
                     theme: Theme::Mono,
                     ..Default::default()
                 },
@@ -1443,13 +1444,20 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
             },
         )
     };
+    let draw_decision =
+        |decision: &Decision, w, h| render(decision, w, h, crate::Language::English);
     d.file_only = true;
     assert!(
         draw_decision(&d, 96, 24)?
             .0
-            .contains("This edit will remain unverified")
+            .contains("This approval covers one edit")
     );
-    assert!(draw_decision(&d, 40, 12)?.0.contains("No checks"));
+    assert!(draw_decision(&d, 40, 12)?.0.contains("One edit"));
+    for (width, height, notice) in [(96, 24, "仅批准本次修改"), (40, 12, "仅本次修改")]
+    {
+        let (text, _) = render(&d, width, height, crate::Language::Chinese)?;
+        assert!(text.contains(notice), "{text}");
+    }
     d.file_only = false;
     let (text, b) = draw_decision(&d, 40, 12)?;
     assert!(

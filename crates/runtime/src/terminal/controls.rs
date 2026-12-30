@@ -54,6 +54,37 @@ fn setup(root: &Path) -> Test<Arc<Commands>> {
     )?))
 }
 
+#[test]
+fn single_edit_review_does_not_probe_or_claim_a_command_boundary() -> Test {
+    let tmp = tempfile::tempdir()?;
+    let mut gate = Gate {
+        commands: setup(tmp.path())?,
+        available: OnceLock::new(),
+        mode: PermissionMode::Ask,
+        channel: crate::interaction::Channel::new().0,
+        plan: false,
+    };
+    assert!(gate.single_edit_only(true));
+    assert!(!gate.single_edit_only(false));
+    for mode in [PermissionMode::ReadOnly, PermissionMode::Auto] {
+        gate.mode = mode;
+        assert!(!gate.single_edit_only(true));
+    }
+    assert!(gate.available.get().is_none());
+    gate.mode = PermissionMode::Ask;
+    gate.available = true.into();
+    assert!(!gate.single_edit_only(true));
+
+    let file = Action::Edit {
+        path: "cart.js".into(),
+    };
+    gate.commands.control.approvals.allow(file.clone());
+    gate.available = false.into();
+    assert!(gate.single_edit_only(true));
+    assert!(!gate.commands.control.approvals.allows(&file));
+    Ok(())
+}
+
 #[cfg(windows)]
 #[test]
 fn overlapping_tool_grants_prevent_automatic_actions() -> Test {

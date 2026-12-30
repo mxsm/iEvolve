@@ -178,8 +178,8 @@ pub(crate) fn approval(
         ))
     } else if decision.file_only {
         Some(l.text(
-            "Command sandbox unavailable. This edit will remain unverified.",
-            "命令沙箱不可用。本次修改无法运行验收检查。",
+            "This approval covers one edit. Checks require a working sandbox.",
+            "仅批准本次修改。验收需要可用的命令沙箱。",
         ))
     } else if file.is_some() {
         Some(l.text(
@@ -374,7 +374,7 @@ pub(crate) fn approval(
     let hidden = total.saturating_sub(offset + height);
     let mut flags = Vec::new();
     if decision.file_only && !wide {
-        flags.push(l.text("No checks", "无法验收").to_string());
+        flags.push(l.text("One edit", "仅本次修改").to_string());
     }
     if command.is_some_and(|c| c.proxy) {
         flags.push(l.text("Download proxy", "下载代理").to_string());

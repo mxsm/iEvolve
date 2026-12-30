@@ -77,7 +77,7 @@ impl User for Terminal {
             return Ok(None);
         }
         if offer.file_only {
-            eprintln!("Command sandbox unavailable. This edit will remain unverified.");
+            eprintln!("This approval covers one edit. Checks require a working sandbox.");
         }
         Ok(ask(event)?.map(|text| ApprovalReply::typed(&text)))
     }
