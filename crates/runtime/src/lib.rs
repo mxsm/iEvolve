@@ -23,7 +23,7 @@ mod toolchains;
 pub use changes::Writes;
 pub use control::Control;
 pub use ievolve_store::submissions::Submission;
-pub use toolchains::ToolsError;
+pub use toolchains::{SandboxToolGrant, ToolsError};
 mod inputs;
 pub use inputs::{SentMessage, project_files};
 mod interaction;

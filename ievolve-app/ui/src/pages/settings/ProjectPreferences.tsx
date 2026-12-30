@@ -126,7 +126,8 @@ function ProjectOptions({ project, name, learning, busy, submit }: {
 function Folders({ settings, busy, apply }: { settings:ProjectSettings; busy:boolean; apply:(change:ProjectSetting) => void }) {
   const t = useT();
   return <Disclosure icon="folder" title={t('native.dependency')} note={t('native.sandboxScope')}
-    status={<span>{settings.folders.length}</span>}>
+    status={<span>{settings.foldersNeedReview ? t('settings.reviewRequired') : settings.folders.length}</span>}>
+    {settings.foldersNeedReview && <p role="alert">{t('settings.reviewFolders')}</p>}
     <form key={settings.revision} onSubmit={event => {
       event.preventDefault();
       const lines = String(new FormData(event.currentTarget).get('folders') ?? '');

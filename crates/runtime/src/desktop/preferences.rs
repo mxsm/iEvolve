@@ -122,6 +122,7 @@ pub struct ProjectSettings {
     pub checks: Vec<String>,
     pub instructions: bool,
     pub folders: Vec<String>,
+    pub folders_need_review: bool,
     pub recall: bool,
     pub learning: Option<bool>,
     pub allow_import: bool,
@@ -330,7 +331,13 @@ impl Desktop {
             .current("AGENTS.md")
             .map_err(unavailable)?
             .is_some();
-        let folders = self.access.sandbox_tools(&path).map_err(unavailable)?;
+        let record = self
+            .access
+            .consent
+            .tool_record(&path)
+            .map_err(unavailable)?;
+        let folders_need_review = crate::SandboxToolGrant::restore(record.clone()).is_err();
+        let folders = record.folders().to_vec();
         if folders.iter().any(|p| redact(p, &key) != *p) {
             return Err(refused("settings_unavailable"));
         }
@@ -350,6 +357,7 @@ impl Desktop {
             checks,
             instructions,
             folders,
+            folders_need_review,
             recall: store
                 .as_ref()
                 .map(|s| s.recall_enabled())
@@ -360,7 +368,7 @@ impl Desktop {
             allow_import: self.access.check_consent(&path),
         };
         data.revision = version(Some(
-            &serde_json::to_vec(&(project, &data)).map_err(unavailable)?,
+            &serde_json::to_vec(&(project, &data, &record)).map_err(unavailable)?,
         ));
         snapshot(data)
     }
@@ -405,6 +413,7 @@ impl Desktop {
             );
         }
         let _review = self.acquire_review(project)?;
+        let mut proposed_tools = None;
         let details = match &change {
             ProjectSetting::Recall { .. } => None,
             ProjectSetting::Learning { .. } if state.learning.is_none() => {
@@ -415,11 +424,13 @@ impl Desktop {
             ),
             ProjectSetting::Learning { .. } => None,
             ProjectSetting::Folders { paths } => {
-                if paths.len() > 32 || paths.iter().any(|p| {
-                    !p.starts_with('/') || p.len() > 1024 || p.chars().any(char::is_control)
+                if paths.len() > 16 || paths.iter().any(|p| {
+                    !std::path::Path::new(p).is_absolute() || p.len() > 1024 || p.chars().any(char::is_control)
                 }) {
                     return Err(refused("invalid_preferences"));
                 }
+                proposed_tools = Some(crate::SandboxToolGrant::prepare(paths)
+                    .map_err(|_| refused("invalid_preferences"))?);
                 Some(format!("Replace read-only sandbox folders for ALL projects with {paths:?}"))
             }
             ProjectSetting::ImportKey {} => return Err(refused("operation_unavailable")),
@@ -466,9 +477,12 @@ impl Desktop {
             }
             #[cfg(not(feature = "learning"))]
             ProjectSetting::Learning { .. } => return Err(refused("operation_unavailable")),
-            ProjectSetting::Folders { paths } => self
+            ProjectSetting::Folders { .. } => self
                 .access
-                .set_sandbox_tools(&path, &paths)
+                .approve_sandbox_tools(
+                    &path,
+                    &proposed_tools.ok_or_else(|| refused("invalid_preferences"))?,
+                )
                 .map_err(unavailable)?,
             ProjectSetting::ImportKey {} => return Err(refused("operation_unavailable")),
         }

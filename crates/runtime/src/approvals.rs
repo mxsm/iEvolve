@@ -101,6 +101,7 @@ type Scope = (String, PermissionMode, bool);
 #[derive(Default)]
 struct State {
     scope: Option<Scope>,
+    tools: Option<ievolve_store::consent::ToolRecord>,
     allowed: Vec<Action>,
     declined: Vec<Action>,
 }
@@ -121,6 +122,16 @@ impl SessionApprovals {
                 state.scope = scope;
             }
             state.declined.clear();
+        });
+    }
+
+    /// A new toolchain can change the meaning of an identical command.
+    pub(crate) fn bind_tools(&self, tools: &crate::SandboxToolGrant) {
+        self.edit(|state| {
+            if state.tools.as_ref() != Some(&tools.record) {
+                state.allowed.clear();
+                state.tools = Some(tools.record.clone());
+            }
         });
     }
 

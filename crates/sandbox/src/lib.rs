@@ -17,7 +17,7 @@ mod snapshot;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{self_check, unusable_tools};
+pub use windows::{ToolPins, self_check, unusable_tools};
 mod writable;
 
 pub use writable::{run_bounded, run_cancellable, run_hook, run_proxied, run_writable};

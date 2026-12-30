@@ -18,6 +18,7 @@ use mxc_sdk::{
     },
 };
 pub(super) use staging::Stage;
+pub use staging::ToolPins;
 use staging::{absolute, text};
 use std::{
     env, io,

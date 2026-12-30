@@ -56,6 +56,12 @@ pub(super) fn tool(value: &str) -> io::Result<PathBuf> {
     if root.components().count() < 4 {
         return Err(unavailable());
     }
+    // bin is added separately to PATH. Never follow a redirected search path.
+    match fs::symlink_metadata(root.join("bin")) {
+        Ok(m) if m.file_attributes() & 0x400 != 0 => return Err(unavailable()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     let lower = value.replace('/', r"\").to_lowercase();
     for key in [
         "USERPROFILE",
@@ -111,6 +117,36 @@ pub(super) fn tools(roots: &[String]) -> io::Result<Vec<PathBuf>> {
         return Err(unavailable());
     }
     roots.iter().map(|s| tool(s)).collect()
+}
+
+/// Bind the reviewed root and keep every component stable while it is
+/// approved or used. Contents may change inside a trusted installation.
+#[derive(Default)]
+pub struct ToolPins {
+    handles: Vec<fs::File>,
+    identities: Vec<String>,
+}
+
+impl ToolPins {
+    pub fn open(folders: &[String]) -> io::Result<Self> {
+        let mut pins = Self::default();
+        for root in tools(folders)? {
+            let mut path = PathBuf::new();
+            for part in root.components() {
+                path.push(part);
+                if matches!(part, Component::Normal(_)) {
+                    pins.handles.push(super::lease::pin(&path)?);
+                }
+            }
+            let handle = pins.handles.last().ok_or_else(unavailable)?;
+            pins.identities.push(super::lease::identity(handle)?);
+        }
+        Ok(pins)
+    }
+
+    pub fn identities(&self) -> &[String] {
+        &self.identities
+    }
 }
 
 pub(crate) struct Stage {

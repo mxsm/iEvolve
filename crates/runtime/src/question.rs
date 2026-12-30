@@ -491,13 +491,15 @@ impl CloudAccess {
         };
         let (channel, mut inbox) = crate::interaction::Channel::new();
         let (updates, mut reports) = tokio::sync::mpsc::unbounded_channel();
-        let mut commands = crate::terminal::Commands::controlled(
-            &project,
-            log.clone(),
-            control.clone(),
-            self.sandbox_tools(&project)
-                .map_err(|_| error("sandbox_tools_unavailable"))?,
-        )?;
+        let (grants, stale) = match self.command_tools(&project) {
+            Ok(grants) => (grants, false),
+            Err(crate::AccessError::ToolsChanged) => (Default::default(), true),
+            Err(_) => return Err(error("sandbox_tools_unavailable")),
+        };
+        control.approvals.bind_tools(&grants);
+        let mut commands =
+            crate::terminal::Commands::controlled(&project, log.clone(), control.clone(), grants)?;
+        commands.tools_changed = stale;
         commands.updates = options.user.map(|_| updates);
         let commands = Arc::new(commands);
         let gate = crate::terminal::Gate {
@@ -507,6 +509,12 @@ impl CloudAccess {
             channel: channel.clone(),
             available: Default::default(),
         };
+        // A stale grant cannot authorize a command, including a check.
+        // Preserve file inspection and the interactive single-edit path.
+        if stale {
+            control.approvals.clear();
+            let _ = gate.available.set(false);
+        }
         #[cfg(test)]
         if control.no_command_sandbox {
             let _ = gate.available.set(false);

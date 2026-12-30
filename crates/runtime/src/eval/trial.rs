@@ -510,7 +510,7 @@ impl<'a> Trial<'a> {
             return Ok(outcome);
         }
         let attempt = submitted(&work).ok_or(Missing::Unavailable)?;
-        let tools = client.sandbox_tools(&work).map_err(|_| Missing::Scope)?;
+        let tools = client.command_tools(&work).map_err(|_| Missing::Scope)?;
         Ok(verify(&comparison.problem, attempt, &tools, deadline))
     }
 }

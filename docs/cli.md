@@ -1618,7 +1618,9 @@ ievolve sandbox tools set 'C:\Program Files\Git' 'C:\Program Files\nodejs' $tool
 ievolve sandbox tools status
 ```
 
-Windows keeps a separate `sandbox-tools.windows.json` so previously authorized Linux folders are never treated as local grants. A missing, linked or overlapping directory prevents dispatch. Review the list and run `ievolve sandbox tools clear` to remove it.
+Windows records the native backend, architecture and NTFS volume and directory IDs in `sandbox-tools.windows.json`. Linux grants stay separate. A path-only Windows list needs fresh approval. If an approved folder is missing, linked or replaced at the same path, the list no longer authorizes commands. The CLI reports this through `ievolve sandbox tools status`. The desktop settings mark the list for review. File inspection remains available.
+
+To restore command access, inspect the installation and run `ievolve sandbox tools set` again with the full list, or run `ievolve sandbox tools clear` to remove all extra folders. On the desktop, review the list in the project settings or submit an empty list to clear it. Commands cannot use a folder overlapping the project. Changing tool grants clears previous session approvals on the next turn. Windows keeps the chosen directories open during review and use. An installer that needs to move them may need to wait until the turn ends. File updates inside a trusted directory are allowed. These grants do not authenticate individual binaries.
 
 On Linux, compilers and runtimes installed under `/opt`, `/usr/local` or a home directory are hidden until you add their folders. A folder inside `/usr/lib` or `/usr/share` can be added too.
 

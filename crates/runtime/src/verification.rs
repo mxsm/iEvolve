@@ -157,10 +157,12 @@ impl Verification {
             return Ok(skipped);
         }
         let Some(attempt) = attempt else {
-            return skipped(
-                &check,
-                "sandbox_unavailable. The edit was saved. The required command did not run.".into(),
-            );
+            let reason = if self.changes.gate.commands.tools_changed {
+                "sandbox_tools_changed. Review the sandbox tool folders before running checks."
+            } else {
+                "sandbox_unavailable. The edit was saved. The required command did not run."
+            };
+            return skipped(&check, reason.into());
         };
         let first = if attempt.dual() {
             Some(self.run_view(check.clone(), attempt.clone(), true).await?)
@@ -236,7 +238,13 @@ impl Verification {
         if Instant::now() >= self.changes.deadline {
             return Err(error("time_limit"));
         }
-        self.changes.check_revision(snapshot)?;
+        if attempt.is_some() {
+            self.changes.check_revision(snapshot)?;
+        } else if self.changes.version()? != snapshot {
+            // There are no tool-dependent observations to validate. A stale
+            // grant must not suppress the skipped checks or the final verdict.
+            return Err(error("workspace_changed"));
+        }
         self.log
             .session
             .lock()

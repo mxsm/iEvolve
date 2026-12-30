@@ -10,7 +10,7 @@ import { connections, status } from '../native/fixtures';
 
 afterEach(() => { cleanup(); location.hash = ''; setLanguage('system'); });
 
-function start(path:string) {
+function start(path:string, foldersNeedReview = false) {
   location.hash = path;
   setLanguage('en');
   const actions:Action[] = [];
@@ -39,7 +39,7 @@ function start(path:string) {
       projectAccess:{revision:'grant-' + key,policy:'listed',openai:a,deepseek:grants[key],domains:[key+'.test'],
         search:false,connections:[],logAvailable:true},
       nativeConnections:connections(key,undefined,[status('openai',a,true),status('deepseek',grants[key],true)]),
-      projectSettings:{revision:'requirements-' + key,checks:[key+'-check'],instructions:a,folders:['/usr/shared'],
+      projectSettings:{revision:'requirements-' + key,checks:[key+'-check'],instructions:a,folders:['/usr/shared'],foldersNeedReview,
         recall:a,learning:learning[key]},
       updates:{configured:true,authorized:false,enabled:false,current:'1'},
       userData:{directory:'profile',bytes:'7'},
@@ -99,6 +99,21 @@ test('the old access route and all six settings pages follow the same selected p
   await visit('Data & updates');
   expect((await screen.findByRole('link',{name:'Review project permissions'})).getAttribute('href')).toBe('#/settings/project?project=b');
   expect(nav().getByRole('link',{name:'Back to chat'}).getAttribute('href')).toBe('#/?project=b');
+});
+
+test('stale tool folders require review and submit Windows paths unchanged', async () => {
+  const actions = start('#/settings/project?project=a',true);
+  expect(await screen.findByText('Review required')).toBeTruthy();
+  await userEvent.click(screen.getByText('Read-only dependency folders'));
+  expect(screen.getByRole('alert').textContent).toContain('Commands are disabled');
+  const field = screen.getByRole('textbox',{name:/tool folders/});
+  const path = 'C:\\Program Files\\Git';
+  await userEvent.clear(field);
+  await userEvent.type(field,path);
+  expect(actions).toEqual([]);
+  await userEvent.click(screen.getByRole('button',{name:'Review folders'}));
+  expect(actions).toEqual([{type:'projectSetting',project:'a',revision:'requirements-a',
+    change:{op:'folders',paths:[path]}}]);
 });
 
 test('network and directory drafts cannot cross project boundaries', async () => {

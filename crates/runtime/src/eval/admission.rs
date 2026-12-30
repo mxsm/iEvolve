@@ -159,7 +159,7 @@ impl CloudAccess {
             None
         };
         let Candidate(task) = self.prepare_evaluation(project, class, source)?;
-        let tools = self.sandbox_tools(project).map_err(|_| UNVERIFIED)?;
+        let tools = self.command_tools(project).map_err(|_| UNVERIFIED)?;
         task.qualify(class, &tools)?;
         let change = if task.reference.is_empty() {
             change_key(&Files::new(), &task.initial)

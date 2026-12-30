@@ -336,6 +336,8 @@ fn developer_tools_can_start_in_the_container() -> io::Result<()> {
     .map(|name| env::var(name).map_err(|_| io::Error::other(name)))
     .into_iter()
     .collect::<io::Result<Vec<_>>>()?;
+    let pins = ToolPins::open(&tools)?;
+    assert_eq!(pins.identities().len(), tools.len());
     let files = vec![
         (
             "Cargo.toml".into(),

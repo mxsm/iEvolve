@@ -123,12 +123,13 @@ impl Gate {
         self.commands.ensure_running()?;
         match decision {
             Decision::Deny => {
-                let reason =
-                    if self.mode == PermissionMode::Ask && self.available.get() == Some(&false) {
-                        "The command sandbox is unavailable. The command was not run."
-                    } else {
-                        "Only file reads are available. The command was not run."
-                    };
+                let reason = if self.commands.tools_changed {
+                    "Sandbox tool folders need review. The command was not run."
+                } else if self.mode == PermissionMode::Ask && self.available.get() == Some(&false) {
+                    "The command sandbox is unavailable. The command was not run."
+                } else {
+                    "Only file reads are available. The command was not run."
+                };
                 return Ok(Some(failure(reason)));
             }
             Decision::Ask => {
@@ -230,9 +231,10 @@ pub(crate) struct Commands {
     pub(crate) log: RunLog,
     /// Tells the active controller what a command does.
     pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::ToolUpdate>>,
-    /// Platform-specific folders with toolchains, chosen by the user outside the project.
-    pub(crate) tools: Vec<String>,
     jobs: Mutex<BTreeMap<String, Background>>,
+    // Drop background jobs before releasing the directory handles.
+    pub(crate) tools: crate::SandboxToolGrant,
+    pub(crate) tools_changed: bool,
 }
 
 fn error(code: &str) -> RunError {
@@ -319,7 +321,7 @@ impl Commands {
         root: &Path,
         log: RunLog,
         control: crate::Control,
-        tools: Vec<String>,
+        tools: crate::SandboxToolGrant,
     ) -> Result<Self, RunError> {
         Ok(Self {
             control,
@@ -411,7 +413,8 @@ impl Commands {
             policy: policy(root)?,
             log,
             updates: None,
-            tools: vec![],
+            tools: Default::default(),
+            tools_changed: false,
             jobs: Mutex::default(),
         })
     }
