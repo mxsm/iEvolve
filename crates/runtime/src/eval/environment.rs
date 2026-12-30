@@ -84,7 +84,7 @@ pub(super) fn client(
     if !selection.local() && !owner.check_consent(&project) {
         return Err("project_consent_required".into());
     }
-    let tools = owner.sandbox_tools(&project).map_err(|_| UNAVAILABLE)?;
+    let tools = owner.command_tools(&project).map_err(|_| UNAVAILABLE)?;
     let root = root.canonicalize().map_err(|_| UNAVAILABLE)?;
     let work = root.join("work");
     if root.starts_with(&project)
@@ -114,7 +114,9 @@ pub(super) fn client(
         .create(&state)
         .map_err(|_| UNAVAILABLE)?;
     let consent = Arc::new(ConsentStore::new(state));
-    consent.set_tools(&work, &tools).map_err(|_| UNAVAILABLE)?;
+    consent
+        .set_tool_record(&work, &tools.record)
+        .map_err(|_| UNAVAILABLE)?;
     let provider = if selection.local() {
         None
     } else {
@@ -205,12 +207,26 @@ mod tests {
             domains: ["example.org".into()].into(),
         };
         owner.configure_egress(&project, &settings)?;
-        owner.consent.set_tools(&project, &["/opt/test".into()])?;
+        #[cfg(windows)]
+        let folder = {
+            let directory = dir.path().join("approved-tools");
+            fs::create_dir(&directory)?;
+            directory.to_str().ok_or("tool path")?.to_owned()
+        };
+        #[cfg(not(windows))]
+        let folder = "/opt/test".to_owned();
+        #[cfg(windows)]
+        owner.set_sandbox_tools(&project, std::slice::from_ref(&folder))?;
+        #[cfg(not(windows))]
+        owner.consent.set_tool_record(
+            &project,
+            &ievolve_store::consent::ToolRecord::Paths(vec![folder.clone()]),
+        )?;
         let selected = crate::select("gpt-6-luna", Some("low"))?;
         let run = client(&owner, &project, &selected, &root, Arc::new(|| true))?;
         assert_eq!(run.selection.as_ref(), Some(&selected));
         assert!(run.folder.is_none() && run.lease.is_none() && run.bundled_skills.is_empty());
-        assert_eq!(run.sandbox_tools(&work)?, ["/opt/test"]);
+        assert_eq!(run.sandbox_tools(&work)?, [folder]);
         assert_eq!(
             run.egress(&work)?,
             Settings {

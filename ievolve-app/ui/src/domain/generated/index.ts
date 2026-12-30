@@ -210,7 +210,7 @@ export type ProjectService = { name: string, command: string, requested: Array<s
 
 export type ProjectSetting = { "op": "recall", enabled: boolean, } | { "op": "learning", enabled: boolean, } | { "op": "folders", paths: Array<string>, } | { "op": "importKey", };
 
-export type ProjectSettings = { revision: string, checks: Array<string>, instructions: boolean, folders: Array<string>, recall: boolean, learning: boolean | null, allowImport: boolean, };
+export type ProjectSettings = { revision: string, checks: Array<string>, instructions: boolean, folders: Array<string>, foldersNeedReview: boolean, recall: boolean, learning: boolean | null, allowImport: boolean, };
 
 export type ProjectSkill = { name: string, purpose: string, origin: SkillOrigin, path: string, bytes: number | null, usage: Usage, };
 

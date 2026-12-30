@@ -78,7 +78,7 @@ pub(crate) fn identity(
     original: &Text,
     proposed: &Text,
     checks: &[Check],
-    tools: &[String],
+    tools: &(impl serde::Serialize + ?Sized),
 ) -> Result<String> {
     let mut digest = Sha256::new();
     digest.update(b"ievolve/acceptance/v1\0");
@@ -91,10 +91,10 @@ pub(crate) fn identity(
 impl Changes {
     pub(super) fn validate_tools(&self) -> Result<()> {
         if let Some(store) = &self.egress
-            && store
-                .tools(&self.project)
+            && crate::SandboxToolGrant::load(store, &self.project)
                 .map_err(|_| error("sandbox_tools_unavailable"))?
-                != self.gate.commands.tools
+                .record
+                != self.gate.commands.tools.record
         {
             return Err(error("sandbox_tools_changed"));
         }

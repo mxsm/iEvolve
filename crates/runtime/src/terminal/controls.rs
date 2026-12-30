@@ -50,7 +50,7 @@ fn setup(root: &Path) -> Test<Arc<Commands>> {
         &project,
         log,
         Default::default(),
-        vec![],
+        Default::default(),
     )?))
 }
 

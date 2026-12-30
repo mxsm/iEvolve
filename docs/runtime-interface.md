@@ -317,7 +317,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `userData` | Covered | No arguments. Returns local usage, profile location, the desktop model catalog and legacy OpenAI credential availability and import time. Use `nativeConnections` for per-provider status. |
 | `tray` | Covered | Tray window only. No arguments. Active desktop session or comparison IDs, project labels, display IDs and waiting or running state. No goals or transcripts. |
 | `previewPick` | Covered | Main only. Pass `project`. Rust reads the current element index from the preview window and returns its tag, text and opaque revision or null. |
-| `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. |
+| `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. `foldersNeedReview` marks an inactive tool list. Folder names alone do not constitute a Windows grant. |
 | `nativeConnections` | Covered | Pass `project` to read both providers and the six desktop profiles. Use the returned revision for [connection changes](#native-provider-connections). |
 | `onboarding` | Covered | No arguments. Read the current process's sandbox checks or missing prerequisite. The initial result has neither. |
 | `setup` | Sample | Production uses the recent list, native connections, preferences and sandbox assessment. |

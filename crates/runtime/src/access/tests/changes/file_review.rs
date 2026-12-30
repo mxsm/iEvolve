@@ -69,6 +69,16 @@ impl crate::User for Reviewer<'_> {
 }
 
 async fn exercise(mode: PermissionMode, plan: bool, reply: Reply, expected: &str) -> Result {
+    run(mode, plan, reply, expected, true).await
+}
+
+async fn run(
+    mode: PermissionMode,
+    plan: bool,
+    reply: Reply,
+    expected: &str,
+    disable_probe: bool,
+) -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
     fs::create_dir_all(root.join("deploy"))?;
@@ -162,7 +172,15 @@ async fn exercise(mode: PermissionMode, plan: bool, reply: Reply, expected: &str
     };
     let grants = SessionApprovals::default();
     let mut control = Control::default().with_approvals(grants.clone());
-    control.no_command_sandbox = true;
+    control.no_command_sandbox = disable_probe;
+    #[cfg(windows)]
+    if !disable_probe {
+        let tool = temp.path().join("original-tool");
+        fs::create_dir(&tool)?;
+        access.set_sandbox_tools(&root, &[tool.to_string_lossy().into_owned()])?;
+        fs::rename(&tool, temp.path().join("previous"))?;
+        fs::create_dir(&tool)?;
+    }
     let mut events = vec![];
     let outcome = access
         .run_numbered(&root, "Review text changes", options, control, |update| {
@@ -204,7 +222,10 @@ async fn exercise(mode: PermissionMode, plan: bool, reply: Reply, expected: &str
         assert!(!events.iter().any(|e| matches!(e, AgentEvent::Checked(_))));
         return Ok(());
     }
-    assert!(outcome.is_err_and(|e| e.code == "not_verified"));
+    assert!(
+        matches!(&outcome, Err(e) if e.code == "not_verified"),
+        "{outcome:?}"
+    );
     for id in [
         "edit2",
         "create",
@@ -228,7 +249,7 @@ async fn exercise(mode: PermissionMode, plan: bool, reply: Reply, expected: &str
     }
     assert!(
         matches!(events.last(), Some(AgentEvent::Summary { checks, verdict: Verdict::NotVerified, .. })
-        if checks.len() == 1 && checks[0].output.contains("sandbox_unavailable")
+        if checks.len() == 1 && checks[0].output.contains(if disable_probe { "sandbox_unavailable" } else { "sandbox_tools_changed" })
         && checks[0].verdict == Verdict::NotVerified && checks[0].evidence.is_none()
         && checks[0].duration_ms == 0)
     );
@@ -274,4 +295,17 @@ async fn planning_read_only_auto_and_unattended_runs_cannot_use_file_review() ->
         exercise(mode, plan, reply, "one\r\n").await?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_stale_native_tool_grant_allows_review_but_cannot_run_a_command() -> Result {
+    run(
+        PermissionMode::Ask,
+        false,
+        Reply::Session,
+        "three\r\n",
+        false,
+    )
+    .await
 }

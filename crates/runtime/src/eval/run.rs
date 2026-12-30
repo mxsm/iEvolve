@@ -131,7 +131,7 @@ pub(super) struct Batch {
 }
 
 fn tools_hash(owner: &CloudAccess, project: &Path) -> Result<[u8; 32], String> {
-    let tools = owner.sandbox_tools(project).map_err(|_| MISSING)?;
+    let tools = owner.command_tools(project).map_err(|_| MISSING)?;
     Ok(Sha256::digest(serde_json::to_vec(&tools).map_err(|_| MISSING)?).into())
 }
 

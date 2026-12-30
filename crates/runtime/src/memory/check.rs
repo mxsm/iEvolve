@@ -128,7 +128,7 @@ impl CloudAccess {
         }
         let key = self.memory_key(&store)?;
         let files = terminal::stage(&Project::open(p)?, &terminal::policy(p)?, &key)?;
-        let tools = self.sandbox_tools(p).map_err(|_| RunError {
+        let tools = self.command_tools(p).map_err(|_| RunError {
             code: "sandbox_tools_unavailable".into(),
         })?;
         let (result, _) = ievolve_sandbox::ProjectSandbox::new(p, &tools)

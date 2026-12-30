@@ -50,6 +50,7 @@ mod policy_tests;
 mod preferences;
 mod recent;
 mod tools;
+pub use tools::ToolRecord;
 
 pub use recent::RecentProject;
 

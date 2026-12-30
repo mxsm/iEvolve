@@ -18,7 +18,7 @@ const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
 // Keep directory names stable during validation and descent. Never open
 // through a junction or symlink, including one substituted for the cache.
-fn pin(path: &Path) -> io::Result<File> {
+pub(super) fn pin(path: &Path) -> io::Result<File> {
     let file = File::options()
         .read(true)
         .share_mode(1 | 2)
@@ -32,7 +32,7 @@ fn pin(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-fn identity(file: &File) -> io::Result<String> {
+pub(super) fn identity(file: &File) -> io::Result<String> {
     let info = winapi_util::file::information(file)?;
     Ok(format!(
         "{:08x}-{:016x}",

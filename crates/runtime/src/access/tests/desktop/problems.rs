@@ -271,9 +271,20 @@ async fn broken_sandbox_mounts_stop_the_turn_before_any_request() -> Result {
     fs::create_dir(&project)?;
     let key = access.remember_project(&project)?;
     access.set(&project, true)?;
-    access
-        .consent
-        .set_tools(&project, &["/tmp/ievolve-missing-worker-tools".into()])?;
+    #[cfg(windows)]
+    {
+        let folder = temp.path().join("tools");
+        fs::create_dir(&folder)?;
+        access.set_sandbox_tools(&project, &[folder.to_string_lossy().into_owned()])?;
+        fs::remove_dir(folder)?;
+    }
+    #[cfg(not(windows))]
+    access.consent.set_tool_record(
+        &project,
+        &ievolve_store::consent::ToolRecord::Paths(vec![
+            "/tmp/ievolve-missing-worker-tools".into(),
+        ]),
+    )?;
     let desktop = Desktop::new(access.clone());
     let rev = desktop
         .home(HomeArgs {

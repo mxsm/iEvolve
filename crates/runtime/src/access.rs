@@ -51,6 +51,10 @@ pub enum AccessError {
     Timeout,
     #[error("Cannot access project consent")]
     Consent,
+    #[error(
+        "Sandbox tool folders have changed. Review them with ievolve sandbox tools set or remove them with ievolve sandbox tools clear."
+    )]
+    ToolsChanged,
 }
 
 impl CloudAccess {
