@@ -4,7 +4,7 @@ fn args(cursor: Value) -> Value {
     json!({"query":"命中","directory":"src","extension":"rs","context":1,"cursor":cursor})
 }
 
-fn page(tools: &[Arc<dyn Tool>], args: Value) -> Result<(Value, String)> {
+pub(super) fn page(tools: &[Arc<dyn Tool>], args: Value) -> Result<(Value, String)> {
     let tool = tools
         .iter()
         .find(|t| t.spec().name == "search_scope")

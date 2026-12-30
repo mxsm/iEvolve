@@ -1,6 +1,6 @@
 use super::*;
 
-fn page(
+pub(super) fn page(
     tools: &[Arc<dyn Tool>],
     path: &str,
     start: usize,

@@ -10,6 +10,7 @@ mod instructions;
 mod range;
 mod scoped;
 mod staging;
+mod symbols;
 mod terminal;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
