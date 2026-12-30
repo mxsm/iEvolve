@@ -106,6 +106,23 @@ impl OpenAi {
         )
     }
 
+    pub fn deepseek(
+        base: &str,
+        authorize: impl Fn(Option<ModelRequest>) -> Result<Authorized, ModelError>
+        + Send
+        + Sync
+        + 'static,
+        prices: PriceTable,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<Self, ModelError> {
+        Self::build(
+            base,
+            Access::DeepSeek(std::sync::Arc::new(authorize)),
+            prices,
+            report,
+        )
+    }
+
     pub(super) fn build(
         base: &str,
         access: Access,
@@ -126,7 +143,14 @@ impl OpenAi {
         {
             return Err(reject("invalid_endpoint"));
         }
-        base.set_path("/v1/");
+        if matches!(&access, Access::DeepSeek(_)) {
+            if !local && base.as_str() != "https://api.deepseek.com/" {
+                return Err(reject("invalid_endpoint"));
+            }
+            base.set_path("/");
+        } else {
+            base.set_path("/v1/");
+        }
         // reqwest's system-proxy feature handles host proxy discovery. A local
         // test or loopback provider must never travel through a proxy.
         let mut builder = Client::builder()
@@ -199,6 +223,8 @@ impl OpenAi {
     ) -> Result<Response, (Option<u16>, ModelError)> {
         let authorize = match &self.access {
             Access::Cloud(authorize) => authorize.clone(),
+            Access::DeepSeek(authorize) if matches!(op, Operation::List) => authorize.clone(),
+            Access::DeepSeek(_) => return Err((None, ModelError::InvalidItem)),
             Access::Ollama(before) => return self.send_local(op, before.clone()).await,
         };
         let original = match op {
@@ -236,7 +262,7 @@ impl OpenAi {
             (Operation::List, None) => ("models", None),
             _ => return Err((None, ModelError::InvalidItem)),
         };
-        url.set_path(&format!("/v1/{path}"));
+        url.set_path(&format!("{}{path}", self.base.path()));
         let request = match body {
             Some(body) => self
                 .client

@@ -21,6 +21,13 @@ impl NativeProvider {
         }
     }
 
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OpenAi => "OpenAI",
+            Self::DeepSeek => "DeepSeek",
+        }
+    }
+
     pub const fn host(self) -> &'static str {
         match self {
             Self::OpenAi => "api.openai.com",

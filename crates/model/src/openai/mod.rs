@@ -55,6 +55,7 @@ type Audit = dyn Fn(&str) -> Result<(), ModelError> + Send + Sync;
 #[derive(Clone)]
 enum Access {
     Cloud(Arc<Authorize>),
+    DeepSeek(Arc<Authorize>),
     Ollama(Arc<Before>),
 }
 

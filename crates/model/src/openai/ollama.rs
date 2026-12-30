@@ -33,6 +33,7 @@ impl Access {
     pub(super) fn validate(&self, request: &ModelRequest) -> Result<(), ModelError> {
         match self {
             Self::Ollama(_) => validate(request),
+            Self::DeepSeek(_) => Err(unavailable("model_unavailable")),
             // Local rates are zero. Never use this model on a billed path,
             // even if an authorization callback returns a different request.
             Self::Cloud(_)

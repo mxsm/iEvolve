@@ -37,6 +37,7 @@ pub(super) fn classify(status: u16, code: &str, headers: &HeaderMap) -> ModelErr
     };
     match status {
         401 => needs_user("invalid_api_key"),
+        402 => needs_user("insufficient_quota"),
         403 => needs_user("unsupported_country_region_territory"),
         404 => needs_user("model_not_found"),
         429 | 500 | 503 => {
