@@ -47,14 +47,15 @@ fn remember(recent: &mut Vec<String>, mut text: String) {
 
 fn activity(name: &str, arguments: &str) -> String {
     match name {
-        "read" | "edit" | "write" => {
+        "read" | "read_range" | "edit" | "write" => {
             if let Ok(args) = serde_json::from_str::<Value>(arguments)
                 && let Some(path) = args["path"].as_str()
             {
                 return format!("Requested {name} of {path}");
             }
         }
-        "shell" | "process" | "run_check" | "search" | "ask_user" | "update_plan" => {}
+        "shell" | "process" | "run_check" | "search" | "search_scope" | "ask_user"
+        | "update_plan" => {}
         _ => return String::new(),
     }
     format!("Requested {name}")
@@ -89,6 +90,46 @@ fn next_user<'a>(
         return Err(invalid());
     }
     Ok((item, user_text(&msg)?))
+}
+
+/// Split only the unsubmitted batch from the history being summarized.
+/// The caller must already have checked destination, images and masking.
+/// Never import these items into a manual summary or a different provider.
+pub fn pending_batch(request: &mut ModelRequest, submitted: usize) -> Result<Vec<Item>, RunError> {
+    use std::collections::HashSet;
+    if submitted > request.items.len() {
+        return Err(invalid());
+    }
+    let mut pending = Vec::new();
+    let mut calls = HashSet::new();
+    let mut results = HashSet::new();
+    let tail = request.items.split_off(submitted);
+    for item in tail {
+        match item.kind().map_err(crate::model_error)? {
+            ItemKind::ToolCall { call_id, .. } => {
+                if !calls.insert(call_id) {
+                    return Err(invalid());
+                }
+                pending.push(item);
+            }
+            ItemKind::ToolResult { call_id } => {
+                if !calls.contains(&call_id) || !results.insert(call_id) {
+                    return Err(invalid());
+                }
+                pending.push(item);
+            }
+            // Steering queued after a tool batch must follow the results on
+            // the wire, even when the user repeats an earlier instruction.
+            ItemKind::Message if !calls.is_empty() && message(&item)?["role"] == "user" => {
+                pending.push(item);
+            }
+            _ => request.items.push(item),
+        }
+    }
+    if calls != results {
+        return Err(invalid());
+    }
+    Ok(pending)
 }
 
 /// Build a new request without altering the source segment. The caller supplies

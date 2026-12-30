@@ -561,6 +561,7 @@ impl History {
                 self.unreported.clear();
                 self.guarded_recovery = self.hooks_enabled;
                 self.progress.last_items = request.items.len();
+                self.progress.tool_status.clear();
                 self.request = Some(request);
                 self.awaiting_reply = true;
                 return Ok(Some(Observation::Body(body)));

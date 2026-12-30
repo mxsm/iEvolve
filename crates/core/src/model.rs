@@ -132,15 +132,17 @@ impl PartialEq for Item {
 pub enum NativeTools {
     Original = 1,
     Paged = 2,
-    #[default]
     Scoped = 3,
+    #[default]
+    Results = 4,
 }
 
 impl NativeTools {
     pub fn includes(self, name: &str) -> bool {
         match name {
             "read_range" => self != Self::Original,
-            "search_scope" => self == Self::Scoped,
+            "search_scope" => matches!(self, Self::Scoped | Self::Results),
+            "read_result" => self == Self::Results,
             _ => true,
         }
     }
@@ -148,7 +150,9 @@ impl NativeTools {
 
 impl ModelRequest {
     pub fn native_tools(&self) -> NativeTools {
-        if self.has_tool("search_scope") {
+        if self.has_tool("read_result") {
+            NativeTools::Results
+        } else if self.has_tool("search_scope") {
             NativeTools::Scoped
         } else if self.has_tool("read_range") {
             NativeTools::Paged
