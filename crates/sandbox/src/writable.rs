@@ -239,7 +239,7 @@ pub(super) fn validate(files: &Files) -> io::Result<()> {
     Ok(())
 }
 
-fn reserved(part: &str) -> bool {
+pub(super) fn reserved(part: &str) -> bool {
     let upper = part.to_uppercase();
     let stem = upper.split('.').next().unwrap_or_default().trim_end();
     matches!(upper.as_str(), ".GIT" | ".ENV")

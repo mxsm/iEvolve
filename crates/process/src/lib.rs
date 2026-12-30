@@ -99,6 +99,10 @@ impl Cancellation {
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
 }
 
 #[derive(Default)]
@@ -134,7 +138,7 @@ fn supervise(
         if tree.leader_done()? {
             break None;
         }
-        if cancel.0.load(Ordering::Acquire) {
+        if cancel.is_cancelled() {
             break Some(Outcome::Cancelled);
         }
         if start.elapsed() >= timeout {
@@ -224,6 +228,37 @@ impl Process {
             input,
             outputs,
         } = platform::spawn(spec)?;
+        Self::capture(
+            Some(input),
+            outputs,
+            limit,
+            stdout_only,
+            pty,
+            move |cancel| supervise(tree, cancel, start, timeout),
+        )
+    }
+
+    /// Adopt a job that a native sandbox has already started. The supervisor
+    /// owns termination and reaping; a second process must never be launched.
+    #[cfg(windows)]
+    pub fn from_pipes(
+        input: Option<Box<dyn Write + Send>>,
+        outputs: Vec<Box<dyn Read + Send>>,
+        limit: usize,
+        stdout_only: bool,
+        run: impl FnOnce(Cancellation) -> io::Result<Outcome> + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::capture(input, outputs, limit, stdout_only, false, run)
+    }
+
+    fn capture(
+        input: Option<Input>,
+        outputs: Vec<Output>,
+        limit: usize,
+        stdout_only: bool,
+        pty: bool,
+        run: impl FnOnce(Cancellation) -> io::Result<Outcome> + Send + 'static,
+    ) -> io::Result<Self> {
         let cancellation = Cancellation(Arc::new(AtomicBool::new(false)));
         let capture = Arc::new(Mutex::new(Capture::default()));
         let mut readers = Vec::new();
@@ -239,11 +274,10 @@ impl Process {
             readers.push(thread::Builder::new().spawn(move || drain(reader, sink, limit, pty))?);
         }
         let cancel = cancellation.clone();
-        let worker =
-            thread::Builder::new().spawn(move || supervise(tree, cancel, start, timeout))?;
+        let worker = thread::Builder::new().spawn(move || run(cancel))?;
         Ok(Self {
             pty,
-            input: Some(Mutex::new(input)),
+            input: input.map(Mutex::new),
             worker: Some(worker),
             readers,
             capture,

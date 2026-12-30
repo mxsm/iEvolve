@@ -44,6 +44,29 @@ struct Snapshot {
     files: Vec<(String, String)>,
     bytes: usize,
     names: usize,
+    #[cfg(windows)]
+    generated: Option<std::collections::HashSet<String>>,
+}
+
+#[cfg(windows)]
+pub(super) fn collect_results(
+    root: &Path,
+    before: &[(String, String)],
+) -> io::Result<Vec<(String, String)>> {
+    let mut snapshot = Snapshot {
+        generated: Some(
+            before
+                .iter()
+                .flat_map(|(name, _)| {
+                    name.match_indices('/')
+                        .map(|(i, _)| name[..i].to_lowercase())
+                })
+                .collect(),
+        ),
+        ..Default::default()
+    };
+    snapshot.collect(root, "", 0)?;
+    Ok(snapshot.files)
 }
 
 pub(super) fn collect(root: &Path) -> io::Result<Vec<(String, String)>> {
@@ -73,11 +96,35 @@ impl Snapshot {
                 return Err(unavailable());
             }
             let path = format!("{prefix}{name}");
+            #[cfg(windows)]
+            if self.generated.is_some() && super::writable::reserved(&name) {
+                return Err(unavailable());
+            }
             self.names += path.len();
             if self.names > MAX_NAMES || path.len() > 1024 {
                 return Err(unavailable());
             }
             if entry.file_type()?.is_dir() {
+                #[cfg(windows)]
+                if let Some(provided) = &self.generated {
+                    // Build output is never a candidate. Do not descend into
+                    // new cache directories, even to follow a directory link.
+                    if matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "target"
+                            | "node_modules"
+                            | ".cache"
+                            | "__pycache__"
+                            | ".venv"
+                            | ".next"
+                            | ".pytest_cache"
+                            | ".mypy_cache"
+                            | ".ruff_cache"
+                    ) && !provided.contains(&path.to_lowercase())
+                    {
+                        continue;
+                    }
+                }
                 self.collect(&entry.path(), &format!("{path}/"), depth + 1)?;
             } else {
                 if self.files.len() >= MAX_FILES || !entry.file_type()?.is_file() {

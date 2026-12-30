@@ -7,6 +7,8 @@ pub use stdio::Stdio;
 mod agent;
 pub use agent::{Agent, Frame};
 mod snapshot;
+#[cfg(windows)]
+pub mod windows;
 mod writable;
 
 pub use writable::{run_bounded, run_cancellable, run_hook, run_proxied, run_writable};

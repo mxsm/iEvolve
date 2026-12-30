@@ -1,8 +1,33 @@
 # Windows command isolation
 
-## Sandbox trial on Windows 11 build 26300
+## Native process container trial on Windows 11 build 26300
 
-**Decision.** Use WSL2 with Bubblewrap as the first command backend on this host. Keep the sandbox interface independent of the backend. If isolation cannot be established, refuse to run the command. Docker was unnecessary because the WSL2 fallback passed.
+The Windows-only backend in `crates/sandbox/src/windows` uses MXC SDK 1.3.0. The original startup failure below reproduced with all Win32k calls disabled. Using container-level UI isolation with Win32k available let PowerShell, Git, Node and Cargo run in the same policy. Clipboard access, input injection, system settings and desktop control remain disabled. The shell checks that its provider and native working directories agree. Denying the entire profile containing the private copy made PowerShell select the volume root.
+
+### Reproduce the checks
+
+On a Windows host with native process container support, use these PowerShell commands from the repository root. Supply trusted installation directories. The Rust path must be the toolchain itself. The public test contacts example.com on port 443 and resolves example.net. Omit that test with `--skip outbound_public_tcp_and_resolution` to keep testing local.
+
+```powershell
+$env:IEVOLVE_TEST_GIT = Split-Path (Split-Path (Get-Command git.exe).Source)
+$env:IEVOLVE_TEST_NODE = Split-Path (Get-Command node.exe).Source
+$env:IEVOLVE_TEST_RUST_TOOLCHAIN = rustc --print sysroot
+cargo test --locked -p ievolve-sandbox --lib windows:: -- --include-ignored --test-threads=3
+```
+
+| Check | Observed result |
+| --- | --- |
+| Trusted loopback probes | TCP and UDP reached the host on IPv4 and IPv6 with loopback allowed. Repeating the same script with the production offline policy yielded no accepted connections or datagrams on any of the four sockets. A failed positive control is inconclusive. |
+| Incoming TCP | A host connection reached the container's loopback listener with permission. With access denied, the host connection failed and the live listener had no pending connection. |
+| Public IPv4 and DNS | The host could connect. An offline direct connection returned `AccessDenied` and name resolution returned `HostNotFound`. A tightly scoped TCP exception for the resolved address connected and the lookup succeeded. A fresh offline container again refused both. |
+| Workspace | Private Desktop writes and SSH reads failed. Editing the copy succeeded. A read-only copy rejected writes. Named streams, binary files, deleted inputs and reserved names invalidated the whole proposal. |
+| Process lifetime | A cancelled job released the exclusive file held by its child. A timeout published no changes. Bounded output retained independent file results. |
+
+The regular self-check uses only synthetic files and local loopback controls. Only the opt-in test uses public endpoints. This trial measures specific operations on one Windows host. It does not capture system-wide packets, test public IPv6 connectivity, or establish all possible OS service behavior. Account policies, security software and OS features can differ. See the [MXC network policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/networking.md) and [filesystem policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/filesystem.md). Unlisted files can have OS-provided access through Windows ACLs.
+
+## Earlier comparison on Windows 11 build 26300
+
+The original comparison selected Bubblewrap in a Linux distribution after the native startup failure. Its results are retained here for reference.
 
 A release probe used mxc-sdk 1.3.0 with ProcessContainer, an explicit environment, no network, UI disabled and a temporary project. Git, Node, Cargo and a standalone Rust helper exited during initialization with `0xC0000142`. The SDK identifies blocked Win32k calls as a possible cause. No UI or host access was enabled to work around this. The MXC file and cancellation probes never reached their assertions.
 
