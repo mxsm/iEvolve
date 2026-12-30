@@ -182,7 +182,7 @@ test('an unavailable executor stays disabled and a ready choice needs a fresh re
     if (query.view === 'nativeConnections') return { seq:0, data:connections('shop', ['model-native','read','each'].map(name => cloudProfile(name))) };
     const model = query.args?.who ?? 'native';
     return { seq: 0, data: {
-      model: 'model-' + model, revision: model + '-' + query.args?.mode, criteria: [], carried: [],
+      model: 'model-' + model, effort:'medium', revision: model + '-' + query.args?.mode, criteria: [], carried: [],
       executors: [{ id: 'native' }, { id: 'dsh', reason: 'executor_missing' },
         { id: 'pi', reason: 'local_model_required' }, { id: 'codex' }],
     } };

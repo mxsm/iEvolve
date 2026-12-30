@@ -1,47 +1,93 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Icon, IconButton } from '../../components/ui';
-import type { ModelChoice, ModelDetails, Preflight } from '../../domain/generated';
-import { displayName, knownEffort } from '../../domain/native';
+import { href } from '../../app/routes';
+import { Icon } from '../../components/ui';
+import type { ModelChoice, ModelDetails, NativeConnections } from '../../domain/generated';
+import { displayName, knownEffort, providerName } from '../../domain/native';
 import { useT } from '../../i18n';
 import './model-picker.css';
 
 type Props = {
-  preview?: Preflight;
-  choice?: ModelChoice;
+  catalog?: NativeConnections;
+  selection?: ModelChoice;
   disabled: boolean;
   fallback: string;
-  onChange: (choice?: ModelChoice) => void;
+  onChange: (choice?: ModelChoice, connect?: boolean) => void;
 };
 
-export function ModelPicker({ preview, choice, disabled, fallback, onChange }: Props) {
+function Effort({ profile, index, onChange }: {
+  profile: ModelDetails; index:number; onChange:Props['onChange'];
+}) {
+  const t = useT();
+  const hint = useId();
+  const options = profile.efforts;
+  const value = options[index];
+  if (!value || !knownEffort(value) || options.length < 2) return null;
+  const level = t(`home.levels.${value}`);
+  const max = options.length - 1;
+  function change(position:number) {
+    const effort = options[position];
+    if (effort && position !== index) onChange({model:profile.name,effort});
+  }
+  return <div className="model-effort">
+    <div className="model-header">{t('home.effort')}<strong>{level}</strong></div>
+    <span className="sr" id={hint}>{t(`home.hints.${value}`)}</span>
+    <div className="effort-controls">
+      <div className="effort-track" style={{ '--fill': (index / max * 100) + '%' } as CSSProperties}>
+        <div className="effort-ticks" aria-hidden="true">
+          {options.map(option => <i key={option}/>)}
+        </div>
+        {index > 0 && <span className="effort-flow" aria-hidden="true"/>}
+        <input type="range" min={0} max={max} step={1} value={index}
+          aria-label={t('home.effort')} aria-valuetext={level} aria-describedby={hint}
+          onChange={event => change(event.target.valueAsNumber)}/>
+      </div>
+      <button type="button" className="effort-max" aria-label={t('home.maximum')} title={t('home.maximum')}
+        aria-pressed={index === max} onClick={() => change(max)}>
+        <Icon name="infinity" size={18}/>
+      </button>
+    </div>
+    <div className="effort-labels" aria-hidden="true">
+      {options.map(option => <span key={option}>{knownEffort(option) ? t(`home.levels.${option}`) : option}</span>)}
+    </div>
+  </div>;
+}
+
+export function ModelPicker({ catalog, selection, disabled, fallback, onChange }: Props) {
   const t = useT();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [page, show] = useState<'effort' | 'models'>();
-  // Keep the controls mounted while preflight refreshes. Only Home owns the
-  // current review revision and can authorize a submission.
-  const [last, remember] = useState<Pick<Preflight, 'profiles' | 'model' | 'effort'>>();
-  useEffect(() => {
-    if (preview?.profiles) remember({ profiles: preview.profiles, model: preview.model, effort: preview.effort });
-  }, [preview]);
-  const source = preview ?? last;
-  const profiles = source?.profiles ?? [];
-  const model = choice?.model ?? source?.model;
-  const effort = choice?.effort ?? source?.effort;
-  const current = profiles.find(p => p.name === model);
-  const index = effort ? current?.efforts.indexOf(effort) ?? -1 : -1;
-  const fixed = current?.efforts.length === 1;
+  const returnFocus = useRef(false);
+  const [open, show] = useState(false);
+  const [focused, focus] = useState<string>();
+  // Group only the two supported cloud destinations. Never silently replace a
+  // legacy preference or use a previous preview as authority for a new draft.
+  const models = (['openai','deepseek'] as const).flatMap(provider => {
+    const row = catalog?.providers.find(item => item.provider === provider);
+    return row && catalog ? catalog.profiles.filter(p => p.destination === provider).map((profile,i) => ({
+      row, profile, first:i === 0,
+    })) : [];
+  });
+  const current = models.find(item => item.profile.name === selection?.model)?.profile;
+  const position = selection ? current?.efforts.indexOf(selection.effort) ?? -1 : -1;
+  const effort = position >= 0 ? selection?.effort : undefined;
+  const level = effort && knownEffort(effort) ? t(`home.levels.${effort}`) : '';
+  const name = current ? displayName(current.name) : t('home.chooseModel');
+  const label = t('home.picker') + ' · ' + name + (level ? ' ' + level : '');
 
   useLayoutEffect(() => {
-    if (!page) return;
-    const selector = page === 'models' ? '[role=radio][aria-checked=true]' : fixed ? '.model-name' : 'input';
-    root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-  }, [page, fixed]);
+    if (!disabled && returnFocus.current) {
+      returnFocus.current = false;
+      trigger.current?.focus({preventScroll:true});
+    }
+    if (!open) return;
+    if (disabled) { show(false); return; }
+    root.current?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus();
+  }, [open, disabled]);
   useEffect(() => {
-    if (!page) return;
+    if (!open) return;
     function outside(event: Event) {
-      if (!root.current?.contains(event.target as Node)) show(undefined);
+      if (!root.current?.contains(event.target as Node)) show(false);
     }
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
@@ -49,91 +95,73 @@ export function ModelPicker({ preview, choice, disabled, fallback, onChange }: P
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
     };
-  }, [page]);
-  if (!current || !effort || index < 0) {
+  }, [open]);
+  if (!models.length || !catalog) {
     return <span className="home-model clip" title={fallback} role="status">{fallback}</span>;
   }
-  const local = current.destination === 'local';
-  const level = knownEffort(effort) ? t(`home.levels.${effort}`) : effort;
-  const name = displayName(current.name);
-  const shortName = name.split(' ')[0] ?? name;
-  const label = t('home.picker') + ' · ' + name + ' ' + (fixed ? t('home.localModel') : level);
-  const max = current.efforts.length - 1;
-  function choose(profile: ModelDetails) {
-    const options = profile.efforts;
-    const next = options.find(value => value === effort) ?? options.find(value => value === profile.defaultEffort);
-    if (next) onChange({ model: profile.name, effort: next });
+
+  function choose({profile,row}:typeof models[number]) {
+    const next = effort && profile.efforts.includes(effort) ? effort : profile.defaultEffort;
+    if (!profile.efforts.includes(next)) return;
+    if (!row.configured) {
+      if (!row.next) return;
+      returnFocus.current = true;
+      show(false);
+    }
+    onChange({model:profile.name,effort:next}, !row.configured);
   }
-  return <div className="model-control" data-local={local || undefined} ref={root} onKeyDown={event => {
-    if (event.key !== 'Escape' || !page || event.nativeEvent.isComposing) return;
+  return <div className="model-control" ref={root} onKeyDown={event => {
+    if (event.key !== 'Escape' || !open || event.nativeEvent.isComposing) return;
     event.stopPropagation();
     event.preventDefault();
-    if (page === 'models') show('effort');
-    else { show(undefined); trigger.current?.focus(); }
+    show(false);
+    trigger.current?.focus();
   }}>
     <button type="button" className="home-model" ref={trigger} disabled={disabled}
-      title={label + ' · ' + t('home.sessionOnly')}
-      aria-haspopup="dialog" aria-expanded={!!page} aria-controls={page ? id : undefined}
-      onClick={() => show(page ? undefined : 'effort')}>
-      <span className="sr">{t('home.picker')} · </span>
-      <Icon name={local ? 'cpu' : 'bolt'} size={15}/>
-      <span className="clip">{shortName}<span className="model-suffix">{name.slice(shortName.length)}</span></span>{' '}
-      {!fixed && <strong>{level}</strong>}
+      title={label + ' · ' + t('home.sessionOnly')} aria-label={label}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => { focus(current?.name ?? models[0]?.profile.name); show(!open); }}>
+      <span className="clip">{name}</span>{level && <strong>{level}</strong>}
     </button>
-    {page && <div className="model-popover" role="dialog" id={id} aria-label={t('home.picker')}>
-      {page === 'models' ? <>
-        <div className="model-header">
-          <IconButton icon="back" label={t('home.backToEffort')} small onClick={() => show('effort')}/>
-          <strong>{t('home.chooseModel')}</strong>
-        </div>
-        <div className="model-list" role="radiogroup" aria-label={t('home.chooseModel')}>
-          {profiles.map((profile, i) => <button type="button" role="radio" key={profile.name}
-            aria-checked={profile === current} tabIndex={profile === current ? 0 : -1} aria-label={profile.name}
-            onClick={() => { choose(profile); show('effort'); }}
+    {open && <div className="model-popover" role="dialog" id={id} aria-label={t('home.picker')}>
+      <div className="model-caption">{t('native.chatModel')}</div>
+      <div className="model-list" role="radiogroup" aria-label={t('home.chooseModel')}>
+        {models.map((item,i) => {
+          const {profile,row,first} = item;
+          const selected = profile === current;
+          const missing = !row.configured;
+          const status = row.next ? t('native.needsSetup') : t('native.cannotRead');
+          return <button type="button" role="radio" key={profile.name} data-model={profile.name}
+            data-group={first ? row.provider : undefined} aria-checked={selected}
+            aria-disabled={missing && !row.next || undefined}
+            aria-label={displayName(profile.name)}
+            aria-describedby={missing ? id + '-status-' + i : undefined}
+            title={providerName[row.provider] + ' · ' + profile.name}
+            tabIndex={profile.name === focused ? 0 : -1} onFocus={() => focus(profile.name)}
+            onClick={() => choose(item)}
             onKeyDown={event => {
               const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 :
                 ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0;
-              if (!step) return;
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? models.length - 1 :
+                step ? (i + step + models.length) % models.length : undefined;
+              if (next === undefined) return;
+              // Browsing the list never initiates a provider grant or import.
               event.preventDefault();
-              const next = (i + step + profiles.length) % profiles.length;
-              choose(profiles[next]!);
               event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
             }}>
-            <Icon name={profile.destination === 'local' ? 'cpu' : 'cloud'} size={16}/>
-            <span className="clip">{displayName(profile.name)}</span>
-            {profile === current && <Icon name="check" size={17} width={2.3}/>}
-          </button>)}
-        </div>
-        <p className="model-note">{t('home.sessionOnly')}</p>
-      </> : <>
-        <div className="model-header">
-          <Icon name={local ? 'cpu' : 'bolt'} size={17}/>
-          <strong>{fixed ? t('home.localModel') : level}</strong>
-          <IconButton small icon="reload" size={16} label={t('home.resetModel')} onClick={() => onChange()}/>
-        </div>
-        <button type="button" className="model-name" aria-label={t('home.chooseModel') + ' · ' + name} title={current.name}
-          onClick={() => show('models')}>
-          <span className="clip">{name}</span><Icon name="right" size={13}/>
-        </button>
-        <p className="model-note" id={id + '-hint'}>{fixed ? t('home.fixedEffort') :
-          knownEffort(effort) ? t(`home.hints.${effort}`) : effort}</p>
-        {current.destination === 'deepseek' && <p className="model-note">{t('settings.deepseekScope')}</p>}
-        {!fixed && <div className="effort-controls">
-          <div className="effort-track" style={{ '--fill': (index / max * 100) + '%' } as CSSProperties}>
-            <div className="effort-ticks" aria-hidden="true">
-              {current.efforts.map(value => <i key={value}/>)}
-            </div>
-            {index > 0 && <span className="effort-flow" aria-hidden="true"/>}
-            <input type="range" min={0} max={max} step={1} value={index}
-              aria-label={t('home.effort')} aria-valuetext={level} aria-describedby={id + '-hint'}
-              onChange={event => onChange({ model: current.name, effort: current.efforts[event.target.valueAsNumber]! })}/>
-          </div>
-          <button type="button" className="effort-max" aria-label={t('home.maximum')} title={t('home.maximum')}
-            aria-pressed={index === max} onClick={() => onChange({ model: current.name, effort: current.efforts[max]! })}>
-            <Icon name="infinity" size={16}/>
-          </button>
-        </div>}
-      </>}
+            <Icon name={row.provider === 'deepseek' ? 'depth' : 'cloud'} size={16}/>
+            <span>{displayName(profile.name)}</span>
+            {missing && <span className="model-missing" id={id + '-status-' + i}>{status}</span>}
+            {selected && <Icon name="check" size={17} width={2.3}/>}
+          </button>;
+        })}
+      </div>
+      {current && <Effort profile={current} index={position} onChange={onChange}/>}
+      {current?.destination === 'deepseek' && <p className="model-note">{t('settings.deepseekScope')}</p>}
+      <div className="model-actions">
+        <button type="button" onClick={() => onChange()}><Icon name="reload" size={16}/>{t('home.resetModel')}</button>
+        <a href={href('/settings/model',{project:catalog.project})}><Icon name="gear" size={16}/>{t('native.manageModels')}</a>
+      </div>
     </div>}
   </div>;
 }

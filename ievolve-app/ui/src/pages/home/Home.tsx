@@ -142,12 +142,12 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
     if (!live) setExpanded(Boolean(value.trim()));
   }
 
-  async function selectModel(value?: ModelChoice) {
+  async function selectModel(value?: ModelChoice, connect = false) {
     if (busy) return;
     const desired = value ?? saved;
     const destination = catalog?.profiles.find(p => p.name === desired?.model)?.destination;
     const row = catalog?.providers.find(p => p.provider === destination);
-    if (value && row && !row.configured && value.model !== target) {
+    if (value && row && !row.configured && connect) {
       if (!row.next || !await connections.run(row.provider)) return;
     }
     if (!active.current) return;
@@ -177,6 +177,8 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
     } catch { finish('failed'); }
   }
 
+  const selection = expected ?? (snapshot?.data?.model && snapshot.data.effort ?
+    {model:snapshot.data.model, effort:snapshot.data.effort} : undefined);
   const model = snapshot?.data?.model ?? (!error ? t('common.loading') : '');
   const context = t('home.includes', {
     memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
@@ -305,8 +307,8 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
               <Icon name="plan" size={15}/>{t('native.plan')}<Icon name="close" size={12}/>
             </button>}
             <div className="home-dispatch">
-              {native ? <ModelPicker preview={snapshot?.data} choice={choice} disabled={busy} fallback={model}
-                onChange={value => void selectModel(value)}/> :
+              {native ? <ModelPicker catalog={catalog} selection={selection} disabled={busy} fallback={model}
+                onChange={(value, connect) => void selectModel(value, connect)}/> :
                 live && <span className="home-model clip" title={model} role="status">{executor} · {model}</span>}
               {!live && !readOnly && <ChoiceMenu label={t('home.executor',{name:executor})} options={executors} value={who}
                 onChange={who => update({who})} align="right" showValue={<>{executorIcon}<span className="clip">{executor}</span></>}/>}
