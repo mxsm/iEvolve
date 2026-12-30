@@ -55,7 +55,7 @@ fn activity(name: &str, arguments: &str) -> String {
             }
         }
         "shell" | "process" | "run_check" | "search" | "search_scope" | "ask_user"
-        | "update_plan" => {}
+        | "update_plan" | "plan_status" => {}
         _ => return String::new(),
     }
     format!("Requested {name}")

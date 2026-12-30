@@ -113,3 +113,44 @@ async fn malformed_discussion_is_rejected_before_dispatch() -> Result {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn only_new_plan_tools_accept_linked_steps_and_reject_claimed_verification() -> Result {
+    let mock = Arc::new(Mock(thread::current().id()));
+    let old = discussion_for(mock.clone(), ievolve_core::NativeTools::Results)?;
+    let tools = discussion_for(mock, ievolve_core::NativeTools::Plans)?;
+    assert_eq!(old.len(), 2);
+    assert_eq!(tools.len(), 3);
+    assert_eq!(tools[2].spec().name, "plan_status");
+    assert!(
+        tools[2]
+            .effects(&call("plan_status", json!({}))?)?
+            .is_empty()
+    );
+    assert!(
+        tools[2]
+            .effects(&call("plan_status", json!({"extra":true}))?)
+            .is_err()
+    );
+    let change = |state: &str, links: Value, refs: Value| {
+        call(
+            "update_plan",
+            json!({"revision":0,"steps":[{
+                "id":"","title":"Investigate","state":state,"requirement_ids":links,"references":refs
+            }]}),
+        )
+    };
+    let valid = change("reported", json!([]), json!(["docs/cli.md"]))?;
+    assert!(tools[1].effects(&valid)?.is_empty());
+    assert!(old[1].effects(&valid).is_err());
+    for request in [
+        change("verified", json!(["r1"]), json!([]))?,
+        change("reported", json!([]), json!([]))?,
+        change("reported", json!(["r1"]), json!(["src"]))?,
+        change("reported", json!([]), json!(["src\nother"]))?,
+        change("awaiting_verification", json!([]), json!([]))?,
+    ] {
+        assert!(tools[1].effects(&request).is_err());
+    }
+    Ok(())
+}

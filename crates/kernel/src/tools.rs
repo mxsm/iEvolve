@@ -181,7 +181,7 @@ pub(super) fn prepare(
                 }
                 Dispatch::Serial
             }
-            "ask_user" | "update_plan" | "memory_search" | "memory_read" => {
+            "ask_user" | "update_plan" | "plan_status" | "memory_search" | "memory_read" => {
                 if !effects.is_empty() || tool.spec().retry != RetrySafety::Repeatable {
                     return Err(error("invalid_interaction"));
                 }

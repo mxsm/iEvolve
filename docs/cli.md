@@ -1553,7 +1553,11 @@ Plan mode defaults to automatic inspection in a read-only sandbox. To require co
 
 In the interface, use `/plan`. When the plan is ready, choose whether to start with automatic edits and commands, start and approve each one, or keep changing the plan. Send a message to revise it. `/plan approve` shows the plan and the choice again. Choose another mode with `/permissions` to leave it without approval. Reopening a session with an unfinished plan returns to plan mode.
 
-`Plan`, `Question` and `ApprovalRequested` are JSON events. `ievolve exec` prompts on standard error when both it and standard input are terminals. There, only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
+In new native sessions, `plan_status` lists the current revision, steps and configured requirements. `update_plan` keeps the same step ID when a title or position changes. It rejects stale revisions and unknown IDs. Old sessions keep their tool definitions. Each legacy list entry gets a separate ID when read, even if several entries share a title. A title alone never proves that a check passed.
+
+A step may be pending, in progress, reported with research references, or awaiting verification against one or more requirement IDs. References are model reports. Only matching host receipts for every linked requirement on the same candidate can show **verified**. Changing the plan, the configured checks or the file snapshot, undoing a message or forking the session requires new evidence. A revised proposal needs a fresh decision even when its wording repeats.
+
+`Plan`, `PlanUpdated`, `Question` and `ApprovalRequested` are JSON events. `ievolve exec` prompts on standard error when both it and standard input are terminals. There, only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
 
 ## Run commands in a read-only sandbox
 

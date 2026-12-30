@@ -670,6 +670,7 @@ impl Transcript {
                     format!("已恢复到消息 #{message} 之前"),
                 );
             }
+            PlanUpdated(plan) => self.push(plan.lines().join("\n")),
             Plan(steps) => self.push(format!("Plan  {}", steps.join("\n"))),
             Question { question, options } => {
                 self.push(format!("Question  {question}\n{}", options.join("  /  ")))

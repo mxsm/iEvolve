@@ -164,7 +164,8 @@ fn branch_progress_tracks_plan_checks_paths_and_last_usage_at_each_checkpoint() 
     assert_eq!(session.changed_files(), ["a", "b"]);
     assert_eq!(session.unfinished(), ["Update docs", "Build", "Tests"]);
     session.record_event(&AgentEvent::Checked(result("Build", Verdict::Passed)))?;
-    assert_eq!(session.unfinished(), ["Update docs", "Tests"]);
+    // Legacy labels carry no requirement identity, even when the wording matches.
+    assert_eq!(session.unfinished(), ["Update docs", "Build", "Tests"]);
     session.record_event(&AgentEvent::Summary {
         changed: vec!["c".into(), "a".into()],
         checks: vec![result("Tests", Verdict::Passed)],
@@ -176,7 +177,7 @@ fn branch_progress_tracks_plan_checks_paths_and_last_usage_at_each_checkpoint() 
 
     let mut session = Session::open(&root, &vault, Some(&id))?;
     assert_eq!(session.changed_files(), ["a", "b", "c"]);
-    assert_eq!(session.unfinished(), ["Update docs"]);
+    assert_eq!(session.unfinished(), ["Update docs", "Build"]);
     assert_eq!(session.last_input_tokens(), 0);
     let child = session.fork_to(1, &dir.path().join("child"), &vault)?;
     session.rewind(1)?;

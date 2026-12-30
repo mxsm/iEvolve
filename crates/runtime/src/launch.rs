@@ -170,8 +170,8 @@ impl CloudAccess {
 
     pub fn plan_state(&self, project: &Path, id: &str) -> Result<PlanState, RunError> {
         let session = self.stored_session(project, id)?;
-        Ok(match session.pending_plan() {
-            Some(text) => PlanState::Proposed(text.to_owned()),
+        Ok(match session.proposal_display() {
+            Some(text) => PlanState::Proposed(text),
             None if session.in_plan() => PlanState::Drafting,
             None => PlanState::None,
         })

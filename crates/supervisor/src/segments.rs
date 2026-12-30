@@ -11,6 +11,11 @@ use crate::{Record, Session};
 pub(super) struct Progress {
     changed: BTreeSet<String>,
     pub(super) steps: Vec<String>,
+    #[serde(default)]
+    pub(super) plan: ievolve_core::PlanRevision,
+    // Never seed another project with host evidence.
+    #[serde(skip)]
+    pub(super) proof: Option<crate::PlanEvidence>,
     pending_checks: BTreeMap<String, String>,
     pub(super) last_input: u64,
     #[serde(default)]
@@ -22,7 +27,14 @@ pub(super) struct Progress {
 impl Progress {
     pub(super) fn observe(&mut self, event: &AgentEvent) {
         match event {
-            AgentEvent::Plan(steps) => self.steps.clone_from(steps),
+            AgentEvent::Plan(steps) => {
+                self.plan.revision = self.plan.revision.saturating_add(1);
+                self.steps.clone_from(steps);
+            }
+            AgentEvent::PlanUpdated(plan) => {
+                self.steps.clear();
+                self.plan.clone_from(plan);
+            }
             AgentEvent::Checked(result) => self.check(result),
             AgentEvent::Summary {
                 changed, checks, ..
@@ -51,7 +63,6 @@ impl Progress {
             .is_none_or(|prior| prior == command)
         {
             self.pending_checks.remove(name);
-            self.steps.retain(|step| step != name);
         }
     }
 
@@ -78,8 +89,18 @@ impl Session {
 
     pub fn unfinished(&self) -> Vec<String> {
         let progress = &self.history.progress;
-        let mut tasks = Vec::new();
-        for task in progress.steps.iter().chain(progress.pending_checks.keys()) {
+        let mut tasks = progress.steps.clone();
+        if !progress.plan.steps.is_empty() {
+            for step in progress.projected().steps {
+                if !matches!(
+                    step.state,
+                    ievolve_core::StepState::Verified | ievolve_core::StepState::Reported
+                ) {
+                    tasks.push(step.display());
+                }
+            }
+        }
+        for task in progress.pending_checks.keys() {
             if !tasks.contains(task) {
                 tasks.push(task.clone());
             }

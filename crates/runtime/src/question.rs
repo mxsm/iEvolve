@@ -804,7 +804,10 @@ impl CloudAccess {
                     observer: Some(changes.observer()),
                     editor: Some(changes),
                     allow,
-                    discussion: Some(Arc::new(channel)),
+                    discussion: Some(Arc::new(crate::interaction::Plans {
+                        channel,
+                        log: log.clone(),
+                    })),
                     mode,
                     plan,
                     approved: options.approve_plan,
@@ -1391,7 +1394,7 @@ async fn drive_with_tools(
         include_str!("read-only.md")
     };
     let permissions = if let Some(service) = services.discussion {
-        tools.extend(ievolve_tools::discussion(service)?);
+        tools.extend(ievolve_tools::discussion_for(service, toolset)?);
         include_str!("permissions.md")
     } else {
         ""

@@ -260,6 +260,7 @@ pub enum AgentEvent {
     Text(String),
     Thinking(String),
     Plan(Vec<String>),
+    PlanUpdated(crate::PlanRevision),
     Acceptance(Vec<Check>),
     Checked(CheckResult),
     Publication(Publication),

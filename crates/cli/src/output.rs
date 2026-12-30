@@ -195,6 +195,9 @@ impl Printer {
                     lines.push(format!("  Did not succeed: {action}"));
                 }
             }
+            AgentEvent::PlanUpdated(plan) => {
+                lines.extend(plan.lines().iter().map(|line| brief(line)));
+            }
             AgentEvent::Plan(steps) => {
                 lines.push("Plan".into());
                 lines.extend(steps.iter().map(|step| format!("  {}", brief(step))));
