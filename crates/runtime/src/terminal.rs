@@ -45,6 +45,14 @@ impl Gate {
         })
     }
 
+    /// A direct edit can be reviewed before this turn needs any process.
+    /// Keep an unknown boundary unknown. A failed check still clears grants.
+    pub(crate) fn single_edit_only(&self, interactive: bool) -> bool {
+        interactive
+            && self.mode == PermissionMode::Ask
+            && (self.available.get().is_none() || !self.sandbox())
+    }
+
     pub(crate) fn sandbox(&self) -> bool {
         let ready = self.mode != PermissionMode::ReadOnly && self.isolation_available();
         if !ready {

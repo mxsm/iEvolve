@@ -202,9 +202,23 @@ impl Verification {
         let Some(baseline) = &self.baseline else {
             return Ok((Verdict::NotVerified, self.changes.version()?));
         };
-        // An approved file edit may have no command backend. Do not stage
-        // another copy or attach execution evidence for a check we cannot run.
-        let (attempt, snapshot) = if self.changes.gate.available.get() == Some(&false) {
+        // A direct edit may be the only action before verification. Establish
+        // isolation before constructing observations for any compatible checks.
+        // A foreign shell is reported separately without probing the host.
+        let compatible = self
+            .required
+            .iter()
+            .any(|check| check.shell == ievolve_core::CheckShell::native());
+        let ready = if compatible {
+            let changes = self.changes.clone();
+            tokio::task::spawn_blocking(move || changes.gate.sandbox())
+                .await
+                .map_err(|_| error("check_worker_failed"))?
+        } else {
+            false
+        };
+        commands.ensure_running()?;
+        let (attempt, snapshot) = if !ready {
             (None, self.changes.version()?)
         } else {
             let attempt = self

@@ -654,7 +654,7 @@ An approval shows the whole command or change and these choices:
 3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason. You can paste it, and Enter sends it.
 4. **Stop and explain what to do** (Esc). The task stops, and completed work stays.
 
-Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal.
+Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal. A direct edit also needs its own decision until the sandbox has passed a check in the current turn.
 
 A key that you pressed for something else cannot decide. The choices accept keys once they are on the screen and the keyboard has rested for half a second. Until then, nothing looks selected. Pasted text never decides. Ctrl+C always stops the task.
 
@@ -1572,7 +1572,7 @@ Background jobs stop when iEvolve exits. On resume the model learns that those j
 
 The interface, `exec` and `exec resume` accept `--permission-mode read-only`, `ask`, `auto` or `plan`. `exec` defaults to read-only. The interface [asks by default](#interactive-terminal) and can change the mode with `/permissions`. Files in the project cannot change it. The first three modes expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. If the sandbox is unavailable, commands and automatic writes are disabled. The interface checks the sandbox before it enters auto mode. If the check fails, it explains why and keeps the current mode. `exec` prints the reason on standard error.
 
-In an interactive terminal, `--permission-mode ask` still allows the built-in `edit` and `write` tools when the command sandbox fails its check. Review the path and exact before and after text for each file. Each approval covers one replacement. Previous session grants are cleared and new session grants are unavailable until a working sandbox is available. A stale read, an intervening edit, a protected file or a policy denial still blocks the change.
+In an interactive terminal, `--permission-mode ask` can review built-in `edit` and `write` requests without starting a command sandbox. Review the path and exact before and after text for each file. Until the current turn has checked isolation successfully, each approval covers one replacement. The editor cannot use or save session grants for these requests. A failed check clears previous grants. A later command or verification runs its own isolation check as needed. A stale read, an intervening edit, a protected file or a policy denial still blocks the change.
 
 This exception does not apply to unattended prompts, plan mode, automatic writes, shell output, delegated edits, hooks or connections. Desktop read-only settings still apply. Commands never fall back to the host. If a required check cannot run, the change remains saved and undoable with a `not_verified` result. Each skipped check reports its reason without process evidence.
 
