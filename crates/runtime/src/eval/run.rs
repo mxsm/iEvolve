@@ -335,6 +335,9 @@ impl CloudAccess {
     }
 
     fn evaluation_consent(&self, project: &Path, selection: &Selection) -> Result<(), String> {
+        if selection.deepseek() {
+            return Err("unsupported_evaluation_provider".into());
+        }
         self.authorize_model(project, selection)
             .map_err(|_| REFUSED)?;
         if !selection.local() && !self.check_consent(project) {

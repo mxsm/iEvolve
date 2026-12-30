@@ -139,6 +139,7 @@ function Editor({ profile, page, data, report }: {
         <p className={limit === undefined ? 'c-bad' : 'mute small'}>{t('settings.limitHint')}</p>
         <h2 className="h2">{t('settings.profile')}</h2>
         <p>{model.destination === 'local' ? t('settings.local') : model.destination === 'deepseek' ? 'DeepSeek' : 'OpenAI'} · {t('settings.context')} {model.context}</p>
+        {model.destination === 'deepseek' && <p>{t('settings.deepseekScope')}</p>}
         <p>{t('settings.tools')} · {t(model.tools ? 'settings.yes' : 'settings.no')} / {t('settings.images')} · {t(model.images ? 'settings.yes' : 'settings.no')}</p>
         <p>{t('settings.profileHint')} · {model.results ?? t('settings.unknown')}</p>
         <p className="mute small">{t('settings.noFallback')}</p>

@@ -68,8 +68,7 @@ fn unavailable() -> RunError {
 }
 
 impl MemoryRun {
-    /// A trial supplies its own frozen references and never reads live memory.
-    #[cfg(feature = "learning")]
+    /// Trials and providers outside the original memory grant never read live memory.
     pub(crate) fn disabled(
         collector: &crate::evidence::Collector<'_>,
         selection: &crate::Selection,

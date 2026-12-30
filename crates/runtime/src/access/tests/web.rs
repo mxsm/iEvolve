@@ -52,6 +52,7 @@ async fn only_approved_query_leaves_and_reported_sources_are_untrusted() -> Resu
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
+    vault.save("deepseek", &"hidden-second-slot".into())?;
     let access = temporary(temp.path(), &server, vault);
     access.configure_egress(&p, &grant())?;
     let call = |id: &str, name: &str, args: Value| json!({"type":"function_call","name":name,"call_id":id,"arguments":args.to_string()});
@@ -84,6 +85,13 @@ async fn only_approved_query_leaves_and_reported_sources_are_untrusted() -> Resu
     assert!(
         String::from_utf8_lossy(&log[0].body)
             .contains("The host can request approval for web_search, web_fetch")
+    );
+    assert_eq!(
+        log[1]
+            .headers
+            .get("authorization")
+            .ok_or("missing bearer")?,
+        &format!("Bearer {FAKE}")
     );
     let body: Value = serde_json::from_slice(&log[1].body)?;
     assert_eq!(body["input"], "cart example");

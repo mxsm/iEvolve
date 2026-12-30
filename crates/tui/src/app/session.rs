@@ -193,6 +193,8 @@ impl App {
             row(l.text("Project", "项目"), path.clone());
             let place = if selection.local() {
                 l.text("on this computer", "在本机运行")
+            } else if selection.deepseek() {
+                "DeepSeek"
             } else {
                 "OpenAI"
             };

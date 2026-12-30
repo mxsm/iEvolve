@@ -133,7 +133,13 @@ impl App {
                     .selection
                     .as_ref()
                     .map(|s| {
-                        let target = if s.local() { "local" } else { "OpenAI" };
+                        let target = if s.local() {
+                            "local"
+                        } else if s.deepseek() {
+                            "DeepSeek"
+                        } else {
+                            "OpenAI"
+                        };
                         format!("{} · {} · {target}", s.model, s.effort)
                     })
                     .unwrap_or_default();

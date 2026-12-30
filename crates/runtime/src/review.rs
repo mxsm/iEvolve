@@ -216,7 +216,8 @@ impl CloudAccess {
             Audience::Cloud
         };
         let model = selection.model.clone();
-        let local_key = selection.local().then(|| key.clone());
+        let route = crate::switching::Route::new(&selection, &key)?;
+        let allow_memory = !selection.deepseek();
         let (mut input, mut remaining) = request(selection, &mut diff)?;
         let query = diff
             .patches
@@ -226,7 +227,7 @@ impl CloudAccess {
             .join("\n");
         let mut used = vec![];
         let mut missing = false;
-        if !query.is_empty() {
+        if allow_memory && !query.is_empty() {
             for entry in self.review_memory(&project, &query, audience)? {
                 let rule = context::data(&entry);
                 // A confirmed rule can quote sensitive material from an old file.
@@ -270,7 +271,7 @@ impl CloudAccess {
             ))?;
         }
         let provider =
-            self.metered_provider(&project, local_key, meter.clone(), log.clone(), move || {
+            self.metered_provider(&project, route, meter.clone(), log.clone(), move || {
                 if stop.cancelled() {
                     return Err(ModelError::Interrupted);
                 }

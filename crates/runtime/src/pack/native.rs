@@ -345,16 +345,15 @@ impl Native {
         }
         let log = &self.changes.gate.commands.log;
         let example = log.example.clone();
-        let local = self
-            .selection
-            .local()
-            .then(|| log.vault.redaction_key())
-            .transpose()
-            .map_err(invalid)?;
+        let route = match self.selection.provider()? {
+            Some(crate::NativeProvider::DeepSeek) => return Ok((Answer::Uncertain, false)),
+            Some(provider) => crate::switching::Route::Native(provider),
+            None => crate::switching::Route::Local(log.vault.redaction_key().map_err(invalid)?),
+        };
         let once = std::sync::OnceLock::new();
         let provider = self.access.metered_transport(
             &self.project,
-            local,
+            route,
             self.meter.clone(),
             move |safe| {
                 example

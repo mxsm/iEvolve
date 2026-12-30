@@ -432,7 +432,9 @@ async fn execute(
     }
     if let Err(error) = &result {
         if error.code == "project_consent_required" {
-            eprintln!("Run ievolve egress allow openai in the project first.");
+            eprintln!(
+                "Review project access with ievolve egress allow openai or ievolve egress allow deepseek for the selected provider."
+            );
         } else if let Some(id) = &session
             && error.code == "session_busy"
         {

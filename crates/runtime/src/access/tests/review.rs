@@ -321,3 +321,43 @@ async fn replay_read_only_cart_review() -> Result {
     assert!(journal[0] == requests[0].body);
     Ok(())
 }
+
+#[tokio::test]
+async fn deepseek_review_uses_the_diff_without_openai_memory() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("review");
+    sample(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let api = NativeProvider::DeepSeek;
+    vault.save(api.id(), &"test-review-slot".into())?;
+    let access =
+        temporary(tmp.path(), &server, vault).with_model(api.select("deepseek-v4-pro", None)?);
+    access.set(&project, true)?;
+    access.set_provider(&project, api, true)?;
+    access.memory_command(
+        &project,
+        "/remember Totals | cart | totalCents | Private review memory.",
+    )?;
+    Mock::given(method("POST")).and(path("/responses"))
+        .respond_with(answer_with_calls(json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"[]"}]}])))
+        .expect(1).mount(&server).await;
+    access
+        .act_controlled(
+            &project,
+            Action::Review {
+                target: ReviewTarget::Working,
+                limits: DEFAULT_LIMITS,
+                record: None,
+            },
+            crate::Control::default(),
+            |_| Ok(()),
+        )
+        .await?;
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), 1);
+    let raw = std::str::from_utf8(&sent[0].body)?;
+    assert!(raw.contains("totalCents") && raw.contains("deepseek-v4-pro"));
+    assert!(!raw.contains("Private review memory"));
+    Ok(())
+}

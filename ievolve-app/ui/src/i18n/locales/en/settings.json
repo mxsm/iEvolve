@@ -21,6 +21,7 @@
   "save": "Save settings",
   "limit": "Native task limit (USD)",
   "limitHint": "Leave blank for the standard cap. The lowest limit applies. Zero blocks paid requests. Enter up to six decimals. Costs are estimates. Check the provider’s bill for actual charges.",
+  "deepseekScope": "DeepSeek tasks exclude project memory, web tools, subagents and background learning.",
   "profileHint": "Published results for two runs of ten tasks",
   "unknown": "Unavailable",
   "yes": "Yes",

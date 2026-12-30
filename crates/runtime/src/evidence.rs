@@ -79,6 +79,9 @@ impl CloudAccess {
             return Ok(());
         }
         let selection = self.session_model(project, id)?;
+        if selection.deepseek() {
+            return Ok(());
+        }
         let key = self
             .redaction(&selection)
             .redaction_key()

@@ -78,6 +78,9 @@ pub(super) fn client(
         .authorize_model(&project, selection)
         .map_err(|e| e.code)?;
     // Unrestricted projects can ask interactively. Evaluation cannot.
+    if selection.deepseek() {
+        return Err("unsupported_evaluation_provider".into());
+    }
     if !selection.local() && !owner.check_consent(&project) {
         return Err("project_consent_required".into());
     }

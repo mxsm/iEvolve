@@ -38,6 +38,21 @@ impl Credentials for TokenPatterns {
     }
 }
 
+/// A route is derived from the model used by this turn, never the current preference.
+pub(crate) enum Route {
+    Local(SecretString),
+    Native(crate::NativeProvider),
+}
+
+impl Route {
+    pub(crate) fn new(selection: &Selection, mask: &SecretString) -> Result<Self, RunError> {
+        Ok(match selection.provider()? {
+            Some(provider) => Self::Native(provider),
+            None => Self::Local(mask.clone()),
+        })
+    }
+}
+
 impl CloudAccess {
     pub fn with_model(mut self, selection: Selection) -> Self {
         self.selection = Some(selection);
@@ -60,14 +75,29 @@ impl CloudAccess {
         project: &Path,
         selection: &Selection,
     ) -> Result<(), RunError> {
-        select(&selection.model, Some(&selection.effort))?;
-        if !selection.local()
-            && !self.check_consent(project)
+        if let Some(provider) = selection.provider()?
+            && !self.permits_provider(project, provider)
             && !self
                 .egress(project)
                 .is_ok_and(|s| s.level == crate::Level::Unrestricted)
         {
             return Err(error("project_consent_required"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_native(
+        &self,
+        project: &Path,
+        selection: &Selection,
+    ) -> Result<(), RunError> {
+        if let Some(provider) = selection.provider()? {
+            if !self.permits_provider(project, provider) {
+                return Err(error("project_consent_required"));
+            }
+            self.credentials
+                .get(provider.id())
+                .map_err(|_| error("credential_unavailable"))?;
         }
         Ok(())
     }
@@ -117,6 +147,12 @@ pub(crate) fn transition(
         session.select_model(&selection.model, &selection.effort)?;
         return Ok(None);
     };
+    let previous = crate::profile(&prior.model)?.provider;
+    if previous != selection.provider()?
+        && (selection.deepseek() || previous == Some(crate::NativeProvider::DeepSeek))
+    {
+        return Err(error("new_session_required"));
+    }
     if !crate::profile(&selection.model)?.images
         && prior.items.iter().any(crate::pictures::has_image)
     {

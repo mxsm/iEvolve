@@ -105,15 +105,9 @@ const EXERCISE: &str = "Inspect the project root without changing files. Name on
 
 impl Desktop {
     fn native_ready(&self, p: &Path) -> Result<()> {
-        if !self.access.selection.as_ref().is_some_and(|s| s.local()) {
-            if !self.access.check_consent(p) {
-                return Err(refused("project_consent_required"));
-            }
-            self.access
-                .credentials
-                .get(crate::access::NAME)
-                .map_err(|_| refused("credential_unavailable"))?;
-        }
+        self.access
+            .check_native(p, &self.access.selection.clone().unwrap_or_default())
+            .map_err(reason)?;
         self.tasks.prerequisites(&self.access, p, false)
     }
 

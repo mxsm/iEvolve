@@ -172,6 +172,20 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub fn provider(&self) -> Result<Option<NativeProvider>, RunError> {
+        let spec = profile(&self.model)?;
+        if !spec.efforts.contains(&self.effort.as_str()) {
+            return Err(RunError {
+                code: "unsupported_effort".into(),
+            });
+        }
+        Ok(spec.provider)
+    }
+
+    pub fn deepseek(&self) -> bool {
+        matches!(self.provider(), Ok(Some(NativeProvider::DeepSeek)))
+    }
+
     pub fn local(&self) -> bool {
         self.model == LOCAL_MODEL
     }
@@ -189,6 +203,7 @@ impl Default for Selection {
 pub fn profile(name: &str) -> Result<&'static ModelProfile, RunError> {
     PROFILES
         .iter()
+        .chain(DESKTOP_PROFILES)
         .find(|p| p.name == name)
         .ok_or_else(|| RunError {
             code: "unsupported_model".into(),
@@ -218,6 +233,9 @@ pub fn model_hint(code: &str) -> Option<&'static str> {
         "clipboard_image_unavailable" => {
             Some("No readable clipboard image. Use @path for a project PNG or JPEG.")
         }
+        "new_session_required" => Some(
+            "Start a new session to change providers. The previous conversation stays separate.",
+        ),
         "unsupported_model" => {
             Some("Unsupported model. Use /model in the terminal UI to list available names.")
         }
