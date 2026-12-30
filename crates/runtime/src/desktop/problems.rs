@@ -15,6 +15,8 @@ pub(super) fn public_code(code: &str) -> &'static str {
         "interrupted" => "interrupted",
         "project_consent_required" => "project_consent_required",
         "time_limit" => "time_limit",
+        "unknown_price" | "price_overflow" => "unknown_price",
+        "context_limit" | "image_context_limit" => "context_limit",
         "token_limit" | "cost_limit" | "turn_limit" | "budget_exhausted" => "budget_exhausted",
         "disk_low" => "disk_low",
         "recovery_required" => "recovery_required",

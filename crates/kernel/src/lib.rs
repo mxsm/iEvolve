@@ -62,6 +62,7 @@ fn model_error(err: ModelError) -> RunError {
                     | "model_not_found"
                     | "connection_log_failed"
                     | "unknown_price"
+                    | "context_limit"
                     | "invalid_usage"
                     | "insufficient_quota"
                     | "rate_limit"

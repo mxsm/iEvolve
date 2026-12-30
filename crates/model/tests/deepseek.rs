@@ -6,7 +6,7 @@ use ievolve_core::{
 use ievolve_model::{
     encode,
     openai::{
-        Authorized, OpenAi, PriceTable, Rates,
+        Authorized, OpenAi, PriceTable,
         deepseek::{self, FLASH, PRO},
     },
 };
@@ -19,22 +19,6 @@ use wiremock::{
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn prices() -> PriceTable {
-    // Test-only upper bounds while exercising the transport in isolation.
-    let mut table = PriceTable::default();
-    for (model, input, output) in [(FLASH, 30, 120), (PRO, 132, 396)] {
-        table.models.insert(
-            model.into(),
-            Rates {
-                input_cents: input,
-                cached_cents: input,
-                output_cents: output,
-            },
-        );
-    }
-    table
-}
-
 fn provider(server: &MockServer) -> Test<OpenAi> {
     Ok(OpenAi::deepseek(
         &server.uri(),
@@ -44,7 +28,7 @@ fn provider(server: &MockServer) -> Test<OpenAi> {
                 request,
             })
         },
-        prices(),
+        PriceTable::default(),
         |_| {},
     )?)
 }
@@ -196,7 +180,7 @@ async fn rejects_cross_provider_models_before_auth_and_unsupported_images() -> T
     let openai = OpenAi::new(
         &server.uri(),
         |_| panic!("must not authorize"),
-        prices(),
+        PriceTable::default(),
         |_| {},
     )?;
     assert!(openai.stream(&request(FLASH)?).await.is_err());
@@ -250,7 +234,7 @@ async fn live_deepseek_tool_round_trip() -> Test {
                 request,
             })
         },
-        prices(),
+        PriceTable::default(),
         |event| match event {
             ievolve_model::openai::Report::Failure { status, .. } => {
                 println!("Attempt failed (HTTP {status:?})")

@@ -1,7 +1,9 @@
 //! Each stream reserves its own attempts against one task balance.
 use crate::Limits;
 use crate::switching::wire_body;
-use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError, Usage};
+#[cfg(test)]
+use ievolve_core::Usage;
+use ievolve_core::{AgentEvent, ModelError, ModelRequest, RunError};
 use ievolve_model::openai::{PriceTable, Report};
 #[cfg(feature = "learning")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -172,6 +174,13 @@ impl Meter {
         request: &ModelRequest,
     ) -> Result<(), ModelError> {
         let input = (wire_body(request)?.len() as u64).saturating_add(1024);
+        if let Ok(profile) = crate::desktop_profile(&request.model)
+            && input.saturating_add(u64::from(request.max_output_tokens)) > profile.context
+        {
+            return Err(ModelError::NeedsUser {
+                code: "context_limit".into(),
+            });
+        }
         self.reserve_attempt(
             prices,
             &request.model,
@@ -202,17 +211,9 @@ impl Meter {
     ) -> Result<(), ModelError> {
         // If a previous attempt ended without any notice, keep its charge.
         self.pending = None;
-        // Budget for one token per UTF-8 byte, envelope overhead, all input
-        // written to cache, and the full output limit (including reasoning).
-        let maximum = prices.estimate(
-            model,
-            &Usage {
-                input,
-                cache_write: input,
-                output,
-                ..Usage::default()
-            },
-        )?;
+        // One token per wire byte plus envelope overhead, the provider's
+        // highest input rate and the full output limit including reasoning.
+        let maximum = prices.maximum(model, input, output)?;
         let limit = |code: &str| ModelError::NeedsUser { code: code.into() };
         let charge = Charge {
             turns: 1,
@@ -458,6 +459,65 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn native_limits_cover_the_actual_body_and_every_retry() -> Test {
+        for name in ["deepseek-flash", "deepseek-v4-pro", "gpt-6.3-astra"] {
+            let mut req = request();
+            req.model = name.into();
+            req.effort = "max".into();
+            req.items
+                .push(ievolve_model::encode(ievolve_core::NewInput::Guidance(
+                    "测试".into(),
+                ))?);
+            let bytes = wire_body(&req)?;
+            let expected = if name.starts_with("deepseek-") {
+                ievolve_model::openai::deepseek::body(&req)?
+            } else {
+                ievolve_model::openai::response_body(&req)?
+            };
+            assert_eq!(bytes, expected);
+            let mut prices = PriceTable::default();
+            let amount = prices.maximum(
+                name,
+                bytes.len() as u64 + 1024,
+                u64::from(req.max_output_tokens),
+            )?;
+            let mut zero = Meter::limited(Limits {
+                usd_micros: 0,
+                ..crate::DEFAULT_LIMITS
+            });
+            assert_eq!(zero.reserve(&prices, &req), Err(denied("cost_limit")));
+            let mut one = Meter::limited(Limits {
+                usd_micros: amount,
+                ..crate::DEFAULT_LIMITS
+            });
+            one.reserve(&prices, &req)?;
+            one.report(failure(false));
+            one.reserve(&prices, &req)?;
+            one.report(failure(true));
+            assert!(
+                one.remaining_limits()
+                    .is_err_and(|e| e.code == "cost_limit")
+            );
+            assert_eq!(one.reserve(&prices, &req), Err(denied("cost_limit")));
+            let mut fresh = Meter::limited(crate::DEFAULT_LIMITS);
+            prices.models.remove(name);
+            assert!(
+                matches!(fresh.reserve(&prices,&req),Err(ModelError::Rejected{code,..}) if code=="unknown_price")
+            );
+            req.max_output_tokens = u32::MAX;
+            assert_eq!(
+                fresh.reserve(&PriceTable::default(), &req),
+                Err(denied("context_limit"))
+            );
+            assert_eq!(
+                fresh.remaining_limits()?.usd_micros,
+                crate::DEFAULT_LIMITS.usd_micros
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn all_limits_are_checked_before_each_attempt() -> Test {
         for (turns, tokens, seconds, usd_micros, code) in [

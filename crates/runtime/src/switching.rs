@@ -14,6 +14,8 @@ fn error(code: &str) -> RunError {
 pub(crate) fn wire_body(request: &ModelRequest) -> Result<Vec<u8>, ModelError> {
     if request.model == crate::LOCAL_MODEL {
         local_body(request)
+    } else if request.model.starts_with("deepseek-") {
+        ievolve_model::openai::deepseek::body(request)
     } else {
         response_body(request)
     }

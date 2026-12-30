@@ -41,6 +41,16 @@
       "what": "The turn ran out of time.",
       "now": "Review the checks. Retrying starts another timed turn with the same permissions."
     },
+    "unknown_price": {
+      "title": "Price unavailable",
+      "what": "The app could not estimate this request. It was not sent.",
+      "now": "Check the model and update the app before trying again."
+    },
+    "context_limit": {
+      "title": "Conversation too long",
+      "what": "The input and reserved output exceed the model’s context window.",
+      "now": "Shorten the message, remove attachments or start a new conversation."
+    },
     "budget_exhausted": {
       "title": "Task limit reached",
       "what": "The turn reached a token, cost or request limit.",
