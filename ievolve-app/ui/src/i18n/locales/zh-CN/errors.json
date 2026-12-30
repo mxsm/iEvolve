@@ -7,18 +7,18 @@
     "review": "查看验收",
     "left": "剩余 {{seconds}} 秒、{{turns}} 轮、{{tokens}} 个令牌",
     "invalid_api_key": {
-      "title": "OpenAI 密钥不可用",
-      "what": "OpenAI 拒绝了密钥，或凭据库未能提供密钥。",
+      "title": "服务商密钥不可用",
+      "what": "服务商拒绝了密钥，或凭据库未能提供密钥。",
       "now": "会话已保存。请先导入有效密钥，再重试。"
     },
     "insufficient_quota": {
-      "title": "OpenAI 额度已用完",
+      "title": "服务商额度已用完",
       "what": "服务端报告账户或项目已达到用量或消费上限。",
       "now": "任务已暂停。请检查账户或项目额度，恢复后再试。"
     },
     "rate_limit": {
       "title": "请求受到限速",
-      "what": "OpenAI 要求降低请求频率。",
+      "what": "服务商要求降低请求频率。",
       "now": "本轮已暂停。请稍后再试。"
     },
     "provider_busy": {
@@ -60,6 +60,11 @@
       "title": "本轮已中断",
       "what": "本轮未能完成。",
       "now": "请先查看会话和改动，再决定是否继续。"
+    },
+    "original_model_unknown": {
+      "title": "此会话仅供查看",
+      "what": "无法确认原来的服务商、模型或推理强度。",
+      "now": "请新建会话并选择模型。旧记录仍可查看，不会自动转发。"
     },
     "project_consent_required": {
       "title": "外发被阻止",

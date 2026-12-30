@@ -22,6 +22,8 @@ fn a_briefly_busy_journal_does_not_lose_or_duplicate_a_stopped_turn()
         scope: Arc::default(),
     };
     let mut writer = task.journal()?;
+    let model = crate::select(crate::LOCAL_MODEL, None)?;
+    writer.select_model(&model.model, &model.effort)?;
     writer.desktop_scope(Context::default())?;
     writer.display_input("Review the cart".into())?;
     assert!(matches!(task.journal(),Err(e) if e.code=="session_busy"));

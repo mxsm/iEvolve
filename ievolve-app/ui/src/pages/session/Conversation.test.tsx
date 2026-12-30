@@ -252,8 +252,9 @@ test('a status line from a model cannot create a retry action', () => {
 });
 
 test.each([
-  ['invalid_api_key', 'OpenAI 密钥不可用'],
-  ['insufficient_quota', 'OpenAI 额度已用完'],
+  ['invalid_api_key', '服务商密钥不可用'],
+  ['insufficient_quota', '服务商额度已用完'],
+  ['original_model_unknown', '此会话仅供查看'],
   ['local_model_required', '本机模型不可用'],
   ['disk_low', '磁盘空间不足'],
   ['sandbox_unavailable', '沙箱无法启动'],

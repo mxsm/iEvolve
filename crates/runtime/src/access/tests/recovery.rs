@@ -166,6 +166,8 @@ async fn resuming_a_background_command_does_not_resend_until_user_reviews_the_ch
     access.set(&root, true)?;
     let state = access.consent.state_root(&root, true)?;
     let mut session = Session::open(&state, &*vault, None)?;
+    // Simulate an interrupted command in a known native conversation.
+    session.select_model(DEFAULT_MODEL, DEFAULT_EFFORT)?;
     let id = session.id().to_owned();
     let mut files = Files::open(&root, &state)?;
     files.start(&mut session, &crate::Writes::Disabled)?;

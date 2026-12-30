@@ -20,6 +20,8 @@ pub struct RecordedCommand {
 }
 
 pub struct Transcript {
+    /// Resolved from the same journal prefix as the visible events.
+    pub selection: Option<(String, String)>,
     pub failure: Option<String>,
     pub agent: Option<String>,
     pub receipt: Option<String>,
@@ -335,6 +337,7 @@ impl Session {
             .unwrap_or_else(|| history.progress.steps.clone());
         visible(root, id)?;
         Ok(Transcript {
+            selection: history.selected(),
             failure,
             agent,
             receipt,

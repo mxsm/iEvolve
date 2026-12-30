@@ -171,3 +171,176 @@ async fn opening_local_sessions_is_offline_and_does_not_grant_cloud_access() -> 
     assert_eq!(vault.reads.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_provider_change_requires_a_fresh_conversation_even_before_the_first_request() -> Result {
+    use NativeProvider::DeepSeek;
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("work");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    vault.save(DeepSeek.id(), &"other-slot".into())?;
+    let access = temporary(tmp.path(), &server, vault);
+    access.set(&project, true)?;
+    access.set_provider(&project, DeepSeek, true)?;
+    let mut ds = access
+        .clone()
+        .with_model(DeepSeek.select(DeepSeek.default_model(), Some("max"))?);
+    let (owner, empty) = access.claim(&project, None)?;
+    drop(owner);
+    assert!(
+        ds.switch_model(
+            &project,
+            Some(&empty),
+            DeepSeek.select(DeepSeek.default_model(), None)?,
+            PermissionMode::ReadOnly
+        )
+        .is_err_and(|e| e.code == "new_session_required")
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/responses"))
+        .respond_with(answer_with_calls(
+            json!([{"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"private-history-marker"}]}]),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    access
+        .run_session(
+            &project,
+            Some(&empty),
+            "old-goal-marker",
+            DEFAULT_LIMITS,
+            None,
+            |_| Ok(()),
+        )
+        .await?;
+    let original = access.watch(&project, &empty)?;
+    assert!(
+        ds.run_session(&project, Some(&empty), "new", DEFAULT_LIMITS, None, |_| Ok(
+            ()
+        ))
+        .await
+        .is_err_and(|e| e.code == "new_session_required")
+    );
+    assert_eq!(access.watch(&project, &empty)?, original);
+    Mock::given(method("POST"))
+        .and(path("/responses"))
+        .respond_with(answer_with_calls(
+            json!([{"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"new-response"}]}]),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut fresh = String::new();
+    ds.run_session(&project, None, "new", DEFAULT_LIMITS, None, |e| {
+        if let AgentEvent::Session { id } = e {
+            fresh = id;
+        }
+        Ok(())
+    })
+    .await?;
+    assert_ne!(fresh, empty);
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 2);
+    let body = std::str::from_utf8(&requests[1].body)?;
+    assert!(!body.contains("old-goal-marker") && !body.contains("private-history-marker"));
+    let mut other = access.clone();
+    assert!(
+        other
+            .switch_model(
+                &project,
+                Some(&fresh),
+                Default::default(),
+                PermissionMode::ReadOnly
+            )
+            .is_err_and(|e| e.code == "new_session_required")
+    );
+    assert_eq!(access.session_model(&project, &fresh)?.effort, "max");
+    Ok(())
+}
+
+#[tokio::test]
+async fn old_journals_recover_only_from_authenticated_model_metadata() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("work");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access =
+        temporary(tmp.path(), &server, vault.clone()).with_model(select("deepseek-flash", None)?);
+    access.set(&project, true)?;
+    access.set_provider(&project, NativeProvider::DeepSeek, true)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut legacy = Session::open(&root, &*vault, None)?;
+    let client = access.provider(project.clone(), PriceTable::default(), |_| {})?;
+    let req = request(&client)?;
+    legacy.sent(&req, &ievolve_model::openai::response_body(&req)?)?;
+    let id = legacy.id().to_owned();
+    drop(legacy);
+    assert_eq!(
+        access.session_model(&project, &id)?,
+        crate::Selection::default()
+    );
+    let key = access.remember_project(&project)?;
+    for model in [None, Some("unknown-model")] {
+        let mut legacy = Session::open(&root, &*vault, None)?;
+        if let Some(model) = model {
+            legacy.select_model(model, "high")?;
+        }
+        legacy.record_event(&AgentEvent::Text(
+            "Original display remains readable".into(),
+        ))?;
+        let id = legacy.id().to_owned();
+        drop(legacy);
+        assert!(
+            access
+                .session_model(&project, &id)
+                .is_err_and(|e| e.code == "original_model_unknown")
+        );
+        let desktop = crate::desktop::Desktop::new(access.clone());
+        let route = format!("{key}-{id}");
+        let view = desktop.session(&route)?;
+        assert_eq!(view.data.data.can_take_over, Some(false));
+        assert_eq!(view.data.data.can_control, Some(false));
+        assert_eq!(
+            view.data.data.problem.as_ref().map(|p| p.code.as_str()),
+            Some("original_model_unknown")
+        );
+        assert!(serde_json::to_string(&view.data)?.contains("Original display remains readable"));
+        assert!(matches!(
+            desktop.act(crate::desktop::Action::TakeOver {
+                id: route,
+                after: view.seq,
+                mode: crate::desktop::GrantMode::Read
+            }),
+            crate::desktop::ActionResult::Refused { .. }
+        ));
+        assert!(
+            access
+                .run_session(
+                    &project,
+                    Some(&id),
+                    "never send",
+                    DEFAULT_LIMITS,
+                    None,
+                    |_| Ok(())
+                )
+                .await
+                .is_err_and(|e| e.code == "original_model_unknown")
+        );
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}

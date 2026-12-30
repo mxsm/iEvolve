@@ -67,6 +67,8 @@
     "model_unavailable": "所选模型暂时不可用。",
     "model_not_found": "找不到所选模型。",
     "ollama_unavailable": "无法连接 Ollama。",
+    "original_model_unknown": "无法确认此会话原来的模型。请另开空白会话。",
+    "new_session_required": "请另开空白会话以更换服务商。旧会话内容不会转发。",
     "session_missing": "找不到这个会话",
     "session_busy": "其他窗口或终端正在控制此会话。",
     "session_failed": "无法访问此会话。",

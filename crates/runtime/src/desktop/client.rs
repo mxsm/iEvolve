@@ -33,6 +33,14 @@ pub(super) fn reason(error: RunError) -> Refusal {
     refused(&error.code)
 }
 
+fn public_binding_error(code: &str) -> super::SessionProblem {
+    super::SessionProblem {
+        code: super::problems::public_code(code).into(),
+        choices: Vec::new(),
+        remaining: None,
+    }
+}
+
 fn valid(value: &str, length: usize) -> bool {
     value.len() == length
         && value
@@ -105,14 +113,30 @@ impl Desktop {
         let (pending, token) = pages.pending().map_err(reason)?;
         let running = matches!(summary.status, Status::Now | Status::Term | Status::Ask);
         let panel = pages.panel(running).map_err(reason)?;
+        let binding = crate::switching::restore(pages.transcript.selection.clone());
+        let unavailable = if pages.transcript.agent.is_none() && !running {
+            binding
+                .as_ref()
+                .map_err(|e| public_binding_error(&e.code))
+                .and_then(|model| {
+                    self.access
+                        .check_native(&path, model)
+                        .map_err(|e| public_binding_error(&e.code))
+                })
+                .err()
+        } else {
+            None
+        };
+        let available = unavailable.is_none();
         let data = SessionData {
             preview_project: Some(project.into()),
             can_take_over: Some(
-                matches!(summary.status, Status::Idle)
+                available
+                    && matches!(summary.status, Status::Idle)
                     && pages.transcript.scope.is_none()
                     && pages.transcript.agent.is_none(),
             ),
-            problem: self.problem(&path, &pages, summary.status.clone()),
+            problem: unavailable.or_else(|| self.problem(&path, &pages, summary.status.clone())),
             id: id.into(),
             name: summary.name.clone(),
             project: row.name.clone(),
@@ -127,7 +151,10 @@ impl Desktop {
                 GrantMode::Read
             },
             usage: String::new(),
-            hint: String::new(),
+            hint: binding
+                .ok()
+                .map(|s| format!("{} · {}", s.model, s.effort))
+                .unwrap_or_default(),
             checks: panel.checks,
             panel_open: false,
             tabs: vec![
@@ -145,14 +172,18 @@ impl Desktop {
             plan: Some(panel.plan),
             verdict: panel.verdict,
             can_proceed: Some(
-                pages.transcript.proposed && pages.transcript.scope.as_ref().is_some_and(|s| s.ask),
+                available
+                    && pages.transcript.proposed
+                    && pages.transcript.scope.as_ref().is_some_and(|s| s.ask),
             ),
             checkpoint: pages
                 .transcript
                 .checkpoint
                 .and_then(|n| u32::try_from(n).ok()),
             can_control: Some(
-                pages.transcript.scope.is_some() && !matches!(summary.status, Status::Term),
+                available
+                    && pages.transcript.scope.is_some()
+                    && !matches!(summary.status, Status::Term),
             ),
             can_interrupt: Some(self.tasks.running(id)),
             diff_note: None,

@@ -7,18 +7,18 @@
     "review": "Review checks",
     "left": "Remaining {{seconds}} s · {{turns}} turns · {{tokens}} tokens",
     "invalid_api_key": {
-      "title": "OpenAI key unavailable",
-      "what": "OpenAI rejected the key or the credential store could not supply it.",
+      "title": "Provider key unavailable",
+      "what": "The provider rejected the key or the credential store could not supply it.",
       "now": "Import a valid key before retrying. Your session is saved."
     },
     "insufficient_quota": {
-      "title": "OpenAI quota exhausted",
+      "title": "Provider quota exhausted",
       "what": "The provider reported a billing or usage limit.",
       "now": "The task paused. Check the account or project limit before retrying."
     },
     "rate_limit": {
       "title": "Requests are rate limited",
-      "what": "OpenAI asked the client to slow down.",
+      "what": "The provider asked the client to slow down.",
       "now": "The turn is paused. Wait before retrying."
     },
     "provider_busy": {
@@ -60,6 +60,11 @@
       "title": "Turn interrupted",
       "what": "This turn stopped before completion.",
       "now": "Review the conversation and changes before sending another message."
+    },
+    "original_model_unknown": {
+      "title": "View-only session",
+      "what": "The original provider, model or reasoning effort could not be confirmed.",
+      "now": "Start a new session and choose a model. This history stays available here and will not be forwarded."
     },
     "project_consent_required": {
       "title": "Provider access blocked",

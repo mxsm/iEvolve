@@ -78,6 +78,14 @@ Steps that are already done do not appear. Esc leaves at any point and sends not
 
 ### Find a session
 
+Changing your default model does not redirect a saved conversation. On resume,
+retry or desktop takeover the host checks the original provider and effort.
+It uses the saved model selection or, for older records, the authenticated model
+request. Unrecognized sessions remain view-only. Restoring the original grant
+and credential lets you resume a supported session. Changing between OpenAI
+and DeepSeek requires a new conversation. It starts without the previous
+messages, tool results or summaries.
+
 `ievolve resume` opens a list of the sessions with their age and the beginning of the first message. Type to filter it, choose with ↑ and ↓ and press Enter to open one. Options such as `--permission-mode ask` apply to the chosen session. Secrets stay masked in the titles. `(exec)` marks a session that began without the interface. Reviews, subagents and sessions without a message are left out. Add `--all` to include the other [recent projects](#inspect-and-resume-a-session).
 
 ```sh

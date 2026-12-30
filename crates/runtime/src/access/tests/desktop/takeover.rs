@@ -54,6 +54,13 @@ async fn takeover(path: &Path, live: Option<Provider>) -> Result {
         desktop.act(claim(GrantMode::Auto)),
         ActionResult::Refused { .. }
     ));
+    access.set(&project, false)?;
+    assert_eq!(desktop.session(&id)?.data.data.can_take_over, Some(false));
+    assert!(matches!(
+        desktop.act(claim(GrantMode::Read)),
+        ActionResult::Refused { .. }
+    ));
+    access.set(&project, true)?;
     assert!(matches!(
         desktop.act(claim(GrantMode::Read)),
         ActionResult::Done { .. }

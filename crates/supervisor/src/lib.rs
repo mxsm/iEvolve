@@ -265,6 +265,16 @@ fn storage_error(error: StoreError) -> RunError {
 }
 
 impl History {
+    // Older journals can identify the destination through their authenticated request.
+    // A newer explicit choice also covers sessions interrupted before the first send.
+    fn selected(&self) -> Option<(String, String)> {
+        self.selection.clone().or_else(|| {
+            self.request
+                .as_ref()
+                .map(|r| (r.model.clone(), r.effort.clone()))
+        })
+    }
+
     fn next_sequence(&self) -> Result<u64, RunError> {
         self.last_event.checked_add(1).ok_or_else(failed)
     }
@@ -893,6 +903,10 @@ impl Session {
         })
     }
 
+    pub fn current_selection(&self) -> Option<(String, String)> {
+        self.history.selected()
+    }
+
     /// Includes a model change even if no request has been sent since the switch.
     pub fn selected(
         root: &Path,
@@ -901,11 +915,7 @@ impl Session {
     ) -> Result<Option<(String, String)>, RunError> {
         let records = Store::observe(root, vault, id).map_err(storage_error)?;
         let history = History::load(&records, |_| {})?;
-        Ok(history.selection.or_else(|| {
-            history
-                .request
-                .map(|request| (request.model, request.effort))
-        }))
+        Ok(history.selected())
     }
 
     /// Read the authenticated prefix without taking ownership of the session.

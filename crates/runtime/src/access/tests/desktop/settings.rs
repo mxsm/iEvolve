@@ -359,3 +359,81 @@ async fn native_import_discloses_neither_the_source_nor_the_token_even_on_failur
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn reopening_after_a_default_change_never_reroutes_a_deepseek_retry() -> Result {
+    use crate::desktop::TaskRemedy;
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let api = NativeProvider::DeepSeek;
+    vault.save(NAME, &FAKE.into())?;
+    vault.save(api.id(), &"deepseek-slot".into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set_provider(&project, api, true)?;
+    access.set(&project, true)?;
+    access.save_default_model(&api.select("deepseek-v4-pro", Some("low"))?)?;
+    let initial = Desktop::new(access.clone()).configured()?;
+    Mock::given(method("POST"))
+        .and(path("/responses"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"error":{"code":"invalid_api_key"}})),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    let rev = initial.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = initial.act(start(&key, &rev, vec![])) else {
+        return Err("start".into());
+    };
+    await_task(&initial, &id).await?;
+    drop(initial);
+    access.save_default_model(&crate::Selection::default())?;
+    let desktop = Desktop::new(temporary(temp.path(), &server, vault)).configured()?;
+    let view = desktop.session(&id)?;
+    let retry = || Action::RecoverTask {
+        id: id.clone(),
+        after: view.seq,
+        choice: TaskRemedy::Retry,
+    };
+    let follow = || Action::Message {
+        id: id.clone(),
+        text: "Continue".into(),
+        queue: false,
+        pasted: None,
+    };
+    assert_eq!(view.data.data.hint, "deepseek-v4-pro · low");
+    assert_eq!(
+        desktop.home(home(&key))?.data.model.as_deref(),
+        Some(DEFAULT_MODEL)
+    );
+    access.set_provider(&project, api, false)?;
+    assert_eq!(desktop.session(&id)?.data.data.can_control, Some(false));
+    assert!(matches!(desktop.act(retry()), ActionResult::Refused { .. }));
+    assert!(matches!(
+        desktop.act(follow()),
+        ActionResult::Refused { .. }
+    ));
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    access.set_provider(&project, api, true)?;
+    Mock::given(method("POST")).and(path("/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .expect(2).mount(&server).await;
+    assert!(matches!(desktop.act(retry()), ActionResult::Done { .. }));
+    await_task(&desktop, &id).await?;
+    assert!(matches!(desktop.act(follow()), ActionResult::Done { .. }));
+    await_task(&desktop, &id).await?;
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), 3);
+    for r in sent {
+        let body: serde_json::Value = serde_json::from_slice(&r.body)?;
+        assert_eq!(body["model"], "deepseek-v4-pro");
+        assert_eq!(body["reasoning"]["effort"], "low");
+    }
+    Ok(())
+}
