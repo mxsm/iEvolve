@@ -53,6 +53,10 @@ impl Tool for Probe {
         &self.spec
     }
 
+    fn independent_read(&self, effects: &[Effect]) -> bool {
+        self.spec.name == "read" && matches!(effects, [Effect::Read(_)])
+    }
+
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]

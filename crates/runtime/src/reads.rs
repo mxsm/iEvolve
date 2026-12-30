@@ -62,6 +62,10 @@ impl Tool for Reader {
         self.inner.spec()
     }
 
+    fn independent_read(&self, effects: &[Effect]) -> bool {
+        self.inner.independent_read(effects)
+    }
+
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
         effects(self.inner.as_ref(), call)
     }
@@ -283,6 +287,10 @@ mod tests {
         )?;
         let definitions = ievolve_kernel::definitions(&tools)?;
         journal(&crate::Control::default(), &mut tools, log.clone(), None);
+        for tool in &tools {
+            assert!(tool.independent_read(&[Effect::Read("file".into())]));
+        }
+        assert!(!tools[0].independent_read(&[Effect::Read("image.png".into())]));
         assert_eq!(
             serde_json::to_vec(&definitions)?,
             serde_json::to_vec(&ievolve_kernel::definitions(&tools)?)?

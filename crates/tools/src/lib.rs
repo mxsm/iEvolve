@@ -107,6 +107,11 @@ impl Tool for ProjectTool {
         &self.spec
     }
 
+    fn independent_read(&self, effects: &[Effect]) -> bool {
+        matches!(effects, [Effect::Read(path)]
+            if path.to_str().is_some_and(|p| self.spec.name != "read" || !image_path(p)))
+    }
+
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
         let path = match self.parse(call)? {
             Request::Read(path) if image_path(&path) && !self.images => {
