@@ -1,11 +1,13 @@
 //! One live response channel per trusted prompt. Nothing is restored from a log.
+mod turn;
+
 use super::{ActionResult, ApprovalFact, ApprovalRequest, SessionItem};
 use crate::{ApprovalReply, Control, Offer, ReplacementPreview, User, interaction::Reply};
 use ievolve_core::{AgentEvent, Effect, RunError};
 use sha2::{Digest, Sha256};
 use std::{
     sync::{Arc, Mutex, mpsc},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Default)]
@@ -20,7 +22,8 @@ type TaskApproval = dyn Fn(&str) + Send + Sync;
 struct Pending {
     session: String,
     prompt: SessionItem,
-    response: mpsc::Sender<Reply>,
+    response: mpsc::Sender<Result<Reply, RunError>>,
+    grant: Option<Arc<turn::Grant>>,
     control: Control,
 }
 
@@ -31,6 +34,8 @@ pub(super) enum ReviewScope {
 
 pub struct Dialog {
     inbox: Prompts,
+    grant: Option<Arc<turn::Grant>>,
+    turn: Option<super::TurnReview>,
     session: String,
     task: String,
     pasted: bool,
@@ -63,6 +68,8 @@ impl Prompts {
     pub fn dialog(&self, session: &str, task: &str, control: Control, pasted: bool) -> Dialog {
         Dialog {
             inbox: self.clone(),
+            grant: None,
+            turn: None,
             session: session.into(),
             task: task.into(),
             pasted,
@@ -161,7 +168,16 @@ impl Prompts {
         // Remove under the same lock as the comparison. A simultaneous reply
         // from a second window cannot reach the waiting controller.
         let prompt = list.remove(index);
-        if prompt.response.send(answer).is_err() {
+        drop(list);
+        // The policy lock and credential store may block. Never hold the
+        // shared inbox lock during either operation.
+        if let Some(grant) = &prompt.grant
+            && let Err(error) = grant.check()
+        {
+            let _ = prompt.response.send(Err(error));
+            return ActionResult::Stale;
+        }
+        if prompt.control.cancelled() || prompt.response.send(Ok(answer)).is_err() {
             return ActionResult::Stale;
         }
         ActionResult::Done { session: None }
@@ -259,6 +275,10 @@ impl Dialog {
                 }
                 SessionItem::Approval {
                     request: ApprovalRequest {
+                        turn: self.turn.clone().map(|mut turn| {
+                            turn.plan = proposal.is_some();
+                            Box::new(turn)
+                        }),
                         native: None,
                         sandbox: None,
                         id,
@@ -324,6 +344,7 @@ impl Dialog {
             None => (None, None),
         };
         let mut request = ApprovalRequest {
+            turn: self.turn.clone().map(Box::new),
             native,
             sandbox,
             id: id.clone(),
@@ -359,6 +380,9 @@ impl Dialog {
     }
 
     fn wait(&self, id: String, prompt: SessionItem) -> Result<Reply, RunError> {
+        if let Some(grant) = &self.grant {
+            grant.check()?;
+        }
         let approval = matches!(&prompt, SessionItem::Approval { .. });
         let (response, rx) = mpsc::channel();
         self.inbox
@@ -369,6 +393,7 @@ impl Dialog {
                 session: self.session.clone(),
                 prompt,
                 response,
+                grant: self.grant.clone(),
                 control: self.control.clone(),
             });
         if approval && let Some(notify) = &self.inbox.notify {
@@ -377,10 +402,29 @@ impl Dialog {
         if approval && let Some(report) = &self.inbox.task_approval {
             report(&self.session);
         }
+        let mut checked = Instant::now();
+        let mut result = Ok(Reply::Nothing);
         while !self.control.cancelled() {
             match rx.recv_timeout(Duration::from_millis(25)) {
-                Ok(answer) if !self.control.cancelled() => return Ok(answer),
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Ok(answer) if !self.control.cancelled() => {
+                    if let Some(grant) = &self.grant {
+                        grant.check()?;
+                    }
+                    return answer;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // Withdraw stale cards even when nobody presses a button.
+                    // Do not poll the OS credential store.
+                    if let Some(grant) = &self.grant
+                        && checked.elapsed() >= Duration::from_millis(500)
+                    {
+                        if let Err(error) = grant.check_policy() {
+                            result = Err(error);
+                            break;
+                        }
+                        checked = Instant::now();
+                    }
+                }
                 _ => break,
             }
         }
@@ -389,7 +433,7 @@ impl Dialog {
             .lock()
             .map_err(|_| invalid())?
             .retain(|p| p.id() != id);
-        Ok(Reply::Nothing)
+        result
     }
 }
 
@@ -488,6 +532,91 @@ mod tests {
                 )
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_native_reply_requires_the_same_grant_and_key_across_windows() -> Test {
+        use crate::NativeProvider;
+        let root = tempfile::tempdir()?;
+        let project = root.path().join("cart");
+        std::fs::create_dir(&project)?;
+        for provider in NativeProvider::ALL {
+            let access = super::super::test_client(root.path())
+                .with_model(provider.select(provider.default_model(), None)?);
+            let (tx, rx) = mpsc::channel();
+            let prompts = Prompts::default().on_approval(move || {
+                let _ = tx.send(());
+            });
+            for change in ["revoke", "regrant", "remove", "replace", "race"] {
+                access.set_provider(&project, provider, true)?;
+                access.credentials.save(provider.id(), &"fake-key".into())?;
+                let dialog = prompts
+                    .dialog("s", "cart", Control::default(), false)
+                    .for_turn(&access, &project)?;
+                let worker = std::thread::spawn(move || {
+                    dialog.approve(
+                        &AgentEvent::ApprovalRequested {
+                            request: "Run a check".into(),
+                            effects: vec![Effect::Execute {
+                                program: "test".into(),
+                                args: vec![],
+                            }],
+                        },
+                        Offer::default(),
+                    )
+                });
+                rx.recv_timeout(Duration::from_secs(4))?;
+                let request = prompts.approval().ok_or("no request")?;
+                let turn = request.turn.as_ref().ok_or("turn")?;
+                assert!(turn.project.ends_with("cart"));
+                assert_eq!(turn.model, provider.default_model());
+                assert!(!turn.plan);
+                assert!(!serde_json::to_string(&request)?.contains("fake-key"));
+                let approve = || prompts.approve("s", &request.id, &request.digest, true);
+                match change {
+                    "revoke" => {
+                        access.set_provider(&project, provider, false)?;
+                        // No click is required to retire a revoked prompt.
+                        let until = Instant::now() + Duration::from_secs(4);
+                        while !worker.is_finished() && Instant::now() < until {
+                            std::thread::sleep(Duration::from_millis(25));
+                        }
+                        assert!(worker.is_finished());
+                    }
+                    "regrant" => {
+                        access.set_provider(&project, provider, false)?;
+                        access.set_provider(&project, provider, true)?;
+                    }
+                    "remove" => access.remove_provider_key(provider)?,
+                    "replace" => access.credentials.save(provider.id(), &"new-key".into())?,
+                    _ => {
+                        let gate = std::sync::Barrier::new(2);
+                        let reply = || {
+                            gate.wait();
+                            approve()
+                        };
+                        let replies = std::thread::scope(|scope| {
+                            let other = scope.spawn(reply);
+                            (reply(), other.join())
+                        });
+                        assert!(matches!(
+                            (replies.0, replies.1.map_err(|_| "second window")?),
+                            (ActionResult::Stale, ActionResult::Done { .. })
+                                | (ActionResult::Done { .. }, ActionResult::Stale)
+                        ));
+                    }
+                }
+                assert!(matches!(approve(), ActionResult::Stale));
+                let result = worker.join().map_err(|_| "dialog")?;
+                if change == "race" {
+                    assert_eq!(result?, Some(ApprovalReply::Once));
+                } else {
+                    assert!(result.is_err());
+                }
+                assert!(prompts.approval().is_none());
+            }
+        }
         Ok(())
     }
 

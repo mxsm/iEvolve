@@ -379,6 +379,15 @@ async fn reopening_after_a_default_change_never_reroutes_a_deepseek_retry() -> R
     access.set(&project, true)?;
     access.save_default_model(&api.select("deepseek-v4-pro", Some("low"))?)?;
     let initial = Desktop::new(access.clone()).configured()?;
+    assert!(matches!(
+        initial.act(Action::FinishSetup {
+            revision: initial.preferences()?.data.revision,
+            project: Some(key.clone()),
+            read_only: true,
+            set_default: None,
+        }),
+        ActionResult::Done { .. }
+    ));
     Mock::given(method("POST"))
         .and(path("/responses"))
         .respond_with(
@@ -414,6 +423,7 @@ async fn reopening_after_a_default_change_never_reroutes_a_deepseek_retry() -> R
         desktop.home(home(&key))?.data.model.as_deref(),
         Some(DEFAULT_MODEL)
     );
+    desktop.guard_window(&retry())?;
     access.set_provider(&project, api, false)?;
     assert_eq!(desktop.session(&id)?.data.data.can_control, Some(false));
     assert!(matches!(desktop.act(retry()), ActionResult::Refused { .. }));

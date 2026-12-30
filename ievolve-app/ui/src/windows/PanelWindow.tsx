@@ -111,12 +111,14 @@ export function PanelWindow({ kind, panel, live }: { kind: 'tray' | 'approval'; 
       {!state ? <main className="state-page" role="status">{t('windows.syncing')}</main>
         : approval ? <main className="approval-body scroll">
           {request ? <>
+            {request.live && request.turn ? <h1 className="sr">{t('windows.approval')}</h1> : <>
             <div className="approval-context small mute">
               <Icon name="folder" size={16}/>
               {state.tasks.find(task => task.id === request.session)?.project}
               <span aria-hidden="true">/</span><span className="pending">{t('common.statusAsk')}</span>
             </div>
             <h1 className="h2">{request.task}</h1>
+            </>}
             <ApprovalCard key={request.id} request={request} onAnswered={hide}/>
           </> : <div className="state-page"><Mark kind="ok" size={32}/><h1 className="h2">{t('windows.noRequests')}</h1></div>}
         </main> : <main className="tray-body">

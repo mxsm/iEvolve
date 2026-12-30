@@ -10,9 +10,10 @@ type Props = {
   busy?: boolean;
   respond?: (choice: TaskRemedy) => void;
   review?: () => void;
+  model?: string;
 };
 
-export function TaskProblem({ problem, busy, respond, review }: Props) {
+export function TaskProblem({ problem, busy, respond, review, model }: Props) {
   const t = useT();
   const title = useId();
   const { choices, remaining } = problem;
@@ -31,6 +32,7 @@ export function TaskProblem({ problem, busy, respond, review }: Props) {
         <dt>{t('errors.what')}</dt><dd>{t(`errors.task.${code}.what`)}</dd>
         <dt>{t('errors.now')}</dt><dd>{t(`errors.task.${code}.now`)}</dd>
       </dl>
+      {model && choices.includes('retry') && <p className="small">{t('approval.retryModel', { model })}</p>}
       {remaining && <p className="small">{t('errors.task.left', remaining)}</p>}
     </div>
     {(choices.length > 0 || review) && <div className="actions" aria-label={t('errors.actions')} role="group">

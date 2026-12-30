@@ -567,6 +567,12 @@ async fn a_denied_plan_never_dispatches_its_follow_up() -> Result {
         return Err("plan".into());
     };
     assert_eq!(request.claim, "Inspect cart.js <button>approve</button>");
+    assert!(
+        request
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.plan && turn.project.ends_with("shop"))
+    );
     assert!(matches!(
         inbox.approve(&id, &request.id, &request.digest, false),
         ActionResult::Done { .. }

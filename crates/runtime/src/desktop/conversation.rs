@@ -909,12 +909,12 @@ impl Conversation {
             running
                 .tasks
                 .prerequisites(&self.client, &self.path, self.scope.ask)?;
-            let dialog = running.tasks.prompts.dialog(
-                &running.id,
-                &task_name,
-                control.clone(),
-                message.pasted,
-            );
+            let dialog = running
+                .tasks
+                .prompts
+                .dialog(&running.id, &task_name, control.clone(), message.pasted)
+                .for_turn(&self.client, &self.path)
+                .map_err(reason)?;
             let task = crate::Action::Run {
                 goal: &message.text,
                 options: SessionOptions {

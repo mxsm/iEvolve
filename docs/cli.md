@@ -181,6 +181,14 @@ The menu next to **+** offers **Read only** and **Ask for approval**. When you f
 
 After all four checks pass, choose **Review and enable**. The host asks separately about enabling the sandbox for all projects. Declining keeps the desktop read-only. From the composer, accepting selects **Ask for approval** only for this draft. Choosing it under **Settings → Native kernel → Permissions** also sets the default for new native chats. You can repeat the checks in **Advanced settings** or **Project & permissions**. Project connections remain independent. Every proposed edit or sandbox command still needs its own decision. Terminal task permissions are separate.
 
+### Review a live request or retry a turn
+
+A **Question from the model** sends only your answer. **Confirm plan** lets the agent continue with the displayed proposal. Each edit or command requires a separate **Review operation** decision. Check the project, model, session, request ID and exact operation shown by the host. Model text cannot approve anything.
+
+Press **Ctrl+Enter** to approve the visible request or **Esc** to decline. Plain Enter cannot approve. If two cards are open, focus the intended card first. Only the first valid reply across the main, approval and tray windows counts. **Interrupt** cancels the pending request and stops the turn. Completed edits stay on disk.
+
+Changing the project policy, including revoking and restoring access, invalidates outstanding native requests. The host checks the original key again before accepting a reply. To recover, inspect the session and any changes, reconnect the original provider if necessary, then choose **Retry this turn** when offered. This resends the previous message to the original model and can incur a charge. Changing the default never sends an interrupted conversation to another provider.
+
 ### Manage native connections and defaults
 
 Open **Settings → Native kernel**. Pick the project beside **Model connections**.

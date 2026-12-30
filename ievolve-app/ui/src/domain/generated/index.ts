@@ -16,7 +16,7 @@ export type ActionResult = { "kind": "done", session?: string, } | { "kind": "re
 
 export type ApprovalFact = { label: string, value: string, code?: boolean, };
 
-export type ApprovalRequest = { native?: NativeReview, sandbox?: SandboxReview, live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
+export type ApprovalRequest = { turn?: TurnReview, native?: NativeReview, sandbox?: SandboxReview, live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
 /**
  * Facts computed by the host, separate from the model's claim.
  */
@@ -327,6 +327,8 @@ export type TrailPoint = { time: string,
 x: number, passed: number, kind: TrailKind, title: string, };
 
 export type TrayTask = { id: string, project: string, name: string, comparison: boolean, status: Status, };
+
+export type TurnReview = { project: string, model: string, plan: boolean, };
 
 export type UpdateStep = "enable" | "disable" | "check" | "install";
 

@@ -25,5 +25,16 @@
   "claim": "Model’s explanation",
   "allow": "Allow once",
   "deny": "Deny",
-  "separate": "Open approval window"
+  "separate": "Open approval window",
+  "project": "Project",
+  "session": "Session",
+  "requestId": "Request ID",
+  "model": "Model",
+  "planOnly": "This confirms the plan. Edits and commands still need approval.",
+  "confirmPlan": "Confirm plan",
+  "proposal": "Proposed plan",
+  "operation": "Review operation",
+  "retryModel": "Retry sends the last message to {{model}} again. It may incur a charge.",
+  "stopHint": "Stop ends the turn and cancels the pending request. Completed changes remain.",
+  "expired": "This request has expired. Review the current request before replying."
 }

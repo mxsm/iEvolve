@@ -25,5 +25,16 @@
   "claim": "模型的解释",
   "allow": "允许一次",
   "deny": "拒绝",
-  "separate": "单独审批"
+  "separate": "单独审批",
+  "project": "项目",
+  "session": "会话",
+  "requestId": "请求编号",
+  "model": "模型",
+  "planOnly": "确认后将按计划继续。写文件和执行命令仍需逐项审批。",
+  "confirmPlan": "确认计划",
+  "proposal": "模型拟定的计划",
+  "operation": "操作审批",
+  "retryModel": "重试会将上一条消息再次发送给 {{model}}，可能产生费用。",
+  "stopHint": "停止本轮会取消待处理的请求，已完成的改动会保留。",
+  "expired": "这条请求已失效，请查看最新请求。"
 }

@@ -40,3 +40,9 @@
 .native-approval summary { color: var(--ws-muted); cursor: pointer; width: fit-content; }
 .native-approval .actions { margin-top: 20px; justify-content: end; flex-wrap: wrap; }
 .native-approval .btn { border-radius: 999px; min-height: 37px; }
+
+.approval-identifiers { margin-block: 12px; }
+.approval-card .claim p { white-space: pre-wrap; unicode-bidi: plaintext; }
+.approval-card > details { margin-block: 12px; cursor: pointer; }
+.approval-card .actions { flex-wrap: wrap; }
+.approval-card .kv { grid-template-columns: fit-content(36%) minmax(0, 1fr); }
