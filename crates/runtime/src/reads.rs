@@ -73,7 +73,7 @@ impl Tool for Reader {
             let pending = call.clone();
             let secret = spawn_blocking(move || {
                 let secret = key(log.vault.as_ref(), &pending)?;
-                if let [Effect::Read(path)] = effects.as_slice()
+                if pending.name == "read" && let [Effect::Read(path)] = effects.as_slice()
                     && path.to_str().is_some_and(ievolve_tools::image_path)
                 {
                     let refused = || log.session.lock().map(|s| s.refusals().contains(&effects[0])).map_err(failed);
@@ -128,7 +128,10 @@ pub(crate) fn journal(
     channel: Option<crate::interaction::Channel>,
 ) {
     for tool in tools {
-        if matches!(tool.spec().name.as_str(), "read" | "search" | "read_range") {
+        if matches!(
+            tool.spec().name.as_str(),
+            "read" | "search" | "read_range" | "search_scope"
+        ) {
             *tool = Arc::new(Reader {
                 inner: tool.clone(),
                 channel: channel.clone(),
@@ -158,7 +161,8 @@ pub(crate) async fn repeat(
             .find(|tool| tool.spec().name == call.name)
             .ok_or_else(|| failed(()))?;
         let effects = effects(tool.as_ref(), &call)?;
-        let image = matches!(effects.as_slice(),[Effect::Read(p)] if p.to_str().is_some_and(ievolve_tools::image_path));
+        let image = call.name == "read"
+            && matches!(effects.as_slice(),[Effect::Read(p)] if p.to_str().is_some_and(ievolve_tools::image_path));
         let secret = key(vault, &call)?;
         emit(
             session,
@@ -339,7 +343,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repeated_range_reads_recheck_the_version_and_mask_output() -> Test {
+    async fn repeated_pages_recheck_the_version_and_mask_read_and_search_output() -> Test {
         let state = tempfile::tempdir()?;
         let work = tempfile::tempdir()?;
         let vault = Vault::default();
@@ -358,6 +362,11 @@ mod tests {
                 )?,
             })?;
         }
+        session.read_started(&ToolCall {
+            call_id:"scoped".into(),
+            name:"search_scope".into(),
+            arguments:to_raw_value(&json!({"query":"line","directory":null,"extension":null,"context":1,"cursor":null}))?,
+        })?;
         drop(session);
         let mut session = Session::open(state.path(), &vault, Some(&id))?;
         let mut done = Vec::new();
@@ -368,10 +377,18 @@ mod tests {
             Ok(())
         })
         .await?;
-        assert_eq!(done, [("stale".into(), false), ("ok".into(), true)]);
+        assert_eq!(
+            done,
+            [
+                ("stale".into(), false),
+                ("ok".into(), true),
+                ("scoped".into(), true)
+            ]
+        );
         assert!(session.pending_reads().is_empty());
         let records = String::from_utf8(Store::observe(state.path(), &vault, &id)?.concat())?;
-        assert!(records.contains("[REDACTED]") && !records.contains(FAKE));
+        assert_eq!(records.matches("[REDACTED]").count(), 2);
+        assert!(!records.contains(FAKE));
         Ok(())
     }
 

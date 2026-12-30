@@ -419,7 +419,7 @@ impl History {
                 recovery::validate_proposal(files)
             }
             Record::ReadStarted { call } => {
-                self.validate_call(call, &["read", "search", "read_range"])
+                self.validate_call(call, &["read", "search", "read_range", "search_scope"])
             }
             Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),
             Record::CommandFinished { id, .. } | Record::CommandUncertain { id, .. }

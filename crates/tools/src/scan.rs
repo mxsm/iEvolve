@@ -74,6 +74,7 @@ enum Mode<'a> {
     Image(&'a mut Vec<u8>),
     Current(&'a mut Option<Vec<u8>>),
     Search(&'a str),
+    Scoped(super::scoped::Page<'a>),
     List(&'a mut Vec<String>),
     Stage {
         include: &'a dyn Fn(&Path) -> bool,
@@ -99,6 +100,18 @@ pub(super) fn run(
     const UNAVAILABLE: &str = "Project text unavailable or access denied.";
     let root = &root.pin_project().map_err(|_| UNAVAILABLE)?;
     let (path, mode) = match request {
+        Request::Scoped(query) => {
+            let page = super::scoped::Page::new(query);
+            let directory = query.directory.as_ref().map(|name| format!("{name}/"));
+            let mut scan = Scan::new(Mode::Scoped(page));
+            scan.visit(root, "", directory.as_deref(), 0)
+                .map_err(|_| UNAVAILABLE)?;
+            scan.full();
+            let Mode::Scoped(page) = scan.mode else {
+                return Err(UNAVAILABLE);
+            };
+            return page.finish();
+        }
         Request::Range(page) => {
             let mut text = None;
             let mut scan = Scan::new(Mode::Source(&mut text));
@@ -197,6 +210,24 @@ impl<'a> Scan<'a> {
     }
 
     fn full(&mut self) -> bool {
+        if let Mode::Scoped(page) = &mut self.mode {
+            if page.more {
+                return true;
+            }
+            let limit = if self.entries > MAX_ENTRIES {
+                Some("entry_count")
+            } else if self.bytes >= MAX_BYTES {
+                Some("total_bytes")
+            } else if self.start.elapsed() >= MAX_TIME {
+                Some("time")
+            } else {
+                None
+            };
+            if let Some(reason) = limit {
+                page.incomplete = Some(reason);
+                return true;
+            }
+        }
         self.truncated |= self.output.len() > MAX_OUTPUT
             || self.bytes >= MAX_BYTES
             || self.start.elapsed() >= MAX_TIME;
@@ -206,10 +237,17 @@ impl<'a> Scan<'a> {
     fn text(&mut self, file: File, limit: usize) -> io::Result<String> {
         let size = file.metadata()?.len();
         if size > limit as u64 {
+            if let Mode::Scoped(page) = &mut self.mode {
+                page.incomplete = Some("file_bytes");
+            }
             return Err(denied());
         }
         let limit = limit.min(MAX_BYTES - self.bytes);
         if size > limit as u64 {
+            if let Mode::Scoped(page) = &mut self.mode {
+                page.incomplete = Some("total_bytes");
+                self.truncated = true;
+            }
             self.truncated |= matches!(self.mode, Mode::Stage { .. });
             return Err(denied());
         }
@@ -269,7 +307,9 @@ impl<'a> Scan<'a> {
     ) -> io::Result<()> {
         let previous = self.rules.len();
         self.load_rules(dir, prefix)?;
-        if let Some(path) = path {
+        // A scoped directory finishes with a slash. Resolve each ancestor
+        // normally so all ignore rules and pinned directory checks apply.
+        if let Some(path) = path.filter(|path| !path.is_empty()) {
             let (name, tail) = path
                 .split_once('/')
                 .map_or((path, None), |(a, b)| (a, Some(b)));
@@ -313,7 +353,7 @@ impl<'a> Scan<'a> {
         let browse = matches!(
             self.mode,
             Mode::Search(_) | Mode::Stage { .. } | Mode::List(_)
-        );
+        ) || (matches!(self.mode, Mode::Scoped(_)) && tail.is_none());
         let directory = match dir.is_dir(name) {
             Ok(value) if !self.ignored(&path, value) => value,
             // Only a missing final component may be created. Never translate
@@ -332,7 +372,14 @@ impl<'a> Scan<'a> {
         if !browse && directory != tail.is_some() {
             return Err(denied());
         }
-        if path.len() > MAX_PATH || (directory && depth + 1 >= MAX_DEPTH) || self.full() {
+        if path.len() > MAX_PATH || (directory && depth + 1 >= MAX_DEPTH) {
+            if let Mode::Scoped(page) = &mut self.mode {
+                page.incomplete = Some("path_or_depth");
+            }
+            self.truncated = true;
+            return Ok(());
+        }
+        if self.full() {
             self.truncated = true;
             return Ok(());
         }
@@ -392,6 +439,11 @@ impl<'a> Scan<'a> {
             }
             return Err(denied());
         }
+        if let Mode::Scoped(page) = &self.mode
+            && !page.query.accepts(&path)
+        {
+            return Ok(());
+        }
         let text = match dir.file(name).and_then(|file| self.text(file, MAX_FILE)) {
             Ok(text) => text,
             Err(_) if browse => return Ok(()),
@@ -402,6 +454,10 @@ impl<'a> Scan<'a> {
                 if !super::staging::sensitive(&text) {
                     files.push((path.into(), text.into_bytes()));
                 }
+                return Ok(());
+            }
+            Mode::Scoped(page) => {
+                page.collect(&path, &text);
                 return Ok(());
             }
             Mode::Source(source) => {
@@ -440,4 +496,27 @@ impl<'a> Scan<'a> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn scoped_scan_reports_why_a_partial_traversal_stopped() -> Result<(), Box<dyn std::error::Error>> {
+    let query = super::scoped::Query::parse(r#"{"query":"none","context":0}"#)?;
+    for reason in ["time", "entry_count", "total_bytes"] {
+        let mut scan = Scan::new(Mode::Scoped(super::scoped::Page::new(&query)));
+        match reason {
+            "time" => scan.start -= MAX_TIME,
+            "entry_count" => scan.entries = MAX_ENTRIES + 1,
+            _ => scan.bytes = MAX_BYTES,
+        }
+        assert!(scan.full());
+        let Mode::Scoped(page) = scan.mode else {
+            return Err("mode".into());
+        };
+        let output = page.finish()?;
+        let header: serde_json::Value = serde_json::from_str(&output)?;
+        assert_eq!(header["status"], "incomplete");
+        assert_eq!(header["scan_limit"], reason);
+        assert!(header["next_cursor"].is_null());
+    }
+    Ok(())
 }

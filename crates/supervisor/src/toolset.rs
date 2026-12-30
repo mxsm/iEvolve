@@ -57,5 +57,13 @@ fn old_records_load_and_changed_definitions_fail_validation()
     assert_eq!(paged.version, 2);
     assert!(paged.matches(&request));
     assert!(!legacy.matches(&request));
+    let mut tools = request.tools.to_vec();
+    tools.push(serde_json::value::to_raw_value(
+        &serde_json::json!({"name":"search_scope"}),
+    )?);
+    request.tools = tools.into();
+    assert_eq!(Manifest::new(&request).version, 3);
+    assert!(!paged.matches(&request));
+    assert!(!ievolve_core::NativeTools::Paged.includes("search_scope"));
     Ok(())
 }

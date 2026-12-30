@@ -8,6 +8,7 @@ mod discussion;
 mod editing;
 mod instructions;
 mod range;
+mod scoped;
 mod staging;
 mod terminal;
 
@@ -37,7 +38,7 @@ fn search(tools: &[Arc<dyn Tool>], query: &str) -> Result<ToolOutput> {
 fn strict_specs_and_effects_match_the_calls() -> Result {
     let tmp = tempfile::tempdir()?;
     let tools = read_only(tmp.path())?;
-    assert_eq!(tools.len(), 3);
+    assert_eq!(tools.len(), 4);
     for (index, name, key, value, scope) in [
         (0, "read", "path", "src/main.rs", "src/main.rs"),
         (1, "search", "query", "fn main", "."),

@@ -556,6 +556,7 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
                 "read",
                 "search",
                 "read_range",
+                "search_scope",
                 "shell",
                 "process",
                 "ask_user",
