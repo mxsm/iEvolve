@@ -74,7 +74,7 @@ export function Advanced({ prefs, busy, save, project, profiles }: Props) {
     </summary>
     <Limit key={String(prefs.values.maxMicros)} prefs={prefs} busy={busy} save={save}/>
     <Profiles profiles={profiles} initial={prefs.values.model}/>
-    <a className="pref-row" href={href('/setup',{...options,scene:'sandbox'})}>
+    <a className="pref-row" href={href('/setup',{...options,scene:'sandbox',source:'advanced'})}>
       <Icon name="shieldok"/><span>{t('native.sandbox')}</span><Icon name="right" size={17}/>
     </a>
     <a className="pref-row" href={href('/settings/project', options)}>

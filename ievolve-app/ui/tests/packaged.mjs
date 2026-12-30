@@ -287,6 +287,46 @@ async function checkPreview(page, project, tray, pid) {
   }
 }
 
+async function checkSandboxChoice(page, project, locale) {
+  const permission = page.locator('button.draft-permission');
+  const editor = page.locator('.home textarea');
+  const inspect = page.locator('[data-setup] .setup-checks[data-ready="true"]');
+  const preferences = () => page.evaluate(async () =>
+    (await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } })).data.values);
+  await permission.click();
+  assert.equal(await page.getByRole('menuitemradio').count(), 2);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await inspect.waitFor({timeout:45000});
+  assert.equal(await inspect.locator('[data-passed=true]').count(), 4);
+  assert.equal((await preferences()).startup, 'readOnly');
+  await page.locator('[data-enable-sandbox]').click();
+  const prompt = page.locator('dialog.connection-review');
+  await prompt.waitFor();
+  assert.match(await prompt.innerText(), /recent-folder/);
+  await page.keyboard.press('Enter');
+  assert.ok(await prompt.isVisible());
+  await page.keyboard.press('Escape');
+  await page.locator('main.sandbox-setup [role=alert]').waitFor();
+  assert.equal((await preferences()).startup, 'readOnly');
+  if (locale === 'en') {
+    await page.locator('[data-enable-sandbox]').click();
+    await prompt.getByRole('button', { name: 'Enable sandbox' }).click();
+    await page.getByRole('button', { name: 'Permissions, Ask for approval' }).waitFor();
+    const after = await preferences();
+    assert.equal(after.startup, 'checked');
+    assert.equal(after.mode, 'read');
+    assert.equal(await editor.inputValue(), 'Read the greeting');
+    await page.evaluate(id => { location.hash = '/setup?scene=sandbox&project=' + id; }, project);
+    await inspect.waitFor({timeout:45000});
+  }
+  await page.locator('[data-setup-read]').click();
+  await page.getByRole('button',{ name: /Permissions, Read only|授权方式.*只读/ }).waitFor();
+  assert.equal((await preferences()).startup, 'readOnly');
+  assert.equal(await editor.inputValue(), 'Read the greeting');
+  console.log('Verified four on-demand checks, separate sandbox decision and retained draft', locale);
+}
+
 async function checkCatalog(page, profile, locale, tray, pid) {
   const project = join(profile, 'recent-folder');
   await mkdir(project, { recursive: true });
@@ -305,6 +345,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
   await draft.fill('Read the greeting');
+  await checkSandboxChoice(page, id, locale);
   const theme = page.getByRole('button', { name: /^(Change theme|切换主题)$/ });
   for (const [name, mode] of [[/^(Light|浅色)$/, 'light'], [/^(Dark|深色)$/, 'dark'], [/^(Use system theme|跟随系统)$/, 'system']]) {
     await theme.click();

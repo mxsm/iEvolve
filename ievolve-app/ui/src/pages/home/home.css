@@ -260,3 +260,28 @@
   .home[data-live] .home-dispatch > :is(.home-model,.model-control) { margin-right: 0; min-width: 0; }
   .draft-footer { flex-wrap: wrap; gap: 3px; }
 }
+
+.home[data-live] .home-tools .draft-permission {
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: var(--ws-hover);
+  color: var(--ws-accent);
+}
+.home .draft-permission + .menu {
+  width: 310px;
+  padding: 8px;
+  border-radius: 17px;
+  overflow-wrap: anywhere;
+}
+.draft-permission + .menu .permission-title { padding: 5px 10px; }
+.draft-permission + .menu [role=menuitemradio] { align-items: flex-start; gap: 10px; padding: 10px; }
+.draft-permission + .menu [aria-checked=true] { color: var(--ws-accent); }
+.draft-permission + .menu .icon { margin-top: 2px; }
+.draft-permission + .menu small {
+  display: block;
+  white-space: normal;
+  color: var(--ws-muted);
+  margin-top: 3px;
+  font-size: var(--small-size, 13px);
+  line-height: 1.45;
+}

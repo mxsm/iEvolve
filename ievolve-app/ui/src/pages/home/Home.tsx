@@ -14,6 +14,7 @@ import { refusalText, useT } from '../../i18n';
 import { nextStep, ProjectReview, useConnections } from '../native/Connections';
 import { HomeEmblem } from './HomeEmblem';
 import { ModelPicker } from './ModelPicker';
+import { DraftPermissions } from './DraftPermissions';
 import './home.css';
 
 type Choices = { omit: string[]; toggle: (key: string) => void; busy: boolean; mode: GrantMode };
@@ -75,7 +76,7 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
   }, drafts);
   const { omit, problem, plan } = draft;
   const who = readOnly && live ? 'native' : draft.who;
-  const mode = readOnly && live ? 'read' : draft.mode;
+  const mode = live ? !readOnly && draft.mode === 'each' ? 'each' : 'read' : draft.mode;
   const native = live && who === 'native';
   const connections = useConnections(native ? project : undefined);
   const busy = !!draft.sending || !!connections.pending;
@@ -296,11 +297,17 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
                   }}><Icon name={icon} size={16}/>{name}</button>)}
               </>}
             </Menu>
-            {readOnly ? <span className="actions small" title={t('home.readonly')}>
+            {live ? <DraftPermissions mode={mode} disabled={busy} locked={!!readOnly} choose={next => {
+              if (busy) return;
+              if (next === 'each' && readOnly) {
+                update({mode:'read',who:'native'});
+                location.hash = href('/setup',{scene:'sandbox',project,source:'draft'});
+              } else update({mode:next,...(next === 'read' ? {who:'native'} : {})});
+            }}/> : readOnly ? <span className="actions small" title={t('home.readonly')}>
               <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>
             </span> :
-              <ChoiceMenu label={t('home.grant', { name: grant })} options={live ? modes.filter(m => m.key !== 'auto') : modes} value={mode}
-                onChange={next => update({mode:next,...(live && next === 'read' ? {who:'native'} : {})})}
+              <ChoiceMenu label={t('home.grant', { name: grant })} options={modes} value={mode}
+                onChange={next => update({mode:next})}
                 showValue={<><Icon name="shield" size={16}/><span className="home-grant">{grant}</span></>}/>}
             {live && plan && native && <button type="button" className="plan-active" disabled={busy}
               title={t('native.planOn')} aria-label={t('native.planOn')} onClick={() => update({plan:false})}>

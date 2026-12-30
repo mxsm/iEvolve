@@ -24,6 +24,11 @@ struct Pending {
     control: Control,
 }
 
+pub(super) enum ReviewScope {
+    Connection(super::NativeReview),
+    Sandbox(super::SandboxReview),
+}
+
 pub struct Dialog {
     inbox: Prompts,
     session: String,
@@ -255,6 +260,7 @@ impl Dialog {
                 SessionItem::Approval {
                     request: ApprovalRequest {
                         native: None,
+                        sandbox: None,
                         id,
                         digest: String::new(),
                         session: self.session.clone(),
@@ -304,7 +310,7 @@ impl Dialog {
         &self,
         question: &str,
         details: &str,
-        native: Option<super::NativeReview>,
+        scope: Option<ReviewScope>,
     ) -> Result<bool, RunError> {
         if self.control.cancelled() || details.len() > 1024 * 1024 || question.is_empty() {
             return Err(invalid());
@@ -312,8 +318,14 @@ impl Dialog {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| invalid())?;
         let id = hex::encode(nonce);
+        let (native, sandbox) = match scope {
+            Some(ReviewScope::Connection(review)) => (Some(review), None),
+            Some(ReviewScope::Sandbox(review)) => (None, Some(review)),
+            None => (None, None),
+        };
         let mut request = ApprovalRequest {
             native,
+            sandbox,
             id: id.clone(),
             digest: String::new(),
             session: self.session.clone(),

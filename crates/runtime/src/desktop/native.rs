@@ -218,7 +218,11 @@ impl Desktop {
                 false,
             );
             if !dialog
-                .review_with(&question, &details, Some(review))
+                .review_with(
+                    &question,
+                    &details,
+                    Some(super::prompts::ReviewScope::Connection(review)),
+                )
                 .map_err(reason)?
             {
                 return Err(refused("approval_declined"));

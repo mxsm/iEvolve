@@ -156,6 +156,9 @@ pub enum Action {
         #[serde(rename = "readOnly")]
         #[cfg_attr(test, ts(rename = "readOnly"))]
         read_only: bool,
+        #[serde(rename = "setDefault", skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional, rename = "setDefault"))]
+        set_default: Option<bool>,
     },
     Settings(SettingsOperation),
     OpenPreview {

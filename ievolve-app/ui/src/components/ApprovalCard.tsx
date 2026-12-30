@@ -72,15 +72,25 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
     return () => window.removeEventListener('keydown', shortcut);
   });
 
-  const review = request.live && request.native;
-  if (review && review.op !== 'revoke' && review.op !== 'test') {
-    const op = review.op;
-    const provider = providerName[review.provider];
-    const button = op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
+  const review = request.live ? request.native : undefined;
+  const sandbox = request.live ? request.sandbox : undefined;
+  const op = review?.op;
+  if (sandbox || (op && op !== 'revoke' && op !== 'test')) {
+    const provider = review ? providerName[review.provider] : '';
+    const button = sandbox ? 'native.enableSandbox' : op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
     return <section ref={card} aria-labelledby={title} className="approval-card native-approval">
-      <p className="small mute">{t(op === 'grant' ? 'native.reviewScope' : 'native.keyScope', {provider})}</p>
-      <h2 className="h2" id={title}>{t(`native.${op}Title`, {provider})}</h2>
-      <NativeReviewBody review={review}/>
+      {sandbox ? <>
+        <p className="small mute">{t('native.sandboxReviewLabel')}</p>
+        <h2 className="h2" id={title}>{t('native.sandboxTitle')}</h2>
+        <code>{sandbox.project}</code>
+        <p>{t('native.sandboxOnly')}</p>
+        <p>{t(sandbox.setDefault ? 'native.sandboxDefaults' : 'native.sandboxUnchanged')}</p>
+        <p>{t('native.askNote')}</p>
+      </> : review && op && op !== 'revoke' && op !== 'test' && <>
+        <p className="small mute">{t(op === 'grant' ? 'native.reviewScope' : 'native.keyScope', {provider})}</p>
+        <h2 className="h2" id={title}>{t(`native.${op}Title`, {provider})}</h2>
+        <NativeReviewBody review={review}/>
+      </>}
       <details>
         <summary>{t('native.details')}</summary>
         {request.facts.map((fact, index) => <p key={index}>{fact.value}</p>)}

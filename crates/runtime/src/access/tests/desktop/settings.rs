@@ -215,7 +215,8 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, check: Check) -> R
             desktop.act(Action::FinishSetup {
                 revision: desktop.preferences()?.data.revision,
                 project: Some(key.clone()),
-                read_only: true
+                read_only: true,
+                set_default: None,
             }),
             ActionResult::Done { .. }
         ));

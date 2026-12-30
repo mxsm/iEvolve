@@ -25,7 +25,8 @@ async fn reopening_in_read_only_mode_refuses_model_writes_and_commands() -> Resu
             initial.act(Action::FinishSetup {
                 revision: initial.preferences()?.data.revision,
                 project: Some(key.clone()),
-                read_only: true
+                read_only: true,
+                set_default: None,
             }),
             ActionResult::Done { .. }
         ));

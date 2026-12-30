@@ -210,3 +210,19 @@
   .setup-settings { grid-template-columns: minmax(0, 1fr); }
   .setup-settings > .actions { flex-direction: row; }
 }
+
+.sandbox-setup .setup-body { width: min(100%, 780px); gap: 22px; }
+.sandbox-setup .setup-heading { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.sandbox-setup .language-compact { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
+.sandbox-setup .setup-signal { grid-column: 1; }
+.sandbox-setup .sandbox-intent { display: grid; gap: 6px; }
+.sandbox-setup .sandbox-intent strong { display: flex; align-items: center; gap: 7px; }
+.sandbox-setup footer { justify-content: flex-end; flex-wrap: wrap; }
+.sandbox-setup footer > :first-child { margin-right: auto; }
+.sandbox-setup footer a { color: var(--ws-blue); padding: 10px; }
+@media (max-height: 700px), (max-width: 600px) {
+  .sandbox-setup .setup-body { gap: 12px; }
+  .sandbox-setup footer .btn { min-height: 34px; padding: 6px 10px; }
+  .sandbox-setup .setup-heading { gap: 9px; }
+  .sandbox-setup .setup-checks { padding: 0 14px; }
+}

@@ -33,6 +33,20 @@ pub struct Onboarding {
     pub checks: Option<[bool; 4]>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxReview {
+    pub project: String,
+    pub set_default: bool,
+}
+
+impl Onboarding {
+    fn passed(&self) -> bool {
+        self.missing.is_none() && self.checks == Some([true; 4])
+    }
+}
+
 impl Desktop {
     pub fn choose_project(
         &self,
@@ -89,7 +103,11 @@ impl Desktop {
         revision: &str,
         project: Option<&str>,
         read_only: bool,
+        set_default: bool,
     ) -> Result<ActionResult, Refusal> {
+        if read_only && set_default {
+            return Err(refused("invalid_preferences"));
+        }
         let current = self.preferences()?.data;
         if current.revision != revision {
             return Ok(ActionResult::Stale);
@@ -108,12 +126,22 @@ impl Desktop {
         } else {
             let project = project.ok_or_else(|| refused("project_unavailable"))?;
             let path = selected.ok_or_else(|| refused("project_unavailable"))?;
-            if self.onboarding()?.data.checks != Some([true; 4]) {
+            if !self.onboarding()?.data.passed() {
                 return Err(refused("sandbox_unavailable"));
             }
             let _review = self.acquire_review(project)?;
+            let default = if set_default {
+                "Use Ask for approval by default for new native chats."
+            } else {
+                "Keep the current default for new chats."
+            };
+            let scope = SandboxReview {
+                project: path.display().to_string(),
+                set_default,
+            };
             let message = format!(
-                "Project {path:?}\nAll four sandbox checks passed. Allow choosing task modes beyond read-only for all projects. Existing project permissions and approval requirements still apply."
+                "Project {}\nAll four temporary sandbox checks passed. Enable Ask for approval for all projects. {default} Each edit or sandbox command still requires approval. Project connections stay unchanged.",
+                scope.project
             );
             if ievolve_store::redact::redact(&message, &self.knowledge_key()?) != message {
                 return Err(refused("invalid_preferences"));
@@ -125,17 +153,24 @@ impl Desktop {
                 false,
             );
             if !dialog
-                .review("Finish sandbox setup?", &message)
+                .review_with(
+                    "Enable sandbox access?",
+                    &message,
+                    Some(super::prompts::ReviewScope::Sandbox(scope)),
+                )
                 .map_err(reason)?
             {
                 return Err(refused("approval_declined"));
             }
-            if self.onboarding()?.data.checks != Some([true; 4])
+            if !self.onboarding()?.data.passed()
                 || self.access.recent_project(project).map_err(reason)? != path
             {
                 return Ok(ActionResult::Stale);
             }
             values.startup = StartupMode::Checked;
+            if set_default {
+                values.mode = GrantMode::Each;
+            }
         }
         self.save_preferences(revision, values)
     }
@@ -158,7 +193,15 @@ impl Desktop {
         ) {
             return Ok(());
         }
-        if self.access.preferences().map_err(reason)?.startup != StartupMode::ReadOnly {
+        let startup = self.access.preferences().map_err(reason)?.startup;
+        // A failed or running recheck suspends new writable actions even for an
+        // already enrolled desktop. Inspecting never changes saved defaults.
+        if startup == StartupMode::Initial
+            || (startup == StartupMode::Checked
+                && self.tasks.readiness.try_lock().is_ok_and(|report| {
+                    report.passed() || (report.missing.is_none() && report.checks.is_none())
+                }))
+        {
             return Ok(());
         }
         match action {
@@ -219,15 +262,17 @@ mod tests {
         let access = super::super::test_client(temp.path());
         let project = access.remember_project(&path)?;
         let desktop = Desktop::new(access.clone()).with_prompts(super::super::Prompts::default());
-        desktop.finish_setup(&desktop.preferences()?.data.revision, None, true)?;
+        desktop.finish_setup(&desktop.preferences()?.data.revision, None, true, false)?;
         desktop.inspect_sandbox()?;
         assert_eq!(desktop.onboarding()?.data.checks, Some([true; 4]));
-        for allow in [false, true] {
+        for (allow, set_default) in [(false, false), (true, false), (true, true)] {
+            desktop.finish_setup(&desktop.preferences()?.data.revision, None, true, false)?;
             let client = desktop.clone();
             let pending = Action::FinishSetup {
                 revision: desktop.preferences()?.data.revision,
                 project: Some(project.clone()),
                 read_only: false,
+                set_default: Some(set_default),
             };
             let task = std::thread::spawn(move || client.act(pending));
             let begin = Instant::now();
@@ -240,6 +285,13 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(15));
             };
+            let scope = request.sandbox.as_ref().ok_or("missing sandbox review")?;
+            assert_eq!(scope.set_default, set_default);
+            assert_eq!(
+                scope.project,
+                access.recent_project(&project)?.display().to_string()
+            );
+            assert!(request.native.is_none());
             assert_eq!(
                 desktop.preferences()?.data.values.startup,
                 StartupMode::ReadOnly
@@ -271,9 +323,64 @@ mod tests {
                     StartupMode::ReadOnly
                 }
             );
-            assert!(matches!(saved.mode, GrantMode::Read));
+            assert_eq!(matches!(saved.mode, GrantMode::Each), allow && set_default);
             assert!(!access.check_consent(&path));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_probe_blocks_enablement_and_suspends_an_existing_sandbox() -> Test {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("project");
+        std::fs::create_dir(&path)?;
+        let desktop = Desktop::new(super::super::test_client(temp.path()));
+        let project = desktop.access.remember_project(&path)?;
+        let initial = desktop.preferences()?.data;
+        let mut values = initial.values;
+        values.startup = StartupMode::Checked;
+        desktop.save_preferences(&initial.revision, values)?;
+        let revision = desktop.preferences()?.data.revision;
+        let start = |mode| Action::Start {
+            project: project.clone(),
+            mode,
+            model_choice: None,
+            plan: None,
+            text: "check".into(),
+            who: ExecutorId::Native,
+            selection: None,
+        };
+        assert!(desktop.guard_window(&start(GrantMode::Each)).is_ok());
+        for failed in 0..=4 {
+            let mut checks = [true; 4];
+            let report = if let Some(probe) = checks.get_mut(failed) {
+                *probe = false;
+                Onboarding {
+                    checks: Some(checks),
+                    missing: None,
+                }
+            } else {
+                Onboarding {
+                    checks: None,
+                    missing: Some(Missing::Inconclusive),
+                }
+            };
+            *desktop.tasks.readiness.lock().map_err(|_| "locked")? = report;
+            assert!(desktop.guard_window(&start(GrantMode::Read)).is_ok());
+            assert!(desktop.guard_window(&start(GrantMode::Each)).is_err());
+            assert!(
+                desktop
+                    .finish_setup(&revision, Some(&project), false, true)
+                    .is_err()
+            );
+            assert!(desktop.knowledge_review(&project)?.data.is_none());
+        }
+        assert!(
+            desktop
+                .finish_setup(&revision, Some(&project), true, true)
+                .is_err()
+        );
+        assert_eq!(desktop.preferences()?.data.revision, revision);
         Ok(())
     }
 
@@ -301,11 +408,11 @@ mod tests {
         ));
         assert!(
             client
-                .finish_setup(&prefs.revision, Some(&id), false)
+                .finish_setup(&prefs.revision, Some(&id), false, false)
                 .is_err()
         );
         assert!(matches!(
-            client.finish_setup(&prefs.revision, Some(&id), true)?,
+            client.finish_setup(&prefs.revision, Some(&id), true, false)?,
             ActionResult::Done { .. }
         ));
         let reopened = Desktop::new(access);

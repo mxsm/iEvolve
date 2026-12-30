@@ -166,7 +166,7 @@ test('an external executor never receives the native model override', async () =
   await waitFor(() => expect(previews.at(-1)?.modelChoice?.effort).toBe('high'));
   await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: /授权方式/ }));
-  await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
+  await user.click(screen.getByRole('menuitemradio', { name: '请求批准' }));
   await user.click(screen.getByRole('button',{name:'快捷任务'}));
   await user.click(await screen.findByRole('menuitemradio',{name:'Codex'}));
   await user.type(input, 'Inspect');
