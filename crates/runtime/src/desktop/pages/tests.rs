@@ -180,8 +180,31 @@ fn panel_uses_only_recorded_commands_and_the_current_check_attempt() -> Test {
     assert!(view.verdict.is_none());
     let failed = CheckResult {
         verdict: Verdict::Failed,
+        evidence: Some(Box::new(ievolve_core::CheckEvidence {
+            baseline: "first".into(),
+            snapshot: "second".into(),
+            inputs_sha256: "f".repeat(64),
+            original: Some(ievolve_core::CheckObservation {
+                started_ms: 1,
+                duration_ms: 2,
+                verdict: Verdict::Failed,
+            }),
+            candidate: ievolve_core::CheckObservation {
+                started_ms: 3,
+                duration_ms: 2,
+                verdict: Verdict::Passed,
+            },
+            files: Some(Box::new(ievolve_core::JudgingFiles {
+                changed: vec!["tests/test.py".into()],
+                ..Default::default()
+            })),
+        })),
         ..result
     };
+    writer.record_event(&AgentEvent::Publication(ievolve_core::Publication {
+        applied: vec!["tests/test.py".into()],
+        ..Default::default()
+    }))?;
     writer.record_event(&AgentEvent::Summary {
         changed: vec![],
         checks: vec![failed],
@@ -198,6 +221,16 @@ fn panel_uses_only_recorded_commands_and_the_current_check_attempt() -> Test {
     assert!(matches!(final_view.verdict, Some(CheckOutcome::Failed)));
     assert!(matches!(final_view.criteria[0].state, CriterionState::Bad));
     assert_eq!(final_view.checks.passed, 0);
+    let proof = final_view.criteria[0]
+        .verification
+        .as_ref()
+        .ok_or("no evidence")?;
+    assert!(matches!(proof.original, Some(CheckOutcome::Failed)));
+    assert!(matches!(proof.candidate, CheckOutcome::Passed));
+    assert_eq!(
+        final_view.publication.ok_or("publication")?.applied,
+        ["tests/test.py"]
+    );
     Ok(())
 }
 

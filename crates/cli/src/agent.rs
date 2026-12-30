@@ -282,6 +282,11 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
             println!("{label}: {files:?}");
         }
     }
+    if !run.tests.review.is_empty() {
+        println!(
+            "Review the changed check entry points or embedded tests. The proposal has not been applied."
+        );
+    }
     if run.verdict() != Verdict::Passed {
         println!(
             "Saved for recovery. Use ievolve agent continue {0}, ievolve agent restart {0} or ievolve agent delete {0}.",
@@ -290,14 +295,16 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
     }
     if run.depends_on_changed_tests() {
         super::confirm::confirm(
-            "The checks fail with the original tests. They pass only with the tests changed by the agent. Apply the changes shown above, including those tests?",
+            "The original requirement failed. Adopt this revised specification and rerun all checks before applying these exact changes? The original result stays failed.",
             &format!("project {project:?}"),
         )?;
         if owner.cancelled() {
             return Err("Cancelled before publication.".into());
         }
         run.accept_with_changed_tests(access)?;
-        println!("Accepted with changed tests.");
+        println!(
+            "Applied after a fresh check of the revised specification. The original requirement failed."
+        );
         return Ok(());
     }
     if run.verdict() != Verdict::Passed {

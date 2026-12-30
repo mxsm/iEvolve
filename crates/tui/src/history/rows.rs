@@ -474,6 +474,46 @@ pub(crate) fn entry_rows(
                 ),
                 color,
             );
+            if let Some(proof) = &result.evidence {
+                let status = |v| match v {
+                    ievolve_core::Verdict::Passed => l.text("passed", "通过"),
+                    ievolve_core::Verdict::Failed => l.text("failed", "失败"),
+                    ievolve_core::Verdict::NotVerified => l.text("not verified", "未验证"),
+                };
+                if let Some(first) = &proof.original {
+                    labeled(
+                        &mut rows,
+                        width,
+                        "   ·",
+                        &format!(
+                            "{} {} · {} {}",
+                            l.text("Original tests", "原测试"),
+                            status(first.verdict),
+                            l.text("Proposed tests", "候选测试"),
+                            status(proof.candidate.verdict)
+                        ),
+                        color,
+                    );
+                }
+                if let Some(files) = &proof.files {
+                    for (label, paths) in [
+                        (l.text("Review required", "需复核"), &files.review),
+                        (l.text("Changed tests", "已改测试"), &files.changed),
+                        (l.text("Added tests", "新增测试"), &files.added),
+                        (l.text("New helpers", "新增辅助文件"), &files.helpers),
+                    ] {
+                        if !paths.is_empty() {
+                            labeled(
+                                &mut rows,
+                                width,
+                                "   ·",
+                                &format!("{label} {paths:?}"),
+                                MUTED,
+                            );
+                        }
+                    }
+                }
+            }
             if !audit && result.verdict == ievolve_core::Verdict::Passed {
                 return rows;
             }

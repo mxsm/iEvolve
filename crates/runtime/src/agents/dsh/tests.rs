@@ -304,6 +304,14 @@ fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
             (vec![Verdict::Failed], Some(vec![Verdict::Passed]))
         );
         assert!(weakened.depends_on_changed_tests());
+        let combined = weakened.verification_results();
+        let proof = combined[0].evidence.as_ref().ok_or("missing proof")?;
+        assert_eq!(
+            proof.original.as_ref().ok_or("missing original")?.verdict,
+            Verdict::Failed
+        );
+        assert_eq!(proof.candidate.verdict, Verdict::Passed);
+        assert_eq!(combined[0].verdict, Verdict::Failed);
         assert!(weakened.accept(&access).is_err());
         assert_eq!(fs::read_to_string(root.join("tests/cart.sh"))?, real);
         assert!(!root.join("pytest.ini").exists());
@@ -331,6 +339,14 @@ fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
 
     // The requirement really changed, and the user agrees to the new test.
     let new = "test \"$(cat total.txt)\" = 25\n";
+    let mut stale = run(&[("total.txt", "25\n"), ("tests/cart.sh", new)])?;
+    stale.verification.deadline = Instant::now();
+    assert!(stale.accept_with_changed_tests(&access).is_err());
+    let expired = run(&[("total.txt", "25\n"), ("tests/cart.sh", new)])?;
+    fs::write(root.join("total.txt"), "42\n")?;
+    assert!(expired.accept_with_changed_tests(&access).is_err());
+    assert_eq!(fs::read_to_string(root.join("total.txt"))?, "42\n");
+    fs::write(root.join("total.txt"), "20\n")?;
     let changed = run(&[("total.txt", "25\n"), ("tests/cart.sh", new)])?;
     assert!(changed.depends_on_changed_tests());
     changed.accept_with_changed_tests(&access)?;

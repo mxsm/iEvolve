@@ -1601,12 +1601,19 @@ Native verification starts from the permitted working files at the beginning of 
 | --- | --- |
 | Product files or ordinary new tests | One copy with the proposed code and all tests |
 | An existing test or shared test helper changed, or a shared helper was added | First the proposed code with original tests and without new helpers, then the same code with proposed tests and helpers. Both copies include ordinary new tests. |
+| A build file, a recognized command entry point or an embedded test region changed | The host reports the command outcome and requires review. A successful exit alone leaves the requirement unverified. |
 | Either run failed | The requirement failed, even if the other run passed |
 | No failure, but a run was refused or unavailable | The requirement remains unverified |
 
 The two runs share the task deadline. Each goes through normal permission checks. The host checks the workspace and configured tool folders again after approval. A changed revision leaves the task unverified. Sandbox copies never replace the local test files. These checks can only exercise what the configured commands actually run.
 
 Native receipts include `evidence` with the task checkpoint, candidate snapshot, an input digest covering both file sets, required checks and tool directories, and per-view times and verdicts in `original` and `candidate`. A null `original` means only one copy was needed. Older records omit this field. A requirement counts once even when it ran twice.
+
+The terminal, the desktop Checks panel and Delivery show the original and proposed test outcomes separately. Expand **Check inputs and affected files** on the desktop to inspect both revisions, the input digest and the affected tests, helpers and review paths. At most 32 paths within 4 KiB appear in the check record. The omitted count covers the rest. Detection recognizes common build files, direct script invocations and test markers in Rust, Python, JavaScript, TypeScript and JVM sources. A change above an intact test module does not by itself invalidate that module. Custom launchers and generated tests may require independent inspection.
+
+The host records file publication separately. In JSON, `publication` lists `applied`, `pending` and `conflicts` and identifies acceptance under a `revised` specification. JSON lines use a `Publication` event. A native edit can already be on disk when verification fails or you refuse a check. Use the checkpoint to inspect or undo it. A proposal awaiting publication has not changed the project. Older journals may have no publication record.
+
+If a native requirement changes, review the files and explicitly replace the requirement with `--remove-check` and `--check`. Verify the new requirement independently. Starting a new request or reading an earlier result alone does not run a check.
 
 Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. Read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
 
@@ -1701,7 +1708,7 @@ One turn can make several model requests. The worker and verification share a ti
 
 Each check starts from a fresh copy with the proposed changes. Missing checks, a failed check, an interrupted worker or unsupported changes prevent acceptance.
 
-An agent cannot pass by changing the tests. If it edits an existing test or adds test settings such as `conftest.py`, the checks run twice. The first run uses the original tests and decides the verdict. The second one uses the changed tests. A proposal passes only if both do. If only the changed tests pass, iEvolve shows both results and asks whether the new tests are right. New tests run together with the original ones.
+External proposals follow the same [test classification and verification rules](#verify-a-change). If all original checks finished and only the proposed tests pass, the terminal and the single-executor desktop flow can ask you to adopt the revised specification explicitly. Review both results and the exact changes. Approval starts a fresh run of every required command on the proposed files within the original deadline. The project and tool folders must still match. A failed or incomplete recheck prevents publication. The old requirement remains failed even after applying a newly verified specification. Executor comparisons only offer proposals that passed the original requirements.
 
 iEvolve recognizes tests by common file and folder names, such as `tests/`, `test_cart.py`, `cart.spec.ts` and `CartTest.java`. It lists changed and added tests before it asks. It also lists changes to files that can decide what a check runs but hold other settings or code, such as `package.json`, a script named in the check, or a Rust file with its own tests. These files are not restored for the first run, so review them yourself.
 

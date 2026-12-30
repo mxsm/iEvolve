@@ -201,6 +201,14 @@ fn only_the_chosen_proposal_can_publish_on_the_original_baseline() -> Test {
             std::thread::sleep(Duration::from_millis(20));
         };
         let applied = case == "choose";
+        if applied {
+            for row in &result.results {
+                let session = desktop.session(&row.session)?.data.data;
+                let receipt = session.publication.ok_or("publication")?;
+                assert_eq!(!receipt.applied.is_empty(), row.who == ExecutorId::Pi);
+                assert_eq!(!receipt.pending.is_empty(), row.who != ExecutorId::Pi);
+            }
+        }
         assert_eq!(
             result.phase,
             if applied {

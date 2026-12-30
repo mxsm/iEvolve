@@ -8,6 +8,7 @@ import { ErrorCard } from '../../components/ErrorCard';
 import { refusalText, useT } from '../../i18n';
 import { Changes } from './Changes';
 import { LocalPreview } from './LocalPreview';
+import { Publication, Verification } from '../../components/Verification';
 import './panel.css';
 
 const sampleTabs: PanelTab[] = ['diff', 'term', 'check', 'preview', 'log'];
@@ -145,12 +146,14 @@ function Checks({ session }: ContentProps) {
       <Mark kind={session.verdict === 'passed' ? 'ok' : session.verdict === 'failed' ? 'bad' : 'idle'}/>
       {t(`panel.task.${session.verdict}`)}
     </p>}
+    <Publication status={session.publication}/>
     {!criteria.length && <p className="mute">{t('panel.emptyCriteria')}</p>}
-    {criteria.map(({ state, name, from, how }, i) =>
+    {criteria.map(({ state, name, from, how, verification }, i) =>
       <div key={i} className="panel-line panel-record">
         {session.canControl !== undefined && state === 'idle'
           ? <span className="small mute">{t('panel.noEvidence')}</span> : <Mark kind={state} label/>}
-        <div><p>{name}</p><p className="small mute">{from === 'session' ? t('panel.savedCheck') : from}{how && ' · ' + how}</p></div>
+        <div><p>{name}</p><p className="small mute">{from === 'session' ? t('panel.savedCheck') : from}{how && ' · ' + how}</p>
+          <Verification proof={verification}/></div>
       </div>)}
     {carried.length > 0 && <h3 className="panel-line">{t('panel.carried')}</h3>}
     {carried.map(({ kind, text, note }) =>

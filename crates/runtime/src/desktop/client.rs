@@ -171,6 +171,7 @@ impl Desktop {
             planning: Some(pages.transcript.planning),
             plan: Some(panel.plan),
             verdict: panel.verdict,
+            publication: panel.publication,
             can_proceed: Some(
                 available
                     && pages.transcript.proposed

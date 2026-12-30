@@ -95,7 +95,8 @@ impl Owner {
         for event in proposal.pack_events() {
             self.emit(AgentEvent::Pack(event.clone()))?;
         }
-        for result in &proposal.results {
+        let results = proposal.verification_results();
+        for result in &results {
             let AgentEvent::Checked(result) = self
                 .feed
                 .mask(AgentEvent::Checked(result.clone()))
@@ -112,9 +113,13 @@ impl Owner {
             .preview()
             .map(|(path, _, _)| path.to_owned())
             .collect::<Vec<_>>();
+        self.emit(AgentEvent::Publication(ievolve_core::Publication {
+            pending: changed.clone(),
+            ..Default::default()
+        }))?;
         self.emit(AgentEvent::Summary {
             changed,
-            checks: proposal.results.clone(),
+            checks: results,
             verdict: proposal.verdict(),
         })?;
         self.emit(AgentEvent::Notice(format!(
@@ -131,7 +136,8 @@ impl Owner {
             .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
             .map_err(io::Error::other)?;
         self.record_result(&proposal)?;
-        if proposal.verdict() != Verdict::Passed {
+        let revised = proposal.depends_on_changed_tests();
+        if proposal.verdict() != Verdict::Passed && !revised {
             self.journal
                 .desktop_failure("worker_stopped")
                 .map_err(io::Error::other)?;
@@ -142,15 +148,32 @@ impl Owner {
         }
         let review = publication(&proposal);
         if self.approve(&review) {
-            if proposal.accept(access).is_err() {
+            let applied = proposal
+                .preview()
+                .map(|(path, _, _)| path.to_owned())
+                .collect();
+            let result = if revised {
+                proposal.accept_with_changed_tests(access)
+            } else {
+                proposal.accept(access)
+            };
+            if result.is_err() {
                 self.journal
                     .desktop_failure("publish_conflict")
                     .map_err(io::Error::other)?;
                 return Ok(false);
             }
+            self.emit(AgentEvent::Publication(ievolve_core::Publication {
+                applied,
+                revised,
+                ..Default::default()
+            }))?;
             self.emit(AgentEvent::Notice("Proposal applied".into()))?;
         } else {
             self.emit(AgentEvent::Notice("Proposal left unapplied".into()))?;
+            if revised {
+                return Ok(false);
+            }
         }
         Ok(true)
     }
@@ -163,7 +186,9 @@ fn publication(proposal: &Proposal) -> Value {
         .collect::<Vec<_>>();
     let tests = &proposal.tests;
     json!({
-        "action":"Apply this verified proposal to the project",
+        "action": if proposal.depends_on_changed_tests() {
+            "The original requirement failed. Adopt the changed specification and rerun every check before applying these exact changes? The original result remains failed."
+        } else { "Apply this verified proposal to the project" },
         "receipt":proposal.id,"changes":changes,
         "tests":{"changed":tests.changed,"added":tests.added,"helpers":tests.added_helpers,"review":tests.review},
         "results":proposal.results,"changed_results":proposal.changed_results,

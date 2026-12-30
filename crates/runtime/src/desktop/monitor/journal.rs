@@ -62,6 +62,7 @@ impl Desktop {
                 id: id.into(),
                 checks: panel.checks,
                 verdict: panel.verdict,
+                publication: panel.publication,
                 criteria,
                 files: files.into_iter().flatten().collect(),
                 withheld: u32::try_from(withheld).map_err(|_| refused("output_too_large"))?,

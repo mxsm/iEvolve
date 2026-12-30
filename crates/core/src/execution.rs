@@ -88,8 +88,28 @@ pub struct CheckObservation {
     pub verdict: Verdict,
 }
 
-/// Host provenance for a native check. Content, tool paths and secrets stay out
-/// of the identity. Earlier journals and external receipts have no evidence.
+/// A bounded list of files that can affect what an acceptance command runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JudgingFiles {
+    pub changed: Vec<String>,
+    pub added: Vec<String>,
+    pub helpers: Vec<String>,
+    pub review: Vec<String>,
+    pub omitted: usize,
+}
+
+/// Publication describes what the host wrote separately from what it verified.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Publication {
+    pub applied: Vec<String>,
+    pub pending: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub revised: bool,
+}
+
+/// Host provenance for a check. Old receipts omit this metadata.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckEvidence {
@@ -98,15 +118,29 @@ pub struct CheckEvidence {
     pub inputs_sha256: String,
     pub original: Option<CheckObservation>,
     pub candidate: CheckObservation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Box<JudgingFiles>>,
 }
 
 impl CheckEvidence {
     pub fn verdict(&self) -> Verdict {
-        self.original
+        let executed = self
+            .original
             .as_ref()
             .map_or(self.candidate.verdict, |first| {
                 first.verdict.and(self.candidate.verdict)
-            })
+            });
+        if self.requires_review() {
+            executed.and(Verdict::NotVerified)
+        } else {
+            executed
+        }
+    }
+
+    pub fn requires_review(&self) -> bool {
+        self.files
+            .as_ref()
+            .is_some_and(|files| !files.review.is_empty())
     }
 }
 
@@ -192,6 +226,7 @@ pub enum AgentEvent {
     Plan(Vec<String>),
     Acceptance(Vec<Check>),
     Checked(CheckResult),
+    Publication(Publication),
     Summary {
         changed: Vec<String>,
         checks: Vec<CheckResult>,

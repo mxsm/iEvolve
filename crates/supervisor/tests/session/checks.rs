@@ -260,6 +260,7 @@ fn acceptance_cannot_mix_revisions_or_hide_an_incomplete_view() -> Test {
             inputs_sha256: "a".repeat(64),
             original: Some(observation.clone()),
             candidate: observation.clone(),
+            files: None,
         }));
         receipt
     });

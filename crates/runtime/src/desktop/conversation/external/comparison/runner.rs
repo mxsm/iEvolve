@@ -290,7 +290,7 @@ fn describe(who: ExecutorId, session: String, proposal: &Proposal) -> Comparison
         who,
         session,
         passed: proposal
-            .results
+            .verification_results()
             .iter()
             .filter(|r| r.verdict == Verdict::Passed)
             .count() as u32,

@@ -1,0 +1,12 @@
+.verification-proof {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin-block: .5rem;
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+.verification-proof summary { cursor: pointer; padding-block: .2rem; }
+.verification-proof ul { padding-inline-start: 1.25rem; margin-block: .25rem; }
+.verification-proof dl, .verification-proof dd { margin: 0; }
+.verification-proof dt { font-weight: 600; margin-top: .5rem; }
+.verification-proof code { white-space: pre-wrap; overflow-wrap: anywhere; }

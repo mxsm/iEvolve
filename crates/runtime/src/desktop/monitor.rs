@@ -42,6 +42,9 @@ pub struct DeliveryEvidence {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub verdict: Option<super::CheckOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub publication: Option<super::PublicationDetails>,
     pub files: Vec<super::FileSummary>,
     pub withheld: u32,
 }

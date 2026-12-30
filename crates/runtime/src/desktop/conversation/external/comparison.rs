@@ -215,15 +215,48 @@ impl Desktop {
                     return;
                 }
                 // Never hold a publication lock while waiting for an answer.
-                let applied = publication.write().is_ok_and(|_guard| {
-                    desktop
+                let paths = proposal
+                    .preview()
+                    .map(|(path, _, _)| path.to_owned())
+                    .collect();
+                // Readers must see the selected journal and the filesystem
+                // change together. Session::open briefly owns the catalog, too.
+                let publishing = publication.write().ok();
+                let applied = publishing.is_some()
+                    && desktop
                         .access
                         .recent_project(&project)
                         .is_ok_and(|p| p == path)
-                        && route(&session)
-                            .is_ok_and(|(_, id)| desktop.access.session_pages(&path, id).is_ok())
-                        && proposal.accept(&desktop.access).is_ok()
-                });
+                    && route(&session)
+                        .is_ok_and(|(_, id)| desktop.access.session_pages(&path, id).is_ok())
+                    && proposal.accept(&desktop.access).is_ok();
+                let recorded = if applied {
+                    // Record the outcome on the selected journal only. A log
+                    // failure cannot turn a completed publication into a retry.
+                    let recorded = (|| -> Result<()> {
+                        let (_, id) = route(&session)?;
+                        let root = desktop
+                            .access
+                            .consent
+                            .state_root(&path, false)
+                            .map_err(|_| refused("session_missing"))?;
+                        let mut journal =
+                            Session::open(&root, &*desktop.access.credentials, Some(id))
+                                .map_err(reason)?;
+                        let event = AgentEvent::Publication(ievolve_core::Publication {
+                            applied: paths,
+                            ..Default::default()
+                        });
+                        let event = Feed::new(credential(&desktop.access)?)
+                            .mask(event)
+                            .map_err(reason)?;
+                        journal.record_event(&event).map_err(reason)?;
+                        Ok(())
+                    })();
+                    recorded.is_ok()
+                } else {
+                    false
+                };
                 let _ = desktop.tasks.comparisons.update(&project, &run, |entry| {
                     entry.choices.clear();
                     entry.view.selected = applied.then_some(who);
@@ -233,9 +266,10 @@ impl Desktop {
                         ComparisonPhase::Conflict
                     };
                 });
+                drop(publishing);
                 desktop.report(
                     &run,
-                    if applied {
+                    if applied && recorded {
                         tray::TaskEvent::Finished
                     } else {
                         tray::TaskEvent::Failed

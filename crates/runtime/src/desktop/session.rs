@@ -157,6 +157,36 @@ pub struct Criterion {
     #[cfg_attr(test, ts(optional))]
     pub how: Option<String>,
     pub state: CriterionState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub verification: Option<VerificationDetails>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VerificationDetails {
+    pub baseline: String,
+    pub snapshot: String,
+    pub inputs_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub original: Option<CheckOutcome>,
+    pub candidate: CheckOutcome,
+    pub changed: Vec<String>,
+    pub added: Vec<String>,
+    pub helpers: Vec<String>,
+    pub review: Vec<String>,
+    pub omitted: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PublicationDetails {
+    pub applied: Vec<String>,
+    pub pending: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub revised: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -541,6 +571,9 @@ pub struct SessionData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub verdict: Option<CheckOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub publication: Option<PublicationDetails>,
     pub tabs: Vec<PanelTab>,
     pub panel_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
