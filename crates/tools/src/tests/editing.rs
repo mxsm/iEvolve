@@ -234,7 +234,7 @@ fn a_truncated_read_observes_the_version_but_has_no_complete_output() -> Result 
                 log.push((
                     read.path.to_owned(),
                     read.bytes.to_owned(),
-                    read.complete_output.is_some(),
+                    read.rendered.is_some(),
                 ));
             }
         }),

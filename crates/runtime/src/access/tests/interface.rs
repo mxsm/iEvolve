@@ -53,7 +53,7 @@ async fn replay_cart(name: &str, goal: &str, mode: PermissionMode, expected: &st
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let writer = temporary(temp.path(), &server, vault.clone());
+    let writer = temporary(temp.path(), &server, vault.clone()).for_recording(&recording);
     let reader = temporary(temp.path(), &server, vault);
     writer.set(&root, true)?;
     replay_responses(&server, &recording).await;

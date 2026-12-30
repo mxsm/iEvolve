@@ -178,7 +178,7 @@ async fn replay_opt_in_and_verify_collection_does_not_change_the_request() -> Re
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let access = temporary(temp.path(), &server, vault.clone());
+    let access = temporary(temp.path(), &server, vault.clone()).for_recording(&recording);
     access.set(&root, true)?;
     struct Accept;
     impl User for Accept {

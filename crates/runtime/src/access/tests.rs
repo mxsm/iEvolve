@@ -124,6 +124,19 @@ impl Credentials for FakeStore {
             .ok_or(CredentialError::Missing)
     }
 }
+impl CloudAccess {
+    /// Match the native tool generation in a loopback recording. All requests
+    /// still go through the normal byte-for-byte comparison.
+    pub(crate) fn for_recording(self, recording: &ievolve_model::Recording) -> Self {
+        let tools = recording
+            .turns
+            .first()
+            .map(|turn| turn.request.native_tools())
+            .unwrap_or_default();
+        self.with_toolset(tools)
+    }
+}
+
 pub(crate) fn temporary(
     root: &Path,
     server: &MockServer,
@@ -138,6 +151,7 @@ pub(crate) fn temporary(
         credentials,
         web_download: |_, _| (403, vec![]),
         endpoint: server.uri(),
+        toolset: Default::default(),
     }
 }
 
@@ -541,6 +555,7 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
             [
                 "read",
                 "search",
+                "read_range",
                 "shell",
                 "process",
                 "ask_user",
@@ -939,7 +954,13 @@ async fn plan_must_be_seen_before_continuing_with_the_same_tools() -> Result {
         .collect::<serde_json::Result<Vec<_>>>()?;
     assert_eq!(requests.len(), 3);
     assert!(requests.iter().all(|r| r["tools"] == requests[0]["tools"]));
-    assert_eq!(requests[0]["tools"].as_array().ok_or("tools")?.len(), 11);
+    assert!(
+        requests[0]["tools"]
+            .as_array()
+            .ok_or("tools")?
+            .iter()
+            .any(|tool| tool["name"] == "read_range")
+    );
     assert!(
         requests[1]["input"]
             .to_string()

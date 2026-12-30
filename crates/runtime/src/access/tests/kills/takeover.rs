@@ -16,6 +16,7 @@ fn client(root: &Path) -> CloudAccess {
         credentials: Arc::new(Vault(root.join("vault"))),
         web_download: |_, _| panic!("unexpected download"),
         endpoint: String::new(),
+        toolset: Default::default(),
     }
 }
 

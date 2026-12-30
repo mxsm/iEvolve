@@ -661,8 +661,9 @@ async fn cart(path: &Path, live: Option<Provider>, planning: bool) -> Result {
         memory.restore()?;
         assert_eq!(memory.day(2)?, "2020-02-01");
         assert_eq!(memory.day(3)?, "2020-02-01");
-        super::interface::replay_responses(&server, &Recording::load(path)?).await;
-        (access, None)
+        let recording = Recording::load(path)?;
+        super::interface::replay_responses(&server, &recording).await;
+        (access.for_recording(&recording), None)
     };
     let mut desktop = Desktop::new(access.clone());
     desktop.example(record);

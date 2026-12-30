@@ -248,8 +248,9 @@ async fn exercise(dir: &Path, protocol: Protocol, live: bool) -> Test {
     // Keep the original miss, repair and review. A fresh practice task after
     // a recording gap must not spend another request on any of these stages.
     let prefix = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events");
+    let original = ievolve_model::Recording::load(&prefix.join("add.json"))?;
     let initial = Demo {
-        owner,
+        owner: owner.for_recording(&original),
         project,
         server,
         dir: &prefix,
@@ -288,7 +289,7 @@ async fn exercise(dir: &Path, protocol: Protocol, live: bool) -> Test {
     } = initial;
     #[cfg(feature = "live")]
     let owner = if live {
-        super::example_provider(owner)?
+        super::example_provider(owner.with_toolset(Default::default()))?
     } else {
         owner
     };

@@ -142,7 +142,7 @@ async fn replay_cart_definition_with_a_separate_child_model_and_one_tool() -> Re
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&trace);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&project, true)?;
     super::super::interface::replay_responses(&server, &trace).await;

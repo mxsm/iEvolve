@@ -5,6 +5,7 @@ mod checks;
 mod packs;
 mod recovery;
 mod segments;
+mod toolset;
 mod transcript;
 
 #[cfg(feature = "learning")]
@@ -80,6 +81,8 @@ enum Record {
         summary: String,
     },
     Sent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toolset: Option<toolset::Manifest>,
         request: ModelRequest,
         body: String,
     },
@@ -331,6 +334,11 @@ impl History {
             self.require_checked()?;
         }
         match record {
+            Record::Sent {
+                request,
+                toolset: Some(manifest),
+                ..
+            } if !manifest.matches(request) => Err(failed()),
             Record::Event { sequence, .. } if *sequence != self.next_sequence()? => Err(failed()),
             Record::PacksPinned { pins, approvals }
                 if self.pack_pins.is_some() || !packs::valid_pins(pins, approvals) =>
@@ -410,7 +418,9 @@ impl History {
                 self.timeline.latest.as_ref().ok_or_else(failed)?;
                 recovery::validate_proposal(files)
             }
-            Record::ReadStarted { call } => self.validate_call(call, &["read", "search"]),
+            Record::ReadStarted { call } => {
+                self.validate_call(call, &["read", "search", "read_range"])
+            }
             Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),
             Record::CommandFinished { id, .. } | Record::CommandUncertain { id, .. }
                 if self.pending.as_ref().map(|p| &p.call.call_id) != Some(id) =>
@@ -547,7 +557,7 @@ impl History {
             Record::PlanStarted => self.plan = Plan::Drafting,
             Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
             Record::PlanApproved { .. } | Record::PlanLeft => self.plan = Plan::Inactive,
-            Record::Sent { request, body } => {
+            Record::Sent { request, body, .. } => {
                 self.unreported.clear();
                 self.guarded_recovery = self.hooks_enabled;
                 self.progress.last_items = request.items.len();
@@ -787,6 +797,7 @@ impl Session {
     pub fn sent(&mut self, request: &ModelRequest, body: &[u8]) -> Result<(), RunError> {
         let body = std::str::from_utf8(body).map_err(|_| failed())?.to_owned();
         self.append(Record::Sent {
+            toolset: Some(toolset::Manifest::new(request)),
             request: request.clone(),
             body,
         })

@@ -507,7 +507,7 @@ impl CloudAccess {
             channel: channel.clone(),
             available: Default::default(),
         };
-        let writes = if history.as_ref().is_some_and(|r| r.tools.len() <= 6) {
+        let writes = if history.as_ref().is_some_and(|r| !r.has_tool("write")) {
             &crate::Writes::Disabled
         } else {
             &options.writes
@@ -661,6 +661,9 @@ impl CloudAccess {
                         .map_err(|_| error("pack_unavailable"))??;
                 }
                 hooks.boundary(Moment::RunStart).await?;
+                let toolset = history
+                    .as_ref()
+                    .map_or(self.toolset, ModelRequest::native_tools);
                 let mut extensions = memory.tools()?;
                 let mut extra_context = vec![];
                 #[cfg(feature = "learning")]
@@ -709,7 +712,7 @@ impl CloudAccess {
                             Arc::new(delegation::Host {
                                 hooks: hooks.clone(),
                                 agents,
-                                access: self.clone(),
+                                access: self.clone().with_toolset(toolset),
                                 changes: changes.clone(),
                                 project: project.clone(),
                                 meter: meter.clone(),
@@ -751,6 +754,7 @@ impl CloudAccess {
                     ));
                 }
                 let mut services = Services {
+                    toolset,
                     hooks: Some(hooks.clone()),
                     image_prompts: Some(channel.clone()),
                     images,
@@ -1146,6 +1150,7 @@ fn pack_reference(item: &ievolve_core::Item) -> bool {
 
 #[derive(Clone)]
 struct Services {
+    toolset: ievolve_core::NativeTools,
     hooks: Option<Arc<crate::hooks::Hooks>>,
     image_prompts: Option<crate::interaction::Channel>,
     images: Vec<String>,
@@ -1181,6 +1186,7 @@ impl Services {
             selection: Default::default(),
             instructions: None,
             control: Default::default(),
+            toolset: ievolve_core::NativeTools::Original,
             log: None,
             recovery: String::new(),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
@@ -1198,7 +1204,7 @@ impl Services {
 
 #[cfg(test)]
 pub(crate) async fn replay_interactive(
-    provider: &dyn ModelProvider,
+    provider: &ievolve_model::Replay,
     selection: crate::Selection,
     project: &Path,
     goal: &str,
@@ -1242,6 +1248,9 @@ pub(crate) async fn replay_interactive(
         selection,
         instructions: None,
         control: Default::default(),
+        toolset: provider
+            .native_tools()
+            .map_err(|_| error("replay_unavailable"))?,
         log: None,
         recovery: String::new(),
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
@@ -1296,12 +1305,16 @@ async fn drive_with_tools(
     services: Services,
     emit: impl FnMut(AgentEvent) -> Result<(), RunError> + Send,
 ) -> Result<(), RunError> {
-    let editing = services.editor.is_some() && history.as_ref().is_none_or(|r| r.tools.len() > 6);
+    let editing = services.editor.is_some() && history.as_ref().is_none_or(|r| r.has_tool("write"));
     let mut tools = ievolve_tools::readers(
         project,
         services.observer,
         crate::profile(&services.selection.model)?.images,
     )?;
+    let toolset = history
+        .as_ref()
+        .map_or(services.toolset, ModelRequest::native_tools);
+    tools.retain(|tool| toolset.includes(&tool.spec().name));
     if let Some(log) = services.log {
         crate::reads::journal(&mut tools, log, services.image_prompts);
     }
@@ -1333,10 +1346,11 @@ async fn drive_with_tools(
     }
     // Restored requests retain their original definitions. The kernel still
     // checks each schema byte before dispatching anything.
-    if let Some(previous) = &history
-        && matches!(previous.tools.len(), 2 | 4)
-    {
-        tools.truncate(previous.tools.len());
+    if let Some(previous) = &history {
+        tools.retain(|tool| {
+            let name = tool.spec().name.as_str();
+            name == "record_evidence" || previous.has_tool(name)
+        });
     }
     let guidance = [introduction, permissions, include_str!("evidence.md")]
         .concat()
@@ -1538,6 +1552,7 @@ mod tests {
             selection: Default::default(),
             instructions: None,
             control: Default::default(),
+            toolset: ievolve_core::NativeTools::Original,
             log: None,
             recovery: String::new(),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),

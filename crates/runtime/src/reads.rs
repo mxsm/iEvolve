@@ -128,7 +128,7 @@ pub(crate) fn journal(
     channel: Option<crate::interaction::Channel>,
 ) {
     for tool in tools {
-        if matches!(tool.spec().name.as_str(), "read" | "search") {
+        if matches!(tool.spec().name.as_str(), "read" | "search" | "read_range") {
             *tool = Arc::new(Reader {
                 inner: tool.clone(),
                 channel: channel.clone(),
@@ -335,6 +335,43 @@ mod tests {
         let session = Session::open(state.path(), &vault, Some(&id))?;
         assert!(session.pending_reads().is_empty());
         assert_eq!(session.unreported().len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn repeated_range_reads_recheck_the_version_and_mask_output() -> Test {
+        let state = tempfile::tempdir()?;
+        let work = tempfile::tempdir()?;
+        let vault = Vault::default();
+        fs::write(work.path().join("file"), format!("line\n{FAKE}\n"))?;
+        let mut session = Session::open(state.path(), &vault, None)?;
+        let id = session.id().to_owned();
+        for (id, revision) in [
+            ("stale", json!("0".repeat(64))),
+            ("ok", serde_json::Value::Null),
+        ] {
+            session.read_started(&ToolCall {
+                call_id: id.into(),
+                name: "read_range".into(),
+                arguments: to_raw_value(
+                    &json!({"path":"file","start_line":2,"max_lines":1,"revision":revision}),
+                )?,
+            })?;
+        }
+        drop(session);
+        let mut session = Session::open(state.path(), &vault, Some(&id))?;
+        let mut done = Vec::new();
+        repeat(work.path(), &mut session, &vault, &mut |_, event| {
+            if let AgentEvent::ToolFinished { id, ok } = event {
+                done.push((id, ok));
+            }
+            Ok(())
+        })
+        .await?;
+        assert_eq!(done, [("stale".into(), false), ("ok".into(), true)]);
+        assert!(session.pending_reads().is_empty());
+        let records = String::from_utf8(Store::observe(state.path(), &vault, &id)?.concat())?;
+        assert!(records.contains("[REDACTED]") && !records.contains(FAKE));
         Ok(())
     }
 

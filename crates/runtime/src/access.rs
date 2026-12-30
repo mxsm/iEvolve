@@ -33,6 +33,7 @@ pub struct CloudAccess {
     pub(crate) credentials: Arc<dyn Credentials>,
     pub(crate) web_download: Download,
     pub(crate) endpoint: String,
+    pub(crate) toolset: ievolve_core::NativeTools,
 }
 
 /// Mask anything in a message that looks like an access token.
@@ -53,6 +54,11 @@ pub enum AccessError {
 }
 
 impl CloudAccess {
+    pub(crate) fn with_toolset(mut self, toolset: ievolve_core::NativeTools) -> Self {
+        self.toolset = toolset;
+        self
+    }
+
     fn state_directory(
         base: Option<PathBuf>,
         profile: Option<PathBuf>,
@@ -94,6 +100,7 @@ impl CloudAccess {
             credentials: Arc::new(SystemCredentials),
             web_download: |url, authorized| ievolve_netproxy::fetch(url, authorized),
             endpoint: "https://api.openai.com".into(),
+            toolset: Default::default(),
         })
     }
 

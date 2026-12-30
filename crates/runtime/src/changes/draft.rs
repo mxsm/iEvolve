@@ -322,7 +322,7 @@ mod tests {
                 .iter()
                 .map(|t| t.spec().name.as_str())
                 .collect::<Vec<_>>(),
-            ["read", "search", "edit", "write"]
+            ["read", "search", "read_range", "edit", "write"]
         );
         let read = json!({"path":"src/lib.rs"});
         let edit = json!({"path":"src/lib.rs", "old_string":"one", "new_string":"two"});

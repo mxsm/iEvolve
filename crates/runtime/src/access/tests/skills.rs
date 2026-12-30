@@ -235,7 +235,7 @@ async fn replay_cart_skill_with_bundled_catalog() -> Result {
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&recording);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&cart, true)?;
     super::interface::replay_responses(&server, &recording).await;
@@ -339,7 +339,7 @@ async fn replay_skill_directory_excludes_pack() -> Result {
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
-    let mut access = temporary(temp.path(), &server, vault);
+    let mut access = temporary(temp.path(), &server, vault).for_recording(&tape);
     access.bundled_skills = crate::skills::BUNDLED;
     access.set(&project, true)?;
     super::interface::replay_responses(&server, &tape).await;

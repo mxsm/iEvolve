@@ -419,7 +419,7 @@ async fn replay_confirmed_requirement_in_fresh_cart_and_isolate_other_project() 
     first.set(&cart, true)?;
     first.memory_command(&cart,"/remember Compatibility | cart | totals | The identifier for cart totals must remain totalCents for old clients.")?;
     drop(first);
-    let next = temporary(temp.path(), &server, vault);
+    let next = temporary(temp.path(), &server, vault).for_recording(&recording);
     super::super::interface::replay_responses(&server, &recording).await;
     let goal = "According to the confirmed project requirement, which cart totals identifier must be kept for old clients? Reply with only the identifier. Do not use tools.";
     let mut answer = String::new();

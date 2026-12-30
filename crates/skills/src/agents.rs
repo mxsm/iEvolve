@@ -47,7 +47,10 @@ impl Agent {
         }
         let mut tools = BTreeSet::new();
         for tool in definition.tools {
-            if !matches!(tool.as_str(), "read" | "search" | "edit" | "write") || !tools.insert(tool)
+            if !matches!(
+                tool.as_str(),
+                "read" | "search" | "read_range" | "edit" | "write"
+            ) || !tools.insert(tool)
             {
                 return None;
             }
