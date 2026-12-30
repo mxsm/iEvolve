@@ -110,7 +110,7 @@ export function Options<T extends string | number>({ label, value, options, onCh
 }
 
 /** Button that opens a menu. Closes on Escape, on a click outside, and after a choice. */
-export function Menu({ trigger, label, inline, placement = 'up', align = 'left', className = 'tool-btn', children }: { trigger: ReactNode; label: string; inline?: boolean; placement?: 'up' | 'down'; align?: 'left' | 'right'; className?: string; children: (close: () => void) => ReactNode }) {
+export function Menu({ trigger, label, disabled, inline, placement = 'up', align = 'left', className = 'tool-btn', children }: { trigger: ReactNode; label: string; disabled?: boolean; inline?: boolean; placement?: 'up' | 'down'; align?: 'left' | 'right'; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const Box = inline ? 'span' : 'div';
   const wrap = useRef<HTMLDivElement>(null);
@@ -128,13 +128,15 @@ export function Menu({ trigger, label, inline, placement = 'up', align = 'left',
       onKeyDown={(e) => {
         if (!open) return;
         if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
         e.preventDefault();
         const items = [...wrap.current!.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)')];
         const at = items.indexOf(document.activeElement as HTMLElement);
-        items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+        const index = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+          (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[index]?.focus();
       }}>
-      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} onClick={() => setOpen(!open)}>{trigger}</button>
+      <button type="button" className={className} disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && <Box id={id} role="menu" aria-label={label} className={`menu ${placement} ${align}`}>{children(close)}</Box>}
     </Box>
   );

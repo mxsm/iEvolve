@@ -84,7 +84,8 @@ export function RuntimeApp() {
     return <div className="app setup-window"><div className="main">
       <TitleBar live/>
       {profile?.startup !== 'initial' && requested.scene === 'sandbox'
-        ? <SandboxSetup projects={available} prefs={shared}/>
+        ? <SandboxSetup key={requested.project} projects={available} prefs={shared} route={requested}
+          enabled={id => drafts.enableEditing(id)}/>
         : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;
   }

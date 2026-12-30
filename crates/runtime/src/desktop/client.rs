@@ -344,8 +344,14 @@ impl Desktop {
                 revision,
                 project,
                 read_only,
+                set_default,
             } => self
-                .finish_setup(&revision, project.as_deref(), read_only)
+                .finish_setup(
+                    &revision,
+                    project.as_deref(),
+                    read_only,
+                    set_default == Some(true),
+                )
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Configure { revision, values } => self
                 .configure(&revision, values)

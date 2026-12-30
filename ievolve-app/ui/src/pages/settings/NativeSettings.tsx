@@ -38,7 +38,7 @@ export function NativeSettings({ prefs, project, picker }: Props) {
 
   function permission(mode: string) {
     if (mode === 'each' && values.startup !== 'checked') {
-      location.hash = href('/setup', {scene:'sandbox', ...(project ? {project} : {})});
+      location.hash = href('/setup', {scene:'sandbox', source:'defaults', ...(project ? {project} : {})});
     } else if (mode === 'each' || (mode === 'read' && !external)) void save({mode});
   }
 

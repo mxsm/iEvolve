@@ -115,7 +115,7 @@ function ProjectOptions({ project, name, learning, busy, submit }: {
       </Disclosure>
     </PreferencesSection>
     <PreferencesSection heading={t('nav.sandbox')} scope={<span className="small mute">{t('native.global')}</span>}>
-      <a className="pref-row" href={href('/setup',{scene:'sandbox',project})}>
+      <a className="pref-row" href={href('/setup',{scene:'sandbox',project,source:'project'})}>
         <Icon name="shieldok"/><span>{t('native.sandbox')}</span><Icon name="right" size={16}/>
       </a>
       <Folders settings={state} busy={busy} apply={apply}/>

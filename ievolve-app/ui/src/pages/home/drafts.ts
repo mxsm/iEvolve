@@ -36,6 +36,11 @@ export class Drafts {
   }
   forget(project:string) { this.write(project); }
 
+  enableEditing(project:string) {
+    const draft = this.read(project);
+    if (draft && !draft.sending) this.write(project,{...draft,mode:'each'});
+  }
+
   // Lock immediately, including while navigating away and back during start.
   // Only this request can clear its draft. Forgetting a project invalidates it.
   begin(project:string, draft:Draft) {

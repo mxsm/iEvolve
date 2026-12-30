@@ -193,7 +193,7 @@ test('an unavailable executor stays disabled and a ready choice needs a fresh re
   const user = userEvent.setup();
   await screen.findByText('model-native');
   await user.click(screen.getByRole('button', { name: /授权方式/ }));
-  await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
+  await user.click(screen.getByRole('menuitemradio', { name: '请求批准' }));
   await user.click(screen.getByRole('button',{name:'快捷任务'}));
   expect((await screen.findByRole<HTMLButtonElement>('menuitemradio',{name:'DSH'})).disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>('menuitemradio',{name:'Pi'}).disabled).toBe(true);
@@ -224,7 +224,7 @@ test('live editing explicitly requests review and the preview follows the permis
   await screen.findByText('read');
   await user.click(screen.getByRole('button', { name: /授权方式/ }));
   expect(screen.getAllByRole('menuitemradio')).toHaveLength(2);
-  await user.click(screen.getByRole('menuitemradio', { name: '每次都问' }));
+  await user.click(screen.getByRole('menuitemradio', { name: '请求批准' }));
   await user.type(screen.getByRole('textbox'), 'Fix');
   await screen.findByText('each');
   const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送任务' });
