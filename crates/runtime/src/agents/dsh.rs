@@ -80,6 +80,9 @@ impl ComparisonBase {
 }
 
 pub struct Proposal {
+    /// Capture collection separately from cancellation of later verification.
+    #[cfg(feature = "learning")]
+    collected: bool,
     verification: review::Verification,
     pack_events: Vec<ievolve_core::PackEvent>,
     pub id: String,
@@ -814,19 +817,20 @@ impl CloudAccess {
             tools: &tools,
             deadline,
         };
-        let proposal = self.evaluate_agent(&project, original, attempt, usage, verification())?;
+        let mut proposal =
+            self.evaluate_cancellable(&project, original, attempt, usage, verification(), &|| {
+                owner.cancelled()
+            })?;
         #[cfg(feature = "learning")]
-        let proposal = {
-            let mut proposal = proposal;
-            packs.finish(self, &mut proposal, &shown, &verification(), owner)?;
-            proposal
-        };
+        packs.finish(self, &mut proposal, &shown, &verification(), owner)?;
         if let Some(hooks) = &mut hooks
             && proposal.verdict() != Verdict::Passed
             && !owner.cancelled()
+            && !proposal.expired()
         {
             hooks.failed(&proposal.attempt().changes, owner);
         }
+        proposal.stop_if_needed(owner.cancelled());
         let proposal = proposal.receipt(self, agent_name)?;
         #[cfg(feature = "learning")]
         packs.record_trials(self, &proposal)?;

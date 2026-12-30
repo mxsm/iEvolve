@@ -131,7 +131,8 @@ impl Owner {
         Ok(())
     }
 
-    fn complete(&mut self, access: &CloudAccess, proposal: Proposal) -> io::Result<bool> {
+    fn complete(&mut self, access: &CloudAccess, mut proposal: Proposal) -> io::Result<bool> {
+        proposal.stop_if_needed(self.cancelled());
         self.journal
             .desktop_agent(self.agent.key(), Some(proposal.id.clone()))
             .map_err(io::Error::other)?;
@@ -143,7 +144,10 @@ impl Owner {
                 .map_err(io::Error::other)?;
             return Ok(false);
         }
-        if self.cancelled() || proposal.preview().next().is_none() {
+        if self.cancelled() || proposal.expired() {
+            return Ok(false);
+        }
+        if proposal.preview().next().is_none() {
             return Ok(true);
         }
         let review = publication(&proposal);
@@ -163,8 +167,13 @@ impl Owner {
                 if let Ok(Some(status)) = access.agent_publication(&project, &id) {
                     self.emit(AgentEvent::Publication(status))?;
                 }
+                let reason = if self.cancelled() {
+                    "interrupted"
+                } else {
+                    "publish_conflict"
+                };
                 self.journal
-                    .desktop_failure("publish_conflict")
+                    .desktop_failure(reason)
                     .map_err(io::Error::other)?;
                 return Ok(false);
             }

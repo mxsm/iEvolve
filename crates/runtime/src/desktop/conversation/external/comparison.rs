@@ -187,6 +187,9 @@ impl Desktop {
         let session = result.session.clone();
         let (_, id) = route(&session)?;
         self.access.session_pages(&path, id).map_err(reason)?;
+        if entry.control.cancelled() || entry.choices[index].1.expired() {
+            return Ok(ActionResult::Stale);
+        }
         let (_, proposal) = entry.choices.swap_remove(index);
         let mut review = publication(&proposal);
         review["executor"] = json!(who);

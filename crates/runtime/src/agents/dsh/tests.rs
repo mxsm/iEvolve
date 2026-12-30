@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+mod cancellation;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
