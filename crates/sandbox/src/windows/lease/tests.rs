@@ -1,6 +1,13 @@
 use super::*;
 use std::os::windows::fs::symlink_dir;
 
+fn local_directory() -> io::Result<tempfile::TempDir> {
+    let temp = std::env::temp_dir();
+    let parent = winsafe::GetLongPathName(temp.to_str().ok_or_else(unavailable)?)
+        .map_err(|_| unavailable())?;
+    tempfile::tempdir_in(parent)
+}
+
 fn abandon(root: &mut CopyRoot) -> PathBuf {
     drop(root.owner.take());
     root.path.clone()
@@ -8,7 +15,7 @@ fn abandon(root: &mut CopyRoot) -> PathBuf {
 
 #[test]
 fn busy_files_keep_the_lease_until_removal_can_finish() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = local_directory()?;
     let root = CopyRoot::new(temp.path())?;
     let path = root.path.clone();
     let held = File::options()
@@ -32,7 +39,7 @@ fn busy_files_keep_the_lease_until_removal_can_finish() -> io::Result<()> {
 
 #[test]
 fn a_prefix_or_copied_ticket_does_not_establish_ownership() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = local_directory()?;
     let mut root = CopyRoot::new(temp.path())?;
     let path = abandon(&mut root);
     let ticket = path.join(LEASE);
@@ -56,7 +63,7 @@ fn a_prefix_or_copied_ticket_does_not_establish_ownership() -> io::Result<()> {
 
 #[test]
 fn a_substituted_directory_or_link_invalidates_the_whole_record() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = local_directory()?;
     let mut root = CopyRoot::new(temp.path())?;
     let path = abandon(&mut root);
     let scratch = path.join("scratch");
@@ -77,7 +84,7 @@ fn a_substituted_directory_or_link_invalidates_the_whole_record() -> io::Result<
 
 #[test]
 fn cleanup_unlinks_directory_links_without_following_them() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = local_directory()?;
     let outside = temp.path().join("outside");
     fs::create_dir(&outside)?;
     fs::write(outside.join("keep"), "untouched")?;
@@ -100,7 +107,7 @@ fn cleanup_unlinks_directory_links_without_following_them() -> io::Result<()> {
 
 #[test]
 fn a_redirected_cache_does_not_admit_new_work_or_recovery() -> io::Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = local_directory()?;
     let mut root = CopyRoot::new(temp.path())?;
     let path = abandon(&mut root);
     drop(root);

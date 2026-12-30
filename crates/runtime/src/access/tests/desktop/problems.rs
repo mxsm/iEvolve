@@ -262,7 +262,7 @@ async fn a_turn_deadline_cannot_be_shown_as_a_pass() -> Result {
 #[tokio::test]
 #[ignore = "probes an unavailable tool directory in the real sandbox"]
 async fn broken_sandbox_mounts_stop_the_turn_before_any_request() -> Result {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::toolchains::tool_fixture()?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;

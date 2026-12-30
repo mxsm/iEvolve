@@ -15,24 +15,31 @@ pub(super) fn text(p: &Path) -> io::Result<String> {
     p.to_str().map(str::to_owned).ok_or_else(unavailable)
 }
 
-// Only local drive paths. Reject device names, streams, short aliases and
-// junctions instead of letting the policy and the program resolve them differently.
-pub(super) fn absolute(name: &OsStr) -> io::Result<PathBuf> {
-    let p = Path::new(name);
-    let s = text(p)?;
-    if !p.is_absolute()
-        || !matches!(p.components().next(), Some(Component::Prefix(pre)) if matches!(pre.kind(),Prefix::Disk(_)))
-        || s[2..].contains([':', ';', '"'])
-        || s.chars().any(char::is_control)
-        || s[3..]
-            .split(['\\', '/'])
-            .any(|c| c.is_empty() || c.ends_with([' ', '.']) || c.contains('~'))
+fn fixed_drive(normalized: &str) -> io::Result<&str> {
+    let path = Path::new(normalized);
+    if !path.is_absolute()
+        || !matches!(path.components().next(), Some(Component::Prefix(pre)) if matches!(pre.kind(),Prefix::Disk(_)))
     {
         return Err(unavailable());
     }
-    let normalized = s.replace('/', r"\");
-    let drive = Some(&normalized[..3]);
-    if winsafe::GetDriveType(drive) != winsafe::co::DRIVE::FIXED {
+    let drive = &normalized[..3];
+    if winsafe::GetDriveType(Some(drive)) != winsafe::co::DRIVE::FIXED {
+        return Err(unavailable());
+    }
+    Ok(drive)
+}
+
+// Only local drive paths. Reject device names, streams, short aliases and
+// junctions instead of letting the policy and the program resolve them differently.
+pub(super) fn absolute(name: &OsStr) -> io::Result<PathBuf> {
+    let normalized = text(Path::new(name))?.replace('/', r"\");
+    let drive = Some(fixed_drive(&normalized)?);
+    if normalized[2..].contains([':', ';', '"'])
+        || normalized.chars().any(char::is_control)
+        || normalized[3..]
+            .split('\\')
+            .any(|c| c.is_empty() || c.ends_with([' ', '.']) || c.contains('~'))
+    {
         return Err(unavailable());
     }
     let mut format = String::new();
@@ -48,7 +55,33 @@ pub(super) fn absolute(name: &OsStr) -> io::Result<PathBuf> {
             return Err(unavailable());
         }
     }
+    // An NTFS short name need not contain a tilde.
+    let long = winsafe::GetLongPathName(&normalized).map_err(|_| unavailable())?;
+    if long.to_lowercase() != normalized.to_lowercase() {
+        return Err(unavailable());
+    }
     Ok(p)
+}
+
+// Windows can shorten individual components of TEMP and TMP. Compare both
+// spellings of the protected directory. Never substitute a different grant.
+fn protected(root: &Path, location: &OsStr, subtree: bool) -> io::Result<bool> {
+    let path = text(Path::new(location))?.replace('/', r"\");
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    let lower = path.to_lowercase();
+    let directory = Path::new(&lower);
+    let overlaps = |p: &Path| p.starts_with(root) || subtree && root.starts_with(p);
+    if overlaps(directory) {
+        return Ok(true);
+    }
+    // A local drive alias cannot refer to a different drive. Do not contact
+    // a network share when inspecting the host's environment.
+    if root.components().next() != directory.components().next() {
+        return Ok(false);
+    }
+    fixed_drive(path)?;
+    let expanded = winsafe::GetLongPathName(path).map_err(|_| unavailable())?;
+    Ok(overlaps(Path::new(&expanded.to_lowercase())))
 }
 
 pub(super) fn tool(value: &str) -> io::Result<PathBuf> {
@@ -71,14 +104,14 @@ pub(super) fn tool(value: &str) -> io::Result<PathBuf> {
         "TEMP",
         "TMP",
     ] {
-        if let Some(path) = env::var_os(key) {
-            let protected = path.to_string_lossy().to_lowercase();
-            if Path::new(&protected).starts_with(&lower)
-                || matches!(key, "APPDATA" | "SystemRoot")
-                    && Path::new(&lower).starts_with(&protected)
-            {
-                return Err(unavailable());
-            }
+        if let Some(path) = env::var_os(key)
+            && protected(
+                Path::new(&lower),
+                &path,
+                matches!(key, "APPDATA" | "SystemRoot"),
+            )?
+        {
+            return Err(unavailable());
         }
     }
     let private = [
