@@ -52,17 +52,21 @@ impl Language {
 pub(crate) fn sandbox_fault(fault: ievolve_runtime::Fault) -> (&'static str, &'static str) {
     use ievolve_runtime::Fault::*;
     match fault {
-        Wsl => (
-            "WSL2 is not ready. Run wsl --install in an administrator terminal and restart Windows.",
-            "WSL2 还不能用。请在管理员终端运行 wsl --install，然后重启 Windows。",
+        Windows => (
+            "Native process containers are unavailable. Update Windows 11 and check the MXC security policy.",
+            "原生进程容器不可用。请更新 Windows 11，并检查系统是否允许 MXC 进程容器。",
+        ),
+        Unsupported => (
+            "Command isolation requires Windows 11 or Linux.",
+            "命令隔离目前仅支持 Windows 11 和 Linux。",
         ),
         Python => (
-            "The sandbox needs Python 3. Install the python3 package on Linux or in the default WSL distribution.",
-            "沙箱缺少 Python 3。请在 Linux 或默认的 WSL 发行版中安装 python3。",
+            "The sandbox needs Python 3. Install the python3 package on Linux.",
+            "沙箱缺少 Python 3。请在 Linux 中安装 python3。",
         ),
         Bubblewrap => (
-            "The sandbox needs Bubblewrap. Install the bubblewrap package on Linux or in the default WSL distribution.",
-            "沙箱缺少 Bubblewrap。请在 Linux 或默认的 WSL 发行版中安装 bubblewrap。",
+            "The sandbox needs Bubblewrap. Install the bubblewrap package on Linux.",
+            "沙箱缺少 Bubblewrap。请在 Linux 中安装 bubblewrap。",
         ),
         Inconclusive => (
             "The sandbox did not pass its test. Run ievolve sandbox check for the reason.",

@@ -5,8 +5,7 @@ $root = [IO.Path]::GetFullPath($env:IEVOLVE_UPDATE_INSTALL)
 $parentId = [int]$env:IEVOLVE_UPDATE_PARENT
 $package = Join-Path $stage 'ievolve-setup.exe'
 $marker = Join-Path $root 'ievolve.install'
-$payload = @('ievolve-app.exe','ievolve-host.exe','ievolve.exe','ievolve.install','LICENSE','uninstall.exe',
-    'linux\ievolve-host.py','linux\ievolve-agent.py','linux\ievolve-mcp.py')
+$payload = @('ievolve-app.exe','ievolve-host.exe','ievolve.exe','ievolve.install','LICENSE','uninstall.exe')
 
 function Assert-UpdatePath([string]$path) {
     $item = Get-Item -LiteralPath $path -Force
@@ -32,7 +31,6 @@ try {
         if ($owner -and !$owner.WaitForExit(30000)) { throw 'Application still active' }
     }
     Assert-UpdatePath $root
-    Assert-UpdatePath (Join-Path $root 'linux')
     foreach ($name in $payload) {
         $path = Join-Path $root $name
         Assert-UpdatePath $path
@@ -60,7 +58,6 @@ try {
     [Console]::Error.WriteLine($failure)
     if ($restore) {
         Assert-UpdatePath $root
-        Assert-UpdatePath (Join-Path $root 'linux')
         foreach ($path in $backups.Keys) {
             if (Test-Path -LiteralPath $path) { Assert-UpdatePath $path }
             [IO.File]::Copy($backups[$path],$path,$true)

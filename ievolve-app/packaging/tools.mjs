@@ -1,27 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
-/** @type {{name: string, parts: string[]}[]} */
-export const bridges = [
-  { name: 'ievolve-host.py', parts: ['proxy', 'writable', 'host'] },
-  { name: 'ievolve-agent.py', parts: ['writable', 'proxy', 'agent_proxy', 'agent', 'host'] },
-  { name: 'ievolve-mcp.py', parts: ['task'] },
-];
 export const executables = ['ievolve.exe', 'ievolve-host.exe'];
 
-// Keep the file bytes identical to the include_str! inputs in ievolve-sandbox.
-// At runtime the launcher passes the embedded copies to isolated Python.
-export function payload() {
-  return new Map(bridges.map(({ name, parts }) => [
-    name, Buffer.from(parts.map(p => readFileSync(join(root, 'crates/sandbox/src', p + '.py'), 'utf8')).join('\n')),
-  ]));
-}
-
-export function verifyBridge(name, bytes, client) {
-  if (!bytes.length || !client.includes(bytes)) throw new Error('Stale or missing embedded helper: ' + name);
+// Verify the actual embedded preflight. Never ship or load it as a sidecar.
+export function verifyNative(client) {
+  const probe = readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1'));
+  if (!probe.length || !client.includes(probe)) throw new Error('Missing or stale native sandbox probe');
+  if (client.includes('/usr/bin/bwrap') || client.includes('wsl.exe')) {
+    throw new Error('Found a Linux command bridge in a Windows binary');
+  }
 }
 
 export function companions(outputs) {
@@ -42,11 +33,7 @@ function prepare() {
   }).trim().split(/\r?\n/);
   const outputs = lines.map(line => JSON.parse(line).executable).filter(Boolean);
   const cli = companions(outputs);
-  const binary = readFileSync(cli);
-  for (const [name, bytes] of payload()) {
-    verifyBridge(name, bytes, binary);
-    writeFileSync(join(dirname(cli), name), bytes);
-  }
+  verifyNative(readFileSync(cli));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) prepare();

@@ -112,7 +112,7 @@ pub(super) fn tools(roots: &[String]) -> io::Result<Vec<PathBuf>> {
     roots.iter().map(|s| tool(s)).collect()
 }
 
-pub(super) struct Stage {
+pub(crate) struct Stage {
     pub(super) work: PathBuf,
     pub(super) scratch: PathBuf,
     root: TempDir,
@@ -213,7 +213,7 @@ impl Stage {
         Ok(now)
     }
 
-    pub(super) fn close(self) -> io::Result<()> {
+    pub(crate) fn close(self) -> io::Result<()> {
         self.root.close()
     }
 }

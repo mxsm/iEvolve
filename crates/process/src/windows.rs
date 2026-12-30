@@ -47,8 +47,8 @@ pub(super) fn spawn(spec: ProcessSpec) -> io::Result<Running> {
         .stderr(Stdio::piped());
     // process-wrap suspends the leader until assignment. KillOnDrop sets
     // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE as well as covering setup errors.
-    // Redirection alone still leaves CONIN$ attached. A launcher such as
-    // wsl.exe can change input processing and swallow the controller's Esc.
+    // Redirection alone leaves CONIN$ attached. A child can change input
+    // processing and swallow the controller's Esc.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut child = CommandWrap::from(command)
         .wrap(CreationFlags(CREATE_NO_WINDOW))

@@ -8,8 +8,8 @@ import { passed, sandboxReady, type SetupAction, type SetupData } from '../../do
 import { refusalText, useT } from '../../i18n';
 import { SetupChecks, SetupHeading } from './SandboxSetup';
 
-const alternatives = ['update', 'wsl', 'docker', 'readonly'] as const;
-const alternativeIcons = { update: 'reload', wsl: 'terminal', docker: 'pack', readonly: 'eye' } as const;
+const alternatives = ['update', 'windows', 'readonly'] as const;
+const alternativeIcons = { update: 'reload', windows: 'terminal', readonly: 'eye' } as const;
 
 type Choose = (operation: SetupAction['op']) => void;
 

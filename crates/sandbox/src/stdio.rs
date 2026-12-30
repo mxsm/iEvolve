@@ -11,6 +11,22 @@ const MAX_CAPTURE: usize = 4 * 1024 * 1024;
 const MAX_LINE: usize = 1024 * 1024;
 
 impl Stdio {
+    #[cfg(not(target_os = "linux"))]
+    pub fn open(
+        _files: Vec<(String, String)>,
+        _args: &[String],
+        _env: &BTreeMap<String, String>,
+        _tools: &[String],
+        _timeout: Duration,
+        _cancelled: impl Fn() -> bool,
+    ) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "stdio servers require the Linux sandbox",
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
     /// Launch a program directly, with exactly the specified environment.
     /// All executable lookup happens inside the ordinary read-only sandbox.
     pub fn open(
@@ -80,5 +96,5 @@ impl Stdio {
         Ok(None)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests;

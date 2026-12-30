@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { contents, releaseClient, writeArchive } from './cli.mjs';
-import { payload } from '../ievolve-app/packaging/tools.mjs';
+import { root } from '../ievolve-app/packaging/tools.mjs';
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'cli package '));
   const client = join(dir, 'ievolve.exe');
   const host = join(dir, 'ievolve-host.exe');
-  writeFileSync(client, Buffer.concat([...payload().values()]));
+  writeFileSync(client, readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1')));
   writeFileSync(host, 'companion');
   writeFileSync(join(dir, 'sample.json'), 'unrelated data');
   return { dir, client, host };
@@ -26,13 +26,12 @@ test('require the learning build and its companion from the same Cargo invocatio
   assert.throws(() => releaseClient([{ ...cli, features: [] }, process]), /learning/);
 });
 
-test('reject stale helpers and omit unrelated build outputs', () => {
+test('reject stale native probes and omit unrelated build outputs', () => {
   const { client } = fixture();
   const files = contents(client);
   assert.deepEqual([...files.keys()].sort(), [
     'INSTALL.md', 'LICENSE', 'RELEASE-NOTES.md', 'SHA256SUMS',
-    'ievolve-host.exe', 'ievolve.exe', 'linux/ievolve-agent.py',
-    'linux/ievolve-host.py', 'linux/ievolve-mcp.py',
+    'ievolve-host.exe', 'ievolve.exe',
   ]);
   const sums = files.get('SHA256SUMS').toString().trimEnd().split('\n');
   assert.equal(sums.length, files.size - 1);
@@ -41,7 +40,7 @@ test('reject stale helpers and omit unrelated build outputs', () => {
     assert.ok(sums.includes(createHash('sha256').update(bytes).digest('hex') + '  ' + name));
   }
   writeFileSync(client, 'different binary');
-  assert.throws(() => contents(client), /embedded helper/);
+  assert.throws(() => contents(client), /native sandbox probe/);
 });
 
 test('reject altered files and unexpected state before writing any ZIP', () => {

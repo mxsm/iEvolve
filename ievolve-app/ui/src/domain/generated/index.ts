@@ -146,7 +146,7 @@ export type MemoryProposal = { id: string, summary: string, text: string, eviden
 
 export type MemoryRecord = { id: string, topic: string, text: string, source: string, pinned: boolean, history: Array<MemoryHistoryItem>, except: string, cues: Array<string>, verify: string, external: boolean, x: number, y: number, depth: number, label?: string, };
 
-export type Missing = "wsl" | "python" | "bubblewrap" | "inconclusive";
+export type Missing = "windows" | "unsupported" | "python" | "bubblewrap" | "inconclusive";
 
 export type ModelChoice = { model: string, effort: string, };
 
@@ -288,7 +288,7 @@ export type SetupData = { checks: Array<SandboxCheck>, reason: string, readOnly:
 
 export type SetupOperation = { op: SetupStep, scene?: string, };
 
-export type SetupStep = "readonly" | "start" | "wsl" | "retry" | "update" | "docker" | "model" | "project" | "learn" | "skip";
+export type SetupStep = "readonly" | "start" | "windows" | "retry" | "update" | "model" | "project" | "learn" | "skip";
 
 export type SharedPreferences = { revision: string, values: UserPreferences, };
 

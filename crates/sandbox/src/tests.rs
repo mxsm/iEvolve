@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    linux::{HOST, tool_path},
+    *,
+};
 use std::{
     fs, thread,
     time::{Duration, Instant},

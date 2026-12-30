@@ -55,7 +55,13 @@ pub(super) struct Cache(std::sync::Arc<std::sync::Mutex<Vec<Probe>>>);
 
 impl Desktop {
     pub(super) fn programs(&self, path: &Path, selected: ExecutorId, launching: bool) -> Programs {
-        let settings = read(&self.access);
+        // An installation path cannot supply a missing transport. Do not ask
+        // for credentials or read Linux launch settings on another platform.
+        let settings = if ievolve_sandbox::HAS_LINUX_BRIDGE {
+            read(&self.access).map_err(|()| "executor_config")
+        } else {
+            Err("executor_platform")
+        };
         let mut options = vec![ExecutorChoice {
             id: ExecutorId::Native,
             reason: None,
@@ -64,7 +70,7 @@ impl Desktop {
         for id in [ExecutorId::Dsh, ExecutorId::Codex, ExecutorId::Pi] {
             let candidate = settings
                 .as_ref()
-                .map_err(|()| "executor_config")
+                .map_err(|code| *code)
                 .and_then(|s| {
                     match id {
                         ExecutorId::Codex => s.codex.as_ref(),
@@ -140,6 +146,9 @@ fn probe(id: ExecutorId, dir: &str) -> Result<(), &'static str> {
         })
     {
         return Err("executor_config");
+    }
+    if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+        return Err("executor_installation");
     }
     let tools = [dir.to_owned()];
     if !ievolve_sandbox::unusable_tools(&tools)

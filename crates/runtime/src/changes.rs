@@ -718,7 +718,9 @@ impl Changes {
         // The sandbox has no direct network route. The separate broker
         // requires approval for this command even in automatic mode.
         let proxy = crate::egress::Proxy::new(
-            self.egress.as_deref().filter(|_| self.publish),
+            self.egress
+                .as_deref()
+                .filter(|_| self.publish && ievolve_sandbox::HAS_LINUX_BRIDGE),
             &self.project,
             &self.gate,
             self.deadline,
@@ -767,14 +769,8 @@ impl Changes {
                 &|url| proxy.fetch(url, &key),
             )
         } else {
-            ievolve_sandbox::run_cancellable(
-                staged,
-                command,
-                collect,
-                remaining,
-                &commands.tools,
-                cancelled,
-            )
+            ievolve_sandbox::ProjectSandbox::new(&self.project, &commands.tools)
+                .run(staged, command, collect, remaining, cancelled)
         };
         if commands.control.cancelled() {
             done(failure("Command interrupted."), &[])?;

@@ -4,14 +4,14 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  bridges, companions, executables, payload, root, verifyBridge,
+  companions, executables, root, verifyNative,
 } from '../ievolve-app/packaging/tools.mjs';
 
 /** @typedef {{executable: string | null, features: string[]}} CargoArtifact */
 /** @typedef {Map<string, Buffer>} Contents */
 
 const docs = ['INSTALL.md', 'RELEASE-NOTES.md'];
-const members = [...executables, ...bridges.map(b => 'linux/' + b.name), 'LICENSE', ...docs];
+const members = [...executables, 'LICENSE', ...docs];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 /** @param {CargoArtifact[]} artifacts */
@@ -32,10 +32,7 @@ function checksums(files) {
 export function contents(client) {
   const files = new Map();
   for (const name of executables) files.set(name, readFileSync(join(dirname(client), name)));
-  for (const [name, bytes] of payload()) {
-    verifyBridge(name, bytes, files.get('ievolve.exe'));
-    files.set('linux/' + name, bytes);
-  }
+  verifyNative(files.get('ievolve.exe'));
   files.set('LICENSE', readFileSync(join(root, 'LICENSE')));
   for (const name of docs) files.set(name, readFileSync(join(root, 'packaging', name)));
   files.set('SHA256SUMS', checksums(files));
@@ -56,7 +53,6 @@ export function writeArchive(output, files, version = '0.1.0') {
   if (existsSync(zip) || existsSync(zip + '.sha256')) throw new Error('EEXIST: choose a new output directory');
   mkdirSync(output, { recursive: true });
   mkdirSync(dir);
-  mkdirSync(join(dir, 'linux'));
   for (const key of names) writeFileSync(join(dir, key), files.get(key), { flag: 'wx' });
 
   // Read the ZIP back before writing either distribution file. Explicit names

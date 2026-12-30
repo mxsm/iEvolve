@@ -54,7 +54,7 @@ pub(super) fn run(project: &Path) -> Result<(), Box<dyn Error>> {
     )?;
     show("OpenAI key", key(client.has_key().ok()))?;
     show("Project access", access(client.egress(project).ok()))?;
-    // The first start of WSL can take several seconds.
+    // The live sandbox probes can take several seconds.
     show("Sandbox", sandbox(assess()))?;
     match problems {
         0 => Ok(()),
@@ -112,6 +112,19 @@ pub(super) fn explain(fault: Fault) -> (String, &'static str) {
     (finding.text, finding.fix.unwrap_or_default())
 }
 
+pub(super) fn check_sandbox() -> Result<(), String> {
+    let result = sandbox(assess());
+    if result.ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}. {}",
+            result.text,
+            result.fix.unwrap_or_default()
+        ))
+    }
+}
+
 fn sandbox(result: Result<Assessment, Fault>) -> Finding {
     match result {
         Ok(result) if result.passed() => {
@@ -132,21 +145,29 @@ fn sandbox(result: Result<Assessment, Fault>) -> Finding {
                 "Do not run commands until ievolve sandbox check passes.",
             )
         }
-        Err(Fault::Wsl) => bad(
-            "WSL2 is not ready",
-            "Run wsl --install in an administrator terminal and restart Windows.",
+        Err(Fault::Windows) => bad(
+            "Windows process containers are unavailable",
+            "Update Windows 11 and check whether security policy permits MXC process containers.",
+        ),
+        Err(Fault::Unsupported) => bad(
+            "Command isolation is unavailable on this platform",
+            "Run sandboxed commands on Windows 11 or Linux.",
         ),
         Err(Fault::Python) => bad(
             "Python 3 is missing",
-            "Install the python3 package on Linux or in the default WSL distribution.",
+            "Install the python3 package on Linux.",
         ),
         Err(Fault::Bubblewrap) => bad(
             "Bubblewrap is missing",
-            "Install the bubblewrap package on Linux or in the default WSL distribution.",
+            "Install the bubblewrap package on Linux.",
         ),
         Err(Fault::Inconclusive) => bad(
             "The test gave no clear result",
-            "Run ievolve sandbox check for the reason.",
+            if cfg!(windows) {
+                "Check Windows PowerShell, your local NTFS profile and IPv4 and IPv6 loopback. Keep commands disabled until the check passes."
+            } else {
+                "Check Bubblewrap and unprivileged user namespaces before running commands."
+            },
         ),
     }
 }
@@ -183,7 +204,8 @@ mod tests {
             access(Some(Settings::default())),
             access(None),
             sandbox(Ok(passed)),
-            sandbox(Err(Fault::Wsl)),
+            sandbox(Err(Fault::Windows)),
+            sandbox(Err(Fault::Unsupported)),
             sandbox(Err(Fault::Python)),
             sandbox(Err(Fault::Bubblewrap)),
             sandbox(Err(Fault::Inconclusive)),

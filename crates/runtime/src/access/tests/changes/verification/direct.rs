@@ -1,6 +1,10 @@
 use super::*;
 use ievolve_core::{Effect, RunError};
 
+#[cfg(windows)]
+const CART_COMMAND: &str =
+    "if (-not [IO.File]::ReadAllText('cart.js').Contains('totalCents(cart = [])')) { exit 7 }";
+
 #[derive(Clone, Copy)]
 enum Decision {
     Approve,

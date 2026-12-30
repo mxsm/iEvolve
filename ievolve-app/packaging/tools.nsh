@@ -24,13 +24,9 @@
 
 !macro IEvolveCheckInstall
   !insertmacro IEvolveNoLink "$INSTDIR"
-  !insertmacro IEvolveNoLink "$INSTDIR\linux"
   !insertmacro IEvolveNoLink "$INSTDIR\ievolve.install"
   !insertmacro IEvolveNoLink "$INSTDIR\uninstall.exe"
   !insertmacro IEvolveNoLink "$INSTDIR\LICENSE"
-  !insertmacro IEvolveNoLink "$INSTDIR\linux\ievolve-host.py"
-  !insertmacro IEvolveNoLink "$INSTDIR\linux\ievolve-agent.py"
-  !insertmacro IEvolveNoLink "$INSTDIR\linux\ievolve-mcp.py"
   ClearErrors
   FileOpen $0 "$INSTDIR\ievolve.install" r
   IfErrors ievolve_invalid
@@ -79,11 +75,6 @@ ievolve_ready:
   File "${IEVOLVE_TOOLS}ievolve.exe"
   File "${IEVOLVE_TOOLS}ievolve-host.exe"
   File "${TAURIDIR}\..\LICENSE"
-  SetOutPath "$INSTDIR\linux"
-  File "${IEVOLVE_TOOLS}ievolve-host.py"
-  File "${IEVOLVE_TOOLS}ievolve-agent.py"
-  File "${IEVOLVE_TOOLS}ievolve-mcp.py"
-  SetOutPath "$INSTDIR"
   ClearErrors
   FileOpen $0 "$INSTDIR\ievolve.install" w
   IfErrors 0 +2
@@ -106,10 +97,6 @@ ievolve_ready:
   Delete "$INSTDIR\ievolve.exe"
   Delete "$INSTDIR\ievolve-host.exe"
   Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\linux\ievolve-host.py"
-  Delete "$INSTDIR\linux\ievolve-agent.py"
-  Delete "$INSTDIR\linux\ievolve-mcp.py"
-  RMDir "$INSTDIR\linux"
   Delete "$INSTDIR\ievolve.install"
   ClearErrors
 !macroend

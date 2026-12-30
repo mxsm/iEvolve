@@ -31,6 +31,7 @@
     "mcp_approval_required": "服务设置已变化或需要审批。",
     "mcp_domain_not_allowed": "项目策略已阻止此 MCP 地址。",
     "executor_missing": "请登记独立的 Linux 程序目录。",
+    "executor_platform": "这个外部执行器当前只支持 Linux。请选择内置执行器继续。",
     "executor_config": "请检查 executors.json 中的程序目录。",
     "executor_installation": "请在独立目录里安装支持的程序版本。",
     "executor_domain": "请为项目授权 OpenAI 和 api.openai.com。",

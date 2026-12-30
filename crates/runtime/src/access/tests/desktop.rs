@@ -69,11 +69,16 @@ async fn unregistered_workers_are_disabled_and_a_forged_start_cannot_use_the_nat
             .iter()
             .any(|e| e.id == ExecutorId::Native && e.reason.is_none())
     );
+    let unavailable = if cfg!(target_os = "linux") {
+        "executor_missing"
+    } else {
+        "executor_platform"
+    };
     for who in [ExecutorId::Dsh, ExecutorId::Codex, ExecutorId::Pi] {
         assert!(
             choices
                 .iter()
-                .any(|e| e.id == who && e.reason.as_deref() == Some("executor_missing"))
+                .any(|e| e.id == who && e.reason.as_deref() == Some(unavailable))
         );
         let mut request = start(&key, view.revision.as_deref().ok_or("revision")?, vec![]);
         if let Action::Start {
@@ -86,7 +91,7 @@ async fn unregistered_workers_are_disabled_and_a_forged_start_cannot_use_the_nat
             *mode = GrantMode::Each;
         }
         assert!(
-            matches!(desktop.act(request),ActionResult::Refused{reason} if reason.code=="executor_missing")
+            matches!(desktop.act(request),ActionResult::Refused{reason} if reason.code==unavailable)
         );
     }
     assert!(desktop.projects()?.data[0].sessions.is_empty());

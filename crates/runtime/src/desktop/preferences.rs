@@ -24,6 +24,18 @@ pub struct UserPreferences {
     pub reduce_motion: bool,
 }
 
+// This field belongs to the on-disk record only. The webview cannot assert
+// a successful host check through the shared preferences contract.
+#[cfg(windows)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedPreferences {
+    #[serde(flatten)]
+    values: UserPreferences,
+    #[serde(default)]
+    checked_with_mxc: bool,
+}
+
 impl Default for UserPreferences {
     fn default() -> Self {
         let choice = crate::Selection::default();
@@ -149,6 +161,19 @@ fn unavailable<T>(_: T) -> Refusal {
 
 impl UserPreferences {
     pub(crate) fn parse(bytes: Option<&[u8]>) -> Result<Self, RunError> {
+        #[cfg(windows)]
+        let values = {
+            let saved: SavedPreferences =
+                serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
+            let mut values = saved.values;
+            if values.startup == super::StartupMode::Checked && !saved.checked_with_mxc {
+                values.startup = super::StartupMode::ReadOnly;
+                values.mode = GrantMode::Read;
+                values.executor = ExecutorId::Native;
+            }
+            values
+        };
+        #[cfg(not(windows))]
         let values: Self = serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
         values.validate()?;
         Ok(values)
@@ -247,6 +272,11 @@ impl Desktop {
         if version(current.as_deref()) != revision {
             return Ok(ActionResult::Stale);
         }
+        #[cfg(windows)]
+        let values = SavedPreferences {
+            checked_with_mxc: values.startup == super::StartupMode::Checked,
+            values,
+        };
         let bytes = serde_json::to_vec_pretty(&values).map_err(unavailable)?;
         if !store
             .replace_preferences(current.as_deref(), &bytes)
@@ -444,4 +474,22 @@ impl Desktop {
         }
         Ok(ActionResult::Done { session: None })
     }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn legacy_sandbox_status_never_grants_native_access() -> Result<(), RunError> {
+    use super::StartupMode;
+    for (before, after) in [
+        ("readOnly", StartupMode::ReadOnly),
+        ("initial", StartupMode::Initial),
+        ("checked", StartupMode::ReadOnly),
+    ] {
+        let bytes = format!(r#"{{"startup":"{before}","theme":"dark"}}"#);
+        let loaded = UserPreferences::parse(Some(bytes.as_bytes()))?;
+        assert_eq!(loaded.startup, after);
+        assert_eq!(loaded.theme, "dark");
+    }
+    assert!(UserPreferences::parse(Some(br#"{"unknown":true}"#)).is_err());
+    Ok(())
 }

@@ -120,7 +120,7 @@ async fn skill_is_lazy_scoped_and_only_appends_to_the_input() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the WSL2 or Linux command sandbox"]
+#[ignore = "requires the Linux command sandbox"]
 async fn skill_scripts_use_the_regular_approval_and_sandbox() -> Result {
     use ievolve_core::{AgentEvent, RunError};
     struct Ask(AtomicUsize);

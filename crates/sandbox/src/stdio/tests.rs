@@ -2,7 +2,7 @@ use super::*;
 use std::{thread, time::Instant};
 
 #[test]
-#[ignore = "requires the WSL2 or Linux command sandbox"]
+#[ignore = "requires the Linux command sandbox"]
 fn stdin_stdout_are_framed_and_environment_is_explicit() -> io::Result<()> {
     let code = r#"
 import os, sys, socket, json

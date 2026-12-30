@@ -118,7 +118,7 @@
   "checks": "Required checks",
   "notSet": "Not set",
   "dependency": "Read-only dependency folders",
-  "sandboxScope": "Linux folders available to the sandbox for reading only.",
+  "sandboxScope": "Local tool folders available to the sandbox for reading only.",
   "thisProject": "This project",
   "pickProject": "Open a project to review these settings.",
   "learningDefault": "Background learning starts off. Enabling it requires approval.",

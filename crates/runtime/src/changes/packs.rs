@@ -108,12 +108,11 @@ impl Changes {
 
         self.session()?.command_started(&call)?;
         // Even a project with approved downloads gets no broker here.
-        let run = ievolve_sandbox::run_cancellable(
+        let run = ievolve_sandbox::ProjectSandbox::new(&self.project, &commands.tools).run(
             files,
             command,
             false,
             deadline.saturating_duration_since(Instant::now()),
-            &commands.tools,
             || commands.control.cancelled() || Instant::now() >= deadline,
         );
         let complete = || {

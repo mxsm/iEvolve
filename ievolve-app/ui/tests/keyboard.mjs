@@ -234,7 +234,7 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label('先这样用', 'Use read-only mode')));
     await visible(label('只读模式', 'Read-only mode'));
     await go('/setup?scene=sandbox');
-    await activate(button(label('用 WSL2', 'Use WSL2')));
+    await activate(button(label('模拟更新后复查', 'Simulate an update and recheck')));
     await activate(button(label('退出只读并开始', 'Leave read-only mode and start')));
     await field(label('任务描述', 'Task description')).waitFor();
 

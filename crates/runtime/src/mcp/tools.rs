@@ -80,6 +80,13 @@ impl CloudAccess {
                 problems.push(format!("{}: {reason}", label(name)));
                 continue;
             }
+            if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(server, Ok(Server::Local { .. })) {
+                problems.push(format!(
+                    "{}: local stdio servers require the Linux sandbox",
+                    label(name)
+                ));
+                continue;
+            }
             if let Ok(plan) = self.mcp_active(project, name) {
                 approved.push(plan);
                 continue;

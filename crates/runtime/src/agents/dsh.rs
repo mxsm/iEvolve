@@ -512,6 +512,12 @@ impl CloudAccess {
         {
             return Err(io::Error::other("Invalid task or time limit"));
         }
+        if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "External agents require the Linux command sandbox.",
+            ));
+        }
         let unavailable =
             || io::Error::other("External agents disabled. Run ievolve sandbox check.");
         ievolve_sandbox::self_check().map_err(|_| unavailable())?;

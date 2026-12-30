@@ -31,6 +31,7 @@
     "mcp_approval_required": "The server settings changed or require approval.",
     "mcp_domain_not_allowed": "Project policy blocks this MCP address.",
     "executor_missing": "Register a dedicated Linux installation.",
+    "executor_platform": "This external agent currently runs only on Linux. Choose the native agent to continue.",
     "executor_config": "Check the installation directory in executors.json.",
     "executor_installation": "Install the supported program files in an isolated folder.",
     "executor_domain": "Allow OpenAI and api.openai.com for this project.",

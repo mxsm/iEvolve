@@ -26,27 +26,27 @@ function checks(available: boolean, english: boolean): SandboxCheck[] {
 /** All results and alternatives are simulated. There is no OS or filesystem access. */
 export class SetupStore {
   readOnly = false;
-  private wsl = false;
+  private windows = false;
   private alternateModel = false;
   private alternateProject = false;
   private learning?: boolean;
-  private notice?: 'retry' | 'update' | 'docker';
+  private notice?: 'retry' | 'update';
   private attempts = 0;
 
   read(scene?: string): SetupData {
     const english = getLocale() === 'en';
-    const available = scene !== 'sandbox' || this.wsl;
+    const available = scene !== 'sandbox' || this.windows;
     const project = this.alternateProject ? 'shop-admin' : 'shop-core';
     const feedback = english ? {
       retry: `Check ${this.attempts} failed. The sample Windows version has not changed.`,
       update: 'Open Windows Update in Settings, update, restart and check again. This demo will not open Settings.',
-      docker: 'Install and start Docker Desktop, then check again. This demo will not install anything.',
-      wsl: 'Switched to WSL2. All four sample checks passed.',
+
+      windows: 'All four native Windows sample checks passed.',
     } : {
       retry: '第 ' + this.attempts + ' 次复查仍未通过，示例系统版本没有变化。',
       update: '在系统设置中选择“Windows 更新”，更新并重启后再检查。示例不会打开系统设置。',
-      docker: '安装 Docker Desktop 并启动它，再回来检查。示例不会安装软件。',
-      wsl: '已改用 WSL2，四项示例检查均符合预期。',
+
+      windows: '已改模拟更新后复查，四项示例检查均符合预期。',
     };
     const reason = english
       ? 'The sample Windows build is 26100.4061. The sandbox requires 26100.9278. These results show what happens without isolation.'
@@ -57,7 +57,7 @@ export class SetupStore {
       server: (this.alternateModel ? 'Ollama' : 'LM Studio') + (english ? ', ' : '，')
         + (this.alternateModel ? '127.0.0.1:11434' : '127.0.0.1:1234'),
       project, path: 'D:\\code\\' + project, learning: this.learning,
-      notice: this.wsl ? feedback.wsl : !available && this.notice ? feedback[this.notice] : '',
+      notice: this.windows ? feedback.windows : !available && this.notice ? feedback[this.notice] : '',
     };
   }
 
@@ -73,10 +73,9 @@ export class SetupStore {
       case 'project': this.alternateProject = !this.alternateProject; break;
       case 'learn': this.learning = true; break;
       case 'skip': this.learning = false; break;
-      case 'wsl': this.wsl = true; break;
+      case 'windows': this.windows = true; break;
       case 'retry': this.attempts++; this.notice = op; break;
-      case 'update':
-      case 'docker': this.notice = op; break;
+      case 'update': this.notice = op; break;
     }
     return { kind: 'done' };
   }

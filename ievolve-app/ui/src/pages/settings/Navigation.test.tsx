@@ -106,7 +106,7 @@ test('network and directory drafts cannot cross project boundaries', async () =>
   await userEvent.click(await screen.findByText('Web search and domains'));
   await userEvent.type(screen.getByRole('textbox',{name:/Exact domains/}),'{Enter}new.test');
   await userEvent.click(screen.getByText('Read-only dependency folders'));
-  await userEvent.type(screen.getByRole('textbox',{name:/Linux folders/}),'{Enter}/opt/tmp');
+  await userEvent.type(screen.getByRole('textbox',{name:/tool folders/}),'{Enter}/opt/tmp');
   await select('b');
   await screen.findByText('b-check');
   expect(screen.queryByDisplayValue(/new.test|\/opt\/tmp/)).toBeNull();

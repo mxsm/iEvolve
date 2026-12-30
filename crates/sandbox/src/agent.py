@@ -147,7 +147,7 @@ def agent(argv, handles, command, files, limit):
         sys.stdout.buffer.write(b'Z\n')
         report_changes(fds[0], files, True, code, b'')
     # The worker and all listeners are closed. Its report can race a final
-    # controller write in transit through WSL. Keep the input pipe open for
+    # controller write in transit. Keep the input pipe open for
     # that write until Process.wait closes it. Never dispatch late frames.
     sys.stdout.buffer.flush()
     end = time.monotonic() + 2

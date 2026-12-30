@@ -1,5 +1,5 @@
-//! Copy the caller's filtered text snapshot through a pipe. No project path
-//! or host filesystem mount is given to the command, even on WSL.
+//! Copy the caller's filtered text snapshot into a private workspace. No project path
+//! or host filesystem mount is given to the command.
 use super::unavailable;
 use std::{
     fs::{self, File},

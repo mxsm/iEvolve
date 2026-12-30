@@ -1,11 +1,15 @@
 use super::{ConsentError, ConsentStore, checked_file, publish};
 use std::{io::Read, path::Path};
 
+// A Linux installation path must never become an implicit Windows grant.
+#[cfg(windows)]
+const NAME: &str = "sandbox-tools.windows.json";
+#[cfg(not(windows))]
 const NAME: &str = "sandbox-tools.json";
 const MAX_BYTES: u64 = 64 * 1024;
 
 impl ConsentStore {
-    /// Linux folders the user lets sandboxed commands read. The list applies
+    /// Platform-specific folders the user lets sandboxed commands read. The list applies
     /// to every project. The project only locates and checks user storage.
     pub fn tools(&self, project: &Path) -> Result<Vec<String>, ConsentError> {
         self.location(project, false)?;
@@ -30,6 +34,28 @@ impl ConsentStore {
         }
         publish(&file, &bytes)
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_ignores_and_preserves_legacy_tool_grants() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("home");
+    let project = temp.path().join("repo");
+    std::fs::create_dir(&home)?;
+    std::fs::create_dir(&project)?;
+    let old = home.join("sandbox-tools.json");
+    let previous = br#"["/opt/git","/mnt/c/Tools"]"#;
+    std::fs::write(&old, previous)?;
+    let store = ConsentStore::new(home);
+    assert!(store.tools(&project)?.is_empty());
+    let selected = vec![r"C:\Program Files\Git".to_owned()];
+    store.set_tools(&project, &selected)?;
+    assert_eq!(store.tools(&project)?, selected);
+    store.set_tools(&project, &[])?;
+    assert!(store.tools(&project)?.is_empty());
+    assert_eq!(std::fs::read(old)?, previous);
+    Ok(())
 }
 
 #[test]

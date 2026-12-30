@@ -108,6 +108,9 @@ impl Changes {
         deadline: Instant,
         invocation: Invocation<'_>,
     ) -> Result<HookDecision> {
+        if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+            return Err(error("hook_unavailable"));
+        }
         // Collect even a read-only hook's proposals to detect edits bundled with add_check.
         // A named check only supplies an exit status and always discards its scratch files.
         let (tool, input, timeout, publish) = match invocation {

@@ -1,6 +1,6 @@
 use super::*;
 use mxc_sdk::v1::{NetworkPeerPolicy, NetworkPortPolicy, NetworkProtocol, NetworkRulePolicy};
-use std::net::{Ipv4Addr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream, ToSocketAddrs, UdpSocket};
 
 const TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -165,17 +165,32 @@ fn output_timeout_and_cancellation_are_bounded() -> io::Result<()> {
 #[test]
 #[ignore = "requires Windows process containers with bidirectional loopback"]
 fn incoming_loopback_uses_a_real_container_listener() -> io::Result<()> {
+    incoming_control(IpAddr::V4(Ipv4Addr::LOCALHOST))?;
+    incoming_control(IpAddr::V6(Ipv6Addr::LOCALHOST))
+}
+
+fn incoming_control(address: IpAddr) -> io::Result<()> {
     let stage = Stage::new(&vec![], &|| false)?;
     let script = r#"$ErrorActionPreference='Stop'
-$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$ip = [Net.IPAddress]::Parse('LOOPBACK')
+$listener = [Net.Sockets.TcpListener]::new($ip, 0)
+$udp = [Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new($ip, 0))
 try {
     $listener.Start()
-    [Console]::WriteLine($listener.LocalEndpoint.Port)
+    [Console]::WriteLine("$($listener.LocalEndpoint.Port) $($udp.Client.LocalEndPoint.Port)")
     $null = [Console]::ReadLine()
-    [Console]::Write([int]$listener.Pending())
-} finally { $listener.Stop() }"#;
+    $sender = [Net.IPEndPoint]::new($ip, 0)
+    $received = 0
+    if ($udp.Client.Poll(500000, [Net.Sockets.SelectMode]::SelectRead)) {
+        $bytes = $udp.Receive([ref]$sender)
+        if ($bytes.Length -ne 1 -or $bytes[0] -ne 42 -or !$sender.Address.Equals($ip)) { exit 3 }
+        $received = 1
+    }
+    [Console]::Write("$([int]$listener.Pending())$received")
+} finally { $listener.Stop(); $udp.Dispose() }"#
+        .replace("LOOPBACK", &address.to_string());
     for granted in [true, false] {
-        let mut spec = request(&stage, Workspace::ReadOnly, script, &[], TIMEOUT)?;
+        let mut spec = request(&stage, Workspace::ReadOnly, &script, &[], TIMEOUT)?;
         if granted {
             let policy = spec.network.as_mut().ok_or_else(unavailable)?;
             policy
@@ -185,27 +200,32 @@ try {
                 .host_loopback = Some(NetworkAction::Allow);
         }
         let child = start(spec, true, false)?;
-        let port = loop {
+        let (tcp_port, udp_port) = loop {
             let bytes = child.output_since(0)?;
             if bytes.ends_with(b"\n") || child.is_finished() {
-                break String::from_utf8_lossy(&bytes)
-                    .trim()
-                    .parse::<u16>()
-                    .map_err(|_| unavailable())?;
+                let line = String::from_utf8_lossy(&bytes);
+                let (tcp, udp) = line.trim().split_once(' ').ok_or_else(unavailable)?;
+                break (
+                    tcp.parse::<u16>().map_err(|_| unavailable())?,
+                    udp.parse::<u16>().map_err(|_| unavailable())?,
+                );
             }
             thread::sleep(POLL);
         };
-        let client = TcpStream::connect_timeout(
-            &(Ipv4Addr::LOCALHOST, port).into(),
-            Duration::from_millis(500),
-        );
+        let udp = UdpSocket::bind((address, 0))?;
+        assert_eq!(udp.send_to(&[42], (address, udp_port))?, 1);
+        let client =
+            TcpStream::connect_timeout(&(address, tcp_port).into(), Duration::from_millis(500));
         child.send(b"done\n")?;
         let report = child.wait()?;
         assert_eq!(client.is_ok(), granted);
         assert_eq!(report.outcome, Outcome::Exited(0));
-        assert_eq!(
-            report.output.last(),
-            Some(if granted { &b'1' } else { &b'0' })
+        assert!(
+            report
+                .output
+                .ends_with(if granted { b"\n11" } else { b"\n00" }),
+            "{address}, loopback grant {granted}, observed {:?}",
+            String::from_utf8_lossy(&report.output)
         );
     }
     stage.close()
@@ -214,29 +234,44 @@ try {
 #[test]
 #[ignore = "requires native Windows process containers and public DNS/HTTPS to example.com"]
 fn outbound_public_tcp_and_resolution() -> io::Result<()> {
+    public_control(false)
+}
+
+#[test]
+#[ignore = "requires native Windows process containers and public IPv6 to example.com"]
+fn outbound_public_ipv6_and_resolution() -> io::Result<()> {
+    public_control(true)
+}
+
+fn public_control(ipv6: bool) -> io::Result<()> {
     let stage = Stage::new(&vec![], &|| false)?;
     let address = ("example.com", 443)
         .to_socket_addrs()?
-        .find(|a| a.is_ipv4())
+        .find(|a| a.is_ipv6() == ipv6)
         .ok_or_else(unavailable)?;
     let _control = TcpStream::connect_timeout(&address, Duration::from_secs(4))?;
     let script = r#"$ErrorActionPreference='Stop'
-$tcp = [Net.Sockets.TcpClient]::new()
+$ip = [Net.IPAddress]::Parse('ADDRESS')
+$tcp = [Net.Sockets.TcpClient]::new($ip.AddressFamily)
 try {
-    $pending = $tcp.BeginConnect([Net.IPAddress]::Parse('IPV4'),443,$null,$null)
+    $pending = $tcp.BeginConnect($ip,443,$null,$null)
     if ($pending.AsyncWaitHandle.WaitOne(3500)) { $tcp.EndConnect($pending); [Console]::Write('connected') }
     else { [Console]::Write('timeout') }
 } catch [Net.Sockets.SocketException] { [Console]::Write($_.Exception.SocketErrorCode) }
 finally { $tcp.Dispose() }
 try { $names=[Net.Dns]::GetHostAddresses("example.net."); if ($names.Length -gt 0) { [Console]::Write(" resolved") } }
-catch [Net.Sockets.SocketException] { [Console]::Write(" dns-$($_.Exception.SocketErrorCode)") }"#.replace("IPV4",&address.ip().to_string());
+catch [Net.Sockets.SocketException] { [Console]::Write(" dns-$($_.Exception.SocketErrorCode)") }"#.replace("ADDRESS",&address.ip().to_string());
     // Repeat offline after the successful lookup to cover a warm resolver.
     for granted in [false, true, false] {
         let mut spec = request(&stage, Workspace::ReadOnly, &script, &[], TIMEOUT)?;
         if granted {
             let policy = spec.network.as_mut().ok_or_else(unavailable)?;
             policy.egress.as_mut().ok_or_else(unavailable)?.allow = Some(vec![NetworkRulePolicy {
-                to: Some(vec![NetworkPeerPolicy::new(format!("{}/32", address.ip()))]),
+                to: Some(vec![NetworkPeerPolicy::new(format!(
+                    "{}/{}",
+                    address.ip(),
+                    if ipv6 { 128 } else { 32 }
+                ))]),
                 ports: Some(vec![NetworkPortPolicy {
                     protocol: Some(NetworkProtocol::Tcp),
                     port: Some(443),
@@ -344,5 +379,85 @@ Set-Content -LiteralPath 'src\a' -Stream 'metadata' -Value 'hidden'
     )?;
     assert_eq!(update.output, "done", "{update:?}");
     assert!(update.unsupported && files.is_empty(), "{update:?}");
+    Ok(())
+}
+
+#[test]
+fn unavailable_protocols_do_not_invoke_a_command_or_a_broker() {
+    let broker = |_: &str| -> (u16, Vec<u8>) { panic!("unexpected proxy request") };
+    let unsupported =
+        crate::run_proxied(sample(), "exit 0", false, TIMEOUT, &[], || false, &broker);
+    assert!(matches!(unsupported, Err(e) if e.kind() == io::ErrorKind::Unsupported));
+    let hook = crate::run_hook(sample(), "exit 0", "{}", false, TIMEOUT, &[], || false);
+    assert!(matches!(hook, Err(e) if e.kind() == io::ErrorKind::Unsupported));
+    let stopped = crate::spawn_cancellable(sample(), "exit 0", false, &[], || true);
+    assert!(matches!(stopped, Err(e) if e.kind() == io::ErrorKind::Interrupted));
+    assert!(crate::unusable_tools(&["/opt/node".into()]).is_ok_and(|paths| paths.len() == 1));
+}
+
+#[test]
+#[ignore = "requires native Windows process containers"]
+fn default_routes_use_power_shell_and_protect_a_separate_project() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let original = temp.path().join("not-the-current-directory");
+    std::fs::create_dir(&original)?;
+    let secret = original.join("excluded");
+    std::fs::write(&secret, "private")?;
+    let project = || crate::ProjectSandbox::new(&original, &[]);
+    let command = format!(
+        r#"$ErrorActionPreference='Stop'
+try {{ $null = [IO.File]::ReadAllText('{}'); exit 8 }} catch [UnauthorizedAccessException] {{}}
+try {{ [IO.File]::WriteAllText('{}', 'mutated'); exit 9 }} catch [UnauthorizedAccessException] {{}}
+[Console]::Write([IO.File]::ReadAllText('src\a'))"#,
+        text(&secret)?.replace('\'', "''"),
+        text(&secret)?.replace('\'', "''")
+    );
+    let update = project()
+        .spawn(sample(), &command, false, || false)?
+        .wait()?;
+    assert_eq!(update.status, Some(0), "{update:?}");
+    assert_eq!(update.output, "hello\r\nthere");
+    let (edit, files) = project().run(
+        sample(),
+        r#"[IO.File]::WriteAllText("result","ok")"#,
+        true,
+        TIMEOUT,
+        || false,
+    )?;
+    assert_eq!(edit.status, Some(0));
+    assert_eq!(files, [("result".into(), "ok".into())]);
+    assert_eq!(std::fs::read_to_string(&secret)?, "private");
+    assert!(!original.join("result").try_exists()?);
+    let overlap = [text(&original)?];
+    let granted = crate::ProjectSandbox::new(&original, &overlap).run(
+        sample(),
+        "exit 0",
+        false,
+        TIMEOUT,
+        || false,
+    );
+    assert!(matches!(granted,Err(e) if e.kind()==io::ErrorKind::PermissionDenied));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native Windows process containers"]
+fn background_io_and_stop_keep_ownership_of_the_private_tree() -> io::Result<()> {
+    let script = r#"[Console]::Write('ready'); $line=[Console]::ReadLine(); [Console]::Write($line); [Threading.Thread]::Sleep(30000)"#;
+    let mut job = crate::spawn_files(sample(), script, true)?;
+    let start = Instant::now();
+    let mut output = String::new();
+    while !output.contains("ready") && start.elapsed() < TIMEOUT {
+        output.push_str(&job.poll()?.output);
+        thread::sleep(POLL);
+    }
+    assert_eq!(output, "ready");
+    job.send("go\n")?;
+    while !output.contains("go") && start.elapsed() < TIMEOUT {
+        output.push_str(&job.poll()?.output);
+        thread::sleep(POLL);
+    }
+    assert_eq!(output, "readygo");
+    assert_eq!(job.stop()?.status, Some(130));
     Ok(())
 }

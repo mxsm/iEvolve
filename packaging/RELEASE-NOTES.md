@@ -1,6 +1,6 @@
 # iEvolve CLI 0.1.0 for Windows x64
 
-This local build includes the native execution kernel, terminal interface, project memory, sandbox process companion and Linux helpers. See [installation and verification](INSTALL.md) before running it. Use `ievolve exec` for a scripted task and `ievolve exec resume` for a follow-up.
+This local build includes the native execution kernel, terminal interface, project memory, process companion and the native offline Windows sandbox. See [installation and verification](INSTALL.md) before running it. Use `ievolve exec` for a scripted task and `ievolve exec resume` for a follow-up.
 
 Learning is compiled in and disabled by default. A saved pack draft cannot run in ordinary tasks. Only the user can approve an eligible version interactively. Unproven benefit remains marked as such.
 

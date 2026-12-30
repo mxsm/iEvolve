@@ -70,7 +70,11 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Some(Command::Egress(egress)) => egress::run(root, &egress)?,
         Some(Command::Mcp(mcp)) => mcp::run(root, &mcp).await?,
         Some(Command::Sandbox(Sandbox::Check)) => {
-            ievolve_runtime::self_check()?;
+            doctor::check_sandbox()?;
+            #[cfg(windows)]
+            println!("Windows MXC · Windows PowerShell · offline");
+            #[cfg(target_os = "linux")]
+            println!("Linux Bubblewrap · /bin/sh · offline");
             println!(
                 "Sandbox checks passed. Desktop writes, private reads and network access were blocked. A temporary project edit succeeded."
             );

@@ -118,7 +118,7 @@
   "checks": "必过检查",
   "notSet": "未配置",
   "dependency": "只读依赖目录",
-  "sandboxScope": "Linux 目录，仅供沙箱读取。",
+  "sandboxScope": "本机工具目录，仅供沙箱读取。",
   "thisProject": "当前项目",
   "pickProject": "打开一个项目后即可查看这些设置。",
   "learningDefault": "后台学习默认关闭，开启前需单独批准。",
