@@ -329,7 +329,19 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const glow = picker.locator('.effort-flow');
   const motion = () => glow.evaluate(el => el.getAnimations({ subtree: true }).length);
   await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
-  assert.ok(await motion() > 0);
+  const [start, end] = await glow.evaluate(el => {
+    const animations = el.getAnimations({ subtree: true });
+    return [0.2, 0.5].map(progress => {
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration * progress;
+      }
+      const point = new DOMMatrixReadOnly(getComputedStyle(el, '::before').transform).m41;
+      const stars = getComputedStyle(el, '::after').backgroundPositionX.split(',').map(parseFloat);
+      return [point, ...stars];
+    });
+  });
+  assert.ok(end.every((x, i) => x < start[i]), 'The light and every star layer must travel left');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await motion(), 0);
   await page.emulateMedia({ reducedMotion: null, forcedColors: null });
