@@ -226,6 +226,7 @@ async fn replay_catalog_practice() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
     let (owner, project) = fixture(dir.path(), &server, true)?;
+    let owner = owner.for_recording(&recording);
     crate::access::tests::replay_responses(&server, &recording).await;
     assert_eq!(practice(&owner, &project, None).await?, Progress::Advanced);
     let sent = server.received_requests().await.ok_or("requests")?;

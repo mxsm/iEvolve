@@ -271,8 +271,9 @@ async fn example(path: &Path, live: Option<Provider>) -> Test {
         assert!(!path.try_exists()?);
         provider(owner)?
     } else {
-        replay_responses(&server, &Recording::load(path)?).await;
-        owner
+        let recording = Recording::load(path)?;
+        replay_responses(&server, &recording).await;
+        owner.for_recording(&recording)
     };
     let mut execution = trial(&owner, &plan, Arm::D);
     execution.recording = live.map(|_| path);

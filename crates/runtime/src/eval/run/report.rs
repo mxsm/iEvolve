@@ -9,6 +9,7 @@ pub(crate) use tests::approval_fixture;
 
 #[derive(Serialize)]
 pub struct Report {
+    pub pairs: Pairing,
     pub id: i64,
     pub pack: String,
     pub version: u32,
@@ -53,6 +54,7 @@ impl Report {
             .date()
             .to_string();
         Ok(Report {
+            pairs: Pairing::for_schedule(&batch.schedule),
             id: saved.id,
             pack: batch.pack,
             version: batch.version,

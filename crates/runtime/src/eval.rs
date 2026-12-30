@@ -9,10 +9,11 @@ mod environment;
 pub(crate) mod intervention;
 mod memory;
 mod run;
+pub use ievolve_evolve::{schedule::StoppingRule, verdict::Pairing};
 #[cfg(test)]
 pub(crate) use run::approval_fixture;
 pub use run::{Behavior, Benefit, Category, Decision, Report};
-pub use run::{Plan, RunPreview, RunRequest, RunSummary};
+pub use run::{Plan, RunPreview, RunRequest, RunSummary, pairing_notice};
 mod trial;
 pub use ievolve_evolve::trial::{Arm, Missing, Outcome, Receipt};
 pub use trial::{Comparison, Trial};

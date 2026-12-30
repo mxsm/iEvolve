@@ -55,10 +55,13 @@ pub(super) fn notice(preview: &RunPreview) -> String {
         .map(|arm| format!("{arm:?}"))
         .collect::<Vec<_>>()
         .join(",");
+    let design = ievolve_runtime::eval::pairing_notice(&preview.pairs);
+    let retries = preview.retry_attempts;
     format!(
         "{action} with the native evaluator for pack {} v{}. Benefit {}. Evaluation cannot activate a pack.\n\
          Model {} with effort {}. {provider} can receive holdout goals, working files, command output, selected memory and pack instructions.\n\
-         Arms {arms}. Requested attempts {}. Per-attempt ceiling USD {}.\n\
+         Arms {arms}. Requested attempts {} including {retries} retries. Per-attempt ceiling USD {}.\n\
+         {design}\n\
          Comparison cap USD {}. Remaining USD {}. Spending upper bound USD {}.\n\
          {usage} Each pack ID can use a holdout at most three times across all versions. Reimporting a task cannot reset the limit.\n\
          The original 72-hour window includes pauses. An interrupted request, unavailable check or exhausted limit leaves a missing result.\n\
@@ -238,6 +241,17 @@ mod tests {
     #[test]
     fn consent_discloses_costs_model_scope_and_irreversible_use() {
         let mut preview = RunPreview {
+            pairs: ievolve_runtime::eval::Pairing {
+                planned: 4,
+                observed: 0,
+                missing: 4,
+                non_ties: 0,
+                best_p_value: 0.0625,
+                threshold: 0.05,
+                attainable: false,
+                stopping_rule: ievolve_runtime::eval::StoppingRule::AllArmsV1,
+            },
+            retry_attempts: 2,
             pack: "cart".into(),
             version: 7,
             model: "gpt-6-luna".into(),
@@ -260,6 +274,10 @@ mod tests {
             "gpt-6-luna",
             "low",
             "B,D",
+            "4 distinct tasks",
+            "0.0625",
+            "2 retries",
+            "cannot reach",
             "12",
             "43",
             "0.010001",

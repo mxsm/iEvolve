@@ -43,6 +43,15 @@ impl Slot {
     }
 }
 
+/// Evaluation schedules declared before this field also required all arms.
+/// Decode old schedules with that rule and reject unknown policies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoppingRule {
+    #[default]
+    AllArmsV1,
+}
+
 /// Persist after each transition. On resume call recover before planning work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Plan")]
@@ -51,6 +60,8 @@ pub struct Schedule(Plan);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
+    #[serde(default)]
+    stopping_rule: StoppingRule,
     tasks: Vec<(i64, Class)>,
     arms: Vec<Arm>,
     budget: u64,
@@ -138,12 +149,17 @@ impl Schedule {
     pub fn new(tasks: &[(i64, Class)], arms: &[Arm], budget: u64) -> Result<Self, &'static str> {
         let count = size(tasks, arms, budget)?;
         Ok(Self(Plan {
+            stopping_rule: StoppingRule::AllArmsV1,
             tasks: tasks.to_vec(),
             arms: arms.to_vec(),
             budget,
             attempts: vec![Attempt::default(); count],
             retries: vec![],
         }))
+    }
+
+    pub fn stopping_rule(&self) -> StoppingRule {
+        self.0.stopping_rule
     }
 
     pub fn tasks(&self) -> &[(i64, Class)] {

@@ -38,6 +38,10 @@ async fn declining_or_losing_project_consent_cannot_reserve_or_dispatch() -> Tes
     let p = plan.preview();
     assert_eq!((p.runs, p.per_run, p.upper_bound), (2, 250_000, 500_000));
     assert_eq!(p.effect_claim, "unproven");
+    assert_eq!(
+        (p.pairs.planned, p.pairs.observed, p.retry_attempts),
+        (1, 0, 0)
+    );
     assert!(owner.run_evaluation(plan, |_| false).await.is_err());
     let plan = owner.plan_evaluation(&project, PACK, pair())?;
     owner.set(&project, false)?;
@@ -66,6 +70,7 @@ async fn a_definitive_failure_is_not_repeated_or_exposed_to_the_next_arm() -> Te
         .mount(&server).await;
     let summary = owner.run_evaluation(plan, |p| p.runs == 2).await?;
     assert_eq!(summary.status, "complete", "{:?}", summary.receipts);
+    assert_eq!((summary.pairs.planned, summary.pairs.missing), (1, 0));
     assert!(
         summary
             .receipts
@@ -129,6 +134,14 @@ async fn recovery_skips_a_paid_slot_and_rejects_two_resumers() -> Test {
     let resumed = owner.plan_evaluation(&project, PACK, RunRequest::Latest)?;
     let stale = owner.plan_evaluation(&project, PACK, RunRequest::Resume(saved.id))?;
     let preview = resumed.preview();
+    assert_eq!(
+        (
+            preview.pairs.planned,
+            preview.pairs.missing,
+            preview.retry_attempts
+        ),
+        (1, 1, 0)
+    );
     assert_eq!(
         (preview.resume, preview.runs, preview.remaining),
         (Some(saved.id), 1, 250_000)

@@ -59,8 +59,30 @@ pub enum RunRequest {
     Latest,
 }
 
+/// Shared by the consent screen, the report and the approval review.
+pub fn pairing_notice(pairs: &Pairing) -> String {
+    let warning = if pairs.attainable {
+        "Reaching the threshold is possible. This does not establish adequate power."
+    } else {
+        "Warning! Even winning every pair cannot reach the threshold."
+    };
+    format!(
+        "D vs B across {} distinct tasks. Best possible one-sided p is {:?} if D wins every pair. Threshold {}. {warning}\n\
+         Observed pairs {}. Missing or pending pairs {}. Non-ties {}. Ties do not contribute to the sign test.\n\
+         The task set, arms and cost cap are fixed. The test requires all scheduled arms, even if early results look favorable. Retries replace attempts and never add pairs.",
+        pairs.planned,
+        pairs.best_p_value,
+        pairs.threshold,
+        pairs.observed,
+        pairs.missing,
+        pairs.non_ties
+    )
+}
+
 #[derive(Debug, Serialize)]
 pub struct RunPreview {
+    pub pairs: Pairing,
+    pub retry_attempts: usize,
     pub pack: String,
     pub version: u32,
     pub model: String,
@@ -99,6 +121,7 @@ impl Plan {
 
 #[derive(Serialize)]
 pub struct RunSummary {
+    pub pairs: Pairing,
     pub id: i64,
     pub created_at: i64,
     pub status: &'static str,
@@ -166,9 +189,15 @@ impl Batch {
         crate::select(&self.model, Some(&self.effort)).map_err(|_| STALE.into())
     }
 
-    fn preview(&self, candidate: &Version, resume: Option<i64>, runs: usize) -> RunPreview {
+    fn preview(&self, candidate: &Version, resume: Option<i64>, slots: &[Slot]) -> RunPreview {
+        let runs = slots.len();
         let per_run = self.schedule.per_run();
         RunPreview {
+            pairs: Pairing::for_schedule(&self.schedule),
+            retry_attempts: slots
+                .iter()
+                .filter(|slot| self.schedule.is_retry(**slot))
+                .count(),
             pack: self.pack.clone(),
             version: self.version,
             effect_claim: candidate.effect_claim.clone(),
@@ -186,6 +215,7 @@ impl Batch {
 
     fn summary(self, saved: Saved, effect_claim: String) -> RunSummary {
         RunSummary {
+            pairs: Pairing::for_schedule(&self.schedule),
             id: saved.id,
             created_at: saved.created_at,
             status: if self.schedule.complete() {
@@ -321,7 +351,7 @@ impl CloudAccess {
                 (batch, Some(saved), slots)
             }
         };
-        let preview = batch.preview(&candidate, saved.as_ref().map(|s| s.id), slots.len());
+        let preview = batch.preview(&candidate, saved.as_ref().map(|s| s.id), &slots);
         Ok(Plan {
             slots,
             #[cfg(test)]

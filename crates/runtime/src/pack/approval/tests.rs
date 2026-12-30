@@ -68,6 +68,22 @@ async fn a_private_report_is_required_and_a_newer_incomplete_run_voids_the_decis
         )]
     );
     assert_eq!(first.report.receipts.len(), 16);
+    {
+        let rows = owner.desktop_packs(
+            &owner.project_store(&project)?,
+            &"synthetic-redaction-mask".into(),
+        )?;
+        let row = rows.first().ok_or("no pack")?;
+        let view: serde_json::Value = serde_json::from_str(&row.evaluation)?;
+        assert_eq!(view["pairs"], serde_json::to_value(&first.report.pairs)?);
+        assert_eq!(view["pairs"]["planned"], 4);
+        assert_eq!(view["pairs"]["attainable"], false);
+        assert!(view.get("receipts").is_none() && view.get("tasks").is_none());
+        let mut review = Vec::new();
+        terminal::review(&mut review, &project, &first)?;
+        let review = String::from_utf8(review)?;
+        assert!(review.contains("0.0625") && review.contains("Non-ties 0"));
+    }
     assert!(owner.commit_decision(&other, &first).is_err());
     assert!(owner.project_store(&other)?.active_packs()?.is_empty());
     approval_fixture(&owner, &project, &version, true)?;

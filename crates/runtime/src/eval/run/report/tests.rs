@@ -140,6 +140,16 @@ async fn the_same_saved_run_has_a_stable_private_report_and_no_project_effects()
             .to_string()
     );
     assert_eq!(report.receipts.len(), 16);
+    assert_eq!(
+        (
+            report.pairs.planned,
+            report.pairs.observed,
+            report.pairs.non_ties
+        ),
+        (4, 4, 0)
+    );
+    assert_eq!(report.pairs.best_p_value, 0.0625);
+    assert!(!report.pairs.attainable);
     let json = serde_json::to_string(&report)?;
     assert_scrubbed(&json);
     for private in [
@@ -251,5 +261,68 @@ async fn only_a_category_can_reach_revision_and_withdrawal_does_not_restore_a_wi
         Behavior::Verified
     );
     assert!(server.received_requests().await.ok_or("mock")?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn preview_freezes_the_design_and_never_exposes_the_holdout() -> Test {
+    let dir = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let owner = temporary(dir.path(), &server, Arc::new(FakeStore::default()));
+    let project = dir.path().join("shop");
+    let (version, mut batch) = fixture(&owner, &project)?;
+    let tasks = batch.schedule.tasks().to_vec();
+    batch.schedule = Schedule::new(&tasks, &[Arm::B, Arm::D], 1_000_000)?;
+    let slots = batch.schedule.pending();
+    let preview = batch.preview(&version, None, &slots);
+    assert_eq!((preview.runs, preview.retry_attempts), (8, 0));
+    assert_eq!(preview.pairs.planned, 4);
+    assert_eq!(preview.pairs.best_p_value, 0.0625);
+    assert!(!preview.pairs.attainable);
+    let json = serde_json::to_string(&preview)?;
+    for private in [
+        HIDDEN,
+        MEMORY,
+        "total_cents",
+        "tasks",
+        "memories",
+        "cart.py",
+        "receipts",
+        "tools_hash",
+    ] {
+        assert!(
+            !json.contains(private),
+            "unexpected preview field {private}"
+        );
+    }
+    let slot = slots[0];
+    batch.schedule.start(slot)?;
+    let mut receipt = batch.schedule.receipts().remove(0);
+    receipt.charge_uncertain = false;
+    receipt.outcome = Outcome::Missing(Missing::Sandbox);
+    batch.schedule.finish(receipt)?;
+    let resumed = batch.preview(&version, Some(1), &batch.schedule.pending());
+    assert_eq!((resumed.runs, resumed.retry_attempts), (8, 1));
+    assert_eq!(preview.pairs, resumed.pairs);
+    let mut saved = save(&owner, &project, &batch)?;
+    let mut encoded: serde_json::Value = serde_json::from_slice(&saved.body)?;
+    assert_eq!(encoded["schedule"]["stopping_rule"], "all_arms_v1");
+    encoded["schedule"]
+        .as_object_mut()
+        .ok_or("schedule")?
+        .remove("stopping_rule");
+    saved.body = serde_json::to_vec(&encoded)?;
+    let previous = Batch::decode(&saved, &version)?;
+    assert_eq!(previous.schedule, batch.schedule);
+    encoded["schedule"]["stopping_rule"] = serde_json::json!("until_first_win");
+    saved.body = serde_json::to_vec(&encoded)?;
+    assert!(Batch::decode(&saved, &version).is_err());
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
     Ok(())
 }

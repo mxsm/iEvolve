@@ -229,3 +229,97 @@ fn untried_and_running_slots_are_incomplete() -> Test {
     assert_incomplete(decide(&schedule));
     Ok(())
 }
+
+#[test]
+fn planned_floor_counts_only_distinct_pairs_and_is_not_an_observed_result() -> Test {
+    assert!(Schedule::new(&[], &[B, D], 100).is_err());
+    assert!(Schedule::new(&[(1, Positive), (1, Negative)], &[B, D], 100).is_err());
+    for arms in [&[B, D][..], &[A, B, C, D][..]] {
+        let four = comparison(&CASES[..4], arms, |r| {
+            if r.arm == B && r.task == 1 {
+                r.outcome = Failed;
+            }
+        })?;
+        let summary = Pairing::for_schedule(&four);
+        assert_eq!(summary.best_p_value, 0.0625);
+        assert_eq!(
+            (
+                summary.planned,
+                summary.observed,
+                summary.non_ties,
+                summary.missing
+            ),
+            (4, 4, 1, 0)
+        );
+        assert!(!summary.attainable);
+        assert_eq!(decide(&four).p_value, Some(0.5));
+        let five = comparison(&CASES, arms, |_| {})?;
+        let summary = Pairing::for_schedule(&five);
+        assert_eq!((summary.planned, summary.non_ties), (5, 0));
+        assert_eq!(summary.best_p_value, 0.03125);
+        assert!(summary.attainable);
+        assert_eq!(decide(&five).p_value, Some(1.0));
+        assert_eq!(decide(&five).benefit, Benefit::Unproven);
+    }
+    Ok(())
+}
+
+#[test]
+fn exhausted_missing_and_interrupted_receipts_never_create_or_remove_pairs() -> Test {
+    let result = comparison(&CASES, &[A, B, C, D], |r| match (r.task, r.arm) {
+        (1, D) | (1, B) => r.outcome = Outcome::Missing(Missing::Interrupted),
+        (2, B) => r.outcome = Outcome::Missing(Missing::Limit),
+        (3, C) => r.outcome = Outcome::Missing(Missing::Unavailable),
+        (4, D) => r.outcome = Failed,
+        _ => {}
+    })?;
+    let summary = Pairing::for_schedule(&result);
+    assert_eq!(
+        (
+            summary.planned,
+            summary.observed,
+            summary.non_ties,
+            summary.missing
+        ),
+        (5, 3, 1, 2)
+    );
+    assert_eq!(decide(&result).p_value, None);
+    Ok(())
+}
+
+#[test]
+fn an_exhausted_budget_keeps_all_pairs_in_the_design() -> Test {
+    let schedule = comparison(&CASES, &[B, D], |r| {
+        r.outcome = Outcome::Missing(Missing::Limit);
+    })?;
+    assert_eq!(schedule.remaining(), 0);
+    assert!(schedule.pending().is_empty());
+    let summary = Pairing::for_schedule(&schedule);
+    assert_eq!(
+        (summary.planned, summary.missing, summary.non_ties),
+        (5, 5, 0)
+    );
+    assert!(summary.attainable);
+    let observed = decide(&schedule);
+    assert_eq!(observed.p_value, None);
+    assert_eq!(observed.benefit, Benefit::Unproven);
+    assert_eq!(observed.behavior, Behavior::InsufficientEvidence);
+    Ok(())
+}
+
+#[test]
+fn missing_auxiliary_arm_blocks_inference_even_when_all_bd_pairs_are_observed() -> Test {
+    let schedule = comparison(&CASES, &[A, B, C, D], |r| match r.arm {
+        B => r.outcome = Failed,
+        A if r.task == 1 => r.outcome = Outcome::Missing(Missing::Provider),
+        _ => {}
+    })?;
+    let summary = Pairing::for_schedule(&schedule);
+    assert_eq!(
+        (summary.planned, summary.missing, summary.non_ties),
+        (5, 0, 5)
+    );
+    assert_eq!(decide(&schedule).p_value, None);
+    assert_eq!(decide(&schedule).benefit, Benefit::Unproven);
+    Ok(())
+}
