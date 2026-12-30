@@ -328,6 +328,8 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
         sandbox check
         sandbox status
         sandbox status --json
+        sandbox preflight
+        sandbox preflight --json --check test=true
         sandbox tools status
         sandbox tools clear
         sandbox tools set /opt/rust 'C:/Program Files/rust'

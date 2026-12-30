@@ -41,7 +41,16 @@ impl Project {
         &self,
         include: impl Fn(&Path) -> bool,
     ) -> Result<Vec<(PathBuf, Vec<u8>)>, RunError> {
-        super::scan::stage(&self.0, &include).map_err(|_| RunError {
+        self.measured_files(include, &mut Default::default())
+    }
+
+    /// Return diagnostics even if the full walk could not be completed.
+    pub fn measured_files(
+        &self,
+        include: impl Fn(&Path) -> bool,
+        stats: &mut super::ScanStats,
+    ) -> Result<Vec<(PathBuf, Vec<u8>)>, RunError> {
+        super::scan::stage(&self.0, &include, stats).map_err(|_| RunError {
             code: "project_snapshot_failed".into(),
         })
     }
@@ -65,6 +74,10 @@ fn private_directory(name: &str) -> bool {
 pub(super) fn excluded(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let name = lower.as_str();
+    credential_name(name) || build_name(name) || binary_name(name)
+}
+
+pub(super) fn build_name(name: &str) -> bool {
     const BUILD: &[&str] = &[
         "target",
         "node_modules",
@@ -75,15 +88,16 @@ pub(super) fn excluded(name: &str) -> bool {
         ".venv",
         ".next",
     ];
+    BUILD.iter().any(|entry| name.eq_ignore_ascii_case(entry))
+}
+
+fn binary_name(name: &str) -> bool {
     const BINARY: &[&str] = &[
         "exe", "dll", "pdb", "so", "dylib", "bin", "o", "obj", "zip", "gz", "png", "jpg", "jpeg",
         "pdf",
     ];
-    credential_name(name)
-        || BUILD.contains(&name)
-        || name
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| BINARY.contains(&ext))
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| BINARY.contains(&ext))
 }
 
 /// A local copy may contain binary assets and build files, but reject

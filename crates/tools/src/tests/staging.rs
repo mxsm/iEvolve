@@ -196,3 +196,30 @@ fn completion_lists_files_without_ignored_or_private_ones() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn preflight_counts_build_filters_and_refuses_incomplete_input() -> Result {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    for build in ["target", "NODE_MODULES"] {
+        fs::create_dir(root.join(build))?;
+        fs::write(root.join(build).join(".gitignore"), [0xff])?;
+    }
+    fs::write(root.join("a"), "small")?;
+    fs::write(root.join("z"), vec![b'x'; scan::MAX_FILE])?;
+    let project = Project::open(root)?;
+    let mut stats = scan::ScanStats::default();
+    assert_eq!(project.measured_files(|_| true, &mut stats)?.len(), 2);
+    assert_eq!(stats.entries, 4);
+    assert_eq!((stats.build_entries, stats.filtered), (2, 2));
+    assert_eq!(stats.blocked_by, None);
+    fs::write(root.join("z"), vec![b'x'; scan::MAX_FILE + 1])?;
+    assert!(project.measured_files(|_| true, &mut stats).is_err());
+    assert_eq!(stats.blocked_by, Some("file_bytes"));
+    assert_eq!(stats.largest_file_bytes, scan::MAX_FILE as u64 + 1);
+    assert!(project.files(|_| true).is_err());
+    fs::write(root.join(".gitignore"), vec![b'x'; 65537])?;
+    assert!(project.measured_files(|_| true, &mut stats).is_err());
+    assert_eq!(stats.blocked_by, Some("rules_bytes"));
+    Ok(())
+}

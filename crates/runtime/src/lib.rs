@@ -42,6 +42,8 @@ mod meter;
 #[cfg(feature = "learning")]
 pub mod pack;
 pub use memory::{Deletion, MemoryCheck, MemoryView};
+mod preflight;
+pub use preflight::{CheckInput, SnapshotInput, VerificationPreflight};
 mod profiles;
 pub use profiles::*;
 mod question;

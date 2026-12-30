@@ -14,9 +14,39 @@ pub(super) const MAX_PATH: usize = 1024;
 pub(super) const MAX_DEPTH: usize = 32;
 pub(super) const MAX_FILE: usize = 1024 * 1024;
 const MAX_RULES: usize = 64 * 1024;
+const MAX_RULE_LINES: usize = 2048;
 const MAX_BYTES: usize = 32 * MAX_FILE;
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TIME: Duration = Duration::from_secs(3);
+
+/// Aggregate diagnostics for the permitted text walk. No names or contents.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct ScanStats {
+    pub entries: usize,
+    pub bytes: usize,
+    pub largest_file_bytes: u64,
+    pub longest_path_bytes: usize,
+    pub depth: usize,
+    pub elapsed_ms: u128,
+    pub filtered: usize,
+    pub build_entries: usize,
+    pub blocked_by: Option<&'static str>,
+}
+
+impl ScanStats {
+    pub fn limits() -> serde_json::Value {
+        serde_json::json!({
+            "entries": MAX_ENTRIES,
+            "bytes_exclusive": MAX_BYTES,
+            "file_bytes": MAX_FILE,
+            "rules_bytes": MAX_RULES,
+            "rules_lines": MAX_RULE_LINES,
+            "path_bytes": MAX_PATH,
+            "depth": MAX_DEPTH,
+            "time_ms_exclusive": MAX_TIME.as_millis(),
+        })
+    }
+}
 
 fn invalid_character(c: char) -> bool {
     c.is_control()
@@ -86,6 +116,7 @@ struct Scan<'a> {
     mode: Mode<'a>,
     rules: Vec<Gitignore>,
     start: Instant,
+    stats: ScanStats,
     entries: usize,
     bytes: usize,
     output: String,
@@ -181,15 +212,26 @@ pub(super) fn current(project: &Directory, path: &str) -> io::Result<Option<Vec<
 pub(super) fn stage(
     project: &Directory,
     include: &dyn Fn(&Path) -> bool,
+    stats: &mut ScanStats,
 ) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
+    *stats = ScanStats {
+        blocked_by: Some("project_unavailable"),
+        ..Default::default()
+    };
     let root = project.pin_project()?;
     let mut files = Vec::new();
     let mut scan = Scan::new(Mode::Stage {
         include,
         files: &mut files,
     });
-    scan.visit(&root, "", None, 0)?;
-    if scan.full() {
+    let result = scan.visit(&root, "", None, 0);
+    let full = scan.full();
+    *stats = scan.stats;
+    stats.entries = scan.entries;
+    stats.bytes = scan.bytes;
+    stats.elapsed_ms = scan.start.elapsed().as_millis();
+    if full || result.is_err() {
+        stats.blocked_by.get_or_insert("rules_or_access");
         return Err(denied());
     }
     files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -202,6 +244,7 @@ impl<'a> Scan<'a> {
             mode,
             rules: vec![],
             start: Instant::now(),
+            stats: ScanStats::default(),
             entries: 0,
             bytes: 0,
             output: String::new(),
@@ -210,36 +253,50 @@ impl<'a> Scan<'a> {
     }
 
     fn full(&mut self) -> bool {
+        let limit = if self.entries > MAX_ENTRIES {
+            Some("entry_count")
+        } else if self.bytes >= MAX_BYTES {
+            Some("total_bytes")
+        } else if self.start.elapsed() >= MAX_TIME {
+            Some("time")
+        } else {
+            None
+        };
         if let Mode::Scoped(page) = &mut self.mode {
             if page.more {
                 return true;
             }
-            let limit = if self.entries > MAX_ENTRIES {
-                Some("entry_count")
-            } else if self.bytes >= MAX_BYTES {
-                Some("total_bytes")
-            } else if self.start.elapsed() >= MAX_TIME {
-                Some("time")
-            } else {
-                None
-            };
             if let Some(reason) = limit {
                 page.incomplete = Some(reason);
                 return true;
             }
         }
-        self.truncated |= self.output.len() > MAX_OUTPUT
-            || self.bytes >= MAX_BYTES
-            || self.start.elapsed() >= MAX_TIME;
+        if let Some(reason) = limit {
+            self.stop_stage(reason);
+        }
+        self.truncated |= self.output.len() > MAX_OUTPUT || limit.is_some();
         self.truncated
+    }
+
+    fn stop_stage(&mut self, reason: &'static str) {
+        if matches!(self.mode, Mode::Stage { .. }) {
+            self.stats.blocked_by.get_or_insert(reason);
+            self.truncated = true;
+        }
     }
 
     fn text(&mut self, file: File, limit: usize) -> io::Result<String> {
         let size = file.metadata()?.len();
+        self.stats.largest_file_bytes = self.stats.largest_file_bytes.max(size);
         if size > limit as u64 {
             if let Mode::Scoped(page) = &mut self.mode {
                 page.incomplete = Some("file_bytes");
             }
+            self.stop_stage(if limit == MAX_RULES {
+                "rules_bytes"
+            } else {
+                "file_bytes"
+            });
             return Err(denied());
         }
         let limit = limit.min(MAX_BYTES - self.bytes);
@@ -248,13 +305,17 @@ impl<'a> Scan<'a> {
                 page.incomplete = Some("total_bytes");
                 self.truncated = true;
             }
-            self.truncated |= matches!(self.mode, Mode::Stage { .. });
+            self.stop_stage("total_bytes");
             return Err(denied());
         }
         let mut bytes = Vec::new();
         file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
         self.bytes += bytes.len();
-        if bytes.len() > limit || bytes.contains(&0) {
+        if bytes.len() > limit {
+            self.stop_stage("input_changed");
+            return Err(denied());
+        }
+        if bytes.contains(&0) {
             return Err(denied());
         }
         String::from_utf8(bytes).map_err(|_| denied())
@@ -289,7 +350,12 @@ impl<'a> Scan<'a> {
             .case_insensitive(cfg!(windows))
             .map_err(io::Error::other)?;
         for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-            if i >= 2048 || line.len() > MAX_PATH {
+            if i >= MAX_RULE_LINES || line.len() > MAX_PATH {
+                self.stop_stage(if i >= MAX_RULE_LINES {
+                    "rules_lines"
+                } else {
+                    "rule_length"
+                });
                 return Err(denied());
             }
             builder.add_line(None, line).map_err(io::Error::other)?;
@@ -327,6 +393,9 @@ impl<'a> Scan<'a> {
                     && !(matches!(self.mode, Mode::Stage { .. }) && super::staging::excluded(&name))
                 {
                     names.push(name);
+                } else if matches!(self.mode, Mode::Stage { .. }) {
+                    self.stats.filtered += 1;
+                    self.stats.build_entries += usize::from(super::staging::build_name(&name));
                 }
             }
             names.sort_unstable();
@@ -366,13 +435,23 @@ impl<'a> Scan<'a> {
             {
                 return Ok(());
             }
-            _ if browse => return Ok(()),
+            _ if browse => {
+                self.stats.filtered += 1;
+                return Ok(());
+            }
             _ => return Err(denied()),
         };
         if !browse && directory != tail.is_some() {
             return Err(denied());
         }
+        self.stats.longest_path_bytes = self.stats.longest_path_bytes.max(path.len());
+        self.stats.depth = self.stats.depth.max(depth + 1);
         if path.len() > MAX_PATH || (directory && depth + 1 >= MAX_DEPTH) {
+            self.stop_stage(if path.len() > MAX_PATH {
+                "path_bytes"
+            } else {
+                "depth"
+            });
             if let Mode::Scoped(page) = &mut self.mode {
                 page.incomplete = Some("path_or_depth");
             }
@@ -403,6 +482,7 @@ impl<'a> Scan<'a> {
         if let Mode::Stage { include, .. } = &self.mode
             && !include(Path::new(&path))
         {
+            self.stats.filtered += 1;
             return Ok(());
         }
         if let Mode::Image(bytes) = &mut self.mode {
@@ -446,13 +526,18 @@ impl<'a> Scan<'a> {
         }
         let text = match dir.file(name).and_then(|file| self.text(file, MAX_FILE)) {
             Ok(text) => text,
-            Err(_) if browse => return Ok(()),
+            Err(_) if browse => {
+                self.stats.filtered += 1;
+                return Ok(());
+            }
             Err(e) => return Err(e),
         };
         match &mut self.mode {
             Mode::Stage { files, .. } => {
                 if !super::staging::sensitive(&text) {
                     files.push((path.into(), text.into_bytes()));
+                } else {
+                    self.stats.filtered += 1;
                 }
                 return Ok(());
             }
@@ -519,4 +604,22 @@ fn scoped_scan_reports_why_a_partial_traversal_stopped() -> Result<(), Box<dyn s
         assert!(header["next_cursor"].is_null());
     }
     Ok(())
+}
+
+#[test]
+fn preflight_reports_the_first_exhausted_scan_budget() {
+    for reason in ["time", "entry_count", "total_bytes"] {
+        let mut files = Vec::new();
+        let mut scan = Scan::new(Mode::Stage {
+            include: &|_| true,
+            files: &mut files,
+        });
+        match reason {
+            "time" => scan.start -= MAX_TIME,
+            "entry_count" => scan.entries = MAX_ENTRIES + 1,
+            _ => scan.bytes = MAX_BYTES,
+        }
+        assert!(scan.full());
+        assert_eq!(scan.stats.blocked_by, Some(reason));
+    }
 }

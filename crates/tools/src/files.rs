@@ -194,6 +194,14 @@ impl Directory {
 
     pub(super) fn names(&self) -> io::Result<impl Iterator<Item = io::Result<String>>> {
         let entries = rustix::fs::Dir::read_from(&self.handle)?;
-        Ok(entries.map(|entry| Ok(entry?.file_name().to_str().unwrap_or_default().to_owned())))
+        // Match read_dir on Windows. The two navigation entries are
+        // neither project inputs nor filtered project paths.
+        Ok(entries
+            .filter(|entry| {
+                !entry
+                    .as_ref()
+                    .is_ok_and(|e| matches!(e.file_name().to_bytes(), b"." | b".."))
+            })
+            .map(|entry| Ok(entry?.file_name().to_str().unwrap_or_default().to_owned())))
     }
 }
