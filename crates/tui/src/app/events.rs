@@ -252,6 +252,10 @@ impl App {
             }
             match event {
                 Event::Key(key) if self.language_shortcut(key) => continue,
+                Event::Key(key) if self.pause_shortcut(key) => {
+                    dirty = true;
+                    continue;
+                }
                 Event::Key(key) if self.discards(key, Instant::now()) => {}
                 Event::Key(key) if self.accepts_key(key) => {
                     match self.prompt_key(key) {

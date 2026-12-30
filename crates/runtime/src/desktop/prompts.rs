@@ -90,7 +90,9 @@ impl Prompts {
             .ok()?
             .iter()
             .find_map(|p| match &p.prompt {
-                SessionItem::Approval { request } if !p.control.cancelled() => {
+                SessionItem::Approval { request }
+                    if !p.control.cancelled() && !p.control.pause_pending() =>
+                {
                     Some(request.clone())
                 }
                 _ => None,
@@ -102,14 +104,15 @@ impl Prompts {
             .lock()
             .ok()?
             .iter()
-            .find(|p| p.session == session && !p.control.cancelled())
+            .find(|p| p.session == session && !p.control.cancelled() && !p.control.pause_pending())
             .map(|p| p.prompt.clone())
     }
 
     pub(super) fn waiting(&self, session: &str) -> bool {
         self.pending.lock().is_ok_and(|list| {
-            list.iter()
-                .any(|p| p.session == session && !p.control.cancelled())
+            list.iter().any(|p| {
+                p.session == session && !p.control.cancelled() && !p.control.pause_pending()
+            })
         })
     }
 
@@ -146,6 +149,7 @@ impl Prompts {
         };
         let pending = &list[index];
         if pending.control.cancelled()
+            || pending.control.pause_pending()
             || digest(session, &pending.prompt).ok().as_deref() != Some(seen)
         {
             return ActionResult::Stale;
@@ -177,7 +181,10 @@ impl Prompts {
             let _ = prompt.response.send(Err(error));
             return ActionResult::Stale;
         }
-        if prompt.control.cancelled() || prompt.response.send(Ok(answer)).is_err() {
+        if prompt.control.cancelled()
+            || prompt.control.pause_pending()
+            || prompt.response.send(Ok(answer)).is_err()
+        {
             return ActionResult::Stale;
         }
         ActionResult::Done { session: None }
@@ -404,9 +411,9 @@ impl Dialog {
         }
         let mut checked = Instant::now();
         let mut result = Ok(Reply::Nothing);
-        while !self.control.cancelled() {
+        while !self.control.cancelled() && !self.control.pause_pending() {
             match rx.recv_timeout(Duration::from_millis(25)) {
-                Ok(answer) if !self.control.cancelled() => {
+                Ok(answer) if !self.control.cancelled() && !self.control.pause_pending() => {
                     if let Some(grant) = &self.grant {
                         grant.check()?;
                     }

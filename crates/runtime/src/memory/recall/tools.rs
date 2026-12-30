@@ -8,6 +8,7 @@ use std::sync::Arc;
 struct MemoryTool {
     spec: ToolSpec,
     run: Arc<MemoryRun>,
+    control: crate::Control,
 }
 
 #[derive(Deserialize)]
@@ -59,7 +60,8 @@ impl Tool for MemoryTool {
         Box::pin(async move {
             let action = self.parse(call)?;
             let run = self.run.clone();
-            tokio::task::spawn_blocking(move || run.execute(action))
+            let control = self.control.clone();
+            tokio::task::spawn_blocking(move || run.execute(action, &control))
                 .await
                 .map_err(|_| unavailable())?
         })
@@ -67,7 +69,7 @@ impl Tool for MemoryTool {
 }
 
 impl MemoryRun {
-    fn execute(&self, action: Action) -> Result<ToolOutput> {
+    fn execute(&self, action: Action, control: &crate::Control) -> Result<ToolOutput> {
         let store = self.access.project_store(&self.project)?;
         let success = |output| {
             Ok(ToolOutput {
@@ -98,6 +100,9 @@ impl MemoryRun {
                 read()?
             }
             Action::Note(draft) => {
+                if control.pause_pending() {
+                    return Ok(ToolOutput::skipped_for_pause());
+                }
                 let id = store
                     .note(draft, &self.session, &self.key)
                     .map_err(store_error)?;
@@ -117,7 +122,7 @@ impl MemoryRun {
         success(json!(references(&entries)).to_string())
     }
 
-    pub(crate) fn tools(self: &Arc<Self>) -> Result<Vec<Arc<dyn Tool>>> {
+    pub(crate) fn tools(self: &Arc<Self>, control: &crate::Control) -> Result<Vec<Arc<dyn Tool>>> {
         if !self.enabled {
             return Ok(vec![]);
         }
@@ -141,6 +146,7 @@ impl MemoryRun {
             Ok(Arc::new(MemoryTool {
                 spec,
                 run: self.clone(),
+                control: control.clone(),
             }))
         };
         let string = json!({"type":"string"});

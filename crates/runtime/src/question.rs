@@ -728,7 +728,7 @@ impl CloudAccess {
                         access.redaction(&selection).redaction_key().ok()
                     })?
                 };
-                let mut extensions = memory.tools()?;
+                let mut extensions = memory.tools(&control)?;
                 if toolset.includes("read_result") {
                     extensions.push(results.clone());
                 }
@@ -1143,12 +1143,17 @@ impl CloudAccess {
                             session: prompt.scope == ApprovalScope::Session,
                             file_only: prompt.scope == ApprovalScope::FileOnly,
                         };
-                        let answer=crate::interaction::present(prompt.event,offer,options.user,&mut forward);
+                        let answer=if control.pause_pending() && matches!(prompt.event, AgentEvent::ApprovalRequested { .. } | AgentEvent::Question { .. }) {
+                            Ok(Reply::Nothing)
+                        } else {
+                            crate::interaction::present(prompt.event,offer,options.user,&mut forward)
+                        };
                         match answer{
                             Ok(value)=>{
                                 // The waiting tool sees the cancellation and settles its step.
                                 if value==Reply::Decision(crate::ApprovalReply::Stop){control.cancel();}
-                                let _=prompt.reply.send(value);
+                                // A late answer must not create a grant or persist a refusal.
+                                let _=prompt.reply.send(if control.pause_pending() {Reply::Nothing} else {value});
                             }
                             Err(e)=>{control.cancel();break Err(e)}
                         }
@@ -1468,7 +1473,7 @@ async fn drive_with_tools(
         .map_or(services.toolset, ModelRequest::native_tools);
     tools.retain(|tool| toolset.includes(&tool.spec().name));
     if let Some(log) = services.log {
-        crate::reads::journal(&mut tools, log, services.image_prompts);
+        crate::reads::journal(&services.control, &mut tools, log, services.image_prompts);
     }
     let introduction = if let Some(service) = services.terminal {
         use ievolve_core::CheckShell::{PosixSh, PowerShell};

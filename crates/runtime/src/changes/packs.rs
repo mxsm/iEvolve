@@ -112,6 +112,9 @@ impl Changes {
             return timeout();
         }
 
+        if commands.control.pause_pending() {
+            return missing("Paused before the pack check started.");
+        }
         self.session()?.command_started(&call)?;
         // Even a project with approved downloads gets no broker here.
         let run = ievolve_sandbox::ProjectSandbox::new(&self.project, &commands.tools).run(

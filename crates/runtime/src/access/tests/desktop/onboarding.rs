@@ -347,3 +347,79 @@ async fn file_review_restricts_a_retry_of_a_previous_chat_and_later_messages() -
     assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 5);
     Ok(())
 }
+
+#[tokio::test]
+async fn pause_withdraws_a_file_only_approval_in_every_window() -> Result {
+    use crate::desktop::RunControl;
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("notes");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    access.set_collection(&project, false)?;
+    let prompts = Prompts::default();
+    let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
+    enable_file_review(&desktop, &prompts, &key).await?;
+    let args = json!({"path":"note","content":"proposed"}).to_string();
+    for response in [
+        json!([{"type":"function_call","name":"write","call_id":"proposal","arguments":args}]),
+        json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}]),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(answer_with_calls(response))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+    }
+    let id = start_ask(&desktop, &key, Some(true))?;
+    let edit = next_request(&prompts).await?;
+    assert_eq!(edit.session, id);
+    let Some(RunControl::Running { token }) = desktop.session(&id)?.data.data.run_control else {
+        return Err("not running".into());
+    };
+    assert!(matches!(
+        desktop.act(Action::PauseRun {
+            id: id.clone(),
+            token
+        }),
+        ActionResult::Done { .. }
+    ));
+    assert!(prompts.approval().is_none());
+    assert!(matches!(
+        prompts.approve(&id, &edit.id, &edit.digest, true),
+        ActionResult::Stale
+    ));
+    let token = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(view) = desktop.session(&id)
+                && let Some(RunControl::Paused { token }) = view.data.data.run_control
+            {
+                break token;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
+    assert!(matches!(
+        desktop.act(Action::ResumeRun {
+            id: id.clone(),
+            token
+        }),
+        ActionResult::Done { .. }
+    ));
+    await_task(&desktop, &id).await?;
+    assert!(!project.join("note").exists());
+    assert_eq!(
+        Desktop::new(access).session(&id)?.data.data.files_only,
+        Some(true)
+    );
+    let requests = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(requests.len(), 2);
+    assert!(std::str::from_utf8(&requests[1].body)?.contains("skipped_paused"));
+    Ok(())
+}

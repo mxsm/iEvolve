@@ -144,6 +144,22 @@ impl Control {
             *list = jobs;
         }
     }
+    pub fn pause_state(&self) -> crate::PauseState {
+        if self.typed.is_some() {
+            crate::PauseState::Inactive
+        } else {
+            self.kernel.pause_state()
+        }
+    }
+    pub fn pause_pending(&self) -> bool {
+        self.kernel.pause_pending()
+    }
+    pub fn request_pause(&self, token: u64) -> bool {
+        self.typed.is_none() && self.kernel.request_pause(token)
+    }
+    pub fn resume_paused(&self, token: u64) -> bool {
+        self.typed.is_none() && self.kernel.resume_paused(token)
+    }
     pub fn cancelled(&self) -> bool {
         self.kernel.cancelled()
     }

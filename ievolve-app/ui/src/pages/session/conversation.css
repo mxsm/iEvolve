@@ -164,6 +164,8 @@ button.step-line:hover { color: var(--ws-text); }
 .chat-queue .tool-btn { height: 24px; padding: 0; color: var(--ws-sub); }
 .chat-queue .icon-btn.s { width: 24px; height: 24px; }
 .chat-queue .scroll { white-space: pre-wrap; max-height: 60px; }
+.chat-queue.chat-control { white-space: normal; }
+.chat-control .tool-btn { flex: none; font-weight: 600; }
 .chat-box {
   position: relative;
   display: flex;

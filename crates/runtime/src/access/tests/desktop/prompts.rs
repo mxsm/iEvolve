@@ -689,3 +689,93 @@ async fn confirming_a_native_plan_cannot_authorize_a_later_command() -> Result {
     }));
     Ok(())
 }
+
+#[tokio::test]
+async fn pause_withdraws_a_question_and_the_owner_can_reconnect_without_replaying() -> Result {
+    use crate::desktop::RunControl;
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    let desktop = Desktop::new(access.clone()).with_prompts(Prompts::default());
+    for response in [
+        json!([{"type":"function_call","name":"ask_user","call_id":"ask","arguments":json!({"question":"Choose","options":["yes","no"]}).to_string()}]),
+        json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}]),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/v1/responses"))
+            .respond_with(answer_with_calls(response))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+    }
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("start".into());
+    };
+    let SessionItem::Question {
+        request, digest, ..
+    } = next(&desktop, &id).await?
+    else {
+        return Err("question".into());
+    };
+    let Some(RunControl::Running { token }) = desktop.session(&id)?.data.data.run_control else {
+        return Err("not running".into());
+    };
+    let pause = |id: &str| Action::PauseRun {
+        id: id.into(),
+        token: token.clone(),
+    };
+    assert!(matches!(
+        desktop.act(pause("someone-else")),
+        ActionResult::Stale
+    ));
+    assert!(matches!(desktop.act(pause(&id)), ActionResult::Done { .. }));
+    assert!(matches!(desktop.act(pause(&id)), ActionResult::Stale));
+    assert!(matches!(
+        desktop.act(Action::Answer {
+            id: id.clone(),
+            request,
+            digest,
+            text: Some("late".into())
+        }),
+        ActionResult::Stale
+    ));
+    let reopened = desktop.clone();
+    let resume = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(view) = reopened.session(&id)
+                && let Some(RunControl::Paused { token }) = view.data.data.run_control
+            {
+                break token;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?;
+    assert_ne!(token, resume);
+    let action = |token: &str| Action::ResumeRun {
+        id: id.clone(),
+        token: token.into(),
+    };
+    let observer = Desktop::new(access);
+    assert!(observer.session(&id)?.data.data.run_control.is_none());
+    assert!(matches!(observer.act(action(&resume)), ActionResult::Stale));
+    assert!(matches!(reopened.act(action(&token)), ActionResult::Stale));
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    assert!(matches!(
+        reopened.act(action(&resume)),
+        ActionResult::Done { .. }
+    ));
+    assert!(matches!(reopened.act(action(&resume)), ActionResult::Stale));
+    await_task(&reopened, &id).await?;
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 2);
+    assert!(reopened.session(&id)?.data.data.run_control.is_none());
+    Ok(())
+}

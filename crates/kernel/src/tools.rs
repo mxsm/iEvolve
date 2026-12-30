@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use ievolve_core::{
     AgentEvent, Effect, Item, ItemKind, ModelProvider, NewInput, RetrySafety, RunError, Tool,
-    ToolCall,
+    ToolCall, ToolOutput,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
@@ -219,11 +219,19 @@ pub(super) async fn execute(
     });
     for chunk in groups.flat_map(|group| group.chunks(MAX_PARALLEL_READS)) {
         let mut tasks = JoinSet::new();
+        let mut results = Vec::with_capacity(chunk.len());
         for (index, action) in chunk.iter().enumerate() {
             if control.cancelled() {
                 break;
             }
             check_time(deadline)?;
+            ordinal += 1;
+            if control.pause_pending() {
+                // Pause stays set until every pending result has been encoded.
+                // This chunk may also have reads already in flight.
+                results.push((index, Ok(ToolOutput::skipped_for_pause()), None, true));
+                continue;
+            }
             let tool = action.tool.clone();
             let call = action.call.clone();
             emit(AgentEvent::ToolStarted {
@@ -232,11 +240,11 @@ pub(super) async fn execute(
                 effects: action.effects.clone(),
             })?;
             let control = control.clone();
-            ordinal += 1;
             tasks.spawn(async move {
                 let started = Instant::now();
                 let scope = ievolve_core::CallMetrics::default();
                 let result = match control.check().and_then(|()| check_time(deadline)) {
+                    Ok(()) if control.pause_pending() => Ok(ToolOutput::skipped_for_pause()),
                     Ok(()) => crate::timing::measure(&scope, tool.run(&call)).await,
                     Err(error) => Err(error),
                 };
@@ -264,16 +272,23 @@ pub(super) async fn execute(
                         },
                     )
                 });
-                (index, result, timing)
+                (index, result, timing, false)
             });
         }
         // Preserve the provider's call order regardless of completion order.
-        let mut results = Vec::with_capacity(chunk.len());
         while let Some(result) = tasks.join_next().await {
             results.push(result.map_err(|_| error("tool_failed"))?);
         }
-        results.sort_unstable_by_key(|(index, _, _)| *index);
-        for (index, result, timing) in &mut results {
+        results.sort_unstable_by_key(|(index, _, _, _)| *index);
+        for (index, result, timing, skipped) in &mut results {
+            if *skipped {
+                let call = &chunk[*index].call;
+                emit(AgentEvent::ToolSkipped {
+                    id: call.call_id.clone(),
+                    name: call.name.clone(),
+                })?;
+                continue;
+            }
             if let Some(event) = timing.take() {
                 emit(event)?;
             }
@@ -283,7 +298,7 @@ pub(super) async fn execute(
             })?;
         }
         control.check()?;
-        for (index, result, _) in results {
+        for (index, result, _, _) in results {
             let result = result?;
             let call = &chunk[index].call;
             let call_id = call.call_id.clone();

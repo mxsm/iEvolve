@@ -183,6 +183,11 @@ impl Printer {
                 self.unpriced |= usd_micros.is_none();
                 *self.report.usd_micros.get_or_insert(0) += usd_micros.unwrap_or(0);
             }
+            AgentEvent::Paused => lines.push("Paused by user.".into()),
+            AgentEvent::Resumed => lines.push("Resumed by user.".into()),
+            AgentEvent::ToolSkipped { name, .. } => {
+                lines.push(format!("Skipped while pausing: {}", brief(name)))
+            }
             AgentEvent::ToolStarted { id, name, effects } => {
                 // What the model says before it uses a tool is not the answer.
                 lines.extend(self.comment());

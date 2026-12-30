@@ -10,6 +10,7 @@ type Boundary =
 pub struct Control {
     messages: Arc<Mutex<Vec<String>>>,
     stop: watch::Sender<bool>,
+    pub(super) pause: watch::Sender<crate::PauseState>,
     parent_stop: Option<watch::Sender<bool>>,
     pub(super) boundary: Option<Arc<Boundary>>,
     pub(super) timeline: Option<crate::timing::Timeline>,

@@ -195,6 +195,7 @@ impl Desktop {
                     && !matches!(summary.status, Status::Term),
             ),
             can_interrupt: Some(self.tasks.running(id)),
+            run_control: self.tasks.run_control(id),
             diff_note: None,
             preview: None,
             commands: panel.commands,
@@ -492,6 +493,8 @@ impl Desktop {
             } => self
                 .map_change(&id, file, &token, criterion)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::PauseRun { id, token } => self.tasks.change_pause(&id, &token, true),
+            Action::ResumeRun { id, token } => self.tasks.change_pause(&id, &token, false),
             Action::Interrupt { id } => self
                 .interrupt(&id)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

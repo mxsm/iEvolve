@@ -164,6 +164,27 @@ impl App {
             });
         }
         let busy = self.worker.is_some() && !self.watch;
+        if self.again.is_none()
+            && busy
+            && let Some(worker) = self.worker.as_ref().filter(|w| !w.reviewing())
+        {
+            use ievolve_runtime::PauseState;
+            match worker.control.pause_state() {
+                PauseState::Paused(_) => {
+                    return Some(l.text(
+                        "Paused · F7 resume · Esc stop",
+                        "已暂停 · F7 继续 · Esc 停止",
+                    ));
+                }
+                PauseState::Requested => {
+                    return Some(l.text(
+                        "Pausing after work in progress…",
+                        "正在暂停，等待已启动的操作结束…",
+                    ));
+                }
+                _ => {}
+            }
+        }
         Some(match self.again?.0 {
             Again::Interrupt => l.text("Press Ctrl+C again to exit", "再按一次 Ctrl+C 退出"),
             Again::Leave if busy => l.text(

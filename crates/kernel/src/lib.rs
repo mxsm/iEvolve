@@ -2,6 +2,7 @@
 
 pub mod context;
 mod control;
+mod pause;
 pub mod timing;
 mod tools;
 
@@ -15,6 +16,7 @@ use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
 
 pub use control::Control;
+pub use pause::PauseState;
 pub use tools::definitions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,6 +261,7 @@ pub async fn run_controlled(
     {
         return Err(error("tool_mismatch"));
     }
+    let mut active = control.enter_run()?;
     let mut seen = HashSet::new();
     for item in &request.items {
         if let ItemKind::ToolCall { call_id, .. } = item.kind().map_err(model_error)? {
@@ -269,6 +272,7 @@ pub async fn run_controlled(
         control.check()?;
         limits.check()?;
         check_time(deadline)?;
+        control.pause_boundary(deadline, &mut emit).await?;
         for text in control.take_pending() {
             request
                 .items
@@ -278,6 +282,14 @@ pub async fn run_controlled(
             && let Some(summary) = boundary(provider, &mut request)?
         {
             emit(AgentEvent::Compacted { summary })?;
+        }
+        // Compaction can take time. Do not open a new provider stream if
+        // the user paused while preparing this request.
+        if control.pause_pending() {
+            control.pause_boundary(deadline, &mut emit).await?;
+            if control.has_pending() {
+                continue;
+            }
         }
         limits.turns -= 1;
         // Only the provider stream is safe to cancel. Let any mutation
@@ -331,9 +343,15 @@ pub async fn run_controlled(
             if !reply.has_text {
                 emit(AgentEvent::Text(answer(&reply.items)?))?;
             }
-            control.check()?;
-            if !control.has_pending() {
-                return Ok(());
+            loop {
+                control.check()?;
+                control.pause_boundary(deadline, &mut emit).await?;
+                if control.has_pending() {
+                    break;
+                }
+                if active.finish() {
+                    return Ok(());
+                }
             }
         }
         limits.check()?;

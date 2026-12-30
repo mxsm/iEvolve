@@ -481,7 +481,15 @@ impl Tool for Guard {
                     | "delegate_cancel"
             );
             let mut permit = Some(self.hooks.dispatch.lock().await);
-            if let Some(reason) = self.run_hooks(context.clone(), true, call, None).await? {
+            let control = &self.hooks.changes.gate.commands.control;
+            if control.pause_pending() {
+                return Ok(ToolOutput::skipped_for_pause());
+            }
+            let blocked = self.run_hooks(context.clone(), true, call, None).await?;
+            if control.pause_pending() {
+                return Ok(ToolOutput::skipped_for_pause());
+            }
+            if let Some(reason) = blocked {
                 return Ok(failure(&reason));
             }
             if Instant::now() >= self.child.unwrap_or(self.hooks.changes.deadline) {

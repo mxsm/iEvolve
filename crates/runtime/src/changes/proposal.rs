@@ -61,6 +61,11 @@ impl Changes {
         // No recovery intent may claim an outside edit made during approval.
         if !self.approve_batch(&changes, &key)? {
             commands.ensure_running()?;
+            if commands.control.pause_pending() {
+                return Ok(failure(
+                    "Paused after the child ran. No proposal files published.",
+                ));
+            }
             return Ok(failure(
                 "Proposal refused or stale. Inspect current files before continuing.",
             ));

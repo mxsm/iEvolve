@@ -142,6 +142,9 @@ impl Changes {
         let version = self.snapshot(&[])?;
         let staged = self.hook_files(version, &key)?;
         let original = BTreeMap::from_iter(staged.iter().cloned());
+        if commands.control.pause_pending() {
+            return Ok(HookDecision::Block("Hook paused.".into()));
+        }
         self.session()?.command_started(&call)?;
         let mut replacements = Vec::new();
         let mut applied = 0;
@@ -177,6 +180,9 @@ impl Changes {
                     .replacements(changes, &original, publish, &key)?
                     .ok_or_else(|| error("hook_refused"))?;
                 if !self.approve_batch(&replacements, &key)? {
+                    if commands.control.pause_pending() {
+                        return Ok(HookDecision::Block("Hook edits paused.".into()));
+                    }
                     return Err(error("hook_refused"));
                 }
                 applied = self.apply_approved(&call, &replacements)?;

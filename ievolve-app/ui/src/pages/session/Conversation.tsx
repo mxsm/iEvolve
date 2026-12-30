@@ -83,6 +83,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const { id, items, running, queued } = session;
+  const control = running && session.who === 'native' ? session.runControl : undefined;
   const token = session.queueToken ? { token: session.queueToken } : {};
   const awaiting = items.some(item => item.kind === 'approval' || item.kind === 'question');
   const last = items.at(-1);
@@ -309,6 +310,16 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         <span className="mute">{t('session.queued')} {!!session.queueCount && formatNumber(session.queueCount)}</span><span className="grow scroll">{queued}</span>
         <button className="tool-btn" disabled={busy || awaiting} onClick={() => act({ type: 'queue', id, send: true, ...token })}>{t('session.sendNow')}</button>
         <IconButton icon="close" label={t('session.cancelQueue')} small disabled={busy} onClick={() => act({ type: 'queue', id, send: false, ...token })}/>
+      </div>}
+      {control && <div className="chat-queue small chat-control">
+        <span role="status" className="grow">{t(control.phase === 'running' ? 'session.pauseHelp'
+          : control.phase === 'requested' ? 'session.pausing' : 'session.paused')}</span>
+        {control.phase !== 'requested' && <button type="button" className="tool-btn" disabled={busy}
+          onClick={() => act(control.phase === 'running'
+            ? { type: 'pauseRun', id, token: control.token }
+            : { type: 'resumeRun', id, token: control.token })}>
+          {t(control.phase === 'running' ? 'session.pauseRun' : 'session.resumeRun')}
+        </button>}
       </div>}
       <div className="chat-box">
         {onOpen && session.tabs.length > 0 && <Menu label={t('session.context')} className="icon-btn"

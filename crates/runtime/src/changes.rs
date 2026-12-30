@@ -554,6 +554,9 @@ impl Changes {
                         crate::interaction::ApprovalScope::standard(offer)
                     },
                 )?;
+                if self.gate.commands.control.pause_pending() {
+                    return Ok(false);
+                }
                 if let Some(ApprovalReply::Refuse(_)) = reply {
                     self.session()?.decline(&effects)?;
                     approvals.decline(content);
@@ -615,7 +618,10 @@ impl Changes {
             return Ok(false);
         }
         for change in changes {
-            if self.gate.commands.control.cancelled() || !self.approve(change, key, review)? {
+            if self.gate.commands.control.cancelled()
+                || self.gate.commands.control.pause_pending()
+                || !self.approve(change, key, review)?
+            {
                 return Ok(false);
             }
         }
@@ -789,6 +795,9 @@ impl Changes {
         } else {
             BTreeMap::new()
         };
+        if commands.control.pause_pending() {
+            return Ok(ToolOutput::skipped_for_pause());
+        }
         self.session()?.command_started(call)?;
         let started = commands.command_begins(&call.call_id, command, &key);
         let done = |output: ToolOutput, applied: &[Replacement]| {
@@ -797,6 +806,9 @@ impl Changes {
         };
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         let cancelled = || commands.control.cancelled();
+        if commands.control.pause_pending() {
+            return done(ToolOutput::skipped_for_pause(), &[]);
+        }
         let result = if let Some(proxy) = proxy {
             ievolve_sandbox::run_proxied(
                 staged,
@@ -840,6 +852,12 @@ impl Changes {
             );
         };
         if !self.approve_batch(&replacements, &key)? {
+            if commands.control.pause_pending() {
+                return done(
+                    withheld("Paused after the command ran. No file changes saved. Command result"),
+                    &[],
+                );
+            }
             let result = done(
                 withheld(
                     "The command ran, but its file changes were refused or stale. Check the project before continuing. Command result",
@@ -919,7 +937,11 @@ impl Editor for Changes {
         {
             return self.finish(
                 call,
-                failure("Write refused or stale. Read again before editing."),
+                if self.gate.commands.control.pause_pending() {
+                    ToolOutput::skipped_for_pause()
+                } else {
+                    failure("Write refused or stale. Read again before editing.")
+                },
                 &[],
             );
         }
