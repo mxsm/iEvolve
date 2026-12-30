@@ -179,6 +179,21 @@ Read-only sessions cannot edit files, run commands, start external workers or co
 
 For write access, open the sandbox checks from the workspace menu. On a disposable project the sandbox must block writing to a temporary Desktop, reading a temporary SSH file and direct external connections. An edit inside the temporary project must succeed. Review the result, fix any missing WSL2, Python 3 or Bubblewrap installation, then choose **Check again**. After all four checks pass, select a project and approve enabling write-capable modes. This does not grant permission for a specific operation. Terminal task permissions are separate.
 
+### Manage native connections and defaults
+
+Open **Settings → Native kernel**. Pick the project beside **Model connections**.
+Select a provider to finish connecting it. Expand the details to inspect the host and saved-key status, test or replace a key, revoke the selected project's access or remove the key for all projects.
+Configured means permission and a stored credential are present. Testing checks the key, not the balance or access to every model.
+Connecting another provider here leaves the default unchanged.
+
+Choose **Default model**, **Reasoning effort** or **Permissions** to save a default for new conversations across projects. Changing to an unconfigured model requests the missing steps first. Cancelling leaves the old selection intact.
+The new model keeps the previous effort if supported and otherwise starts at its own default. A saved terminal-only model is never silently converted.
+If another window changes settings, check the reloaded values and try the change again.
+
+Expand **Advanced settings** to inspect models or open the sandbox diagnostics. To change the task spending limit, enter an amount in USD and choose **Save limit**.
+Use at most six decimal places. Zero blocks paid requests and a blank field restores the standard limit.
+The lowest applicable cap wins. Changing reasoning effort does not raise it.
+
 ### Control desktop updates
 
 Local builds without an update public key cannot check or install updates. In a configured build, open **Settings → Data & updates** and select a project. In its outbound settings, allow both `github.com` and `release-assets.githubusercontent.com` only if you want to contact GitHub Releases. Local-only projects cannot send update requests. Each attempt appears as `desktop_update` in that project's connection log.

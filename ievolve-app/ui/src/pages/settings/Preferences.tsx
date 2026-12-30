@@ -1,0 +1,60 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { useBackend } from '../../backend/context';
+import type { Result } from '../../backend/contract';
+import { Icon } from '../../components/ui';
+import type { IconName } from '../../components/icon-paths';
+import type { SharedPreferences, UserPreferences } from '../../domain/generated';
+import { useT } from '../../i18n';
+import { actionProblem } from '../native/Connections';
+import './preferences.css';
+
+export function PreferencesSection({ heading, scope, children }: {
+  heading: string; scope?: ReactNode; children: ReactNode;
+}) {
+  return <section className="pref-section" aria-label={heading}>
+    <header><h2>{heading}</h2>{scope}</header>
+    <div className="pref-list">{children}</div>
+  </section>;
+}
+
+export function SelectField({ title, icon, disabled, value, change, children }: {
+  title: string; icon: IconName; disabled?: boolean; value: string; change: (value:string) => void; children: ReactNode;
+}) {
+  return <label className="pref-row">
+    <Icon name={icon}/><span>{title}</span>
+    <span className="pref-select">
+      <select aria-label={title} disabled={disabled} value={value} onChange={event => change(event.target.value)}>
+        {children}
+      </select>
+      <Icon name="down" size={15}/>
+    </span>
+  </label>;
+}
+
+// Always patch the revision the user saw. A stale result invalidates the host
+// view in RuntimeBackend and is never retried with someone else's changes.
+export function usePreferences(prefs: SharedPreferences) {
+  const t = useT();
+  const backend = useBackend();
+  const lock = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [response, report] = useState<Result>();
+  async function save(patch: Partial<UserPreferences>): Promise<Result> {
+    if (lock.current) return {kind:'stale'};
+    lock.current = true;
+    setSaving(true);
+    try {
+      const result = await backend.act({type:'configure', revision:prefs.revision, values:{...prefs.values,...patch}});
+      report(result);
+      return result;
+    } catch {
+      const failed = {kind:'refused',reason:{code:'runtime_unavailable',details:{}}} as const;
+      report(failed);
+      return failed;
+    } finally { lock.current = false; setSaving(false); }
+  }
+  const notice = saving || response?.kind === 'done'
+    ? <span className="pref-saved small" role="status">{t(saving ? 'native.saving' : 'native.saved')}</span>
+    : response && <p className="pref-error small" role="alert">{actionProblem(t, response)}</p>;
+  return { saving, save, notice };
+}

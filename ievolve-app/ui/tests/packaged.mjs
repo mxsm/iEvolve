@@ -406,7 +406,9 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(saved.mode, 'read');
   assert.equal(saved.maxMicros, null);
   await page.locator('a[href="#/settings/model"]').click();
-  await page.locator('[data-import-blocked]').waitFor();
+  await page.locator('.provider-row').first().waitFor();
+  assert.equal(await page.locator('.provider-row').count(), 2);
+  assert.equal(await page.locator('.provider-row [data-configured="true"]').count(), 0);
   assert.equal(await page.locator('input[type=file], input[type=password]').count(), 0);
   await page.locator('a[href="#/settings/project"]').click();
   await page.locator('#folders').waitFor();
