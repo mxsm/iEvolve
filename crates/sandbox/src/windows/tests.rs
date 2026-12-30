@@ -11,6 +11,22 @@ fn sample() -> Files {
 }
 
 #[test]
+fn the_full_temporary_root_is_protected_even_when_the_environment_uses_a_short_name()
+-> io::Result<()> {
+    let raw = env::temp_dir();
+    let long = winsafe::GetLongPathName(&text(&raw)?).map_err(|_| unavailable())?;
+    let directory = Path::new(&long);
+    let tool = tempfile::tempdir_in(directory)?;
+    assert!(staging::tool(&text(tool.path())?).is_ok());
+    assert!(staging::tool(long.trim_end_matches(['\\', '/'])).is_err());
+    let alias = raw.join(tool.path().file_name().ok_or_else(unavailable)?);
+    if text(&alias)?.contains('~') {
+        assert!(staging::tool(&text(&alias)?).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_names_and_ambient_permissions_are_rejected() -> io::Result<()> {
     for name in [
         r"\\server\tools",
@@ -462,7 +478,10 @@ try {{ [IO.File]::WriteAllText('{}', 'mutated'); exit 9 }} catch [UnauthorizedAc
     assert_eq!(files, [("result".into(), "ok".into())]);
     assert_eq!(std::fs::read_to_string(&secret)?, "private");
     assert!(!original.join("result").try_exists()?);
-    let overlap = [text(&original)?];
+    // A project may arrive through a short TEMP path. Use a valid full
+    // grant so the rejection specifically proves the overlap check ran.
+    let overlap = [winsafe::GetLongPathName(&text(&original)?).map_err(|_| unavailable())?];
+    assert!(staging::tool(&overlap[0]).is_ok());
     let granted = crate::ProjectSandbox::new(&original, &overlap).run(
         sample(),
         "exit 0",

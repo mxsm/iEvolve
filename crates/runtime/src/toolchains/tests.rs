@@ -10,7 +10,7 @@ fn name(path: &Path) -> String {
 
 #[test]
 fn reselecting_the_same_path_requires_a_new_identity() -> Test {
-    let temp = tempfile::tempdir()?;
+    let temp = tool_fixture()?;
     let work = temp.path().join("work");
     let install = temp.path().join("tool folder");
     let previous = temp.path().join("previous");
@@ -69,7 +69,7 @@ fn reselecting_the_same_path_requires_a_new_identity() -> Test {
 
 #[test]
 fn unbound_or_incompatible_grants_cannot_be_replayed() -> Test {
-    let temp = tempfile::tempdir()?;
+    let temp = tool_fixture()?;
     let access = test_client(temp.path());
     let work = temp.path().join("work");
     let tool = temp.path().join("tool");
@@ -109,7 +109,7 @@ fn unbound_or_incompatible_grants_cannot_be_replayed() -> Test {
 
 #[tokio::test]
 async fn desktop_review_holds_the_native_directory_and_exposes_stale_grants() -> Test {
-    let temp = tempfile::tempdir()?;
+    let temp = tool_fixture()?;
     let access = test_client(temp.path());
     let work = temp.path().join("project");
     let dir = temp.path().join("Windows Tools");
@@ -163,7 +163,7 @@ async fn desktop_review_holds_the_native_directory_and_exposes_stale_grants() ->
 #[test]
 #[ignore = "requires native Windows process containers"]
 fn a_replaced_tool_root_cannot_supply_an_offline_command() -> Test {
-    let temp = tempfile::tempdir()?;
+    let temp = tool_fixture()?;
     let access = test_client(temp.path());
     let project = temp.path().join("project");
     let folder = temp.path().join("approved tools");

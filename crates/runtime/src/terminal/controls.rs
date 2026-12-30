@@ -88,7 +88,7 @@ fn single_edit_review_does_not_probe_or_claim_a_command_boundary() -> Test {
 #[cfg(windows)]
 #[test]
 fn overlapping_tool_grants_prevent_automatic_actions() -> Test {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::toolchains::tool_fixture()?;
     let mut commands = setup(temp.path())?;
     let folder = temp.path().join("project/tools");
     fs::create_dir(&folder)?;

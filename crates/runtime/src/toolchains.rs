@@ -5,6 +5,24 @@ use std::{ops::Deref, path::Path};
 #[cfg(all(test, windows))]
 mod tests;
 
+// Windows can supply TEMP as an 8.3 alias. Only expand the test fixture's
+// parent. The production policy must still see the exact path under review.
+#[cfg(test)]
+pub(crate) fn tool_fixture() -> std::io::Result<tempfile::TempDir> {
+    let parent = std::env::temp_dir();
+    #[cfg(windows)]
+    let parent = {
+        let full = parent.canonicalize()?;
+        let name = full.to_str().ok_or(std::io::ErrorKind::InvalidInput)?;
+        let normal = Path::new(name.strip_prefix(r"\\?\").unwrap_or(name));
+        if !normal.is_absolute() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        normal.to_owned()
+    };
+    tempfile::tempdir_in(parent)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ToolsError {
     #[error(transparent)]

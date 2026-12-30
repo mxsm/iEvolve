@@ -1690,7 +1690,7 @@ The report is scoped to permitted project text at measurement time. It does not 
 
 ### Let commands use a toolchain
 
-On Windows, use absolute paths to trusted tool installations. For Rust, point to the installed toolchain containing `bin` and `lib`, rather than a directory of user configuration and shims. Run this from PowerShell and adjust the paths to your installations.
+On Windows, use the full absolute names of trusted tool installations. Short aliases such as `PROGRA~1` are refused. The host compares protected folders such as `TEMP` and `TMP` under both their supplied and expanded names. A tool grant requires those locations on the same drive to be resolvable. Choose the specific tool folder inside a temporary directory, never the temporary root. For Rust, point to the installed toolchain containing `bin` and `lib`, rather than a directory of user configuration and shims. Run this from PowerShell and adjust the paths to your installations.
 
 ```powershell
 $toolchain = rustc --print sysroot

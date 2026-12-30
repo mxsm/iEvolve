@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn an_overlapping_project_or_changed_tool_is_detected_before_dispatch()
     -> Result<(), Box<dyn std::error::Error>> {
-        let temp = tempfile::tempdir()?;
+        let temp = crate::toolchains::tool_fixture()?;
         let client = crate::desktop::test_client(temp.path());
         let root = temp.path().join("project");
         let tools = root.join("tools");

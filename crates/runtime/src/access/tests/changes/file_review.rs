@@ -79,7 +79,7 @@ async fn run(
     expected: &str,
     disable_probe: bool,
 ) -> Result {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::toolchains::tool_fixture()?;
     let root = temp.path().join("project");
     fs::create_dir_all(root.join("deploy"))?;
     let file = root.join("code");

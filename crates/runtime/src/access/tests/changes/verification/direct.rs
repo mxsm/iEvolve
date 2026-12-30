@@ -95,7 +95,7 @@ async fn direct_edit(decision: Decision) -> Result {
 }
 
 async fn run_edit(decision: Decision, tool_conflict: bool) -> Result {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::toolchains::tool_fixture()?;
     let root = temp.path().join("cart");
     copy_cart(&root)?;
     let file = root.join("cart.js");
