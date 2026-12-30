@@ -68,7 +68,7 @@ pub(super) fn allowed_name(name: &str) -> bool {
 }
 
 enum Mode<'a> {
-    Read(Option<&'a Observer>),
+    Read(Option<(&'a Observer, &'a str)>),
     Header(&'a mut String),
     Image(&'a mut Vec<u8>),
     Current(&'a mut Option<Vec<u8>>),
@@ -93,7 +93,7 @@ struct Scan<'a> {
 pub(super) fn run(
     root: &Directory,
     request: &Request,
-    observe: Option<&Observer>,
+    observe: Option<(&Observer, &str)>,
 ) -> io::Result<String> {
     let root = &root.pin_project()?;
     let (path, mode) = match request {
@@ -399,7 +399,6 @@ impl<'a> Scan<'a> {
                 **bytes = Some(text.into_bytes());
                 return Ok(());
             }
-            Mode::Read(Some(observe)) => observe(&path, text.as_bytes()),
             _ => {}
         }
         for (index, line) in text.lines().enumerate() {
@@ -414,6 +413,14 @@ impl<'a> Scan<'a> {
             if self.full() {
                 break;
             }
+        }
+        if let Mode::Read(Some((observe, call_id))) = self.mode {
+            observe(super::Observation {
+                path: &path,
+                bytes: text.as_bytes(),
+                call_id,
+                complete_output: (!self.truncated).then_some(&self.output),
+            });
         }
         Ok(())
     }

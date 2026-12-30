@@ -489,28 +489,6 @@ impl CloudAccess {
             vault: redaction,
             example: capture.clone(),
         };
-        let provider = self.metered_provider(
-            &project,
-            Route::new(&selection, &key)?,
-            meter.clone(),
-            log.clone(),
-            move || {
-                validate
-                    .check()
-                    .map_err(|e| ModelError::NeedsUser { code: e.code })
-            },
-        )?;
-        let typed = control.typed.clone().map(|command| crate::typed::Typed {
-            command,
-            log: log.clone(),
-            key: key.clone(),
-            requested: Default::default(),
-        });
-        let direct = typed.is_some();
-        let provider: &dyn ievolve_core::ModelProvider = match &typed {
-            Some(typed) => typed,
-            None => &provider,
-        };
         let (channel, mut inbox) = crate::interaction::Channel::new();
         let (updates, mut reports) = tokio::sync::mpsc::unbounded_channel();
         let mut commands = crate::terminal::Commands::controlled(
@@ -540,6 +518,33 @@ impl CloudAccess {
             changes = changes.with_egress(self.consent.clone());
         }
         let changes = Arc::new(changes.with_tracker(tracker));
+        let requests = log.clone();
+        let delivered = changes.clone();
+        let provider = self.metered_transport(
+            &project,
+            Route::new(&selection, &key)?,
+            meter.clone(),
+            move |request| {
+                requests.sent(request)?;
+                delivered.delivered(&request.items)
+            },
+            move || {
+                validate
+                    .check()
+                    .map_err(|e| ModelError::NeedsUser { code: e.code })
+            },
+        )?;
+        let typed = control.typed.clone().map(|command| crate::typed::Typed {
+            command,
+            log: log.clone(),
+            key: key.clone(),
+            requested: Default::default(),
+        });
+        let direct = typed.is_some();
+        let provider: &dyn ievolve_core::ModelProvider = match &typed {
+            Some(typed) => typed,
+            None => &provider,
+        };
         #[cfg(feature = "learning")]
         let packs = crate::pack::native::Native::new(
             pins,

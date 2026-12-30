@@ -222,16 +222,20 @@ fn an_edit_keeps_the_line_endings_of_a_crlf_file() -> Result {
 }
 
 #[test]
-fn tracks_only_successful_full_reads_before_line_numbering_or_truncation() -> Result {
+fn a_truncated_read_observes_the_version_but_has_no_complete_output() -> Result {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let observer = seen.clone();
     let tools = read_tracked(
         root,
-        Arc::new(move |path, bytes| {
+        Arc::new(move |read| {
             if let Ok(mut log) = observer.lock() {
-                log.push((path.to_owned(), bytes.to_owned()));
+                log.push((
+                    read.path.to_owned(),
+                    read.bytes.to_owned(),
+                    read.complete_output.is_some(),
+                ));
             }
         }),
     )?;
@@ -244,7 +248,7 @@ fn tracks_only_successful_full_reads_before_line_numbering_or_truncation() -> Re
     fs::write(root.join("a"), "changed")?;
     assert_eq!(
         *seen.lock().map_err(|_| "lock")?,
-        [("a".to_owned(), text.into_bytes())]
+        [("a".to_owned(), text.into_bytes(), false)]
     );
     Ok(())
 }

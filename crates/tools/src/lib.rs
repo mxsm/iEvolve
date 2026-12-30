@@ -33,7 +33,16 @@ use std::{path::Path, sync::Arc};
 
 const MAX_OUTPUT: usize = 4096;
 
-pub type Observer = Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
+/// A successful file observation. Only a complete rendering can be matched
+/// against an outgoing tool result to establish whole-file coverage.
+pub struct Observation<'a> {
+    pub path: &'a str,
+    pub bytes: &'a [u8],
+    pub call_id: &'a str,
+    pub complete_output: Option<&'a str>,
+}
+
+pub type Observer = Arc<dyn Fn(Observation<'_>) + Send + Sync>;
 
 struct ProjectTool {
     spec: ToolSpec,
@@ -139,7 +148,14 @@ impl Tool for ProjectTool {
                 });
             }
             let observe = self.observe.clone();
-            let scan = move || scan::run(&root, &request, observe.as_ref());
+            let call_id = call.call_id.clone();
+            let scan = move || {
+                scan::run(
+                    &root,
+                    &request,
+                    observe.as_ref().map(|o| (o, call_id.as_str())),
+                )
+            };
             let result = if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn_blocking(scan).await.map_err(|_| RunError {
                     code: "tool_worker_failed".into(),

@@ -276,6 +276,7 @@ impl Host {
         self.hooks.wrap(&mut tools, Some(deadline));
         let before = account.clone();
         let requests = log.clone();
+        let delivered = draft.clone();
         let access = self.access.clone();
         let project = self.project.clone();
         let stop = control.clone();
@@ -309,7 +310,11 @@ impl Host {
                         .lock()
                         .map_err(|_| ModelError::InvalidItem)?
                         .reserve(&rates, r)?;
-                    requests.sent(r)
+                    requests.sent(r)?;
+                    if let Some(draft) = &delivered {
+                        draft.delivered(&r.items)?;
+                    }
+                    Ok(())
                 },
                 move |notice| {
                     if let Ok(mut meter) = account.lock() {

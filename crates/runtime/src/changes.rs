@@ -218,46 +218,8 @@ pub(crate) struct Changes {
     delegated: Mutex<BTreeSet<String>>,
 }
 
-#[derive(Default)]
-struct Reads(BTreeMap<String, Option<[u8; 32]>>);
-
-fn comparison_key(path: &str) -> String {
-    if cfg!(windows) {
-        path.replace('\\', "/").to_uppercase()
-    } else {
-        path.into()
-    }
-}
-impl Reads {
-    fn observe(&mut self, name: &str, bytes: &[u8]) {
-        self.0
-            .insert(comparison_key(name), Some(Sha256::digest(bytes).into()));
-    }
-    fn matches(&mut self, name: &str, bytes: Option<&[u8]>, needs_read: bool) -> bool {
-        let key = comparison_key(name);
-        let Some(previous) = self.0.get_mut(&key) else {
-            return !needs_read || bytes.is_none();
-        };
-        let same = previous.is_some() && *previous == bytes.map(|b| Sha256::digest(b).into());
-        if !same {
-            *previous = None;
-        }
-        same
-    }
-}
-
-#[test]
-fn an_external_deletion_never_turns_a_stale_write_into_a_create() {
-    let mut seen = Reads::default();
-    seen.observe("file", b"first");
-    assert!(!seen.matches("file", None, true));
-    assert!(!seen.matches("file", None, true));
-    assert!(!seen.matches("file", None, false));
-    assert!(!seen.matches("file", Some(b"first"), true));
-    seen.observe("file", b"first");
-    assert!(seen.matches("file", Some(b"first"), true));
-    assert!(seen.matches("new", None, true));
-}
+mod reads;
+use reads::{Reads, comparison_key};
 
 pub(crate) struct Replacement {
     path: String,
@@ -432,11 +394,21 @@ impl Changes {
         Some(stats)
     }
 
+    pub(super) fn delivered(
+        &self,
+        items: &[ievolve_core::Item],
+    ) -> std::result::Result<(), ievolve_core::ModelError> {
+        self.reads
+            .lock()
+            .map_err(|_| ievolve_core::ModelError::InvalidItem)?
+            .delivered(items)
+    }
+
     pub fn observer(self: &Arc<Self>) -> ievolve_tools::Observer {
         let owner = self.clone();
-        Arc::new(move |name, bytes| {
+        Arc::new(move |read| {
             if let Ok(mut known) = owner.reads.lock() {
-                known.observe(name, bytes);
+                known.observe(read);
             }
         })
     }
@@ -838,15 +810,13 @@ impl Editor for Changes {
         let Ok(current) = self.gate.commands.root.current(&name) else {
             return Ok(failure("File is unavailable for editing."));
         };
-        if !self
-            .reads
-            .lock()
-            .map_err(unavailable)?
-            .matches(&name, current.as_deref(), true)
+        if let Err(reason) =
+            self.reads
+                .lock()
+                .map_err(unavailable)?
+                .authorize(&name, current.as_deref(), &action)
         {
-            return Ok(failure(
-                "File changed or has not been read. Read the file again.",
-            ));
+            return Ok(failure(reason));
         }
         let after = match action.replacement(current.as_deref()) {
             Ok(bytes) => bytes,
