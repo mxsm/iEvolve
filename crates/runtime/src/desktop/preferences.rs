@@ -69,7 +69,7 @@ pub struct ModelDetails {
 }
 
 pub(super) fn model_profiles() -> Vec<ModelDetails> {
-    crate::PROFILES
+    crate::DESKTOP_PROFILES
         .iter()
         .map(|p| ModelDetails {
             name: p.name.into(),
@@ -77,7 +77,7 @@ pub(super) fn model_profiles() -> Vec<ModelDetails> {
             tools: p.tools,
             images: p.images,
             efforts: p.efforts.iter().map(|v| v.to_string()).collect(),
-            destination: p.destination.into(),
+            destination: p.destination().into(),
             // Published search_replace results for the ten example tasks, round two.
             results: match p.name {
                 "gpt-6.3-astra" | "gpt-6.2-sol" => Some("18/20".into()),

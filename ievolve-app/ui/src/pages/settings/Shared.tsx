@@ -120,13 +120,17 @@ function Editor({ profile, page, data, report }: {
         <Field title={t('settings.notifyApproval')}><input type="checkbox" checked={draft.notifyApproval} onChange={e => update({ notifyApproval: e.target.checked })}/></Field>
         <Field title={t('settings.taskFinished')}><input type="checkbox" checked={draft.notifyCompletion} onChange={e => update({ notifyCompletion: e.target.checked })}/></Field>
         <Field title={t('settings.taskFailed')}><input type="checkbox" checked={draft.notifyFailure} onChange={e => update({ notifyFailure: e.target.checked })}/></Field>
-      </> : model && data && <>
-        <Field title={t('settings.choose')}><select value={draft.model} onChange={e => {
+      </> : data && <>
+        {!model && <p role="status">{t('settings.unsupportedModel')}</p>}
+        <Field title={t('settings.choose')}><select value={model ? draft.model : ''} onChange={e => {
           const next = data.profiles.find(p => p.name === e.target.value);
-          if (next) update({ model: next.name, effort: next.efforts.includes(draft.effort) ? draft.effort : next.efforts[0]! });
+          if (next) update({ model: next.name, effort: model && next.efforts.includes(draft.effort)
+            ? draft.effort : next.destination === 'deepseek' ? 'high' : 'medium' });
         }}>
+          {!model && <option value="" disabled>{t('settings.choose')}</option>}
           {data.profiles.map(p => <option value={p.name} key={p.name}>{p.name}</option>)}
         </select></Field>
+        {model && <>
         <Field title={t('settings.reasoning')}><select value={draft.effort} onChange={e => update({ effort: e.target.value })}>
           {model.efforts.map(name => <option key={name}>{name}</option>)}
         </select></Field>
@@ -134,13 +138,14 @@ function Editor({ profile, page, data, report }: {
           onChange={e => { setAmount(e.target.value); report(''); }}/></Field>
         <p className={limit === undefined ? 'c-bad' : 'mute small'}>{t('settings.limitHint')}</p>
         <h2 className="h2">{t('settings.profile')}</h2>
-        <p>{model.destination === 'local' ? t('settings.local') : 'OpenAI'} · {t('settings.context')} {model.context}</p>
+        <p>{model.destination === 'local' ? t('settings.local') : model.destination === 'deepseek' ? 'DeepSeek' : 'OpenAI'} · {t('settings.context')} {model.context}</p>
         <p>{t('settings.tools')} · {t(model.tools ? 'settings.yes' : 'settings.no')} / {t('settings.images')} · {t(model.images ? 'settings.yes' : 'settings.no')}</p>
         <p>{t('settings.profileHint')} · {model.results ?? t('settings.unknown')}</p>
         <p className="mute small">{t('settings.noFallback')}</p>
+        </>}
       </>}
     </section>
-    <div className="actions"><Button disabled={busy || limit === undefined} variant="primary" onClick={save}>{t('settings.save')}</Button></div>
+    <div className="actions"><Button disabled={busy || limit === undefined || (page === '/settings/model' && !model)} variant="primary" onClick={save}>{t('settings.save')}</Button></div>
   </fieldset>;
 }
 

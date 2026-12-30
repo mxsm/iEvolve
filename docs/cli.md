@@ -337,6 +337,12 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
+The desktop native picker has a separate catalog. It lists the four GPT models above
+and DeepSeek Flash (`deepseek-flash`, text and image input) and V4 Pro
+(`deepseek-v4-pro`, text only). Both DeepSeek profiles offer none, low, high and max,
+defaulting to high. A listed model does not grant access. Existing local preferences
+stay on disk and never silently select a cloud model. The terminal picker retains Ollama.
+
 All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. Profiles that support images accept up to two per message. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.

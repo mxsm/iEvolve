@@ -410,7 +410,7 @@ impl App {
             Picker::Models(selected) => {
                 let rows = PROFILES.iter().map(|p| {
                     let mut facts = vec![
-                        p.destination.to_string(),
+                        p.destination().to_string(),
                         format!("{} {}", p.context, l.text("tokens", "词元")),
                     ];
                     if !p.tools {
