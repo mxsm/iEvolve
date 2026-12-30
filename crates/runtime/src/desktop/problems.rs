@@ -23,7 +23,7 @@ pub(super) fn public_code(code: &str) -> &'static str {
         "recovery_required" => "recovery_required",
         "worker_stopped" => "worker_stopped",
         "worker_unavailable" => "worker_unavailable",
-        "publish_conflict" => "publish_conflict",
+        "publish_conflict" | "publication_incomplete" => "publish_conflict",
         _ => "task_stopped",
     }
 }

@@ -149,6 +149,24 @@ fn recover(
 fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
     let access = CloudAccess::system()?;
     let (kind, given, task_mcp) = match command {
+        Agent::Status { run } => {
+            if let Some(status) = access.agent_publication(project, run)? {
+                println!(
+                    "Applied {:?}\nPending {:?}\nConflicts {:?}",
+                    status.applied, status.pending, status.conflicts
+                );
+                if !status.conflicts.is_empty() || !status.pending.is_empty() {
+                    println!("Publication incomplete. Verification of the project is pending.");
+                } else if status.revised {
+                    println!(
+                        "Published under a revised specification. The original requirement failed."
+                    );
+                }
+            } else {
+                println!("This run has no per-file publication record.");
+            }
+            return Ok(());
+        }
         Agent::Delete { run } => {
             super::confirm::confirm(
                 &format!(
@@ -301,7 +319,7 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         if owner.cancelled() {
             return Err("Cancelled before publication.".into());
         }
-        run.accept_with_changed_tests(access)?;
+        run.accept_changed_cancellable(access, || owner.cancelled())?;
         println!(
             "Applied after a fresh check of the revised specification. The original requirement failed."
         );
@@ -318,7 +336,7 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         if owner.cancelled() {
             return Err("Cancelled before publication.".into());
         }
-        run.accept(access)?;
+        run.accept_cancellable(access, || owner.cancelled())?;
         println!("Accepted.");
     }
     Ok(())

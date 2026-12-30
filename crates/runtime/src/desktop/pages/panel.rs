@@ -52,9 +52,9 @@ impl SessionPages {
     pub(in crate::desktop) fn panel(&self, running: bool) -> Result<Panel, RunError> {
         self.read(|key| {
             let t = &self.transcript;
-            let (results, verdict) = attempt(&t.events);
+            let (results, mut verdict) = attempt(&t.events);
             let paths = |names: &[String]| names.iter().map(|p| redact(p, key)).collect::<Vec<_>>();
-            let publication = t
+            let mut publication = t
                 .events
                 .iter()
                 .rev()
@@ -76,6 +76,48 @@ impl SessionPages {
                     }),
                     _ => None,
                 });
+            if !running {
+                // The process may have stopped after the replacement and before
+                // the next journal event. Only consult authenticated host state.
+                let observed = if let Some(intent) = &t.pending_publication {
+                    Some(crate::changes::publication::inspect(&self.project, intent))
+                } else if let Some(id) = &t.receipt
+                    && publication.as_ref().is_some_and(|p| !p.pending.is_empty())
+                {
+                    ievolve_store::Store::observed_publication(
+                        &self.root,
+                        &*self.vault,
+                        &self.id,
+                        id,
+                    )
+                    .map_err(|_| super::error("session_failed"))?
+                    .map(|bytes| crate::changes::publication::decode(&self.project, id, &bytes))
+                    .transpose()?
+                } else {
+                    None
+                };
+                if let Some(status) = observed {
+                    // A candidate check predates publication. In the absence
+                    // of a final acknowledgement it cannot certify the project.
+                    if !matches!(verdict, Some(CheckOutcome::Failed)) {
+                        verdict = Some(CheckOutcome::NotVerified);
+                    }
+                    publication = Some(crate::desktop::PublicationDetails {
+                        applied: paths(&status.applied),
+                        pending: paths(&status.pending),
+                        conflicts: paths(&status.conflicts),
+                        revised: status.revised,
+                    });
+                }
+            }
+            if t.failure.as_deref() == Some("publish_conflict")
+                && publication
+                    .as_ref()
+                    .is_some_and(|p| !p.applied.is_empty() || !p.conflicts.is_empty())
+                && !matches!(verdict, Some(CheckOutcome::Failed))
+            {
+                verdict = Some(CheckOutcome::NotVerified);
+            }
             let checking = t
                 .commands
                 .last()

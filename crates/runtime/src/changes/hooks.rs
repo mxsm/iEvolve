@@ -176,7 +176,7 @@ impl Changes {
                 if !self.approve_batch(&replacements, &key)? {
                     return Err(error("hook_refused"));
                 }
-                applied = self.apply_approved(&replacements)?;
+                applied = self.apply_approved(&call, &replacements)?;
                 if applied != replacements.len() {
                     return Err(error("hook_refused"));
                 }
