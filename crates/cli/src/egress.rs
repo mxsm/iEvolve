@@ -68,10 +68,7 @@ pub(super) fn run(project: &Path, command: &Egress) -> Result {
             access.set_provider(project, provider, allow)?;
             println!(
                 "{} access {} for {label}.",
-                match provider {
-                    NativeProvider::OpenAi => "OpenAI",
-                    NativeProvider::DeepSeek => "DeepSeek",
-                },
+                provider.label(),
                 if allow { "allowed" } else { "revoked" }
             );
         }

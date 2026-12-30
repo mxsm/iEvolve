@@ -422,8 +422,12 @@ impl Desktop {
                     .enable_all()
                     .build()
                     .map_err(unavailable)?
-                    .block_on(self.access.validate_import(&file, Some(path)))
-                    .map_err(|_| refused("credential_import_failed"))?;
+                    .block_on(self.access.import_provider_key(
+                        &path,
+                        crate::NativeProvider::OpenAi,
+                        &file,
+                    ))
+                    .map_err(|err| err.connection_refusal(crate::NativeProvider::OpenAi))?;
             }
         }
         Ok(ActionResult::Done { session: None })

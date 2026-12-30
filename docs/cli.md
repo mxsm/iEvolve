@@ -55,6 +55,13 @@ store. They are shared across your projects, each of which needs its own grant. 
 one key leaves the other untouched. The existing login and logout commands manage OpenAI.
 The desktop receives availability and an optional import time, never a key or its file path.
 
+In a desktop project, grant access first and approve the import separately. The host
+checks the candidate with a GET request to the provider's model list. This sends
+no conversation, file path or project text. A failed check, cancellation, a 20-second
+timeout or an intervening permission change keeps the original key. Testing a saved
+connection repeats the check without changing the key. A successful check confirms
+authentication only. It does not confirm model access or a positive balance.
+
 `ievolve doctor` checks the terminal, the saved key, the access of this project and the sandbox. Each problem comes with a suggested fix, and the exit code is then 1. It contacts no provider and writes no file, so it cannot tell whether OpenAI still accepts the key. The sandbox check runs the same four probes as [`ievolve sandbox check`](#run-commands-in-a-read-only-sandbox).
 
 Commands that change permissions or delete something show what will happen and ask `[y/N]`. Enter means no. [Unrestricted network access](#control-project-connections) and [activating a capability pack](#check-a-capability-pack) need a typed `yes`. Without a terminal, all of them refuse.

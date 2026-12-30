@@ -11,6 +11,8 @@ use std::{
     sync::Arc,
 };
 
+mod connection;
+
 pub(crate) const NAME: &str = NativeProvider::OpenAi.id();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,8 @@ pub enum AccessError {
     Key(#[from] CredentialError),
     #[error(transparent)]
     Provider(#[from] ModelError),
+    #[error("Connection test timed out")]
+    Timeout,
     #[error("Cannot access project consent")]
     Consent,
 }
@@ -101,12 +105,12 @@ impl CloudAccess {
 
     /// The explicit import command validates only the key, without a project payload.
     pub async fn import(&self, path: &Path) -> Result<(), AccessError> {
-        self.validate_import(path, None).await
+        self.check_and_save(read_key(path)?).await
     }
 
     /// Check a key from memory in the same way as one from a file.
     pub async fn import_from(&self, input: impl std::io::Read) -> Result<(), AccessError> {
-        self.check_and_save(read_key_from(input)?, None).await
+        self.check_and_save(read_key_from(input)?).await
     }
 
     /// Forget the saved key. Project permissions stay as they are.
@@ -152,46 +156,6 @@ impl CloudAccess {
         // Missing optional metadata must not turn a successful vault write into a failed import.
         let _ = self.consent.note_import(provider.id());
         Ok(())
-    }
-
-    pub(crate) async fn validate_import(
-        &self,
-        path: &Path,
-        project: Option<PathBuf>,
-    ) -> Result<(), AccessError> {
-        self.check_and_save(read_key(path)?, project).await
-    }
-
-    async fn check_and_save(
-        &self,
-        key: secrecy::SecretString,
-        project: Option<PathBuf>,
-    ) -> Result<(), AccessError> {
-        let candidate = key.clone();
-        let validator = OpenAi::new(
-            &self.endpoint,
-            move |request| {
-                if request.is_some() {
-                    return Err(ModelError::InvalidItem);
-                }
-                Ok(Authorized {
-                    key: candidate.clone(),
-                    request: None,
-                })
-            },
-            PriceTable::default(),
-            |_| {},
-        )?;
-        let validator = if let Some(project) = project {
-            validator.with_audit(self.model_audit(project, Some(crate::NativeProvider::OpenAi)))
-        } else {
-            validator
-        };
-        validator.list_models().await?;
-        let owner = self.clone();
-        tokio::task::spawn_blocking(move || owner.save_validated(NativeProvider::OpenAi, &key))
-            .await
-            .map_err(|_| CredentialError::Unavailable)?
     }
 
     pub fn provider(

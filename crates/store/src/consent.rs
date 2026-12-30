@@ -155,6 +155,28 @@ impl ConsentStore {
         Ok(read(&file, &id)?.0)
     }
 
+    /// Run a short local commit against the same policy that was reviewed.
+    /// The revision lives in the stable writer lock so existing JSON records
+    /// need no migration. A revoke followed by a re-grant invalidates old work.
+    pub fn with_policy<T>(
+        &self,
+        project: &Path,
+        action: impl FnOnce(&Settings, [u8; 16]) -> T,
+    ) -> Result<T, ConsentError> {
+        let (file, id) = self.location(project, false)?;
+        if !file.try_exists()? {
+            return Ok(action(&Settings::default(), [0; 16]));
+        }
+        let mut lock = checked_file(&self.home.join(format!("{id}.policy.lock")), true)?
+            .ok_or(ConsentError::Access)?;
+        lock.lock()?;
+        let mut revision = [0; 16];
+        if lock.metadata()?.len() != 0 {
+            lock.read_exact(&mut revision)?;
+        }
+        Ok(action(&read(&file, &id)?.0, revision))
+    }
+
     pub fn configure(&self, project: &Path, settings: &Settings) -> Result<(), ConsentError> {
         settings.validate()?;
         self.update(project, true, |current| {
@@ -310,7 +332,7 @@ impl ConsentStore {
         let (file, id) = self.location(project, true)?;
         // Lock a stable companion file. The consent file itself is atomically
         // replaced and would no longer serialize writers after the first rename.
-        let lock = checked_file(&self.home.join(format!("{id}.policy.lock")), true)?
+        let mut lock = checked_file(&self.home.join(format!("{id}.policy.lock")), true)?
             .ok_or(ConsentError::Access)?;
         lock.lock()?;
         let (mut current, previous) = read(&file, &id)?;
@@ -330,6 +352,10 @@ impl ConsentStore {
         if data.len() as u64 > MAX_SETTINGS {
             return Err(ConsentError::Invalid);
         }
+        let mut revision = [0; 16];
+        getrandom::fill(&mut revision).map_err(|_| ConsentError::Access)?;
+        lock.write_all(&revision)?;
+        lock.sync_all()?;
         publish(&file, &data)
     }
 
