@@ -133,10 +133,12 @@ pub enum NativeTools {
     Original = 1,
     Paged = 2,
     Scoped = 3,
-    #[cfg_attr(not(windows), default)]
     Results = 4,
-    #[cfg_attr(windows, default)]
     PowerShell = 5,
+    #[cfg_attr(not(windows), default)]
+    Plans = 6,
+    #[cfg_attr(windows, default)]
+    PowerShellPlans = 7,
 }
 
 impl NativeTools {
@@ -146,7 +148,7 @@ impl NativeTools {
 
     pub const fn shell(self) -> crate::CheckShell {
         match self {
-            Self::PowerShell => crate::CheckShell::PowerShell,
+            Self::PowerShell | Self::PowerShellPlans => crate::CheckShell::PowerShell,
             _ => crate::CheckShell::PosixSh,
         }
     }
@@ -154,8 +156,9 @@ impl NativeTools {
     pub fn includes(self, name: &str) -> bool {
         match name {
             "read_range" => self != Self::Original,
-            "search_scope" => matches!(self, Self::Scoped | Self::Results | Self::PowerShell),
-            "read_result" => matches!(self, Self::Results | Self::PowerShell),
+            "search_scope" => !matches!(self, Self::Original | Self::Paged),
+            "read_result" => !matches!(self, Self::Original | Self::Paged | Self::Scoped),
+            "plan_status" => matches!(self, Self::Plans | Self::PowerShellPlans),
             _ => true,
         }
     }
@@ -173,7 +176,13 @@ impl ModelRequest {
                 tool.name == "shell" && tool.description.starts_with(NativeTools::POWERSHELL_PREFIX)
             })
         }) {
-            NativeTools::PowerShell
+            if self.has_tool("plan_status") {
+                NativeTools::PowerShellPlans
+            } else {
+                NativeTools::PowerShell
+            }
+        } else if self.has_tool("plan_status") {
+            NativeTools::Plans
         } else if self.has_tool("read_result") {
             NativeTools::Results
         } else if self.has_tool("search_scope") {

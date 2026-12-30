@@ -3,6 +3,7 @@
 mod checkpoints;
 mod checks;
 mod packs;
+mod plans;
 mod recovery;
 mod segments;
 mod toolset;
@@ -16,6 +17,7 @@ pub use checks::{
 #[cfg(feature = "learning")]
 pub use packs::PackFailure;
 pub use packs::PackPin;
+pub use plans::{PlanEvidence, PlanStatus, Requirement};
 pub use recovery::{FileState, ProposalChange, ProposalFile, PublicationIntent};
 pub use transcript::{CommandStatus, Headline, Input, RecordedCommand, Transcript};
 
@@ -158,12 +160,15 @@ enum Record {
     CheckRecorded {
         result: CheckResult,
     },
+    PlanChecked(PlanEvidence),
     PlanStarted,
     PlanProposed {
         content: String,
     },
     PlanApproved {
         seen: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
     },
     /// The user chose to work without approving a plan.
     PlanLeft,
@@ -245,6 +250,8 @@ struct History {
     uncertain: Vec<ToolCall>,
     had_background: bool,
     plan: Plan,
+    proposal_revision: u64,
+    plan_attempt: plans::Attempt,
     refusals: Vec<Effect>,
     declined: Vec<Effect>,
     checks: checks::Checks,
@@ -343,6 +350,7 @@ impl History {
                 | Record::ReadStarted { .. }
                 | Record::ReadFinished { .. }
                 | Record::CheckRecorded { .. }
+                | Record::PlanChecked(_)
                 | Record::SnapshotTaken { .. }
                 | Record::Diverged
                 | Record::Refused { .. }
@@ -394,6 +402,15 @@ impl History {
                     code: "invalid_segment".into(),
                 })
             }
+            Record::Event {
+                event: AgentEvent::PlanUpdated(plan),
+                ..
+            } => self.validate_plan(plan),
+            Record::Event {
+                event: AgentEvent::Plan(_),
+                ..
+            } if !self.progress.plan.steps.is_empty() => Err(failed()),
+            Record::PlanChecked(proof) if self.confirmation() != Some(proof) => Err(failed()),
             Record::CheckRecorded { result } if !self.checks.required.contains(&result.check) => {
                 Err(failed())
             }
@@ -411,7 +428,10 @@ impl History {
                     code: "invalid_plan".into(),
                 })
             }
-            Record::PlanApproved { seen } if self.plan.pending() != Some(seen.as_str()) => {
+            Record::PlanApproved { seen, revision }
+                if self.plan.pending() != Some(seen.as_str())
+                    || revision.is_some_and(|r| r != self.proposal_revision) =>
+            {
                 Err(RunError {
                     code: "plan_changed".into(),
                 })
@@ -528,6 +548,12 @@ impl History {
             | Record::ChangeMapping { .. } => {}
             Record::Event { sequence, event } => {
                 self.last_event = sequence;
+                if matches!(event, AgentEvent::Plan(_) | AgentEvent::PlanUpdated(_)) {
+                    self.invalidate_plan_evidence();
+                    if self.plan.pending().is_some() {
+                        self.plan = Plan::Drafting;
+                    }
+                }
                 self.progress.observe(&event);
                 self.observe_verification(&event);
                 return Ok(Some(Observation::Event(sequence, event)));
@@ -571,8 +597,16 @@ impl History {
             Record::ChecksUpdated { remove, .. } => {
                 self.checks = next_checks.ok_or_else(failed)?;
                 self.remove_check_tasks(&remove);
+                self.invalidate_plan_evidence();
             }
-            Record::CheckRecorded { result } => self.progress.check(&result),
+            Record::CheckRecorded { result } => {
+                self.observe_receipt(&result);
+                self.progress.check(&result);
+            }
+            Record::PlanChecked(proof) => {
+                self.progress.proof = Some(proof);
+                self.plan_attempt = plans::Attempt::default();
+            }
             Record::Refused { effects } => self.refusals.extend(effects),
             Record::Declined { effects } => self.declined.extend(effects),
             Record::Checkpoint { snapshot, .. } => self.checkpoint(snapshot),
@@ -584,8 +618,14 @@ impl History {
                 self.unreported.clear();
                 self.guarded_recovery = self.hooks_enabled;
             }
-            Record::PlanStarted => self.plan = Plan::Drafting,
-            Record::PlanProposed { content } => self.plan = Plan::Proposed(content),
+            Record::PlanStarted => {
+                self.invalidate_plan_evidence();
+                self.plan = Plan::Drafting;
+            }
+            Record::PlanProposed { content } => {
+                self.proposal_revision = self.proposal_revision.saturating_add(1);
+                self.plan = Plan::Proposed(content);
+            }
             Record::PlanApproved { .. } | Record::PlanLeft => self.plan = Plan::Inactive,
             Record::Sent { request, body, .. } => {
                 self.unreported.clear();
@@ -698,7 +738,10 @@ impl Session {
 
     fn attach(store: Store, id: String) -> Result<Self, RunError> {
         let controller = store.control(&id).map_err(storage_error)?;
-        let history = History::load(controller.records(), |_| {})?;
+        let mut history = History::load(controller.records(), |_| {})?;
+        // A prior controller may have stopped before the final revision check.
+        // Only committed PlanChecked evidence survives a restart.
+        history.plan_attempt = plans::Attempt::default();
         Ok(Self {
             id,
             controller,
@@ -902,9 +945,34 @@ impl Session {
         self.history.plan.pending()
     }
 
-    /// Consume the current proposal once, without normalizing the displayed text.
-    pub fn approve_plan(&mut self, seen: &str) -> Result<(), RunError> {
-        self.append(Record::PlanApproved { seen: seen.into() })
+    /// Include the decision's identity in the text used by a pre-confirming
+    /// terminal. Preserve the original prompt for legacy recorded sessions.
+    pub fn proposal_display(&self) -> Option<String> {
+        let text = self.pending_plan()?;
+        Some(
+            if self
+                .history
+                .request
+                .as_ref()
+                .is_some_and(|request| request.has_tool("plan_status"))
+            {
+                format!("Proposal {}\n{text}", self.proposal_revision())
+            } else {
+                text.to_owned()
+            },
+        )
+    }
+
+    pub fn proposal_revision(&self) -> u64 {
+        self.history.proposal_revision
+    }
+
+    /// Consume one exact presentation, even when the same text was proposed twice.
+    pub fn approve_plan_at(&mut self, seen: &str, revision: u64) -> Result<(), RunError> {
+        self.append(Record::PlanApproved {
+            seen: seen.into(),
+            revision: Some(revision),
+        })
     }
 
     /// Stop planning without approving anything.

@@ -222,6 +222,11 @@ impl Verification {
             return Err(error("time_limit"));
         }
         self.changes.check_revision(snapshot)?;
+        self.log
+            .session
+            .lock()
+            .map_err(|_| error("session_failed"))?
+            .confirm_plan_checks(&snapshot.to_string())?;
         Ok((
             ievolve_supervisor::verdict(&self.required, results),
             snapshot,

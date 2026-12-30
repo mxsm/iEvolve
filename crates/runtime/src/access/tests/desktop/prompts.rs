@@ -566,7 +566,10 @@ async fn a_denied_plan_never_dispatches_its_follow_up() -> Result {
     let SessionItem::Approval { request } = next(&desktop, &id).await? else {
         return Err("plan".into());
     };
-    assert_eq!(request.claim, "Inspect cart.js <button>approve</button>");
+    assert_eq!(
+        request.claim,
+        "Proposal 1\nInspect cart.js <button>approve</button>"
+    );
     assert!(
         request
             .turn

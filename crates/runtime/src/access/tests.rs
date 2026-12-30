@@ -561,6 +561,7 @@ async fn sanitized_question_replays_with_the_same_tools_and_exact_prefix() -> Re
                 "process",
                 "ask_user",
                 "update_plan",
+                "plan_status",
                 "edit",
                 "write",
                 "run_check",

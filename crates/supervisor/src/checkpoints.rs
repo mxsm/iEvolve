@@ -136,6 +136,7 @@ impl History {
         self.request = seed.request;
         self.selection = seed.selection;
         self.progress = seed.progress;
+        self.invalidate_plan_evidence();
         self.plan = seed.plan;
         self.checks = seed.checks;
         self.refusals = seed.refusals;
@@ -182,10 +183,14 @@ impl History {
 
     pub(super) fn diverged(&mut self) {
         self.timeline.barrier = self.timeline.messages.len();
+        self.invalidate_plan_evidence();
         self.timeline.latest = None;
     }
 
     pub(super) fn snapshot_taken(&mut self, snapshot: String) {
+        if self.timeline.latest.as_ref() != Some(&snapshot) {
+            self.invalidate_plan_evidence();
+        }
         self.timeline.latest = Some(snapshot);
     }
 
@@ -196,7 +201,11 @@ impl History {
         let checkpoint = self.timeline.messages.pop().ok_or_else(failed)?;
         self.timeline.latest = Some(checkpoint.snapshot);
         self.request = checkpoint.request;
+        let next = self.progress.plan.revision.saturating_add(1);
         self.progress = checkpoint.progress;
+        self.progress.plan.revision = next;
+        self.proposal_revision = self.proposal_revision.saturating_add(1);
+        self.invalidate_plan_evidence();
         self.plan = checkpoint.plan;
         self.awaiting_reply = checkpoint.awaiting_reply;
         self.unverified_proposals = checkpoint.unverified_proposals;

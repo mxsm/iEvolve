@@ -345,7 +345,7 @@ impl Session {
             .plan
             .pending()
             .map(|content| vec![content.to_owned()])
-            .unwrap_or_else(|| history.progress.steps.clone());
+            .unwrap_or_else(|| history.progress.display_steps());
         visible(root, id)?;
         Ok(Transcript {
             selection: history.selected(),

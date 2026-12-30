@@ -318,3 +318,110 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
     assert_eq!(proof.files.as_ref().ok_or("files")?.review, [gate]);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "real sandbox with a loopback model"]
+async fn a_plan_needs_distinct_edit_consent_and_a_current_check_before_verification() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("tests"))?;
+    fs::write(root.join("code"), "24")?;
+    fs::write(root.join(TEST), ORIGINAL)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    access.set(&root, true)?;
+    let checks = vec![check("Total equals 25", COMMAND)];
+    let requirement = {
+        let mut sample =
+            ievolve_supervisor::Session::open(&temp.path().join("sample"), &*vault, None)?;
+        sample.update_checks(&checks, &[])?;
+        sample.plan_status()?.requirements[0].id.clone()
+    };
+    mock(&server,json!([call("plan","update_plan",json!({
+        "revision":0,"steps":[{"id":"","title":"Repair total","state":"awaiting_verification",
+        "requirement_ids":[requirement],"references":[]}]
+    }))])).await;
+    complete(&server).await;
+    let mut id = None;
+    access
+        .run(
+            &root,
+            "Plan",
+            SessionOptions {
+                plan: true,
+                checks: checks.clone(),
+                ..options()
+            },
+            |e| {
+                if let AgentEvent::Session { id: current } = e {
+                    id = Some(current);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    let id = id.ok_or("missing session")?;
+    assert_eq!(fs::read(root.join("code"))?, b"24");
+    let state = access.consent.state_root(&root, false)?;
+    let open = || ievolve_supervisor::Session::open(&state, &*vault, Some(&id));
+    assert_eq!(
+        open()?.plan_status()?.plan.steps[0].state,
+        ievolve_core::StepState::AwaitingVerification
+    );
+    mock(
+        &server,
+        json!([
+            call("r", "read", json!({"path":"code"})),
+            call(
+                "e",
+                "edit",
+                json!({"path":"code","old_string":"24","new_string":"25"})
+            )
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let reviewer = Reviewer::default();
+    let mut approvals = vec![];
+    access
+        .run(
+            &root,
+            "Proceed",
+            SessionOptions {
+                id: Some(&id),
+                approve_plan: true,
+                mode: PermissionMode::Ask,
+                user: Some(&reviewer),
+                checks,
+                ..options()
+            },
+            |e| {
+                if let AgentEvent::ApprovalRequested { effects, .. } = e {
+                    approvals.push(effects);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    assert!(approvals.first().is_some_and(Vec::is_empty));
+    assert!(
+        approvals
+            .iter()
+            .skip(1)
+            .any(|e| e == &[ievolve_core::Effect::Write("code".into())])
+    );
+    let session = open()?;
+    let status = session.plan_status()?;
+    assert_eq!(
+        status.plan.steps[0].state,
+        ievolve_core::StepState::Verified
+    );
+    assert_eq!(
+        status.evidence.ok_or("missing proof")?.snapshot,
+        session.latest_snapshot().ok_or("missing snapshot")?
+    );
+    assert_eq!(fs::read(root.join("code"))?, b"25");
+    Ok(())
+}

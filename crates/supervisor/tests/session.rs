@@ -16,6 +16,8 @@ mod events;
 mod fork;
 #[path = "session/models.rs"]
 mod models;
+#[path = "session/plans.rs"]
+mod plans;
 #[path = "session/recovery.rs"]
 mod recovery;
 #[path = "session/segments.rs"]
@@ -83,7 +85,7 @@ fn rewind_restores_the_previous_conversation_and_plan_but_never_forgets_refusals
     session.propose_plan("before the second message")?;
     session.snapshot_taken(B)?;
     assert_eq!(session.checkpoint(B)?, 2);
-    session.approve_plan("before the second message")?;
+    session.approve_plan_at("before the second message", session.proposal_revision())?;
     let mut second = request()?;
     second.items.push(serde_json::from_str(
         r#"{"type":"message","role":"user","content":"new"}"#,
@@ -218,7 +220,7 @@ fn explicit_refusals_are_unique_encrypted_and_scoped_to_the_session() -> Test {
     assert_eq!(Store::observe(root, &vault, &id)?.len(), 2);
     session.start_plan()?;
     session.propose_plan("approved work")?;
-    session.approve_plan("approved work")?;
+    session.approve_plan_at("approved work", session.proposal_revision())?;
     drop(session);
 
     let mut resumed = Session::open(root, &vault, Some(&id))?;
@@ -243,7 +245,11 @@ fn planning_survives_interruptions_before_sending_or_presenting_a_plan() -> Test
     let id = session.id().to_owned();
     assert!(!session.in_plan());
     assert!(session.propose_plan("early").is_err());
-    assert!(session.approve_plan("early").is_err());
+    assert!(
+        session
+            .approve_plan_at("early", session.proposal_revision())
+            .is_err()
+    );
     session.start_plan()?;
     drop(session);
 
@@ -251,7 +257,11 @@ fn planning_survives_interruptions_before_sending_or_presenting_a_plan() -> Test
     assert!(session.in_plan());
     assert!(session.pending_plan().is_none());
     assert!(session.propose_plan(" \n\t").is_err());
-    assert!(session.approve_plan("").is_err());
+    assert!(
+        session
+            .approve_plan_at("", session.proposal_revision())
+            .is_err()
+    );
     session.sent(&request()?, BODY)?;
     drop(session);
 
@@ -266,7 +276,11 @@ fn planning_survives_interruptions_before_sending_or_presenting_a_plan() -> Test
     let mut session = Session::open(root, &vault, Some(&id))?;
     assert!(session.in_plan());
     assert!(session.pending_plan().is_none());
-    assert!(session.approve_plan("obsolete").is_err());
+    assert!(
+        session
+            .approve_plan_at("obsolete", session.proposal_revision())
+            .is_err()
+    );
     assert_eq!(Session::observe(root, &vault, &id)?, [BODY]);
     Ok(())
 }
@@ -287,7 +301,11 @@ fn only_the_exact_latest_encrypted_plan_can_be_approved_once_in_its_session() ->
     assert!(!encrypted.windows(12).any(|chunk| chunk == b"private-plan"));
     let mut other = Session::open(root, &vault, None)?;
     assert!(!other.in_plan());
-    assert!(other.approve_plan(plan).is_err());
+    assert!(
+        other
+            .approve_plan_at(plan, other.proposal_revision())
+            .is_err()
+    );
     let mut session = Session::open(root, &vault, Some(&id))?;
     assert!(session.in_plan());
     assert_eq!(session.pending_plan(), Some(plan));
@@ -297,19 +315,31 @@ fn only_the_exact_latest_encrypted_plan_can_be_approved_once_in_its_session() ->
         &plan.replace('\n', "\r\n"),
         &plan.replace('é', "e\u{301}"),
     ] {
-        assert!(session.approve_plan(changed).is_err());
+        assert!(
+            session
+                .approve_plan_at(changed, session.proposal_revision())
+                .is_err()
+        );
         assert!(session.in_plan());
         assert_eq!(session.pending_plan(), Some(plan));
     }
-    session.approve_plan(plan)?;
+    session.approve_plan_at(plan, session.proposal_revision())?;
     assert!(!session.in_plan());
     assert!(session.pending_plan().is_none());
-    assert!(session.approve_plan(plan).is_err());
+    assert!(
+        session
+            .approve_plan_at(plan, session.proposal_revision())
+            .is_err()
+    );
     drop(session);
     let mut session = Session::open(root, &vault, Some(&id))?;
     assert!(!session.in_plan());
     assert!(session.pending_plan().is_none());
-    assert!(session.approve_plan(plan).is_err());
+    assert!(
+        session
+            .approve_plan_at(plan, session.proposal_revision())
+            .is_err()
+    );
     assert!(Session::observe(root, &vault, &id)?.is_empty());
     Ok(())
 }

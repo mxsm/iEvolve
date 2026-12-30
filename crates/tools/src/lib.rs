@@ -21,7 +21,7 @@ mod staging;
 pub use skills::SkillFile;
 mod terminal;
 
-pub use discussion::{Discussion, discussion};
+pub use discussion::{Discussion, discussion, discussion_for};
 pub use editing::{Change, Editor, editing, replace_exact};
 pub use instructions::instructions;
 pub use staging::{Project, sensitive_snapshot_file};

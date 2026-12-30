@@ -216,7 +216,9 @@ impl Feed {
         // A different prompt would misrepresent the action being approved.
         if matches!(
             event,
-            AgentEvent::ApprovalRequested { .. } | AgentEvent::Question { .. }
+            AgentEvent::ApprovalRequested { .. }
+                | AgentEvent::Question { .. }
+                | AgentEvent::PlanUpdated(_)
         ) {
             return Err(invalid());
         }

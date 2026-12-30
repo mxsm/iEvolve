@@ -97,7 +97,7 @@ fn a_fork_before_the_first_message_has_no_later_conversation_and_cannot_replay_a
     parent.sent(&request()?, BODY)?;
     parent.completed(&[])?;
     parent.propose_plan("proposal")?;
-    parent.approve_plan("proposal")?;
+    parent.approve_plan_at("proposal", parent.proposal_revision())?;
     let child = parent.fork_to(1, &target, &vault)?;
     assert!(child.history()?.is_none());
     assert!(child.in_plan());

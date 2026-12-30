@@ -223,6 +223,68 @@ impl Discussion for Channel {
     }
 }
 
+pub(crate) struct Plans {
+    pub channel: Channel,
+    pub log: crate::capture::RunLog,
+}
+
+impl Plans {
+    fn session(&self) -> Result<std::sync::MutexGuard<'_, Session>, RunError> {
+        self.log.session.lock().map_err(|_| error("session_failed"))
+    }
+}
+
+impl Discussion for Plans {
+    fn ask(&self, question: &str, options: &[String]) -> Result<Option<String>, RunError> {
+        self.channel.ask(question, options)
+    }
+
+    fn update(&self, steps: &[String]) -> Result<(), RunError> {
+        self.channel.update(steps)
+    }
+
+    fn legacy_allowed(&self) -> Result<bool, RunError> {
+        Ok(!self.session()?.structured_plan())
+    }
+
+    fn plan(
+        &self,
+        change: Option<ievolve_core::PlanRevision>,
+    ) -> Result<ievolve_core::ToolOutput, RunError> {
+        let key = self
+            .log
+            .vault
+            .redaction_key()
+            .map_err(|_| error("credential_unavailable"))?;
+        if let Some(change) = change {
+            let prepared = self.session()?.prepare_plan(change);
+            let plan = match prepared {
+                Ok(plan) => plan,
+                Err(err) if matches!(err.code.as_str(), "invalid_plan" | "plan_changed") => {
+                    return Ok(ievolve_core::ToolOutput {
+                        ok: false,
+                        image: None,
+                        output: format!(
+                            "{}. Read plan_status and retry with current IDs and revision.",
+                            err.code
+                        ),
+                    });
+                }
+                Err(err) => return Err(err),
+            };
+            // The event pump locks the journal before acknowledging this request.
+            self.channel.request(AgentEvent::PlanUpdated(plan))?;
+        }
+        let status = self.session()?.plan_status()?;
+        let text = serde_json::to_string(&status).map_err(|_| error("session_failed"))?;
+        Ok(ievolve_core::ToolOutput {
+            ok: true,
+            image: None,
+            output: ievolve_store::redact::redact(&text, &key),
+        })
+    }
+}
+
 /// Ask about one action before a run can start. Stopping ends the run.
 pub(crate) fn approve(
     event: AgentEvent,
@@ -273,19 +335,24 @@ pub(crate) fn begin(
         if options.plan || options.mode == PermissionMode::ReadOnly {
             return Err(error("invalid_mode"));
         }
+        let revision = session.proposal_revision();
         let plan = session
             .pending_plan()
             .ok_or_else(|| error("no_pending_plan"))?
             .to_owned();
         let prompt = AgentEvent::ApprovalRequested {
-            request: plan_request(&plan),
+            request: plan_request(
+                &session
+                    .proposal_display()
+                    .ok_or_else(|| error("no_pending_plan"))?,
+            ),
             effects: vec![],
         };
         let reply = approve(prompt, options.user, &mut |event| emit(session, event))?;
         if !reply.is_some_and(|reply| reply.allows()) {
             return Err(error("plan_not_approved"));
         }
-        session.approve_plan(&plan)?;
+        session.approve_plan_at(&plan, revision)?;
     }
     // An interrupted plan cannot silently become an ordinary execution.
     if options.plan || session.in_plan() {
@@ -358,6 +425,7 @@ pub(crate) struct Proposal {
 impl Proposal {
     pub fn observe(&mut self, event: &AgentEvent) {
         match event {
+            AgentEvent::PlanUpdated(plan) => self.steps = plan.lines(),
             AgentEvent::Plan(steps) => self.steps.clone_from(steps),
             AgentEvent::ToolStarted { .. } | AgentEvent::Discarded => self.answer.clear(),
             AgentEvent::Text(text) => self.answer.push_str(text),

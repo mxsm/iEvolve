@@ -401,6 +401,7 @@ impl MemoryRun {
         match event {
             AgentEvent::Text(text) => state.reply.push_str(text),
             AgentEvent::Discarded => state.reply.clear(),
+            AgentEvent::PlanUpdated(plan) => state.cite(&plan.lines().join("\n")),
             AgentEvent::Plan(steps) => state.cite(&steps.join("\n")),
             _ => {}
         }

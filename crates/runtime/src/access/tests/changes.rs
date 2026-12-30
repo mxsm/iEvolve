@@ -8,6 +8,7 @@ mod edits;
 mod hooks;
 mod interpreters;
 mod network;
+mod plans;
 mod verification;
 
 #[test]
