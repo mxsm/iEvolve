@@ -20,7 +20,7 @@
   "tray": "Keep running in the tray when I close the window",
   "save": "Save settings",
   "limit": "Native task limit (USD)",
-  "limitHint": "Leave blank for the normal limit. A lower limit always wins. Enter up to six decimal places.",
+  "limitHint": "Leave blank for the standard cap. The lowest limit applies. Zero blocks paid requests. Enter up to six decimals. Costs are estimates. Check the provider’s bill for actual charges.",
   "profileHint": "Published results for two runs of ten tasks",
   "unknown": "Unavailable",
   "yes": "Yes",

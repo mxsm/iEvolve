@@ -362,6 +362,25 @@ The host replays the current conversation and tool results to the same provider.
 call becomes eligible only after a completed response. Dropping a partial stream cancels
 retries. Raw reasoning is excluded from the live display and exported recordings.
 
+**Native cost estimates.** Rates were checked on 2026-12-30 against
+[OpenAI Standard pricing](https://developers.openai.com/api/docs/pricing) and
+[DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
+DeepSeek peak rates in USD per million tokens are as follows.
+
+| Model | Uncached input | Cached input | Output including reasoning |
+| --- | ---: | ---: | ---: |
+| DeepSeek Flash | 0.30 | 0.006 | 1.20 |
+| DeepSeek V4 Pro | 1.32 | 0.044 | 3.96 |
+
+Each attempt reserves the maximum cost for the outgoing bytes plus overhead and
+the full output allowance. On completion, usage is estimated at half price outside
+01:00–04:00 and 06:00–10:00 UTC on weekdays. The estimate does not apply Chinese
+public holiday discounts during those hours. Check the provider invoice for final
+charges. OpenAI's long-context and cache-write rates apply only to OpenAI.
+Zero spending capacity, missing prices or an oversized context block dispatch.
+Retries use the remaining balance. An interrupted request with uncertain charges
+keeps its reservation.
+
 All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. Profiles that support images accept up to two per message. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.

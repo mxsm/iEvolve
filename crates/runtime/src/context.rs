@@ -64,17 +64,20 @@ fn bytes(request: &ModelRequest) -> u64 {
             sum.saturating_add(item.raw.get().len() as u64 + 1)
         });
     }
-    request
-        .items
-        .iter()
-        .map(|i| i.raw.get().len() as u64 + 1)
-        .chain(request.tools.iter().map(|v| v.get().len() as u64 + 1))
-        .fold(1024, u64::saturating_add)
+    crate::switching::wire_body(request)
+        .map_or(u64::MAX, |body| (body.len() as u64).saturating_add(1024))
 }
 
 fn estimate(request: &ModelRequest, reported: u64, previous: usize) -> u64 {
     if reported == 0 || previous == 0 || previous > request.items.len() {
         return bytes(request);
+    }
+    if request.model.starts_with("deepseek-") {
+        // The stateless API re-encodes reasoning and instructions. Use the
+        // exact outgoing representation rather than counting raw returned items.
+        let mut suffix = request.clone();
+        suffix.items.drain(..previous);
+        return reported.saturating_add(bytes(&suffix));
     }
     request.items[previous..]
         .iter()
@@ -84,7 +87,9 @@ fn estimate(request: &ModelRequest, reported: u64, previous: usize) -> u64 {
 }
 
 fn threshold(request: &ModelRequest) -> Result<u64, RunError> {
-    let window = crate::profile(&request.model)?.context;
+    let window = crate::desktop_profile(&request.model)
+        .or_else(|_| crate::profile(&request.model))?
+        .context;
     Ok(THRESHOLD.min(window.saturating_sub(u64::from(request.max_output_tokens))))
 }
 

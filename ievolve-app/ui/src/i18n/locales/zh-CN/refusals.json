@@ -84,6 +84,8 @@
     "time_limit": "任务已达到时间上限。",
     "token_limit": "任务已达到令牌用量上限。",
     "cost_limit": "任务已达到费用上限。",
+    "unknown_price": "此模型缺少有效费率，请求已阻止。",
+    "context_limit": "输入与预留输出超出了模型的上下文窗口。",
     "turn_limit": "任务已达到轮次上限。",
     "not_verified": "无法验证结果。",
     "verification_failed": "验证失败，请查看检查结果。",

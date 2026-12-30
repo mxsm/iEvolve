@@ -84,6 +84,8 @@
     "time_limit": "The task reached its time limit.",
     "token_limit": "The task reached its token limit.",
     "cost_limit": "The task reached its spending limit.",
+    "unknown_price": "This model has no verified price. The request was blocked.",
+    "context_limit": "The message and reserved output exceed the model’s context window.",
     "turn_limit": "The task reached its turn limit.",
     "not_verified": "The result could not be verified.",
     "verification_failed": "Verification failed. Review the check results.",
