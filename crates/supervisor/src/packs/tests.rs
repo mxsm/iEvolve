@@ -43,6 +43,7 @@ fn only_the_next_invocation_can_compare_a_pack_failure() -> Test {
     let id = session.id().to_owned();
     let approval = "ab01".repeat(8);
     let check = ievolve_core::Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "reader".into(),
         command: "test -s order.proto".into(),
     };
@@ -91,6 +92,7 @@ fn a_pack_check_can_block_the_latest_message_without_an_edit() -> Test {
     session.record_event(&AgentEvent::Session { id: id.clone() })?;
     session.pin_approved_packs(vec![pin(1)], [(pin(1).id, "ab01".repeat(8))].into())?;
     session.add_project_checks(&[ievolve_core::Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "reader".into(),
         command: "test -s order.proto".into(),
     }])?;

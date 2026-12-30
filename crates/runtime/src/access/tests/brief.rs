@@ -19,6 +19,7 @@ async fn external_brief_uses_original_checks_instructions_and_only_live_project_
     fs::write(root.join("AGENTS.md"), "Keep formatting")?;
     fs::write(root.join("CLAUDE.md"), "unused fallback")?;
     let checks = [Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "round trip".into(),
         command: "check parser".into(),
     }];

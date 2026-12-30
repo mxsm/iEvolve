@@ -35,6 +35,7 @@ fn pi_proposals_use_frozen_checks_and_explicit_publication() -> Test {
             "grep -qx two code"
         };
         let required = [Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "test".into(),
             command: command.into(),
         }];
@@ -87,6 +88,7 @@ fn check_rules_are_frozen_and_conflicts_fail() -> Test {
         review::checks(
             root.path(),
             &[Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "original".into(),
                 command: "true".into()
             }]
@@ -177,10 +179,12 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
     let access = isolated(tmp.path())?;
     let checks = vec![
         Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "edit".into(),
             command: "test \"$(cat client.ini)\" = new && echo side-effect > client.ini".into(),
         },
         Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "clean".into(),
             command: "test \"$(cat client.ini)\" = new".into(),
         },
@@ -209,12 +213,14 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
         )
     };
     let failed = proposal(&[Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "no".into(),
         command: "exit 1".into(),
     }])?;
     assert_eq!(failed.verdict(), Verdict::Failed);
     assert!(failed.accept(&access).is_err());
     let missing = proposal(&[Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "absent".into(),
         command: "exit 127".into(),
     }])?;
@@ -259,6 +265,7 @@ fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
     let access = isolated(tmp.path())?;
     // The added settings file stands for any helper that can skip tests.
     let required = [Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "cart".into(),
         command: "test -e pytest.ini || sh tests/cart.sh".into(),
     }];
@@ -795,6 +802,7 @@ fn external_publication_reconciles_partial_writes_and_checks_the_final_snapshot(
             installation: "fixture",
             limit: Duration::from_secs(30),
             checks: vec![Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "three files".into(),
                 command: "test -f one && test -f two && test -f three".into(),
             }],

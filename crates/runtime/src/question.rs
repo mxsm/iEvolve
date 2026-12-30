@@ -513,7 +513,11 @@ impl CloudAccess {
             &options.writes
         };
         let allow = matches!(writes, crate::Writes::Project { .. });
-        let mut changes = crate::changes::Changes::new(gate, &project, files, writes, deadline)?;
+        let toolset = history
+            .as_ref()
+            .map_or(self.toolset, ModelRequest::native_tools);
+        let mut changes = crate::changes::Changes::new(gate, &project, files, writes, deadline)?
+            .with_model_shell(toolset.shell());
         if !isolated {
             changes = changes.with_egress(self.consent.clone());
         }
@@ -662,9 +666,6 @@ impl CloudAccess {
                         .map_err(|_| error("pack_unavailable"))??;
                 }
                 hooks.boundary(Moment::RunStart).await?;
-                let toolset = history
-                    .as_ref()
-                    .map_or(self.toolset, ModelRequest::native_tools);
                 let results = {
                     let access = self.clone();
                     let project = project.clone();
@@ -1374,12 +1375,17 @@ async fn drive_with_tools(
         crate::reads::journal(&mut tools, log, services.image_prompts);
     }
     let introduction = if let Some(service) = services.terminal {
-        if editing {
-            tools.extend(ievolve_tools::writable_terminal(service)?);
-            include_str!("editing.md")
-        } else {
-            tools.extend(ievolve_tools::terminal(service)?);
-            include_str!("sandbox.md")
+        use ievolve_core::CheckShell::{PosixSh, PowerShell};
+        tools.extend(ievolve_tools::terminal_for(
+            service,
+            editing,
+            toolset.shell(),
+        )?);
+        match (toolset.shell(), editing) {
+            (PowerShell, true) => include_str!("editing.windows.md"),
+            (PowerShell, false) => include_str!("sandbox.windows.md"),
+            (PosixSh, true) => include_str!("editing.md"),
+            (PosixSh, false) => include_str!("sandbox.md"),
         }
     } else {
         include_str!("read-only.md")

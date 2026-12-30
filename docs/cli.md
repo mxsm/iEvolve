@@ -1597,6 +1597,8 @@ Each 4 KiB page starts with a JSON header. `no_matches` means the completed scan
 
 The session records a tool set version and digest with each request. Resuming a session retains its recorded tools and ordering, including earlier sessions without paged reads. A restart requires new reads before overwriting a file.
 
+New Windows sessions use Windows PowerShell 5.1 for `shell` and `run_check`. Linux sessions use POSIX sh. The terminal shows the interpreter when asking you to approve a command. Older command tools were defined for POSIX sh. When a session's tool definitions belong to a different interpreter, those tools return `shell_mismatch` before prompting or starting a process. Start a new session to issue commands on this platform. Existing check results and conversation history keep their original meaning.
+
 Choose `--permission-mode ask` to review commands and the complete before and after text of each write. Use `--permission-mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. In a file that uses CRLF throughout, LF in an edit counts as CRLF, so the edit matches and the file keeps its line endings. A file with mixed line endings needs the exact bytes. To replace an existing file with `write`, the model must first receive the complete read result for that version in an earlier request. A truncated or masked read, a search, or a read in the same batch cannot authorize a replacement. Prefer an exact `edit` for a local change. The same rules apply to editing drafts. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
 
 Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. If a command makes such a change, none of its changes are saved and the agent still receives its output and exit status. New build and cache folders such as `target`, `node_modules` and `__pycache__` are treated as scratch output and discarded. Background processes stay read-only. The writable copy and temporary directory each have a 64 MiB limit. Checks and plan-mode commands always discard their temporary writes, so each of their two directories can hold up to 1 GiB in memory. Git metadata and direct network access remain unavailable. Approved downloads use the project proxy described above.
@@ -1605,15 +1607,29 @@ The `Checkpoint` event gives a one-based message number. Undo restores files and
 
 ## Verify a change
 
-Define required checks in `ievolve-checks.json` at the project root. This file must be a regular, non-ignored UTF-8 file no larger than 128 KiB. For example, a Python project can require its test suite to pass.
+Define required checks in `ievolve-checks.json` at the project root. This file must be a regular, non-ignored UTF-8 file no larger than 128 KiB. For a project used on both platforms, give the requirement two commands. The runtime validates both strings, chooses the one for this platform and records the command and interpreter together.
 
 ```json
 [
-  {"requirement":"Unit tests","command":"python3 -m unittest discover -s tests"}
+  {
+    "requirement": "Unit tests",
+    "commands": {
+      "posix-sh": "node --test",
+      "powershell": "node --test; exit $LASTEXITCODE"
+    }
+  }
 ]
 ```
 
-Use `--check` to require a specific command for a user request. Repeat it to add more checks. The first `=` separates the requirement from the command, so later equals signs are part of the command.
+The example needs Node in the sandbox. A project targeting only Windows can use `{"requirement":"Unit tests","shell":"powershell","command":"node --test; exit $LASTEXITCODE"}`. For Linux, specify `"shell":"posix-sh"`. A single `command` without `shell` always means POSIX sh, including in older projects and saved sessions. Use either a single command or the complete pair. Unknown fields and missing alternatives are rejected.
+
+An incompatible required check stays on the list and reports `not_verified` with `shell_mismatch`, without an approval prompt, a process or fabricated evidence. No shell translation is attempted. A different interpreter counts as a different check even if the text is identical. To migrate a saved requirement, review the equivalent command and use `--remove-check` and `--check` together with the same name, or start a new session after updating the project file. For example, in Windows PowerShell replace `a1b2c3d4` with your session ID.
+
+```powershell
+ievolve exec resume --json a1b2c3d4 --permission-mode ask --remove-check 'Unit tests' --check 'Unit tests=node --test; exit $LASTEXITCODE' 'Continue the fix'
+```
+
+Use `--check` to require a specific command for a user request in this platform's native shell. Repeat it to add more checks. The first `=` separates the requirement from the command, so later equals signs are part of the command.
 
 ```sh
 ievolve exec --json --permission-mode ask --max-seconds 300 --max-tokens 100000 --check 'Parser regression=python3 tests/test_parser.py' "Fix parsing of empty input"

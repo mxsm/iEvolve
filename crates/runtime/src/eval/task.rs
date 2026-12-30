@@ -101,6 +101,7 @@ mod tests {
         CheckResult {
             evidence: None,
             check: Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "Regression suite".into(),
                 command: "python test.py".into(),
             },

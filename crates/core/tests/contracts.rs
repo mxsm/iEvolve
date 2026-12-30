@@ -1,9 +1,28 @@
 use ievolve_core::*;
 
 #[test]
+fn legacy_check_bytes_and_explicit_shells_round_trip() -> Result<(), serde_json::Error> {
+    let legacy = r#"{"requirement":"tests","command":"exit 0"}"#;
+    let mut check: Check = serde_json::from_str(legacy)?;
+    assert_eq!(check.shell, CheckShell::PosixSh);
+    assert_eq!(serde_json::to_string(&check)?, legacy);
+    for shell in [CheckShell::PosixSh, CheckShell::PowerShell] {
+        check.shell = shell;
+        let mut explicit = serde_json::to_value(&check)?;
+        explicit["shell"] = shell.name().into();
+        assert_eq!(serde_json::from_value::<Check>(explicit)?, check);
+        let saved = serde_json::to_string(&check)?;
+        assert_eq!(saved == legacy, shell == CheckShell::PosixSh);
+        assert_eq!(serde_json::from_str::<Check>(&saved)?, check);
+    }
+    Ok(())
+}
+
+#[test]
 fn verification_events_preserve_requirements_evidence_and_status() -> Result<(), serde_json::Error>
 {
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "Tests pass".into(),
         command: "cargo test".into(),
     };

@@ -28,6 +28,7 @@ fn both_builds_can_resume_a_journal_with_learning_metadata() -> Test {
     let result = CheckResult {
         evidence: None,
         check: Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Tests".into(),
             command: "make test".into(),
         },

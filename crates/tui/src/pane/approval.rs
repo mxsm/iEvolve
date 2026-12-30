@@ -382,6 +382,9 @@ pub(crate) fn approval(
         };
         flags.push(lines);
     }
+    if command.is_some() {
+        flags.push(ievolve_core::CheckShell::native().name().to_string());
+    }
     if !flags.is_empty() {
         let text = format!("{} ", crate::text::start(&flags.join(" · "), w - 1));
         put(buf, Line::from(text).fg(AMBER).bold(), row(split, 1));

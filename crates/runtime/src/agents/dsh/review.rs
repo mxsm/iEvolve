@@ -47,14 +47,8 @@ pub(super) fn overlay(
 
 pub(super) fn checks(project: &Path, extra: &[Check]) -> io::Result<Vec<Check>> {
     let invalid = || io::Error::other("Invalid project checks");
-    let root = Project::open(project).map_err(|_| invalid())?;
-    let configured: Vec<Check> = match root.current(verification::CONFIG).map_err(|_| invalid())? {
-        None => vec![],
-        Some(bytes) if bytes.len() <= 128 * 1024 => {
-            serde_json::from_slice(&bytes).map_err(|_| invalid())?
-        }
-        _ => return Err(invalid()),
-    };
+    let configured =
+        verification::project_checks(project, &SecretString::from("")).map_err(|_| invalid())?;
     let checks = ievolve_supervisor::fresh_checks(&configured, extra).map_err(|_| invalid())?;
     if checks
         .iter()
@@ -109,6 +103,9 @@ fn run_check(
     checks: &Checks<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<CheckResult> {
+    if let Some(skipped) = verification::mismatch(check).map_err(io::Error::other)? {
+        return Ok(skipped);
+    }
     let started_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?

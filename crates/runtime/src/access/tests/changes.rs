@@ -6,6 +6,7 @@ mod approval_draft;
 mod delegation;
 mod edits;
 mod hooks;
+mod interpreters;
 mod network;
 mod verification;
 
@@ -50,6 +51,7 @@ fn options() -> SessionOptions<'static> {
         record: None,
         mode: PermissionMode::Auto,
         checks: vec![ievolve_core::Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Code still present".into(),
             command: "test -f code".into(),
         }],

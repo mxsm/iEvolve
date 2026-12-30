@@ -1,9 +1,11 @@
 use super::*;
 use ievolve_core::{Effect, RunError};
 
-#[cfg(windows)]
-const CART_COMMAND: &str =
+const WINDOWS_COMMAND: &str =
     "if (-not [IO.File]::ReadAllText('cart.js').Contains('totalCents(cart = [])')) { exit 7 }";
+
+#[cfg(windows)]
+const CART_COMMAND: &str = WINDOWS_COMMAND;
 
 #[derive(Clone, Copy)]
 enum Decision {
@@ -11,6 +13,7 @@ enum Decision {
     RefuseWrite,
     ExternalEdit,
     RefuseCheck,
+    MismatchedShell,
 }
 
 struct Reviewer<'a> {
@@ -88,11 +91,22 @@ async fn direct_edit(decision: Decision) -> Result {
     let file = root.join("cart.js");
     let before = fs::read_to_string(&file)?;
     let after = before.replace("totalCents(cart)", "totalCents(cart = [])");
-    let required = check("Empty cart default", CART_COMMAND);
-    fs::write(
-        root.join("ievolve-checks.json"),
-        serde_json::to_vec(std::slice::from_ref(&required))?,
-    )?;
+    let mut required = check("Empty cart default", CART_COMMAND);
+    let mismatch = matches!(decision, Decision::MismatchedShell);
+    let config = if mismatch {
+        use ievolve_core::CheckShell;
+        required.shell = match required.shell {
+            CheckShell::PosixSh => CheckShell::PowerShell,
+            CheckShell::PowerShell => CheckShell::PosixSh,
+        };
+        serde_json::to_vec(std::slice::from_ref(&required))?
+    } else {
+        serde_json::to_vec(&json!([{
+            "requirement":required.requirement,
+            "commands":{"posix-sh":super::CART_COMMAND,"powershell":WINDOWS_COMMAND}
+        }]))?
+    };
+    fs::write(root.join("ievolve-checks.json"), config)?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
     vault.save(NAME, &FAKE.into())?;
@@ -135,7 +149,7 @@ async fn direct_edit(decision: Decision) -> Result {
     let Some(AgentEvent::Session { id }) = events.first() else {
         return Err("missing session".into());
     };
-    let published = matches!(decision, Decision::Approve | Decision::RefuseCheck);
+    let published = mismatch || matches!(decision, Decision::Approve | Decision::RefuseCheck);
     assert!(events.contains(&AgentEvent::ToolFinished {
         id: "edit".into(),
         ok: published,
@@ -157,7 +171,7 @@ async fn direct_edit(decision: Decision) -> Result {
             .iter()
             .filter(|e| matches!(e, AgentEvent::ApprovalRequested { .. }))
             .count(),
-        1 + usize::from(published)
+        1 + usize::from(published && !mismatch)
     );
     if !published {
         result?;
@@ -174,7 +188,18 @@ async fn direct_edit(decision: Decision) -> Result {
         );
         return Ok(());
     }
-    let verdict = if matches!(decision, Decision::RefuseCheck) {
+    if mismatch {
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, AgentEvent::Checked(receipt)
+            if receipt.check == required && receipt.duration_ms == 0
+                && receipt.evidence.is_none() && receipt.output.contains("shell_mismatch")))
+        );
+        assert!(!events.iter().any(|event| matches!(event,
+            AgentEvent::ToolStarted { name, .. } if name == "run_check")));
+    }
+    let verdict = if mismatch || matches!(decision, Decision::RefuseCheck) {
         assert!(result.is_err_and(|e| e.code == "not_verified"));
         Verdict::NotVerified
     } else {
@@ -210,4 +235,10 @@ async fn direct_cart_edit_and_check_require_separate_approval() -> Result {
 async fn refused_or_stale_cart_edits_cannot_start_verification() -> Result {
     direct_edit(Decision::RefuseWrite).await?;
     direct_edit(Decision::ExternalEdit).await
+}
+
+#[tokio::test]
+#[ignore = "requires the real sandbox for file approvals"]
+async fn incompatible_check_cannot_prompt_run_or_pass_after_a_real_edit() -> Result {
+    direct_edit(Decision::MismatchedShell).await
 }

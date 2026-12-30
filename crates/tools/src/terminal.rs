@@ -117,17 +117,35 @@ impl Tool for TerminalTool {
 
 /// Tool registration order and definitions stay fixed throughout the conversation.
 pub fn terminal(service: Arc<dyn Terminal>) -> Result<Vec<Arc<dyn Tool>>, RunError> {
-    register(
-        service,
-        "Run a sandboxed command (up to 4096 UTF-8 bytes) on a read-only snapshot of permitted project text. Set background to true to get an ID for process.",
-    )
+    terminal_for(service, false, ievolve_core::CheckShell::PosixSh)
 }
 
 pub fn writable_terminal(service: Arc<dyn Terminal>) -> Result<Vec<Arc<dyn Tool>>, RunError> {
-    register(
-        service,
-        "Run a sandboxed command (up to 4096 UTF-8 bytes). Foreground changes are staged in an isolated copy and applied subject to policy. Plan mode discards changes. Background commands are read-only and return an ID for process.",
-    )
+    terminal_for(service, true, ievolve_core::CheckShell::PosixSh)
+}
+
+/// Preserve the POSIX tool bytes for old transcripts and advertise the
+/// concrete interpreter for new native Windows sessions.
+pub fn terminal_for(
+    service: Arc<dyn Terminal>,
+    writable: bool,
+    shell: ievolve_core::CheckShell,
+) -> Result<Vec<Arc<dyn Tool>>, RunError> {
+    let description = if writable {
+        "Run a sandboxed command (up to 4096 UTF-8 bytes). Foreground changes are staged in an isolated copy and applied subject to policy. Plan mode discards changes. Background commands are read-only and return an ID for process."
+    } else {
+        "Run a sandboxed command (up to 4096 UTF-8 bytes) on a read-only snapshot of permitted project text. Set background to true to get an ID for process."
+    };
+    match shell {
+        ievolve_core::CheckShell::PosixSh => register(service, description),
+        ievolve_core::CheckShell::PowerShell => register(
+            service,
+            &format!(
+                "{}{description}",
+                ievolve_core::NativeTools::POWERSHELL_PREFIX
+            ),
+        ),
+    }
 }
 
 fn register(service: Arc<dyn Terminal>, shell: &str) -> Result<Vec<Arc<dyn Tool>>, RunError> {

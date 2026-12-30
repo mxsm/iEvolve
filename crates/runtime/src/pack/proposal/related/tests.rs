@@ -9,6 +9,7 @@ const COMMAND: &str = "python3 -B -m unittest tests.test_compatibility";
 
 fn check() -> Check {
     Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "Read old orders".into(),
         command: COMMAND.into(),
     }

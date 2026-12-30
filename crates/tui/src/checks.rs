@@ -91,7 +91,7 @@ mod tests {
     fn counts_require_a_supported_runner_and_consistent_receipt() {
         let mut r=CheckResult {
     evidence: None,
-            check:Check{command:"node --test --test-reporter=./brief.mjs cart.test.js".into(),requirement:"cart".into()},
+            check:Check{shell: ievolve_core::CheckShell::PosixSh,command:"node --test --test-reporter=./brief.mjs cart.test.js".into(),requirement:"cart".into()},
             started_ms:0,duration_ms:1,verdict:Verdict::Failed,
             output:serde_json::json!({"exit":1,"output":"FAIL cart | TypeError\ncart.js: source\n2/3 passed\n"}).to_string(),
         };

@@ -160,6 +160,7 @@ async fn crossing_threshold_starts_a_visible_segment_and_retains_the_journal() -
                     denied: vec!["deploy".into()],
                 },
                 checks: vec![Check {
+                    shell: ievolve_core::CheckShell::PosixSh,
                     requirement: "Do not break tests".into(),
                     command: "npm test".into(),
                 }],
@@ -382,6 +383,7 @@ async fn compaction_never_repeats_a_write_or_sends_after_revocation() -> Result 
                         ..DEFAULT_LIMITS
                     },
                     checks: vec![Check {
+                        shell: ievolve_core::CheckShell::PosixSh,
                         requirement: "File was created".into(),
                         command: "test -f made".into(),
                     }],

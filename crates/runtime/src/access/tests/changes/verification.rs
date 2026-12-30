@@ -181,6 +181,7 @@ async fn replay_verification_and_repair() -> Result {
 
 fn check(requirement: &str, command: &str) -> Check {
     Check {
+        shell: ievolve_core::CheckShell::native(),
         requirement: requirement.into(),
         command: command.into(),
     }

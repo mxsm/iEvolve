@@ -133,16 +133,29 @@ pub enum NativeTools {
     Original = 1,
     Paged = 2,
     Scoped = 3,
-    #[default]
+    #[cfg_attr(not(windows), default)]
     Results = 4,
+    #[cfg_attr(windows, default)]
+    PowerShell = 5,
 }
 
 impl NativeTools {
+    // Part of the versioned tool definition, like the names below. Never
+    // infer the shell from a user message, command text or the current host.
+    pub const POWERSHELL_PREFIX: &str = "Windows PowerShell 5.1. ";
+
+    pub const fn shell(self) -> crate::CheckShell {
+        match self {
+            Self::PowerShell => crate::CheckShell::PowerShell,
+            _ => crate::CheckShell::PosixSh,
+        }
+    }
+
     pub fn includes(self, name: &str) -> bool {
         match name {
             "read_range" => self != Self::Original,
-            "search_scope" => matches!(self, Self::Scoped | Self::Results),
-            "read_result" => self == Self::Results,
+            "search_scope" => matches!(self, Self::Scoped | Self::Results | Self::PowerShell),
+            "read_result" => matches!(self, Self::Results | Self::PowerShell),
             _ => true,
         }
     }
@@ -150,7 +163,18 @@ impl NativeTools {
 
 impl ModelRequest {
     pub fn native_tools(&self) -> NativeTools {
-        if self.has_tool("read_result") {
+        #[derive(Deserialize)]
+        struct Shell<'a> {
+            name: &'a str,
+            description: &'a str,
+        }
+        if self.tools.iter().any(|definition| {
+            serde_json::from_str::<Shell<'_>>(definition.get()).is_ok_and(|tool| {
+                tool.name == "shell" && tool.description.starts_with(NativeTools::POWERSHELL_PREFIX)
+            })
+        }) {
+            NativeTools::PowerShell
+        } else if self.has_tool("read_result") {
             NativeTools::Results
         } else if self.has_tool("search_scope") {
             NativeTools::Scoped

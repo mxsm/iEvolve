@@ -158,6 +158,7 @@ async fn replay_strsim_question_plan_and_fix_across_reopened_sessions() -> Resul
         .split_once('=')
         .ok_or("missing check")?;
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: requirement.into(),
         command: command.into(),
     };

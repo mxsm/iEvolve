@@ -12,7 +12,7 @@ fn valid_text(text: &str, max_bytes: usize) -> bool {
     text.len() <= max_bytes && !text.trim().is_empty() && !text.chars().any(char::is_control)
 }
 
-fn valid(check: &Check) -> bool {
+pub fn valid_check(check: &Check) -> bool {
     valid_text(&check.requirement, MAX_REQUIREMENT_BYTES)
         && valid_text(&check.command, MAX_COMMAND_BYTES)
         && !check.command.contains("[REDACTED]")
@@ -35,7 +35,7 @@ pub fn verdict(required: &[Check], results: &[CheckResult]) -> Verdict {
     }
     let mut expected = HashMap::new();
     for check in required {
-        if !valid(check) || expected.insert(&check.requirement, check).is_some() {
+        if !valid_check(check) || expected.insert(&check.requirement, check).is_some() {
             return Verdict::NotVerified;
         }
     }
@@ -89,7 +89,7 @@ impl Checks {
         next.required.retain(|c| !remove.contains(&c.requirement));
         next.removed.extend(remove.iter().cloned());
         for check in add {
-            if !valid(check) {
+            if !valid_check(check) {
                 return Err(invalid());
             }
             match next

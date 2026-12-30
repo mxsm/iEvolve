@@ -216,6 +216,7 @@ async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
         let work = async {
             if mode == "check" {
                 let check = Check {
+                    shell: ievolve_core::CheckShell::native(),
                     requirement: "test".into(),
                     command: script.into(),
                 };

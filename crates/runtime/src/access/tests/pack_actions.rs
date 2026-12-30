@@ -192,6 +192,7 @@ fn writable(id: Option<&str>, checks: Vec<Check>) -> SessionOptions<'_> {
 async fn run(access: &CloudAccess, root: &Path, expected: Verdict) -> Result<Vec<AgentEvent>> {
     // Deliberately use the same name as the pack's check.
     let required = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "reader".into(),
         command: "test -s order.proto".into(),
     };
@@ -262,6 +263,7 @@ async fn opt_out_suspends_only_after_fresh_checks_on_the_original_failed_revisio
         let (access, root) = configured(dir.path(), &server, Some("exit 7"), moment, "")?;
         access.set_collection(&root, true)?;
         let required = Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "reader".into(),
             command: match case {
                 "unrelated" => "exit 1",
@@ -312,6 +314,7 @@ async fn opt_out_suspends_only_after_fresh_checks_on_the_original_failed_revisio
         if case == "checks" {
             resumed.remove_checks.push(required.requirement.clone());
             resumed.checks.push(Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: required.requirement.clone(),
                 command: "true".into(),
             });

@@ -195,6 +195,7 @@ impl Task {
         let run = sequence()?;
         super::super::interface::replay_responses(&self.server, &run).await;
         let check = Check {
+            shell: ievolve_core::CheckShell::PosixSh,
             requirement: "Test strsim offline".into(),
             command: TESTS.into(),
         };

@@ -483,6 +483,7 @@ mod tests {
         let result = CheckResult {
             evidence: None,
             check: Check {
+                shell: ievolve_core::CheckShell::PosixSh,
                 requirement: "suite".into(),
                 command: "make test".into(),
             },

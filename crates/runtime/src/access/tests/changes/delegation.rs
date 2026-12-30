@@ -167,6 +167,7 @@ async fn replay_delegated_cart_edit_and_verify_then_undo() -> Result {
     let mut task = options();
     task.writes = Writes::Project { denied: vec![] };
     task.checks = vec![ievolve_core::Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "Default cart".into(),
         command: "grep -F 'totalCents(cart = [])' cart.js".into(),
     }];

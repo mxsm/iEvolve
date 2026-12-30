@@ -24,10 +24,12 @@ fn forks_restore_the_selected_request_without_grants_or_unrelated_audit_entries(
     parent.start_plan()?;
     parent.propose_plan("future plan")?;
     let required = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "test".into(),
         command: "cargo test".into(),
     };
     let removed = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "build".into(),
         command: "cargo build".into(),
     };

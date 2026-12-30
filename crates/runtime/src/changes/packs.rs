@@ -31,6 +31,7 @@ impl Changes {
         let receipt = |verdict, output| CheckResult {
             evidence: None,
             check: Check {
+                shell: ievolve_core::CheckShell::native(),
                 requirement: format!("Pack {pack}: {name}"),
                 command: name.to_owned(),
             },
@@ -294,6 +295,7 @@ mod tests {
         let refused = Effect::Read("refused".into());
         changes.session()?.refuse(std::slice::from_ref(&refused))?;
         let required = Check {
+            shell: ievolve_core::CheckShell::native(),
             requirement: "reader".into(),
             command: "exit 9".into(),
         };

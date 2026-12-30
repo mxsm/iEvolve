@@ -5,7 +5,8 @@ use ievolve_core::{
     AgentEvent, Check, CheckEvidence, CheckObservation, CheckResult, RunError, ToolCall, Verdict,
 };
 use ievolve_supervisor::Session;
-use ievolve_tools::Project;
+mod project;
+pub(crate) use project::project_checks;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -26,20 +27,11 @@ pub(crate) fn configured(
 ) -> Result<Vec<Check>> {
     let invalid = || error("invalid_check");
     let configured = if enabled {
-        let bytes = Project::open(project)?
-            .current(CONFIG)
-            .map_err(|_| invalid())?;
-        match bytes {
-            None => vec![],
-            Some(bytes) if bytes.len() <= 128 * 1024 => {
-                serde_json::from_slice::<Vec<Check>>(&bytes).map_err(|_| invalid())?
-            }
-            _ => return Err(invalid()),
-        }
+        project_checks(project, key)?
     } else {
         vec![]
     };
-    for check in configured.iter().chain(additional) {
+    for check in additional {
         for s in [&check.requirement, &check.command] {
             if ievolve_store::redact::redact(s, key) != *s {
                 return Err(invalid());
@@ -74,6 +66,31 @@ pub(crate) fn check_verdict(status: Option<i64>, ok: bool) -> Verdict {
         Some(_) => Verdict::Failed,
         None => Verdict::NotVerified,
     }
+}
+
+/// An incompatible check remains required. Record an explanation, but never
+/// construct a tool call or attach evidence for a process we did not start.
+pub(crate) fn mismatch(check: &Check) -> Result<Option<CheckResult>> {
+    let native = ievolve_core::CheckShell::native();
+    if check.shell == native {
+        return Ok(None);
+    }
+    let started_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| error("clock_failed"))?
+        .as_millis() as u64;
+    Ok(Some(CheckResult {
+        check: check.clone(),
+        started_ms,
+        duration_ms: 0,
+        evidence: None,
+        verdict: Verdict::NotVerified,
+        output: format!(
+            "shell_mismatch. This check needs {}. The current sandbox uses {}. Review a compatible command before replacing the check.",
+            check.shell.name(),
+            native.name()
+        ),
+    }))
 }
 
 pub struct Verification {
@@ -133,6 +150,9 @@ impl Verification {
     }
 
     async fn run_one(&self, check: Check, attempt: &Arc<Attempt>) -> Result<CheckResult> {
+        if let Some(skipped) = mismatch(&check)? {
+            return Ok(skipped);
+        }
         let first = if attempt.dual() {
             Some(self.run_view(check.clone(), attempt.clone(), true).await?)
         } else {

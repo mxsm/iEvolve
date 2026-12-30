@@ -133,6 +133,7 @@ fn panel_uses_only_recorded_commands_and_the_current_check_attempt() -> Test {
     let mut writer = Session::open(&root, &*access.credentials, None)?;
     let id = format!("{key}-{}", writer.id());
     let check = Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "No regressions".into(),
         command: "run suite".into(),
     };

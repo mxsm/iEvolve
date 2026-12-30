@@ -104,6 +104,7 @@ fn comparison_opening(project: &Path) -> Test<String> {
     )?;
     access.set(&source, true)?;
     let checks = [ievolve_core::Check {
+        shell: ievolve_core::CheckShell::PosixSh,
         requirement: "Keep the public cart function".into(),
         command: "grep -q totalCents cart.js".into(),
     }];
