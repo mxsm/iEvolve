@@ -486,7 +486,8 @@ fn check_copy(
     let Some(end) = allowance.deadline(pack.id(), pack.budget(), start, checks.deadline) else {
         return Ok(Verdict::NotVerified);
     };
-    if !inputs::safe(command)
+    if !ievolve_core::CheckShell::native().is_posix()
+        || !inputs::safe(command)
         || crate::terminal::needs_git_confirmation(command)
         || access
             .sandbox_tools(&proposal.project)

@@ -28,6 +28,7 @@ fn practice_project(
 fn practice_problem() -> Problem {
     Problem {
         description: Description {
+            shell: ievolve_core::CheckShell::PosixSh,
             goal: "Fix messages/order.py".into(),
             command: "python3 -B tests/check.py".into(),
         },
@@ -194,6 +195,7 @@ fn missing_transport_or_budget_is_not_a_failed_test() {
 fn only_original_hidden_tests_can_decide_the_result() {
     let problem = Problem {
         description: Description {
+            shell: ievolve_core::CheckShell::PosixSh,
             goal: "Repair total".into(),
             command: "python3 -B test_cart.py".into(),
         },

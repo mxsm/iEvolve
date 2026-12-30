@@ -309,6 +309,64 @@ async fn a_to_do_comes_up_once_on_its_date_and_whenever_its_path_does() -> Resul
 }
 
 #[tokio::test]
+async fn memory_command_approval_is_bound_to_project_shell_and_source() -> Result {
+    use ievolve_core::CheckShell;
+    use ievolve_store::memory::Proof;
+    let temp = tempfile::tempdir()?;
+    let repo = Repo::new(temp.path()).await?;
+    let other = temp.path().join("other");
+    fs::create_dir(&other)?;
+    repo.access.set(&other, true)?;
+    let native = CheckShell::native();
+    let foreign = match native {
+        CheckShell::PowerShell => CheckShell::PosixSh,
+        CheckShell::PosixSh => CheckShell::PowerShell,
+    };
+    for root in [&repo.root, &other] {
+        repo.access
+            .memory_command(root, "/remember Keep the reader available")?;
+        repo.access
+            .memory_command(root, "/memory set 1 check command exit 0")?;
+    }
+    let offer = || -> Result<crate::MemoryCheck> {
+        Ok(repo
+            .access
+            .memory_command(&repo.root, "/memory check 1")?
+            .check
+            .ok_or("no approval")?)
+    };
+    assert_eq!(offer()?.shell(), native);
+    assert!(repo.access.run_memory_check(&other, offer()?).is_err());
+    let outdated = offer()?;
+    repo.command("/memory set 1 check command exit 3")?;
+    assert!(repo.access.run_memory_check(&repo.root, outdated).is_err());
+    let old = offer()?;
+    {
+        let store = repo.access.project_store(&repo.root)?;
+        let key = repo.access.memory_key(&store)?;
+        let mut details = store.entries()?.remove(0).details;
+        details.check = Some(Proof::command(foreign, "exit 3".into()));
+        store.set_details(1, details, &key)?;
+    }
+    assert!(repo.access.run_memory_check(&repo.root, old).is_err());
+    let before = repo.command("/memory export")?;
+    let view = repo.access.memory_command(&repo.root, "/memory check 1")?;
+    assert!(view.check.is_none());
+    assert!(view.lines.join("\n").contains("shell_mismatch"));
+    assert_eq!(before, repo.command("/memory export")?);
+    assert!(
+        repo.access
+            .memory_command(&other, "/memory check 1")?
+            .check
+            .is_some()
+    );
+    repo.command("/memory set 1 check command exit 3")?;
+    assert_eq!(offer()?.shell(), native);
+    assert_eq!(offer()?.command(), "exit 3");
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "needs the installed sandbox and helper"]
 async fn a_check_command_runs_in_the_sandbox_after_approval() -> Result {
     let temp = tempfile::tempdir()?;
@@ -317,12 +375,17 @@ async fn a_check_command_runs_in_the_sandbox_after_approval() -> Result {
         repo.command(&format!("/memory set 1 check command {command}"))?;
         let check = repo.access.memory_command(&repo.root, "/memory check 1")?;
         let check = check.check.ok_or("approval")?;
-        assert_eq!(check.command, command);
-        let view = repo.access.run_memory_check(&repo.root, &check)?;
+        assert_eq!(check.command(), command);
+        assert_eq!(check.shell(), ievolve_core::CheckShell::native());
+        let view = repo.access.run_memory_check(&repo.root, check)?;
         Ok(view.lines.join("\n"))
     };
     repo.command("/remember The reader handles v1")?;
-    let passed = run("grep -q readV1 src/reader.rs && echo changed > src/reader.rs")?;
+    let passed = run(if cfg!(windows) {
+        "if (-not [IO.File]::ReadAllText('src/reader.rs').Contains('readV1')) { exit 2 }; [IO.File]::WriteAllText('src/reader.rs','changed')"
+    } else {
+        "grep -q readV1 src/reader.rs && echo changed > src/reader.rs"
+    })?;
     assert!(passed.contains("its check passed on 20"), "{passed}");
     // The command works on a copy.
     assert_eq!(
@@ -338,12 +401,7 @@ async fn a_check_command_runs_in_the_sandbox_after_approval() -> Result {
     repo.command("/memory confirm 1")?;
     let missing = run("no-such-program")?;
     assert!(missing.contains("did not change") && !missing.contains("needs checking"));
-    // The user approved another command.
-    let old = crate::MemoryCheck {
-        id: 1,
-        command: "true".into(),
-    };
-    assert!(repo.access.run_memory_check(&repo.root, &old).is_err());
+
     Ok(())
 }
 

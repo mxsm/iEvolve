@@ -28,6 +28,14 @@ fn review(text: &str) -> Review {
 }
 
 #[test]
+fn an_untagged_pack_cannot_capture_a_powershell_receipt() {
+    let cited = review("messages/order.py broke compatibility.");
+    let mut source = check();
+    source.shell = ievolve_core::CheckShell::PowerShell;
+    assert!(for_check(&cited, &source, 1, 1, None).is_err());
+}
+
+#[test]
 fn a_verified_path_covers_siblings_but_never_a_subtree() -> Result<(), String> {
     let cited = review("messages/order.py broke compatibility.");
     let plan = for_check(&cited, &check(), 1, 1, None)?;

@@ -5,7 +5,7 @@ mod proposals;
 pub(crate) mod recall;
 use crate::CloudAccess;
 pub use check::MemoryCheck;
-use ievolve_core::RunError;
+use ievolve_core::{CheckShell, RunError};
 pub use ievolve_store::memory::Deletion;
 use ievolve_store::memory::{Details, Draft, Entry, Kind, Proof, State, When};
 use ievolve_store::{Store, StoreError, credentials::CredentialError};
@@ -107,7 +107,9 @@ fn change(details: &mut Details, field: &str, value: &str) -> Result<()> {
                         path: path.trim().replace('\\', "/"),
                     })
                 }
-                Some(("command", text)) => Some(Proof::Command(text.trim().into())),
+                Some(("command", text)) => {
+                    Some(Proof::command(CheckShell::native(), text.trim().into()))
+                }
                 Some(("ask", text)) => Some(Proof::Question(text.trim().into())),
                 _ => return Err(invalid()),
             }
@@ -121,7 +123,8 @@ fn described(proof: &Proof) -> Result<String> {
     Ok(match proof {
         Proof::File(path) => format!("file {}", json(path)?),
         Proof::Symbol { name, path } => format!("symbol {} in {}", json(name)?, json(path)?),
-        Proof::Command(command) => format!("command {}", json(command)?),
+        Proof::Command(command) => format!("command (posix-sh) {}", json(command)?),
+        Proof::PowerShell(command) => format!("command (powershell) {}", json(command)?),
         Proof::Question(text) => format!("ask {}", json(text)?),
     })
 }
@@ -486,11 +489,16 @@ impl CloudAccess {
                 let entry = find(&store, id(n)?)?;
                 let mut view = MemoryView::show(&store, &entry)?;
                 match entry.details.check {
-                    Some(Proof::Command(command)) => {
-                        view.check = Some(MemoryCheck {
-                            id: entry.id,
-                            command,
-                        });
+                    Some(proof @ (Proof::Command(_) | Proof::PowerShell(_))) => {
+                        let (shell, command) = proof.as_command().ok_or_else(invalid)?;
+                        if shell == CheckShell::native() && entry.status != "retired" {
+                            view.check = Some(MemoryCheck::new(self, p, entry.id, command, shell)?);
+                        } else if shell != CheckShell::native() {
+                            view.lines.push(format!(
+                                "shell_mismatch. This check needs {}. Review a {} command and set it with /memory set {} check command before running it.",
+                                shell.name(), CheckShell::native().name(), entry.id
+                            ));
+                        }
                     }
                     Some(Proof::Question(_)) => view.lines.push(format!(
                         "If the answer is yes, use /memory confirm {0}. Otherwise correct or delete the entry.",

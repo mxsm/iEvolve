@@ -83,9 +83,11 @@ With `learning`, use `CloudAccess::retrospect(project, None)` to request one rev
 
 With `learning`, call `CloudAccess::prepare_evaluation(project, class, source)` for an offline, read-only preview. Its opaque `Candidate` exposes only `preview()` with origin type and file counts. This call never executes the supplied command or writes a catalog entry. Use these sources from `ievolve_runtime::eval::Import`.
 
-- `Folder` reads a separate directory with `task.json` containing only `goal` and `command`, an `initial/` tree, changed files in `reference/` and optional new tests in `hidden/`.
+- `Folder` reads a separate directory with `task.json` containing `goal`, `command` and an optional `shell` (`posix-sh` by default or `powershell`), an `initial/` tree, changed files in `reference/` and optional new tests in `hidden/`.
 - `Commit` takes a full lowercase ID, goal, command and names of added tests. The commit must have one parent and occur in the latest 256 first-parent commits. Initial files come from that parent.
 - `Task` identifies a native session and one-based message. Provide the requirement if multiple checks passed. Name the added tests to withhold from the reference change. Import requires the original evidence, checkpoint and matching verification records. It does not reconstruct goals from model requests.
+
+A command from a commit uses the native shell. Task imports preserve the shell in the selected verification receipt. Legacy saved tasks retain POSIX sh. Qualification and independent trial checks reject mismatches before starting a process.
 
 Positive and regression tasks need a reference change and hidden tests. Negatives use the original tests. Provide portable UTF-8 text files without links. Each tree accepts up to 1,024 files and 4 MiB in total, with 1 MiB per file. Deleted paths, ambiguous names and changes to reserved files are unsupported.
 

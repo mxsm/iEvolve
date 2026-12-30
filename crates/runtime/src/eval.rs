@@ -57,6 +57,8 @@ enum Origin {
 struct Description {
     goal: String,
     command: String,
+    #[serde(default, skip_serializing_if = "ievolve_core::CheckShell::is_posix")]
+    shell: ievolve_core::CheckShell,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -115,7 +117,7 @@ fn permitted(path: &Path, bytes: &[u8]) -> bool {
 
 impl Problem {
     fn validate(&self, class: Class) -> Result<(), String> {
-        let Description { goal, command } = &self.description;
+        let Description { goal, command, .. } = &self.description;
         if goal.trim().is_empty()
             || goal.len() > 16 * 1024
             || !inputs::safe(goal)
@@ -238,6 +240,7 @@ impl CloudAccess {
                     Description {
                         goal: goal.into(),
                         command: command.into(),
+                        shell: ievolve_core::CheckShell::native(),
                     },
                     pair.parent,
                     pair.changed,
@@ -268,6 +271,7 @@ impl CloudAccess {
                     Description {
                         goal: verified.goal,
                         command: check.command,
+                        shell: check.shell,
                     },
                     verified.initial,
                     verified.changed,
