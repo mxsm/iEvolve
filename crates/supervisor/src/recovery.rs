@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{History, Record, Session, failed};
+mod publication;
+pub use publication::PublicationIntent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileState {
@@ -13,7 +15,7 @@ pub enum FileState {
     Conflict,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Digests {
     pub(super) before: Option<[u8; 32]>,
@@ -24,7 +26,7 @@ pub(super) struct Digests {
 pub type ProposalChange<'a> = (&'a str, Option<&'a [u8]>, &'a [u8]);
 
 /// Only the relative path and hashes are needed to inspect a stalled proposal.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalFile {
     path: String,
@@ -58,6 +60,7 @@ pub(super) enum Intent {
     Command,
     File(Digests),
     Proposal(Vec<ProposalFile>),
+    Batch(PublicationIntent),
 }
 
 pub(super) struct Pending {
@@ -173,6 +176,11 @@ impl History {
 
     pub(super) fn validate_published(&self, count: usize, ok: bool) -> Result<(), RunError> {
         match self.pending.as_ref().map(|pending| &pending.intent) {
+            Some(Intent::Batch(batch))
+                if count == batch.completed && count == batch.files.len() =>
+            {
+                Ok(())
+            }
             Some(Intent::Proposal(files))
                 if count <= files.len() && ok == (count == files.len()) =>
             {
@@ -190,6 +198,17 @@ impl History {
     ) -> Result<(), RunError> {
         let pending = self.pending.take().ok_or_else(failed)?;
         let call = pending.call;
+        if let Intent::Batch(batch) = &pending.intent
+            && call.name == "delegate_edit"
+        {
+            self.unverified_proposals.extend(
+                batch
+                    .files
+                    .iter()
+                    .take(batch.completed)
+                    .map(|f| f.path.clone()),
+            );
+        }
         if let Intent::Proposal(files) = pending.intent {
             // Recovery may lack a completion record. In that case only a
             // confirmed unchanged batch can safely omit verification.
@@ -291,6 +310,7 @@ impl Session {
     pub fn pending_proposal(&self) -> Option<&[ProposalFile]> {
         match &self.history.pending.as_ref()?.intent {
             Intent::Proposal(files) => Some(files),
+            Intent::Batch(batch) => Some(&batch.files),
             _ => None,
         }
     }

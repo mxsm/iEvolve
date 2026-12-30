@@ -261,6 +261,12 @@ impl Batch {
                     .map(|r| &r.check)
                     .eq(self.checks.iter()) =>
             {
+                if proposal.verdict() == Verdict::Passed {
+                    owner
+                        .journal
+                        .desktop_agent(worker.who.key(), Some(proposal.id.clone()))
+                        .map_err(reason)?;
+                }
                 owner
                     .record_result(&proposal)
                     .map_err(|_| refused("session_failed"))?;

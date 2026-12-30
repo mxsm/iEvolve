@@ -845,7 +845,7 @@ impl CloudAccess {
                     let result = match result {
                         Ok(()) => hooks.boundary(Moment::BeforeFinish).await,
                         Err(err) => {
-                            if !control.cancelled() {
+                            if !control.cancelled() && err.code != "publication_incomplete" {
                                 hooks.boundary(Moment::OnFailure).await.and(Err(err))
                             } else {
                                 Err(err)
@@ -886,7 +886,19 @@ impl CloudAccess {
                     };
                     #[cfg(not(feature = "learning"))]
                     let recheck = false;
-                    if revision == 0 && additional.is_none() && !recheck {
+                    if revision == 0
+                        && !result
+                            .as_ref()
+                            .is_err_and(|e| e.code == "publication_incomplete")
+                        && additional.is_none()
+                        && !recheck
+                        && log
+                            .session
+                            .lock()
+                            .map_err(|_| error("session_failed"))?
+                            .pending_publication()
+                            .is_none()
+                    {
                         return result.map(|_| ());
                     }
                     let checked_version = match result {
@@ -981,8 +993,16 @@ impl CloudAccess {
                     };
                 };
                 let (_, changed) = verification.changes.changed()?;
+                let stats_snapshot = if result
+                    .as_ref()
+                    .is_err_and(|e| e.code == "publication_incomplete")
+                {
+                    verification.changes.version().ok()
+                } else {
+                    verified
+                };
                 let comparison = stats_user
-                    .zip(verified)
+                    .zip(stats_snapshot)
                     .filter(|_| changed.len() <= 64)
                     .map(|(user, snapshot)| (user, snapshot, changed.clone()));
                 #[cfg(feature = "learning")]
@@ -993,11 +1013,15 @@ impl CloudAccess {
                 {
                     publish(event)?;
                 }
-                if !changed.is_empty() {
-                    publish(AgentEvent::Publication(ievolve_core::Publication {
-                        applied: changed.clone(),
-                        ..Default::default()
-                    }))?;
+                let status = verification.changes.publication(&changed)?;
+                if !status.applied.is_empty()
+                    || !status.pending.is_empty()
+                    || !status.conflicts.is_empty()
+                {
+                    if !status.pending.is_empty() || !status.conflicts.is_empty() {
+                        verdict = Verdict::NotVerified;
+                    }
+                    publish(AgentEvent::Publication(status))?;
                 }
                 publish(AgentEvent::Summary {
                     changed,

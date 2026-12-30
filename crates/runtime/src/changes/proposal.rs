@@ -71,7 +71,7 @@ impl Changes {
             .collect::<Vec<_>>();
         self.snapshot(&[])?;
         self.session()?.proposal_started(call, &files)?;
-        let count = self.apply_approved(&changes)?;
+        let count = self.apply_approved(call, &changes)?;
         let applied = &changes[..count];
         claimed.extend(applied.iter().map(|change| comparison_key(&change.path)));
         if count != changes.len() {

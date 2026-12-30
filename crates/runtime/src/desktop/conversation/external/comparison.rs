@@ -198,6 +198,7 @@ impl Desktop {
             .dialog(run, who.key(), entry.control.clone(), false);
         entry.view.phase = ComparisonPhase::Applying;
         let publication = entry.publication.clone();
+        let control = entry.control.clone();
         entry.prompt = run.into();
         let desktop = self.clone();
         let project = project.to_owned();
@@ -229,7 +230,9 @@ impl Desktop {
                         .is_ok_and(|p| p == path)
                     && route(&session)
                         .is_ok_and(|(_, id)| desktop.access.session_pages(&path, id).is_ok())
-                    && proposal.accept(&desktop.access).is_ok();
+                    && proposal
+                        .accept_cancellable(&desktop.access, || control.cancelled())
+                        .is_ok();
                 let recorded = if applied {
                     // Record the outcome on the selected journal only. A log
                     // failure cannot turn a completed publication into a retry.

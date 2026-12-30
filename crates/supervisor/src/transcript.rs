@@ -25,6 +25,7 @@ pub struct Transcript {
     pub failure: Option<String>,
     pub agent: Option<String>,
     pub receipt: Option<String>,
+    pub pending_publication: Option<crate::PublicationIntent>,
     pub checks: Vec<ievolve_core::Check>,
     pub project_checks: std::collections::HashSet<String>,
     pub commands: Vec<RecordedCommand>,
@@ -153,7 +154,9 @@ fn recorded_output(state: &History, record: &Record) -> Option<String> {
     match record {
         // Checked and Summary are display copies of this verifier receipt.
         Record::CheckRecorded { result } => Some(terminal_output(&result.output)),
-        Record::CommandFinished { result, .. } | Record::CommandUncertain { result, .. } => {
+        Record::CommandFinished { result, .. }
+        | Record::PublicationReconciled { result, .. }
+        | Record::CommandUncertain { result, .. } => {
             let call = &state.pending.as_ref()?.call;
             if !matches!(call.name.as_str(), "shell" | "process" | "run_check") {
                 return None;
@@ -283,10 +286,18 @@ impl Session {
                     }
                 }
                 if let Record::CommandFinished { result, .. }
+                | Record::PublicationReconciled { result, .. }
                 | Record::CommandUncertain { result, .. } = record
                     && let Some(entry) = command(
                         state,
-                        Some((result, matches!(record, Record::CommandUncertain { .. }))),
+                        Some((
+                            result,
+                            matches!(
+                                record,
+                                Record::CommandUncertain { .. }
+                                    | Record::PublicationReconciled { .. }
+                            ),
+                        )),
                     )
                 {
                     commands.push(entry);
@@ -338,6 +349,7 @@ impl Session {
         visible(root, id)?;
         Ok(Transcript {
             selection: history.selected(),
+            pending_publication: history.batch().cloned(),
             failure,
             agent,
             receipt,

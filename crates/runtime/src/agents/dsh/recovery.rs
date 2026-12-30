@@ -39,7 +39,7 @@ fn fingerprint(files: &Files) -> io::Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(files)?)))
 }
 
-fn catalog(access: &CloudAccess, root: &Path, id: &str) -> io::Result<Store> {
+pub(super) fn catalog(access: &CloudAccess, root: &Path, id: &str) -> io::Result<Store> {
     if id.len() != 32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(invalid());
     }
@@ -75,6 +75,11 @@ impl Pending {
     }
     fn load(access: &CloudAccess, root: &Path, id: &str) -> io::Result<Self> {
         let store = catalog(access, root, id)?;
+        if store.read_publication(id).map_err(|_| invalid())?.is_some() {
+            return Err(io::Error::other(
+                "Publication already started. Inspect it with ievolve agent status before starting a fresh task.",
+            ));
+        }
         serde_json::from_slice(&store.read_handoff(id).map_err(|_| invalid())?)
             .map_err(|_| invalid())
     }
@@ -115,6 +120,7 @@ impl Pending {
     fn reserve(&self, access: &CloudAccess, root: &Path, id: &str) -> io::Result<()> {
         let store = catalog(access, root, id)?;
         if self.seconds == 0
+            || store.read_publication(id).map_err(|_| invalid())?.is_some()
             || store.read_handoff(id).map_err(|_| invalid())? != serde_json::to_vec(self)?
         {
             return Err(invalid());

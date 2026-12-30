@@ -152,12 +152,17 @@ impl Owner {
                 .preview()
                 .map(|(path, _, _)| path.to_owned())
                 .collect();
+            let id = proposal.id.clone();
+            let project = proposal.project_path().to_path_buf();
             let result = if revised {
-                proposal.accept_with_changed_tests(access)
+                proposal.accept_changed_cancellable(access, || self.cancelled())
             } else {
-                proposal.accept(access)
+                proposal.accept_cancellable(access, || self.cancelled())
             };
             if result.is_err() {
+                if let Ok(Some(status)) = access.agent_publication(&project, &id) {
+                    self.emit(AgentEvent::Publication(status))?;
+                }
                 self.journal
                     .desktop_failure("publish_conflict")
                     .map_err(io::Error::other)?;

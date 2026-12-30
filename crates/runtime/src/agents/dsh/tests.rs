@@ -778,3 +778,104 @@ for row in json.load(open('exchange.json')):
     access.delete_agent_run(&project, &id)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "checks real proposals before interrupting their publication"]
+fn external_publication_reconciles_partial_writes_and_checks_the_final_snapshot() -> Test {
+    use ievolve_supervisor::{ProposalChange, PublicationIntent};
+    for fault in ["cancel", "stale", "receipt", "unrelated"] {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("project");
+        fs::create_dir(&root)?;
+        fs::write(root.join("one"), "old")?;
+        let access = isolated(tmp.path())?;
+        let task = Task {
+            goal: "three files",
+            installation: "fixture",
+            limit: Duration::from_secs(30),
+            checks: vec![Check {
+                requirement: "three files".into(),
+                command: "test -f one && test -f two && test -f three".into(),
+            }],
+        };
+        let proposal = example_changes(
+            &access,
+            &root,
+            task,
+            "pi",
+            vec![
+                ("one".into(), "1".into()),
+                ("two".into(), "2".into()),
+                ("three".into(), "3".into()),
+            ],
+        )?;
+        assert_eq!(proposal.verdict(), Verdict::Passed);
+        let id = proposal.id.clone();
+        assert!(access.agent_publication(&root, &id)?.is_none());
+        if fault == "receipt" {
+            let changes: &[ProposalChange<'_>] = &[
+                ("one", Some(b"old"), b"1"),
+                ("two", None, b"2"),
+                ("three", None, b"3"),
+            ];
+            let intent = PublicationIntent::new(&id, changes, false)?;
+            access
+                .project_store(&root)?
+                .write_publication(&id, &serde_json::to_vec(&intent)?)?;
+            assert!(proposal.accept(&access).is_err());
+            fs::write(root.join("one"), "1")?;
+        } else {
+            let result = proposal.accept_cancellable(&access, || {
+                if fs::read(root.join("one")).ok().as_deref() == Some(b"1") {
+                    if fault == "unrelated" {
+                        return fs::write(root.join("outside"), "user").is_err();
+                    }
+                    if fault == "stale" {
+                        return fs::write(root.join("two"), "mine").is_err();
+                    }
+                    return true;
+                }
+                false
+            });
+            assert!(result.is_err_and(|err| err.to_string().contains(&id)));
+        }
+        let reopened = access.clone();
+        let status = reopened
+            .agent_publication(&root, &id)?
+            .ok_or("no progress")?;
+        if fault == "unrelated" {
+            // Every intended file reached disk but the checked snapshot no
+            // longer describes the project. Acceptance still returned an error.
+            assert_eq!(status.applied, ["one", "two", "three"]);
+            assert_eq!(fs::read_to_string(root.join("outside"))?, "user");
+            continue;
+        }
+        assert_eq!(status.applied, ["one"]);
+        if fault == "stale" {
+            assert_eq!(status.pending, ["three"]);
+            assert_eq!(status.conflicts, ["two"]);
+            assert_eq!(fs::read_to_string(root.join("two"))?, "mine");
+        } else {
+            assert_eq!(status.pending, ["two", "three"]);
+            assert!(status.conflicts.is_empty());
+            assert!(!root.join("two").try_exists()?);
+        }
+        assert!(!root.join("three").try_exists()?);
+        fs::write(root.join("one"), "user edit")?;
+        let edited = reopened
+            .agent_publication(&root, &id)?
+            .ok_or("lost progress")?;
+        assert!(edited.applied.is_empty());
+        assert!(edited.conflicts.contains(&"one".into()));
+        assert_eq!(fs::read_to_string(root.join("one"))?, "user edit");
+        reopened.delete_agent_run(&root, &id)?;
+        assert!(
+            access
+                .project_store(&root)?
+                .read_publication(&id)?
+                .is_none()
+        );
+        assert!(access.agent_publication(&root, &id).is_err());
+    }
+    Ok(())
+}

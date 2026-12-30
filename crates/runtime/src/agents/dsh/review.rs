@@ -99,6 +99,7 @@ fn run_check(
 /// Private frozen inputs for showing a combined report and rerunning an
 /// explicitly revised specification. Presentation fields grant no authority.
 pub(super) struct Verification {
+    receipt: String,
     required: Vec<Check>,
     tools: Vec<String>,
     pub(super) deadline: Instant,
@@ -169,6 +170,7 @@ impl CloudAccess {
             });
         Ok(Proposal {
             verification: Verification {
+                receipt: String::new(),
                 required: checks.required.to_vec(),
                 tools: checks.tools.to_vec(),
                 deadline: checks.deadline,
@@ -251,6 +253,22 @@ impl CloudAccess {
         Ok(id)
     }
 
+    /// Inspect current bytes under the approved names without reserving a
+    /// handoff, rerunning the worker or resuming publication.
+    pub fn agent_publication(
+        &self,
+        project: &Path,
+        id: &str,
+    ) -> io::Result<Option<ievolve_core::Publication>> {
+        recovery::catalog(self, project, id)?
+            .read_publication(id)
+            .map_err(io::Error::other)?
+            .map(|bytes| {
+                changes::publication::decode(project, id, &bytes).map_err(io::Error::other)
+            })
+            .transpose()
+    }
+
     pub fn delete_agent_run(&self, project: &Path, id: &str) -> io::Result<()> {
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(refused());
@@ -264,12 +282,11 @@ impl CloudAccess {
         if !meta.is_file() || meta.is_symlink() {
             return Err(refused());
         }
+        let store = recovery::catalog(self, project, id)?;
         if root.join(format!("agent-{id}.sealed")).try_exists()? {
-            self.project_store(project)
-                .map_err(io::Error::other)?
-                .remove_handoff(id)
-                .map_err(io::Error::other)?;
+            store.remove_handoff(id).map_err(io::Error::other)?;
         }
+        store.remove_publication(id).map_err(io::Error::other)?;
         fs::remove_file(path)
     }
 }
@@ -283,8 +300,14 @@ impl Proposal {
             self.verdict,
             &self.pack_events,
         )?;
+        self.verification.receipt = self.id.clone();
         Ok(self)
     }
+
+    pub(crate) fn project_path(&self) -> &Path {
+        &self.project
+    }
+
     /// One requirement per journal row, even when its two observations differ.
     pub fn verification_results(&self) -> Vec<CheckResult> {
         use ievolve_core::{CheckEvidence, CheckObservation};
@@ -360,25 +383,46 @@ impl Proposal {
 
     /// Call only on explicit acceptance of this exact, immutable preview.
     pub fn accept(self, access: &CloudAccess) -> io::Result<()> {
+        self.accept_cancellable(access, || false)
+    }
+
+    pub fn accept_cancellable(
+        self,
+        access: &CloudAccess,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<()> {
         if self.verdict != Verdict::Passed {
             return Err(refused());
         }
-        self.publish(access, false)
+        self.publish(access, false, cancelled)
     }
 
     /// Call only after the user saw both results and the changed tests, and
     /// explicitly agreed to the new tests.
     pub fn accept_with_changed_tests(self, access: &CloudAccess) -> io::Result<()> {
+        self.accept_changed_cancellable(access, || false)
+    }
+
+    pub fn accept_changed_cancellable(
+        self,
+        access: &CloudAccess,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<()> {
         if !self.depends_on_tests {
             return Err(refused());
         }
-        self.publish(access, true)
+        self.publish(access, true, cancelled)
     }
 
-    fn publish(self, access: &CloudAccess, revised: bool) -> io::Result<()> {
+    fn publish(
+        self,
+        access: &CloudAccess,
+        revised: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<()> {
         #[cfg(feature = "learning")]
         let _foreground = access.foreground(&self.project)?;
-        if self.attempt.changes.is_empty() {
+        if self.attempt.changes.is_empty() || self.id != self.verification.receipt || cancelled() {
             return Err(refused());
         }
         let state = access
@@ -424,25 +468,64 @@ impl Proposal {
                 return Err(refused());
             }
         }
-        // These changes come from another agent, not from someone who edited
-        // the work of an earlier session.
-        if state.join("state.db").try_exists()? {
-            let paths = self
-                .preview()
-                .map(|(path, ..)| changes::slashes(path))
-                .collect::<Vec<_>>();
-            access
-                .project_store(&self.project)
-                .map_err(io::Error::other)?
-                .forget_agent_files(&paths)
-                .map_err(io::Error::other)?;
-        }
         let workspace = lock.workspace().map_err(io::Error::other)?;
-        for (path, before, after) in self.preview() {
-            workspace
-                .replace(Path::new(path), before.map(str::as_bytes), after.as_bytes())
+        let replacements = self
+            .preview()
+            .map(|(name, before, after)| (name, before.map(str::as_bytes), after.as_bytes()))
+            .collect::<Vec<_>>();
+        let mut intent =
+            ievolve_supervisor::PublicationIntent::new(&self.id, &replacements, revised)
                 .map_err(io::Error::other)?;
+        let store = recovery::catalog(access, &self.project, &self.id)?;
+        if store
+            .read_publication(&self.id)
+            .map_err(io::Error::other)?
+            .is_some()
+        {
+            return Err(refused());
         }
-        Ok(())
+        let save = |plan: &ievolve_supervisor::PublicationIntent| -> io::Result<()> {
+            store
+                .write_publication(&self.id, &serde_json::to_vec(plan)?)
+                .map_err(io::Error::other)
+        };
+        save(&intent)?;
+        let result = changes::publication::apply_files(
+            &workspace,
+            &replacements,
+            |index| {
+                if cancelled() {
+                    return Ok(false);
+                }
+                // An interrupted worker write must never count as a human edit.
+                store
+                    .hold_agent_files(&[changes::slashes(replacements[index].0)])
+                    .map_err(io::Error::other)?;
+                Ok(true)
+            },
+            |index| {
+                intent.advance(index).map_err(io::Error::other)?;
+                save(&intent)?;
+                store
+                    .forget_agent_files(&[changes::slashes(replacements[index].0)])
+                    .map_err(io::Error::other)
+            },
+        );
+        // The last atomic replacement is not the end of the check. A user
+        // could have changed a different file while this batch was running.
+        if result.is_ok_and(|count| count == replacements.len())
+            && snapshot(&self.project)
+                .is_ok_and(|files| changes::acceptance::tree(&files) == proof.snapshot)
+            && access
+                .sandbox_tools(&self.project)
+                .is_ok_and(|tools| tools == proof.tools)
+        {
+            return Ok(());
+        }
+        let status = changes::publication::inspect(&self.project, &intent);
+        Err(io::Error::other(format!(
+            "Publication interrupted. Verification of the project is pending. Applied {:?}, pending {:?}, conflicts {:?}. Inspect with ievolve agent status {}.",
+            status.applied, status.pending, status.conflicts, self.id
+        )))
     }
 }
