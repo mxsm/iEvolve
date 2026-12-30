@@ -2,6 +2,7 @@
 
 pub mod context;
 mod control;
+pub mod timing;
 mod tools;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -281,13 +282,28 @@ pub async fn run_controlled(
         limits.turns -= 1;
         // Only the provider stream is safe to cancel. Let any mutation
         // already in progress settle and report its result.
+        if let Some(clock) = &control.timeline {
+            clock.advance();
+        }
+        let started = Instant::now();
         let reply = tokio::select! {
             biased;
-            () = control.wait_cancelled() => return Err(error("interrupted")),
+            () = control.wait_cancelled() => Err(error("interrupted")),
             result = timeout_at(deadline, receive(provider, &request, deadline, control, &mut emit)) => {
-                result.map_err(|_| error("time_limit"))??
+                result.unwrap_or_else(|_| Err(error("time_limit")))
             }
         };
+        if let Some(clock) = &control.timeline
+            && clock.model
+        {
+            emit(clock.event(
+                started,
+                started.elapsed(),
+                timing::outcome(&reply),
+                ievolve_core::Work::Model,
+            ))?;
+        }
+        let reply = reply?;
         let cost = price(&reply.usage);
         emit(AgentEvent::Usage {
             tokens: reply.usage,

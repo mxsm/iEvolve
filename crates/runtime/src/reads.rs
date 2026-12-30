@@ -71,7 +71,7 @@ impl Tool for Reader {
             let channel = self.channel.clone();
             let log = self.log.clone();
             let pending = call.clone();
-            let secret = spawn_blocking(move || {
+            let secret = spawn_blocking(ievolve_core::CallMetrics::carry(move || {
                 let secret = key(log.vault.as_ref(), &pending)?;
                 if pending.name == "read" && let [Effect::Read(path)] = effects.as_slice()
                     && path.to_str().is_some_and(ievolve_tools::image_path)
@@ -97,7 +97,7 @@ impl Tool for Reader {
                 }
                 log.session.lock().map_err(failed)?.read_started(&pending)?;
                 Ok::<_, RunError>(Some(secret))
-            })
+            }))
             .await
             .map_err(failed)??;
 

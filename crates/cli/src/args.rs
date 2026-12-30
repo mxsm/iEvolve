@@ -566,6 +566,9 @@ pub(super) struct Events {
     /// Print one JSON event per line. Always required for now
     #[arg(long, required = true)]
     pub json: bool,
+    /// Include only host timing records, without tool or message content
+    #[arg(long)]
+    pub timings: bool,
     /// Print only events after this sequence number. Use 0 for all
     #[arg(long, value_name = "SEQUENCE", value_parser = sequence, allow_negative_numbers = true)]
     pub after: u64,

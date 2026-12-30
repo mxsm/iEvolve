@@ -227,6 +227,7 @@ async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
                     .map_err(|_| "lock")?
                     .add_project_checks(std::slice::from_ref(&check))?;
                 let verification = Verification {
+                    timeline: ievolve_kernel::timing::Timeline::new(1, true),
                     baseline: Some(changes.baseline()),
                     changes,
                     required: vec![check],

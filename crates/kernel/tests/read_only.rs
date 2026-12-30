@@ -78,6 +78,14 @@ impl Tool for Probe {
             if call.call_id == "slow" {
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
+            if let Some(delay) = call.call_id.strip_prefix("fast-")
+                && let Ok(ms) = delay.parse::<u64>()
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                if ms == 80 {
+                    CallMetrics::waited(std::time::Duration::from_millis(25));
+                }
+            }
             self.peak
                 .fetch_max(self.active.fetch_add(1, SeqCst) + 1, SeqCst);
             tokio::task::yield_now().await;

@@ -622,7 +622,7 @@ Type `@` at the start of a word to complete a project file. Matches in the file 
 
 For Ctrl+G, set `VISUAL` or `EDITOR` to a command that waits until you close the file, for example `code --wait`. The draft goes to a temporary folder that is removed afterwards. If the editor reports an error, the draft stays as it was. The interface does not update while the editor is open, but a task continues.
 
-The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. Commands, their output and changed lines go only to the terminal that runs the task, with credentials masked. They are not saved, and JSON events and watchers never receive them. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live tools and checks separate time waiting for approval from the remaining work, including sandbox setup. Where no separate wait is available, including replay, the recorded duration is labeled as a total. The run clock still measures wall time.
+The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. Commands, their output and changed lines go only to the terminal that runs the task, with credentials masked. They are not saved, and JSON events and watchers never receive them. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live and replayed tools and checks use measured approval waits when available. The remaining time includes sandbox setup. Where no separate wait is available, the recorded duration is labeled as a total. The run clock still measures wall time.
 
 Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
 
@@ -636,7 +636,7 @@ Planned checks, each actual attempt and the final independent report are separat
 
 [Pack entries](#read-pack-events) show the ID, version, benefit, moment, reason and action with its result. They appear in both the summary and the full transcript (F3), live and on replay. Switching languages translates the labels and keeps the recorded action and result codes intact.
 
-The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Local tool durations are available only while the controller stays open. History shows a numbered message without its text if the session did not keep it. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
+The timeline pairs each tool with its result by run and call ID. A filled dot marks live work, a check or cross records its outcome and an open circle means no result was recorded. Completed native calls keep their measured duration on replay. Older live calls fall back to observed times, and older journals may have no duration. History shows a numbered message without its text if the session did not keep it. PgUp keeps the reading position when new rows arrive. PgDn returns to the latest output.
 
 Compare the [wide](assets/terminal/approval-96.png) and [narrow](assets/terminal/approval-40.png) examples of a pending cart edit.
 
@@ -1519,6 +1519,7 @@ The first event of an authorized run gives the session ID. Keep that ID to conti
 ```sh
 ievolve watch --json <session-id>
 ievolve events --json <session-id> --after 0
+ievolve events --json <session-id> --after 0 --timings
 ievolve exec resume --json <session-id> --max-usd 0.25 "Which tests cover that case?"
 ```
 
@@ -1527,6 +1528,19 @@ ievolve exec resume --json <session-id> --max-usd 0.25 "Which tests cover that c
 `events` reads a snapshot of saved events from the local encrypted journal, even while another terminal controls the session. Each line includes the event and its sequence number. For example, a text update can look like `{"sequence":12,"event":{"Text":"Parser found."}}`. Live `exec --json` output continues to contain just the event on each line.
 
 Use `--after 0` to read all recorded events. To catch up, run the command again with the last sequence number you processed. For example, `--after 12` starts at 13 and prints nothing if 12 is the latest event. A cursor past the end returns `invalid_cursor`. Sequence numbers start at one in each session and continue across resume and undo. Keep event output private because it can include conversation text and command results.
+
+Use `--timings` to read only native execution timings. Version 1 records share the session event sequence. Resume with the last sequence you processed and deduplicate by project, session and sequence when retrying a read. The `run` is the sequence of the opening session event. Turns, calls within a turn and checks within a verification attempt count from one. A tool's ordinal follows the model's call order. A child ID links to its own journal. Check ordinals and candidate snapshots identify the corresponding host receipts.
+
+Each `Timing` event uses milliseconds from a monotonic clock. `start_ms` is relative to the run start. A duration under one millisecond rounds down to zero. The timing record omits prompts, reasoning, provider call IDs, arguments, commands, outputs, credentials and paths.
+
+| Phase | How to read the interval |
+| --- | --- |
+| `model` | Waiting for the complete provider response, including streaming and retries. Typed commands skip this phase. |
+| `tool` | `queued_ms` runs from the prepared batch to the worker start. `elapsed_ms` is measured inside the worker and includes `approval_ms` once. `running_ms` excludes approval wait. Results are still delivered in call order. |
+| `verification` | One required check, including both views when needed. Approval time is separate from other work. A skipped check has no passing evidence. |
+| `run` | Wall time from the session start event through execution, ending before the final summary or on early termination. Concurrent work and child intervals overlap. Use this value for elapsed time instead of adding worker durations. |
+
+A cancelled run may contain a completed call that was allowed to settle. A missing interval, including one from an older journal, a crash or an operation that never started, is unknown. Timing never grants permission or establishes that a check passed.
 
 The [desktop reader](runtime-interface.md#session-pages) uses these numbered events for its log. It reads terminal output as plain lines from saved commands and checks. File changes come from the task's saved snapshots. A page stays fixed while the terminal appends new records. Refresh the view to include them. The reader omits private model requests and refuses erased or held-out sessions.
 

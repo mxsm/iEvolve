@@ -183,7 +183,9 @@ impl Tool for EditingTool {
             let failed = || error("tool_worker_failed");
             let runtime = tokio::runtime::Handle::try_current().map_err(|_| failed())?;
             runtime
-                .spawn_blocking(move || service.perform(&call, action))
+                .spawn_blocking(ievolve_core::CallMetrics::carry(move || {
+                    service.perform(&call, action)
+                }))
                 .await
                 .map_err(|_| failed())?
         })

@@ -97,6 +97,7 @@ fn skipped(check: &Check, output: String) -> Result<CheckResult> {
 }
 
 pub struct Verification {
+    pub timeline: ievolve_kernel::timing::Timeline,
     pub baseline: Option<Result<Baseline>>,
     pub changes: Arc<Changes>,
     pub required: Vec<Check>,
@@ -112,7 +113,7 @@ impl Verification {
         original: bool,
     ) -> Result<(CheckObservation, String)> {
         let changes = self.changes.clone();
-        tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
             let started_ms = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| error("clock_failed"))?
@@ -147,7 +148,7 @@ impl Verification {
                 duration_ms: start.elapsed().as_millis() as u64,
                 verdict,
             }, output))
-        })
+        }))
         .await
         .map_err(|_| error("check_worker_failed"))?
     }
@@ -212,7 +213,7 @@ impl Verification {
             let snapshot = attempt.candidate;
             (Some(Arc::new(attempt)), snapshot)
         };
-        for check in &self.required {
+        for (index, check) in self.required.iter().enumerate() {
             commands.ensure_running()?;
             if Instant::now() >= self.changes.deadline {
                 return Err(error("time_limit"));
@@ -220,10 +221,36 @@ impl Verification {
             if let Some(user) = user {
                 user.phase(crate::Phase::Verifying);
             }
-            let receipt = self.run_one(check.clone(), attempt.as_ref()).await;
+            let scope = ievolve_core::CallMetrics::default();
+            let start = tokio::time::Instant::now();
+            let receipt = ievolve_kernel::timing::measure(
+                &scope,
+                self.run_one(check.clone(), attempt.as_ref()),
+            )
+            .await;
+            let elapsed = start.elapsed();
             if let Some(user) = user {
                 user.phase(crate::Phase::Working);
             }
+            use ievolve_core::{TimingOutcome, Work};
+            use ievolve_kernel::timing::{millis, outcome};
+            let status = match &receipt {
+                Ok(r) if r.evidence.is_none() => TimingOutcome::Skipped,
+                Ok(r) if r.verdict != Verdict::Passed => TimingOutcome::Failed,
+                _ => outcome(&receipt),
+            };
+            let approval_ms = millis(scope.measured().0.min(elapsed));
+            emit(self.timeline.event(
+                start,
+                elapsed,
+                status,
+                Work::Verification {
+                    check: index + 1,
+                    snapshot: snapshot.to_string(),
+                    running_ms: millis(elapsed) - approval_ms,
+                    approval_ms,
+                },
+            ))?;
             let receipt = receipt?;
             commands.ensure_running()?;
             self.log

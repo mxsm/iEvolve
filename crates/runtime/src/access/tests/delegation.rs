@@ -74,6 +74,79 @@ async fn child_has_an_inspectable_private_history_and_returns_only_the_conclusio
             _ => None,
         })
         .ok_or("missing child id")?;
+    let parent = events
+        .iter()
+        .find_map(|event| match event {
+            AgentEvent::Session { id } => Some(id),
+            _ => None,
+        })
+        .ok_or("missing parent id")?;
+    let recorded = access.events(&project, parent, 0)?;
+    let timed = recorded
+        .iter()
+        .filter_map(|event| match &event.event {
+            AgentEvent::Timing(t) => Some((event.sequence, t)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let (cursor, call) = timed
+        .iter()
+        .find(|(_, t)| {
+            matches!(&t.work,
+        ievolve_core::Work::Tool { child: Some(id), call: 1, .. } if id == child)
+        })
+        .ok_or("missing child span")?;
+    assert_eq!(call.run, recorded[0].sequence);
+    assert_eq!(call.turn, 1);
+    let tail = access.events(&project, parent, *cursor)?;
+    assert_eq!(tail, access.events(&project, parent, *cursor)?);
+    assert!(tail.iter().all(|event| event.sequence > *cursor));
+    assert!(
+        access
+            .events(&project, parent, recorded.last().ok_or("empty")?.sequence)?
+            .is_empty()
+    );
+    assert_eq!(
+        tail.iter()
+            .filter(|event| matches!(&event.event, AgentEvent::Timing(t)
+        if t.work == ievolve_core::Work::Run))
+            .count(),
+        1
+    );
+    let child_timing = access
+        .events(&project, child, 0)?
+        .into_iter()
+        .filter_map(|e| match e.event {
+            AgentEvent::Timing(t) => Some(t),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        child_timing
+            .iter()
+            .filter(|t| t.work == ievolve_core::Work::Model)
+            .count(),
+        2
+    );
+    assert!(child_timing.iter().any(|t| matches!(
+        t.work,
+        ievolve_core::Work::Tool {
+            call: 1,
+            child: None,
+            ..
+        }
+    )));
+    let rendered = serde_json::to_string(&(timed, child_timing))?;
+    for hidden in [
+        "Inspect the cart",
+        "parent-only",
+        "private-",
+        "cart.js",
+        "only-conclusion",
+        FAKE,
+    ] {
+        assert!(!rendered.contains(hidden));
+    }
     let trace = access.watch(&project, child)?;
     assert_eq!(trace.len(), 2);
     for body in &trace {

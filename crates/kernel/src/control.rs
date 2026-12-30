@@ -12,6 +12,7 @@ pub struct Control {
     stop: watch::Sender<bool>,
     parent_stop: Option<watch::Sender<bool>>,
     pub(super) boundary: Option<Arc<Boundary>>,
+    pub(super) timeline: Option<crate::timing::Timeline>,
 }
 
 impl Control {
@@ -21,6 +22,11 @@ impl Control {
             parent_stop: Some(self.stop.clone()),
             ..Self::default()
         }
+    }
+
+    pub fn with_timeline(mut self, timeline: crate::timing::Timeline) -> Self {
+        self.timeline = Some(timeline);
+        self
     }
 
     pub fn with_boundary(

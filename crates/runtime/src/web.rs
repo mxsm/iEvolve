@@ -149,7 +149,10 @@ impl Web {
                 let store = &web.access.consent;
                 crate::egress::ask(store, &web.project, &web.changes.gate, &host, || web.live())
             };
-            if !tokio::task::spawn_blocking(ask).await.map_err(failed)?? {
+            if !tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(ask))
+                .await
+                .map_err(failed)??
+            {
                 return Ok(false);
             }
         }
@@ -336,13 +339,14 @@ impl Action {
         let changes = web.changes.clone();
         let notice =
             format!("\n{scope} The request can disclose project data. Approve only this request.");
-        if let Some(denied) = tokio::task::spawn_blocking(move || {
-            changes
-                .gate
-                .authorize_command(&request, crate::terminal::Confirm::Always, &notice)
-        })
-        .await
-        .map_err(failed)??
+        if let Some(denied) =
+            tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
+                changes
+                    .gate
+                    .authorize_command(&request, crate::terminal::Confirm::Always, &notice)
+            }))
+            .await
+            .map_err(failed)??
         {
             web.log(&call.name, &host, None, "blocked")?;
             return Ok(denied);
@@ -371,9 +375,11 @@ impl Action {
             web.search(&arg, &key).await?
         } else {
             let web = web.clone();
-            tokio::task::spawn_blocking(move || web.fetch(&arg, &key))
-                .await
-                .map_err(failed)??
+            tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
+                web.fetch(&arg, &key)
+            }))
+            .await
+            .map_err(failed)??
         };
         session()?.command_finished(&call.call_id, &output)?;
         Ok(output)

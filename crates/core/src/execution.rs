@@ -245,6 +245,8 @@ pub enum AgentEvent {
     },
     /// Something the user should know that needs no answer.
     Notice(String),
+    /// Execution diagnostics stay in the local journal.
+    Timing(crate::Timing),
     /// An audit entry. It never requests or conveys approval.
     Pack(PackEvent),
     /// Local project monitoring advice. Never forward this event to a model.

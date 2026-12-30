@@ -47,9 +47,18 @@ impl Error for Interrupted {}
 pub(super) fn events(project: &Path, events: &Events) -> Result<(), Box<dyn Error>> {
     let id = sessions::matching(project, &events.session)?;
     let updates = CloudAccess::system()?.events(project, &id, events.after)?;
-    let mut out = io::stdout().lock();
+    Ok(write_events(io::stdout().lock(), &updates, events.timings)?)
+}
+
+fn write_events(
+    mut out: impl Write,
+    updates: &[ievolve_runtime::Update],
+    timings: bool,
+) -> Result<(), ievolve_core::RunError> {
     for update in updates {
-        write_line(&mut out, &update)?;
+        if !timings || matches!(update.event, ievolve_core::AgentEvent::Timing(_)) {
+            write_line(&mut out, update)?;
+        }
     }
     Ok(())
 }
@@ -458,6 +467,45 @@ mod tests {
     type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
     const SESSION: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn timings_exclude_conversation_and_keep_the_original_sequence() -> Result {
+        use ievolve_core::{AgentEvent, Timing, TimingOutcome, Work};
+        let updates = [
+            AgentEvent::Text("private reply".into()),
+            AgentEvent::Thinking("private reasoning".into()),
+            AgentEvent::ToolStarted {
+                id: "private-id".into(),
+                name: "private-tool".into(),
+                effects: vec![ievolve_core::Effect::Read("private-file".into())],
+            },
+            AgentEvent::Timing(Timing {
+                version: 1,
+                run: 2,
+                turn: 1,
+                start_ms: 40,
+                elapsed_ms: 45,
+                outcome: TimingOutcome::Completed,
+                work: Work::Run,
+            }),
+            AgentEvent::Notice("private command".into()),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, event)| Update {
+            sequence: i as u64 + 1,
+            event,
+        })
+        .collect::<Vec<_>>();
+        let mut buf = vec![];
+        write_events(&mut buf, &updates, true)?;
+        assert_eq!(serde_json::from_slice::<Update>(&buf)?, updates[3]);
+        assert!(!String::from_utf8(buf)?.contains("private"));
+        let mut all = vec![];
+        write_events(&mut all, &updates, false)?;
+        assert_eq!(String::from_utf8(all)?.lines().count(), 5);
+        Ok(())
+    }
 
     fn write_update(
         out: impl Write,

@@ -380,7 +380,7 @@ impl Guard {
         let call = _call.clone();
         #[cfg(feature = "learning")]
         let diagnostic = _output.filter(|o| !o.ok).map(|o| o.output.clone());
-        tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(ievolve_core::CallMetrics::carry(move || {
             #[cfg(feature = "learning")]
             if !before
                 && call.name == "record_evidence"
@@ -439,7 +439,7 @@ impl Guard {
                 }
                 Ok(blocked)
             }
-        })
+        }))
         .await
         .map_err(|_| error("hook_unavailable"))?
     }
