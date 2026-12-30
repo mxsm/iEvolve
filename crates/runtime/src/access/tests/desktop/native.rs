@@ -1,4 +1,5 @@
 use super::*;
+mod exchange;
 use crate::desktop::{
     CompleteNativeSetup, ConnectionChange, ConnectionOperation, Prompts, StartupMode,
 };
@@ -75,6 +76,15 @@ async fn native_views_bind_each_provider_to_a_project_and_a_live_revision() -> R
         };
         Mock::given(method("GET"))
             .and(path(route))
+            .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+                "error": {"code": "invalid_api_key", "message": "private-input"}
+            })))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(route))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_json(json!({"data":[{"id":provider.default_model()}]})),
@@ -83,7 +93,9 @@ async fn native_views_bind_each_provider_to_a_project_and_a_live_revision() -> R
             .mount(&server)
             .await;
         let row = |id: &str| -> Result<_> {
-            let data = desktop.native_connections(id)?.data;
+            // Reopen the owner for each assertion so cancelled or failed
+            // transitions must also recover correctly after a restart.
+            let data = Desktop::new(owner.clone()).native_connections(id)?.data;
             assert_eq!(data.providers.len(), 2);
             assert_eq!(data.profiles.len(), 6);
             assert!(!serde_json::to_string(&data)?.contains(FAKE));
@@ -135,6 +147,25 @@ async fn native_views_bind_each_provider_to_a_project_and_a_live_revision() -> R
         .await?;
         assert!(cancelled.is_err_and(|e| e.code == "approval_declined"));
         assert_eq!(row(&one)?.next, Some(Import));
+        let invalid = review(
+            &desktop,
+            &prompts,
+            change(&desktop, &one, provider, Import)?,
+            true,
+            Some(file.clone()),
+        )
+        .await?;
+        assert!(invalid.is_err_and(|error| {
+            error.code == "invalid_api_key"
+                && !error
+                    .details
+                    .values()
+                    .any(|value| value.contains("private-input"))
+        }));
+        let rejected = row(&one)?;
+        assert!(rejected.granted && !rejected.has_key && !rejected.configured);
+        assert_eq!(rejected.next, Some(Import));
+        assert_eq!(rejected.imported_at, None);
         let pending = change(&desktop, &one, provider, Import)?;
         owner.set_provider(&a, provider, false)?;
         owner.set_provider(&a, provider, true)?;
@@ -161,6 +192,28 @@ async fn native_views_bind_each_provider_to_a_project_and_a_live_revision() -> R
             tokio::task::spawn_blocking(move || d.act(Action::NativeConnection(test))).await?;
         assert!(matches!(result, ActionResult::Done { .. }), "{result:?}");
     }
+    review(
+        &desktop,
+        &prompts,
+        change(&desktop, &two, NativeProvider::OpenAi, Grant)?,
+        true,
+        None,
+    )
+    .await??;
+    let matrix = |key: &str| -> Result<Vec<_>> {
+        Ok(Desktop::new(owner.clone())
+            .native_connections(key)?
+            .data
+            .providers
+            .into_iter()
+            .map(|p| (p.provider, p.granted, p.has_key, p.configured))
+            .collect())
+    };
+    use NativeProvider::{DeepSeek, OpenAi};
+    let both = [(OpenAi, true, true, true), (DeepSeek, true, true, true)];
+    let only_openai = [(OpenAi, true, true, true), (DeepSeek, false, true, false)];
+    assert_eq!(matrix(&one)?, both);
+    assert_eq!(matrix(&two)?, only_openai);
     let original = desktop.preferences()?.data;
     assert_eq!(original.values.model, DEFAULT_MODEL);
     let view = desktop.native_connections(&one)?.data;
@@ -191,7 +244,9 @@ async fn native_views_bind_each_provider_to_a_project_and_a_live_revision() -> R
     assert!(owner.permits_provider(&a, NativeProvider::OpenAi));
     assert!(!owner.permits_provider(&a, NativeProvider::DeepSeek));
     let requests = server.received_requests().await.ok_or("requests")?;
-    assert_eq!(requests.len(), 4);
+    assert_eq!(matrix(&one)?, only_openai);
+    assert_eq!(matrix(&two)?, only_openai);
+    assert_eq!(requests.len(), 6);
     assert!(requests.iter().all(|r| r.body.is_empty()));
     Ok(())
 }

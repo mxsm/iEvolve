@@ -586,3 +586,103 @@ async fn a_denied_plan_never_dispatches_its_follow_up() -> Result {
     assert_eq!(fs::read_dir(&project)?.count(), 0);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "checks plan approval and command refusal with a real sandbox available"]
+async fn confirming_a_native_plan_cannot_authorize_a_later_command() -> Result {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let provider = NativeProvider::DeepSeek;
+    vault.save(provider.id(), &"test-token".into())?;
+    let model = provider.select(provider.default_model(), None)?;
+    let owner = temporary(temp.path(), &server, vault).with_model(model);
+    let key = owner.remember_project(&project)?;
+    owner.set_provider(&project, provider, true)?;
+    let prompts = Prompts::default();
+    let desktop = Desktop::new(owner.clone()).with_prompts(prompts.clone());
+    let message = |text: &str| {
+        json!([{"type":"message","role":"assistant",
+        "content":[{"type":"output_text","text":text}]}])
+    };
+    let command = "printf review > decision.txt";
+    for output in [
+        message("Create a marker after approval."),
+        json!([{"type":"function_call","name":"shell","call_id":"command-1",
+            "arguments":json!({"command":command,"background":false}).to_string()}]),
+        message("Stopped."),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/responses"))
+            .respond_with(answer_with_calls(output))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let view = desktop
+        .home(HomeArgs {
+            mode: Some(GrantMode::Each),
+            ..home(&key)
+        })?
+        .data;
+    let mut action = start(&key, &view.revision.ok_or("revision")?, vec![]);
+    if let Action::Start { mode, plan, .. } = &mut action {
+        *mode = GrantMode::Each;
+        *plan = Some(true);
+    }
+    let ActionResult::Done { session: Some(id) } = desktop.act(action) else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let after = desktop.session(&id)?.seq;
+    assert!(matches!(
+        desktop.act(Action::Proceed {
+            id: id.clone(),
+            after
+        }),
+        ActionResult::Done { .. }
+    ));
+    let SessionItem::Approval { request: plan } = next(&desktop, &id).await? else {
+        return Err("missing proposal".into());
+    };
+    assert!(plan.turn.as_ref().is_some_and(|t| t.plan));
+    assert!(matches!(
+        prompts.approve(&id, &plan.id, &plan.digest, true),
+        ActionResult::Done { .. }
+    ));
+    let SessionItem::Approval { request: operation } = next(&desktop, &id).await? else {
+        return Err("missing command".into());
+    };
+    assert_ne!(plan.id, operation.id);
+    assert!(operation.turn.as_ref().is_some_and(|t| !t.plan));
+    assert!(operation.facts.iter().any(|f| f.value.contains(command)));
+    assert!(matches!(
+        prompts.approve(&id, &plan.id, &plan.digest, true),
+        ActionResult::Stale
+    ));
+    assert!(matches!(
+        prompts.approve(&id, &operation.id, &operation.digest, false),
+        ActionResult::Done { .. }
+    ));
+    await_task(&desktop, &id).await?;
+    assert!(!project.join("decision.txt").exists());
+    let session = id.split_once('-').ok_or("route")?.1;
+    let events = owner.events(&project, session, 0)?;
+    // ToolStarted precedes the tool's authorization check. The refusal
+    // must finish this call unsuccessfully and return before execution.
+    assert!(events.iter().any(|e| matches!(&e.event,
+        ievolve_core::AgentEvent::ToolFinished { id, ok: false } if id == "command-1")));
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|r| r.url.path() == "/responses"));
+    let body: serde_json::Value = sent.last().ok_or("tool result")?.body_json()?;
+    assert!(body["input"].as_array().ok_or("input")?.iter().any(|item| {
+        item["type"] == "function_call_output"
+            && item["call_id"] == "command-1"
+            && item["output"].to_string().contains("Command not approved.")
+    }));
+    Ok(())
+}

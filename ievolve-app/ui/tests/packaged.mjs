@@ -287,6 +287,56 @@ async function checkPreview(page, project, tray, pid) {
   }
 }
 
+// Only capture the disposable profile. Hide host paths and never open a
+// credential picker or include the contents of the system credential store.
+async function captureNative(page, locale, name) {
+  const output = process.env.IEVOLVE_TEST_NATIVE_SCREENSHOTS;
+  if (!output) return;
+  await mkdir(output, { recursive: true });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  const privateFields = '[data-profile] code, dialog.connection-review dd bdi';
+  // Fail closed if a future layout moves a Windows path outside these fields.
+  assert.ok(await page.evaluate(selector => [...document.querySelectorAll('body *')].every(node =>
+    !node.getClientRects().length || node.closest(selector) ||
+    node.closest('details:not([open]) > :not(summary)') ||
+    [...node.childNodes].every(child => child.nodeType !== Node.TEXT_NODE || !/[A-Za-z]:[\\/]/.test(child.textContent))
+  ), privateFields), 'Unexpected path in a native capture');
+  const mask = [page.locator(privateFields)];
+  const image = await page.screenshot({ mask, maskColor: '#77777e', scale: 'css', animations: 'disabled' });
+  await writeFile(join(output, name + '-' + locale + '.png'), image);
+}
+
+async function declineProvider(page, tray, id, provider, locale) {
+  const dialog = page.locator('dialog.connection-review');
+  await dialog.waitFor();
+  const previous = await tray.evaluate(async () =>
+    (await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'approval' } })).data);
+  assert.equal(previous.native.provider, provider);
+  assert.equal(previous.native.op, 'grant');
+  assert.equal(previous.native.host, 'api.' + provider + '.com');
+  assert.match(previous.native.project, /recent-folder/);
+  assert.equal(previous.session, 'knowledge-' + id);
+  await captureNative(page, locale, 'grant-' + provider);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  const duplicate = await tray.evaluate(answer =>
+    window.__TAURI_INTERNALS__.invoke('approve', { answer }), {
+    id: previous.session, request: previous.id, digest: previous.digest, allow: true,
+  });
+  assert.equal(duplicate.kind, 'stale');
+  const current = await page.evaluate(async project =>
+    (await window.__TAURI_INTERNALS__.invoke('load_view', {
+      request: { view: 'nativeConnections', args: { project } },
+    })).data, id);
+  assert.deepEqual(current.providers.map(row => row.provider), ['openai', 'deepseek']);
+  assert.ok(current.providers.every(row => !row.granted && !row.configured));
+  assert.equal(current.profiles.length, 6);
+  console.log('Declined', provider, 'and rejected a second decision from the tray', locale);
+}
+
 async function checkSandboxChoice(page, project, locale) {
   const permission = page.locator('button.draft-permission');
   const editor = page.locator('.home textarea');
@@ -295,11 +345,13 @@ async function checkSandboxChoice(page, project, locale) {
     (await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } })).data.values);
   await permission.click();
   assert.equal(await page.getByRole('menuitemradio').count(), 2);
+  await captureNative(page, locale, 'permission');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await inspect.waitFor({timeout:45000});
   assert.equal(await inspect.locator('[data-passed=true]').count(), 4);
   assert.equal((await preferences()).startup, 'readOnly');
+  await captureNative(page, locale, 'sandbox');
   await page.locator('[data-enable-sandbox]').click();
   const prompt = page.locator('dialog.connection-review');
   await prompt.waitFor();
@@ -345,9 +397,10 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
   await draft.fill('Read the greeting');
-  await checkSandboxChoice(page, id, locale);
   const theme = page.getByRole('button', { name: /^(Change theme|切换主题)$/ });
-  for (const [name, mode] of [[/^(Light|浅色)$/, 'light'], [/^(Dark|深色)$/, 'dark'], [/^(Use system theme|跟随系统)$/, 'system']]) {
+  const light = [/^(Light|浅色)$/, 'light'];
+  const dark = [/^(Dark|深色)$/, 'dark'];
+  for (const [name, mode] of [light, dark, [/^(Use system theme|跟随系统)$/, 'system'], locale === 'en' ? light : dark]) {
     await theme.click();
     await page.getByRole('menuitemradio', { name }).click();
     await page.waitForFunction(async expected => {
@@ -357,6 +410,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
     assert.equal(await draft.inputValue(), 'Read the greeting');
   }
   console.log('Switched light, dark and system themes without losing the new task');
+  await checkSandboxChoice(page, id, locale);
   const model = page.locator('button.home-model');
   const defaults = await model.innerText();
   await model.click();
@@ -366,9 +420,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.keyboard.press('End');
   assert.ok(await picker.getByRole('radio', { name: 'DeepSeek V4 Pro' }).evaluate(el => el === document.activeElement));
   await page.keyboard.press('Enter');
-  await page.locator('dialog.connection-review').waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('dialog.connection-review').waitFor({ state: 'detached' });
+  await declineProvider(page, tray, id, 'deepseek', locale);
   await page.locator('button.home-model:enabled').waitFor();
   assert.equal(await model.innerText(), defaults);
   assert.equal(await draft.inputValue(), 'Read the greeting');
@@ -394,6 +446,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
     });
   });
   assert.ok(end.every((x, i) => x < start[i]), 'The light and every star layer must travel left');
+  await captureNative(page, locale, 'models');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await motion(), 0);
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'no-preference' });
@@ -456,6 +509,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const settings = page.locator('main [data-settings-form]');
   const choice = settings.locator('select').first();
   const previous = await choice.inputValue();
+  await captureNative(page, locale, 'general');
   const next = previous === 'plain' ? 'modified' : 'plain';
   await choice.selectOption(next);
   await page.waitForFunction(expected => {
@@ -472,15 +526,24 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(await page.locator('.provider-row').count(), 2);
   assert.equal(await page.locator('.provider-row [data-configured="true"]').count(), 0);
   assert.equal(await page.locator('input[type=file], input[type=password]').count(), 0);
+  await captureNative(page, locale, 'native');
+  const openai = page.locator('.provider-row button').getByText('OpenAI', { exact: true });
+  await openai.click();
+  await declineProvider(page, tray, id, 'openai', locale);
+  await page.locator('.provider-row button:enabled').first().waitFor();
   await page.locator('.pref-nav a[href^="#/settings/project"]').click();
+  await page.locator('details:has(#folders) summary').waitFor();
+  await captureNative(page, locale, 'project');
   await page.locator('details:has(#folders) summary').click();
   await page.locator('#folders').waitFor();
   await page.locator('.pref-nav a[href^="#/settings/learning"]').click();
   await page.locator('main input[type=checkbox]').first().waitFor();
+  await captureNative(page, locale, 'learning');
   await page.locator('.pref-nav a[href^="#/settings/appearance"]').first().click();
   await settings.waitFor();
   const notification = settings.locator('input[type=checkbox]').last();
   assert.equal(await settings.locator('input[type=checkbox]').count(), 4);
+  await captureNative(page, locale, 'appearance');
   const notify = !await notification.isChecked();
   // The host owns the checked value. Wait for the committed snapshot after clicking.
   await notification.click();
@@ -492,6 +555,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('.pref-nav a[href^="#/settings/data"]').click();
   await page.locator('[data-profile]').waitFor();
   await page.locator('[data-desktop-updates]').waitFor();
+  await captureNative(page, locale, 'advanced');
   assert.equal(await page.locator('[data-desktop-updates] button').count(), 0);
   const update = await page.evaluate(project => window.__TAURI_INTERNALS__.invoke('act', {
     action: { type: 'updates', op: 'check', project },
@@ -710,6 +774,7 @@ async function run(profile, locale) {
       await main.locator('[data-setup-read]').waitFor();
       const setup = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view:'onboarding' } }));
       assert.equal(setup.data.checks, null);
+      await captureNative(main, 'initial', 'setup');
       await main.locator('[data-setup-read]').click();
       await main.waitForFunction(() => location.hash.startsWith('#/settings/model'));
       await main.evaluate(() => { location.hash = '/setup?scene=sandbox'; });

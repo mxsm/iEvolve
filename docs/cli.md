@@ -195,6 +195,7 @@ Open **Settings → Native kernel**. Pick the project beside **Model connections
 Select a provider to finish connecting it. Expand the details to inspect the host and saved-key status, test or replace a key, revoke the selected project's access or remove the key for all projects.
 Configured means permission and a stored credential are present. Testing checks the key, not the balance or access to every model.
 Connecting another provider here leaves the default unchanged.
+See the [verification report](experiments/native-desktop.md) for the two-provider setup matrix, live coverage and packaged window checks.
 
 Choose **Default model**, **Reasoning effort** or **Permissions** to save a default for new conversations across projects. Changing to an unconfigured model requests the missing steps first. Cancelling leaves the old selection intact.
 The new model keeps the previous effort if supported and otherwise starts at its own default. A saved terminal-only model is never silently converted.
