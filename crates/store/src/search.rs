@@ -146,6 +146,50 @@ pub(crate) fn overlap(a: &str, b: &str) -> f64 {
     a.intersection(&b).count() as f64 / all as f64
 }
 
+/// A new task can match any informative term. Unlike an explicit search,
+/// question words and generic file references do not establish relevance.
+pub(crate) fn task_query(text: &str) -> Option<String> {
+    let mut seen = HashSet::new();
+    let terms = terms(text)
+        .into_iter()
+        .filter(|word| cue(word).is_some())
+        .filter(|s| {
+            !matches!(
+                s.as_str(),
+                "what"
+                    | "how"
+                    | "where"
+                    | "which"
+                    | "why"
+                    | "can"
+                    | "could"
+                    | "should"
+                    | "please"
+                    | "file"
+                    | "files"
+                    | "explain"
+                    | "these"
+                    | "those"
+                    | "you"
+                    | "your"
+                    | "about"
+                    | "does"
+                    | "here"
+                    | "there"
+                    | "什么"
+                    | "文件"
+                    | "如何"
+                    | "这个"
+                    | "请问"
+            )
+        })
+        .filter(|word| seen.insert(word.clone()))
+        .take(128)
+        .map(|word| format!("\"{word}\""))
+        .collect::<Vec<_>>();
+    (!terms.is_empty()).then(|| terms.join(" OR "))
+}
+
 // Only alphanumeric characters and underscores can reach this expression.
 pub(crate) fn query(text: &str, operator: &str) -> Option<String> {
     let words = terms(text);

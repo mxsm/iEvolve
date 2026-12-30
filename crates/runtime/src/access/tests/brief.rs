@@ -23,8 +23,15 @@ async fn external_brief_uses_original_checks_instructions_and_only_live_project_
         requirement: "round trip".into(),
         command: "check parser".into(),
     }];
-    let build =
-        |root: &Path, audience| Brief::prepare(&access, root, "update parser", &checks, audience);
+    let build = |root: &Path, audience| {
+        Brief::prepare(
+            &access,
+            root,
+            "update parser and draw UI",
+            &checks,
+            audience,
+        )
+    };
     access.set(&root, true)?;
     access.memory_command(
         &root,
@@ -35,6 +42,9 @@ async fn external_brief_uses_original_checks_instructions_and_only_live_project_
     let local = build(&root, Audience::Local)?;
     let cloud = build(&root, Audience::Cloud)?;
     assert!(local.prompt.contains("Local color only"));
+    let parser = Brief::prepare(&access, &root, "update parser", &checks, Audience::Local)?;
+    assert!(!parser.prompt.contains("Local color only"));
+    assert!(parser.prompt.contains("Preserve line breaks"));
     assert!(!cloud.prompt.contains("Local color only"));
     for part in [
         "round trip",

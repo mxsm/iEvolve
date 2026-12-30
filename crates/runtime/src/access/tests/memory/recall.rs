@@ -81,7 +81,7 @@ async fn recalled_after_restart_with_late_path_match_and_per_run_usage() -> Resu
         .iter()
         .map(|r| String::from_utf8_lossy(&r.body))
         .collect::<Vec<_>>();
-    assert!(bodies[0].contains("charge for item") && bodies[0].contains("Compatibility"));
+    assert!(bodies[0].contains("charge for item") && !bodies[0].contains("Compatibility"));
     assert!(!bodies[0].contains("old-wire-fixture"));
     assert!(
         bodies
@@ -148,7 +148,7 @@ async fn unrelated_work_loads_nothing_and_only_citations_count_as_use() -> Resul
     let read = |name: &str| call("read", name, json!({"path":format!("{name}.txt")}));
     reply(&server, json!([read("a"), read("b"), read("c")])).await;
     let text = "Round it [M45], [M44, M45]. Not [M1] or [M999] or [Main].";
-    // The references are split across streamed pieces.
+    // Replay the same split citations for unrelated and relevant prompts.
     let mut body = String::new();
     for piece in text.split_inclusive('4') {
         let delta = json!({"type":"response.output_text.delta","delta":piece});
@@ -160,7 +160,7 @@ async fn unrelated_work_loads_nothing_and_only_citations_count_as_use() -> Resul
     Mock::given(method("POST"))
         .and(path("/v1/responses"))
         .respond_with(ResponseTemplate::new(200).set_body_string(body))
-        .up_to_n_times(1)
+        .up_to_n_times(2)
         .mount(&server)
         .await;
     let (mut session, mut loaded, mut cited) = (String::new(), vec![], vec![]);
@@ -169,6 +169,48 @@ async fn unrelated_work_loads_nothing_and_only_citations_count_as_use() -> Resul
             &p,
             None,
             "What is in the menu files?",
+            crate::DEFAULT_LIMITS,
+            None,
+            |event| {
+                match event {
+                    AgentEvent::Session { id } => session = id,
+                    AgentEvent::MemoryLoaded { entries, .. } => loaded.push(entries),
+                    AgentEvent::MemoryCited { entries, .. } => cited.push(entries),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    let sent = server.received_requests().await.ok_or("missing requests")?;
+    assert_eq!(sent.len(), 2);
+    for request in &sent {
+        let body = std::str::from_utf8(&request.body)?;
+        for leaked in [
+            "Billing",
+            "Round the invoice",
+            "invoices",
+            "Confirmed project memory",
+        ] {
+            assert!(!body.contains(leaked), "unrelated memory: {leaked}");
+        }
+    }
+    assert!(loaded.is_empty());
+    assert!(cited.is_empty());
+    assert!(
+        access
+            .project_store(&p)?
+            .loaded_memory(&session)?
+            .is_empty()
+    );
+    let shown = access.memory_command(&p, &format!("/memory used {session}"))?;
+    assert!(shown.lines.is_empty());
+    // The mocked references can count only when their source was provided.
+    access
+        .run_session(
+            &p,
+            None,
+            "Inspect invoice totals",
             crate::DEFAULT_LIMITS,
             None,
             |event| {
@@ -220,7 +262,7 @@ async fn a_session_continues_with_the_corrected_entry() -> Result {
             .run_session(
                 &p,
                 session.as_deref(),
-                "Explain the menu",
+                "Explain the menu and cart totals",
                 crate::DEFAULT_LIMITS,
                 None,
                 |event| {
@@ -446,5 +488,191 @@ async fn replay_confirmed_requirement_in_fresh_cart_and_isolate_other_project() 
         .await?;
     let sent = server.received_requests().await.ok_or("requests")?;
     assert!(!String::from_utf8_lossy(&sent.last().ok_or("other")?.body).contains("totalCents"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn recall_limits_complete_wire_references_on_both_windows_and_after_compaction() -> Result {
+    use crate::{evidence::Collector, memory::recall::MemoryRun};
+    use ievolve_core::{ModelRequest, NewInput};
+    use ievolve_kernel::context::{Carry, compact};
+    use ievolve_model::{encode, openai::OpenAi};
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("same");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&project, true)?;
+    for n in 0..64 {
+        let topic = format!("Schema{n}{}", "目录".repeat(6));
+        let text = format!("Schema {n} {} \"end\"", "规格".repeat(43));
+        access.memory_command(
+            &project,
+            &format!("/remember {topic} | parser | field{n} | {text}"),
+        )?;
+    }
+    access.memory_command(&project, "/memory pin 1")?;
+    access.memory_command(
+        &project,
+        "/remember Payments | invoices | billing | Hidden invoice",
+    )?;
+    // Only encode messages. Serialize the exact local and OpenAI wire formats
+    // without connecting to Ollama or a paid endpoint.
+    let encoder = OpenAi::ollama(|request| Ok(request.clone()), |_| {})?;
+    for (selection, entry_limit, title_limit, body_bytes, title_bytes) in [
+        (crate::select(crate::LOCAL_MODEL, None)?, 4, 8, 1024, 256),
+        (crate::Selection::default(), 20, 60, 8192, 2048),
+    ] {
+        let goal = "Review schema";
+        let session = access.project_store(&project)?.create_session()?;
+        let collector = Collector {
+            access: &access,
+            project: &project,
+            session,
+            key: FAKE.into(),
+            user: None,
+            sequence: std::sync::atomic::AtomicU64::new(1),
+        };
+        let memory = MemoryRun::open(&collector, &selection, None, goal, None)?;
+        let mut request = ModelRequest {
+            model: selection.model.clone(),
+            effort: selection.effort.clone(),
+            max_output_tokens: 2048,
+            tools: [].into(),
+            items: vec![
+                encode(NewInput::Guidance("Inspect sources".into()))?,
+                encode(NewInput::User(goal.into()))?,
+            ],
+        };
+        memory.prepare(&encoder, &mut request)?;
+        // A long session can have many more sources from explicit reads and
+        // path cues than can be reloaded automatically in one segment.
+        access.project_store(&project)?.record_load(
+            &collector.session,
+            2,
+            &(1..=64).collect::<Vec<_>>(),
+        )?;
+        let (mut next, _) = compact(encode, &request, &Carry::default())?;
+        let compacted = next.clone();
+        memory.restart(&encoder, &mut next, 16384)?;
+        for req in [request, next] {
+            let wire = crate::switching::wire_body(&req)?;
+            assert!(!std::str::from_utf8(&wire)?.contains("Hidden invoice"));
+            let items = input(&wire)?;
+            let text = items
+                .iter()
+                .filter_map(|m| m["content"].as_str())
+                .find(|text| text.starts_with("Confirmed project memory"))
+                .ok_or("memory guidance")?;
+            let data: Value = serde_json::from_str(&text[text.find('{').ok_or("data")?..])?;
+            let entries = data["entries"].as_array().ok_or("entries")?;
+            let titles = data["topics"].as_array().ok_or("topics")?;
+            assert!((1..=entry_limit).contains(&entries.len()));
+            assert!((1..=title_limit).contains(&titles.len()));
+            assert!(data["entries"].to_string().len() <= body_bytes);
+            assert!(data["topics"].to_string().len() <= title_bytes);
+            assert_eq!(entries[0]["id"], 1);
+            assert!(
+                entries
+                    .iter()
+                    .all(|e| e["text"].as_str().is_some_and(|s| s.ends_with("\"end\"")))
+            );
+            assert!(
+                titles
+                    .iter()
+                    .all(|name| name.as_str().is_some_and(|s| s.ends_with("目录")))
+            );
+        }
+        let mut tight = compacted.clone();
+        memory.restart(&encoder, &mut tight, 200)?;
+        assert_eq!(tight.items, compacted.items);
+        memory.prepare(&encoder, &mut tight)?;
+        assert_eq!(
+            tight.items, compacted.items,
+            "no reinjection loop after a tight restart"
+        );
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn recall_rechecks_project_and_scope_when_a_file_cue_arrives_after_restart() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let first = temporary(temp.path(), &server, vault.clone());
+    let a = temp.path().join("a");
+    let b = temp.path().join("b");
+    for root in [&a, &b] {
+        fs::create_dir(root)?;
+        fs::write(root.join("invoice44.txt"), "same document")?;
+        first.set(root, true)?;
+    }
+    first.memory_command(
+        &a,
+        "/remember Billing | ledger | invoice44.txt | private rounding policy",
+    )?;
+    drop(first);
+    for (index, project) in [&a, &b, &a, &a, &a].into_iter().enumerate() {
+        let access = temporary(temp.path(), &server, vault.clone());
+        match index {
+            2 => {
+                access.memory_command(&a, "/memory off")?;
+            }
+            3 => {
+                access.memory_command(&a, "/memory on")?;
+                access.memory_command(&a, "/memory local 1")?;
+            }
+            4 => {
+                let plan = access
+                    .memory_command(&a, "/memory delete 1")?
+                    .deletion
+                    .ok_or("deletion")?;
+                access.forget_memory(&a, &plan, false)?;
+                assert!(access.project_store(&a)?.entries()?.is_empty());
+            }
+            _ => {}
+        }
+        reply(
+            &server,
+            json!([call("read", "peek", json!({"path":"invoice44.txt"}))]),
+        )
+        .await;
+        done(&server).await;
+        let mut ids = vec![];
+        access
+            .run_session(
+                project,
+                None,
+                "Inspect the menu",
+                crate::DEFAULT_LIMITS,
+                None,
+                |event| {
+                    if let AgentEvent::MemoryLoaded { entries, .. } = event {
+                        ids.extend(entries);
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+        let sent = server.received_requests().await.ok_or("missing requests")?;
+        assert_eq!(sent.len(), 2 * (index + 1));
+        let start = std::str::from_utf8(&sent[index * 2].body)?;
+        assert!(!start.contains("Billing") && !start.contains("private rounding policy"));
+        let after = std::str::from_utf8(&sent[index * 2 + 1].body)?;
+        assert_eq!(after.contains("private rounding policy"), index == 0);
+        assert_eq!(after.contains("Billing"), index == 0);
+        assert_eq!(ids, if index == 0 { vec![1] } else { vec![] });
+    }
     Ok(())
 }
