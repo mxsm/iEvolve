@@ -92,10 +92,6 @@ fn decide(
     ))
 }
 
-fn collected(attempt: &Attempt) -> bool {
-    attempt.stop == "end_turn" && !attempt.status.unsupported && attempt.status.status == Some(0)
-}
-
 fn restricted(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     ["policy.toml", "checks.toml"]
@@ -118,7 +114,7 @@ impl Packs {
             trials.observe(event);
         }
         // An interrupted collection cannot establish that a path stayed unchanged.
-        let changed = collected(proposal.attempt()).then(|| {
+        let changed = proposal.collected.then(|| {
             proposal
                 .preview()
                 .filter(|(_, before, after)| *before != Some(*after))
@@ -355,7 +351,7 @@ impl Packs {
             return Ok(());
         }
         let attempt = &proposal.attempt;
-        let complete = collected(attempt);
+        let complete = proposal.collected;
         if !self.mcp
             && complete
             && let Some(id) = self.first_evidence_pack.as_deref()
@@ -399,11 +395,20 @@ impl Packs {
                         let command = pack
                             .command(check)
                             .ok_or_else(|| io::Error::other("Invalid check"))?;
-                        let verdict = if complete && authorized && !user.cancelled() {
-                            check_copy(access, &mut self.allowance, pin, command, proposal, checks)?
-                        } else {
-                            Verdict::NotVerified
-                        };
+                        let verdict =
+                            if complete && authorized && !user.cancelled() && !proposal.expired() {
+                                check_copy(
+                                    access,
+                                    &mut self.allowance,
+                                    pin,
+                                    command,
+                                    proposal,
+                                    checks,
+                                    user,
+                                )?
+                            } else {
+                                Verdict::NotVerified
+                            };
                         failed |= verdict == Verdict::Failed;
                         unknown |= verdict == Verdict::NotVerified;
                         (
@@ -462,6 +467,7 @@ impl Packs {
             proposal.attempt.trace.push(json!({"host_pack":entry}));
         }
         proposal.pack_events.clone_from(&self.events);
+        proposal.stop_if_needed(user.cancelled());
         Ok(())
     }
 }
@@ -473,6 +479,7 @@ fn check_copy(
     command: &str,
     proposal: &Proposal,
     checks: &review::Checks<'_>,
+    user: &dyn Controller,
 ) -> io::Result<Verdict> {
     let pack = &pin.pack;
     let start = Instant::now();
@@ -491,28 +498,14 @@ fn check_copy(
     // A worker cannot replace its examiner. Check the original tests first
     // and also verify the proposed test files if they changed.
     let run = |changes: &[(String, String)]| -> io::Result<Verdict> {
-        let files = review::overlay(&proposal.original, changes)?;
-        let now = Instant::now();
-        if now >= end {
+        if user.cancelled() || Instant::now() >= end {
             return Ok(Verdict::NotVerified);
         }
-        let Ok((out, discarded)) = ievolve_sandbox::run_cancellable(
-            files,
-            command,
-            false,
-            end.saturating_duration_since(now),
-            checks.tools,
-            || Instant::now() >= end,
-        ) else {
+        let files = review::overlay(&proposal.original, changes)?;
+        let Ok(out) = review::check_copy(files, command, checks.tools, end, &|| user.cancelled())
+        else {
             return Ok(Verdict::NotVerified);
         };
-        if Instant::now() >= end
-            || out.unsupported
-            || !discarded.is_empty()
-            || out.status == Some(124)
-        {
-            return Ok(Verdict::NotVerified);
-        }
         Ok(crate::verification::check_verdict(
             out.status.map(i64::from),
             out.status == Some(0),

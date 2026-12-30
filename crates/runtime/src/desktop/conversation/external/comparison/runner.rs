@@ -155,6 +155,9 @@ impl Batch {
             desktop.tasks.space(client, &self.path)?;
             let who = worker.who;
             let (session, proposal) = self.run_one(desktop, worker, runner)?;
+            if self.control.cancelled() {
+                return Ok(ComparisonPhase::Stopped);
+            }
             if !self.base.matches(&proposal, &self.checks) {
                 complete = false;
             }
@@ -252,14 +255,20 @@ impl Batch {
             limit: Duration::from_secs(180),
             checks: self.checks.clone(),
         };
-        let result = runner(worker.who, client, &self.path, task, &mut owner);
+        let mut result = runner(worker.who, client, &self.path, task, &mut owner);
+        if let Ok(proposal) = &mut result {
+            proposal.stop_if_needed(self.control.cancelled());
+        }
         match result {
             Ok(proposal)
-                if proposal
-                    .results
-                    .iter()
-                    .map(|r| &r.check)
-                    .eq(self.checks.iter()) =>
+                if (proposal.results.len() == self.checks.len()
+                    || self.control.cancelled()
+                    || proposal.expired())
+                    && proposal
+                        .results
+                        .iter()
+                        .map(|r| &r.check)
+                        .eq(self.checks.iter().take(proposal.results.len())) =>
             {
                 if proposal.verdict() == Verdict::Passed {
                     owner

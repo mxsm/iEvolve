@@ -343,3 +343,57 @@ fn desktop_recovers_a_publication_without_the_final_journal_event()
     assert!(!path.join("two").try_exists()?);
     Ok(())
 }
+
+#[test]
+#[ignore = "real verification with cancellation at the desktop handoff"]
+fn late_cancellation_cannot_offer_a_passing_copy_for_publication()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("project");
+    fs::create_dir(&path)?;
+    let path = path.canonicalize()?;
+    let access = test_client(temp.path());
+    access
+        .credentials
+        .save(crate::access::NAME, &"example-credential".into())?;
+    let project = access.remember_project(&path)?;
+    let prompts = Prompts::default();
+    let desktop = Desktop::new(access.clone()).with_prompts(prompts.clone());
+    let launch = Launch {
+        project,
+        path: path.clone(),
+        goal: "Test cancellation".into(),
+        who: ExecutorId::Dsh,
+        installation: "fixture".into(),
+        context: Context::default(),
+        required: vec![Check {
+            requirement: "field".into(),
+            command: "grep -x quantity field.txt".into(),
+        }],
+        optional: vec![],
+    };
+    let result = desktop.launch_worker(launch, |client, path, task, owner| {
+        let proposal = crate::agents::dsh::example_proposal(client, path, task, "dsh", true)?;
+        assert_eq!(proposal.verdict(), Verdict::Passed);
+        owner.control.cancel();
+        Ok(proposal)
+    })?;
+    let ActionResult::Done { session: Some(id) } = result else {
+        return Err("session".into());
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while desktop.tasks.running(&id) {
+        assert!(Instant::now() < deadline);
+        assert!(prompts.approval().is_none());
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    let data = Desktop::new(access).session(&id)?.data.data;
+    assert!(matches!(data.verdict, Some(CheckOutcome::NotVerified)));
+    assert_eq!(data.checks.passed, 1);
+    assert_eq!(
+        data.publication.ok_or("missing preview")?.pending,
+        ["field.txt"]
+    );
+    assert!(!path.join("field.txt").try_exists()?);
+    Ok(())
+}

@@ -344,7 +344,7 @@ impl CloudAccess {
                 )
                 .finish(&mut recheck, owner);
             }
-            let checked = self.evaluate_agent(
+            let mut checked = self.evaluate_cancellable(
                 &project,
                 base.clone(),
                 recheck,
@@ -357,9 +357,21 @@ impl CloudAccess {
                     tools: &tools,
                     deadline,
                 },
+                &|| owner.cancelled(),
             )?;
-            if checked.verdict() == Verdict::Passed {
-                return checked.receipt(self, "native");
+            let cancelled = owner.cancelled();
+            checked.stop_if_needed(cancelled);
+            if checked.verdict() == Verdict::Passed || checked.expired() || cancelled {
+                // Return the partial evidence without starting another model
+                // turn or attempting to spend the reserved balance twice.
+                return checked.receipt(self, "native")?.preserve(
+                    self,
+                    &draft.goal,
+                    &draft.checks,
+                    draft.initial_seconds,
+                    deadline,
+                    limits,
+                );
             }
         }
         let seconds = deadline.saturating_duration_since(Instant::now()).as_secs();
@@ -441,7 +453,7 @@ impl CloudAccess {
             },
             changes: collect(&base, &copy)?,
         };
-        let proposal = self.evaluate_agent(
+        let proposal = self.evaluate_cancellable(
             &project,
             base,
             attempt,
@@ -451,6 +463,7 @@ impl CloudAccess {
                 tools: &tools,
                 deadline,
             },
+            &|| owner.cancelled(),
         )?;
         proposal.receipt(self, "native")?.preserve(
             self,

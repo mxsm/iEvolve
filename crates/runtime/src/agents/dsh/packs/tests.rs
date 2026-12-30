@@ -329,3 +329,78 @@ fn independent_checks_cannot_supply_missing_quotes_or_publish_their_writes() -> 
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "stops a real pack check in the isolated sandbox"]
+fn cancelling_a_running_pack_check_withholds_publication_and_preserves_prior_evidence() -> Test {
+    struct Cancel {
+        before: usize,
+        started: std::cell::Cell<Option<Instant>>,
+    }
+    impl Controller for Cancel {
+        fn approve(&mut self, _: &Value) -> bool {
+            false
+        }
+        fn progress(&mut self, _: &Value) {}
+        fn cancelled(&self) -> bool {
+            if review::DISPATCHES.get() == self.before {
+                return false;
+            }
+            let start = self.started.get().unwrap_or_else(Instant::now);
+            self.started.set(Some(start));
+            start.elapsed() >= Duration::from_millis(600)
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("cart");
+    let access = isolated(dir.path())?;
+    let draft = sample(dir.path(), &access, &root, "sleep 20; touch pending")?;
+    activate(&access, &root, &draft)?;
+    let mut brief = Brief::prepare(&access, &root, GOAL, &[], Audience::Local)?;
+    let mut packs = Packs::open(&access, &root, GOAL, "dsh", true)?;
+    packs.prepare(&mut brief, &mut json!({}))?;
+    let files = review::snapshot(&root)?;
+    let required = [Check {
+        requirement: "ordinary".into(),
+        command: "true".into(),
+    }];
+    let deadline = Instant::now() + Duration::from_secs(45);
+    let checks = || review::Checks {
+        required: &required,
+        tools: &[],
+        deadline,
+    };
+    let attempt = Attempt {
+        trace: vec![],
+        stop: "end_turn".into(),
+        status: ievolve_sandbox::Update {
+            status: Some(0),
+            unsupported: false,
+            output: String::new(),
+        },
+        changes: vec![("cart.js".into(), "export const totalCents = 5;".into())],
+    };
+    let mut proposal =
+        access.evaluate_agent(&root, files.clone(), attempt, Usage::default(), checks())?;
+    assert_eq!(proposal.verdict(), Verdict::Passed);
+    let mut user = Cancel {
+        before: review::DISPATCHES.get(),
+        started: std::cell::Cell::new(None),
+    };
+    packs.finish(&access, &mut proposal, &files, &checks(), &mut user)?;
+    assert!(user.started.get().ok_or("check not launched")?.elapsed() < Duration::from_secs(12));
+    assert_eq!(review::DISPATCHES.get(), user.before + 1);
+    assert!(
+        proposal
+            .pack_events()
+            .iter()
+            .any(|e| e.action == "run_check compat" && e.result == "not_verified")
+    );
+    assert_eq!(proposal.results[0].verdict, Verdict::Passed);
+    assert_eq!(proposal.attempt().stop, "cancelled");
+    assert_eq!(proposal.verdict(), Verdict::NotVerified);
+    assert!(proposal.receipt(&access, "dsh")?.accept(&access).is_err());
+    assert!(!root.join("pending").try_exists()?);
+    assert_eq!(review::snapshot(&root)?, files);
+    Ok(())
+}

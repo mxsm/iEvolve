@@ -241,9 +241,6 @@ fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
     if let Some(path) = record {
         serde_json::to_writer_pretty(std::fs::File::create_new(path)?, &run.attempt().trace)?;
     }
-    if owner.cancelled() && run.verdict() == Verdict::Passed {
-        return Err("Cancelled before publication.".into());
-    }
     review(run, &access, project, owner)
 }
 
@@ -309,6 +306,11 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         println!(
             "Saved for recovery. Use ievolve agent continue {0}, ievolve agent restart {0} or ievolve agent delete {0}.",
             run.id
+        );
+    }
+    if owner.cancelled() || run.expired() {
+        return Err(
+            "The task was cancelled or timed out. No further checks or publication.".into(),
         );
     }
     if run.depends_on_changed_tests() {

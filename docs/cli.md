@@ -1665,6 +1665,10 @@ The runtime can exchange a single task with an isolated worker. Each worker gets
 
 When a worker exits on its own, the controller collects its final report without sending another shutdown request after the end marker. A truncated report or failed bridge still prevents acceptance.
 
+Press Ctrl+C in the terminal or stop the active desktop task to cancel an external check. The host interrupts the sandbox process tree and keeps results it already received, along with recorded model usage. A cancelled attempt cannot pass, start later checks, switch from the original tests to the proposed tests or publish the proposal. This includes checks on saved edits, supplementary pack checks and the fresh run after you approve revised tests. If a terminal prompt is still waiting for input, decline it.
+
+The task deadline includes verification and accepting the preview. An expired preview cannot be applied. If cancellation arrives during file publication, the current atomic replacement can finish. Inspect the [publication record](#verify-a-change) before starting again.
+
 [Personal hooks](#how-hooks-apply-to-external-agents) apply to every external agent.
 
 An external worker can use a separate, single-purpose model proxy. It accepts up to eight requests on the private loopback chat route. It strips all supplied headers, rejects uploads and malformed requests, and never opens a tunnel. The host chooses a fixed provider and model. For a remote provider the project must allow its exact domain on every request, even at unrestricted access. Only the host can add provider credentials. The connection log records attempts and refusals without prompts or keys. The ordinary command proxy still allows downloads only.

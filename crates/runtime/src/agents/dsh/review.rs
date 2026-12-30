@@ -65,24 +65,61 @@ pub(super) fn checks(project: &Path, extra: &[Check]) -> io::Result<Vec<Check>> 
     Ok(checks)
 }
 
+#[cfg(test)]
+thread_local! {
+    // Count actual dispatches on one blocking controller, including pack checks.
+    pub(super) static DISPATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Use the sandbox's interruptible wait and process-tree cleanup for every
+/// independent check. A late result cannot race cancellation into a pass.
+pub(super) fn check_copy(
+    files: Files,
+    command: &str,
+    tools: &[String],
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<ievolve_sandbox::Update> {
+    let stopped = || cancelled() || Instant::now() >= deadline;
+    if stopped() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    #[cfg(test)]
+    DISPATCHES.set(DISPATCHES.get() + 1);
+    let (out, discarded) = ievolve_sandbox::run_cancellable(
+        files,
+        command,
+        false,
+        deadline.saturating_duration_since(Instant::now()),
+        tools,
+        stopped,
+    )?;
+    if stopped() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    if out.unsupported || !discarded.is_empty() || out.status == Some(124) {
+        return Err(io::Error::other("Incomplete independent check"));
+    }
+    Ok(out)
+}
+
 fn run_check(
     files: &Files,
     check: &Check,
-    tools: &[String],
-    deadline: Instant,
+    checks: &Checks<'_>,
+    cancelled: &dyn Fn() -> bool,
 ) -> io::Result<CheckResult> {
     let started_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_millis() as u64;
     let start = Instant::now();
-    let (result, _) = ievolve_sandbox::run_cancellable(
+    let result = check_copy(
         files.clone(),
         &check.command,
-        false,
-        deadline.saturating_duration_since(start),
-        tools,
-        || Instant::now() >= deadline,
+        checks.tools,
+        checks.deadline,
+        cancelled,
     )?;
     let verdict =
         verification::check_verdict(result.status.map(i64::from), result.status == Some(0));
@@ -128,6 +165,7 @@ impl CloudAccess {
             .receipt(self, "dsh")
     }
 
+    #[cfg(test)]
     pub(super) fn evaluate_agent(
         &self,
         project: &Path,
@@ -136,24 +174,43 @@ impl CloudAccess {
         usage: Usage,
         checks: Checks<'_>,
     ) -> io::Result<Proposal> {
+        self.evaluate_cancellable(project, original, attempt, usage, checks, &|| false)
+    }
+
+    pub(super) fn evaluate_cancellable(
+        &self,
+        project: &Path,
+        original: Files,
+        attempt: Attempt,
+        usage: Usage,
+        checks: Checks<'_>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Proposal> {
         let mut results = Vec::new();
         let mut changed_results = None;
         let proposed = overlay(&original, &attempt.changes)?;
         let tests = TestChanges::find(&original, &attempt.changes, checks.required);
         let mut verdict = Verdict::NotVerified;
-        if attempt.stop == "end_turn"
+        let collected = attempt.stop == "end_turn"
             && !attempt.status.unsupported
-            && attempt.status.status == Some(0)
-        {
+            && attempt.status.status == Some(0);
+        if collected && !cancelled() && Instant::now() < checks.deadline {
             if let Some(judged) = tests.original_view(&original, &proposed) {
-                results = self.run_checks(project, &judged, &checks)?;
-                let changed = self.run_checks(project, &proposed, &checks)?;
+                results = self.run_checks(project, &judged, &checks, cancelled)?;
+                let changed = if results.len() == checks.required.len()
+                    && !cancelled()
+                    && Instant::now() < checks.deadline
+                {
+                    self.run_checks(project, &proposed, &checks, cancelled)?
+                } else {
+                    Vec::new()
+                };
                 verdict = ievolve_supervisor::verdict(checks.required, &results);
                 // Applying the proposal applies its tests too, so both must pass.
                 verdict = verdict.and(ievolve_supervisor::verdict(checks.required, &changed));
                 changed_results = Some(changed);
             } else {
-                results = self.run_checks(project, &proposed, &checks)?;
+                results = self.run_checks(project, &proposed, &checks, cancelled)?;
                 verdict = ievolve_supervisor::verdict(checks.required, &results);
             }
         }
@@ -168,7 +225,9 @@ impl CloudAccess {
             && changed_results.as_ref().is_some_and(|changed| {
                 ievolve_supervisor::verdict(checks.required, changed) == Verdict::Passed
             });
-        Ok(Proposal {
+        let mut proposal = Proposal {
+            #[cfg(feature = "learning")]
+            collected,
             verification: Verification {
                 receipt: String::new(),
                 required: checks.required.to_vec(),
@@ -195,7 +254,9 @@ impl CloudAccess {
             tests,
             verdict,
             depends_on_tests,
-        })
+        };
+        proposal.stop_if_needed(cancelled());
+        Ok(proposal)
     }
 
     fn run_checks(
@@ -203,13 +264,17 @@ impl CloudAccess {
         project: &Path,
         files: &Files,
         checks: &Checks<'_>,
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<Vec<CheckResult>> {
         let mut results = Vec::new();
         for check in checks.required {
+            if cancelled() || Instant::now() >= checks.deadline {
+                break;
+            }
             if self.sandbox_tools(project).map_err(io::Error::other)? != checks.tools {
                 return Err(io::Error::other("Check tool folders changed"));
             }
-            let Ok(result) = run_check(files, check, checks.tools, checks.deadline) else {
+            let Ok(result) = run_check(files, check, checks, cancelled) else {
                 break;
             };
             results.push(result);
@@ -292,6 +357,22 @@ impl CloudAccess {
 }
 
 impl Proposal {
+    /// The attempt's frozen deadline also covers accepting its preview.
+    pub fn expired(&self) -> bool {
+        Instant::now() >= self.verification.deadline
+    }
+
+    /// Keep completed check receipts and metering even on a late interruption.
+    pub(crate) fn stop_if_needed(&mut self, cancelled: bool) {
+        if cancelled || self.expired() {
+            if self.attempt.stop == "end_turn" {
+                self.attempt.stop = if cancelled { "cancelled" } else { "time_limit" }.into();
+            }
+            self.verdict = Verdict::NotVerified;
+            self.depends_on_tests = false;
+        }
+    }
+
     pub(super) fn receipt(mut self, access: &CloudAccess, agent: &str) -> io::Result<Self> {
         self.id = access.receipt_for(
             agent,
@@ -422,7 +503,8 @@ impl Proposal {
     ) -> io::Result<()> {
         #[cfg(feature = "learning")]
         let _foreground = access.foreground(&self.project)?;
-        if self.attempt.changes.is_empty() || self.id != self.verification.receipt || cancelled() {
+        let stopped = || cancelled() || self.expired();
+        if self.attempt.changes.is_empty() || self.id != self.verification.receipt || stopped() {
             return Err(refused());
         }
         let state = access
@@ -438,7 +520,7 @@ impl Proposal {
                     .map_err(io::Error::other)?
                     == proof.tools)
         };
-        if !fresh()? {
+        if stopped() || !fresh()? {
             return Err(refused());
         }
         if revised {
@@ -448,14 +530,12 @@ impl Proposal {
                 tools: &proof.tools,
                 deadline: proof.deadline,
             };
-            if Instant::now() >= proof.deadline
-                || changes::acceptance::tree(&candidate) != proof.snapshot
-            {
+            if stopped() || changes::acceptance::tree(&candidate) != proof.snapshot {
                 return Err(refused());
             }
-            let results = access.run_checks(&self.project, &candidate, &checks)?;
+            let results = access.run_checks(&self.project, &candidate, &checks, &cancelled)?;
             if ievolve_supervisor::verdict(checks.required, &results) != Verdict::Passed
-                || Instant::now() >= proof.deadline
+                || stopped()
                 || !fresh()?
             {
                 return Err(refused());
@@ -489,12 +569,15 @@ impl Proposal {
                 .write_publication(&self.id, &serde_json::to_vec(plan)?)
                 .map_err(io::Error::other)
         };
+        if stopped() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         save(&intent)?;
         let result = changes::publication::apply_files(
             &workspace,
             &replacements,
             |index| {
-                if cancelled() {
+                if stopped() {
                     return Ok(false);
                 }
                 // An interrupted worker write must never count as a human edit.
