@@ -1,6 +1,7 @@
 //! Tells the files that judge a change from the change itself, so an agent
 //! cannot pass by editing its own tests. Tests are recognized by name.
 use ievolve_core::Check;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Files that only configure a test runner or prepare its tests.
 const HELPERS: &[&str] = &["conftest.py", "pytest.ini", "tox.ini", "nextest.toml"];
@@ -52,14 +53,15 @@ pub struct TestChanges {
 }
 
 impl TestChanges {
-    pub(super) fn find(
+    pub(crate) fn find(
         original: &[(String, String)],
         changes: &[(String, String)],
         checks: &[Check],
     ) -> Self {
+        let prior: BTreeMap<_, _> = original.iter().map(|(path, body)| (path, body)).collect();
         let mut found = Self::default();
         for (path, after) in changes {
-            let before = original.iter().find(|(p, _)| p == path).map(|(_, s)| s);
+            let before = prior.get(path).copied();
             let list = match before {
                 Some(before) if before == after => continue,
                 Some(_) if helper(path) || test(path) => &mut found.changed,
@@ -74,10 +76,36 @@ impl TestChanges {
     }
 
     /// Whether the result differs between the original and the changed tests.
-    pub(super) fn affect_checks(&self) -> bool {
+    pub(crate) fn affect_checks(&self) -> bool {
         !self.changed.is_empty() || !self.added_helpers.is_empty()
     }
 
+    /// Rebuild only the judging files. Both views keep exactly the same
+    /// implementation and ordinary new tests, including uncommitted work.
+    pub(crate) fn original_view(
+        &self,
+        original: &[(String, String)],
+        proposed: &[(String, String)],
+    ) -> Option<Vec<(String, String)>> {
+        if !self.affect_checks() {
+            return None;
+        }
+        let reset: BTreeSet<_> = self.changed.iter().collect();
+        let skip: BTreeSet<_> = self.added_helpers.iter().collect();
+        let mut files: BTreeMap<_, _> = proposed
+            .iter()
+            .filter(|(path, _)| !skip.contains(path))
+            .cloned()
+            .collect();
+        for (path, body) in original {
+            if reset.contains(path) {
+                files.insert(path.clone(), body.clone());
+            }
+        }
+        Some(files.into_iter().collect())
+    }
+
+    #[cfg(any(test, feature = "learning"))]
     /// The agent's changes without any edit to the tests that judge them.
     pub(super) fn without(&self, changes: &[(String, String)]) -> Vec<(String, String)> {
         changes
@@ -228,6 +256,11 @@ mod tests {
         assert_eq!(found.added_helpers, ["conftest.py"]);
         assert_eq!(found.review, ["package.json", "src/lib.rs", "check.sh"]);
         assert!(found.affect_checks());
+        let view = found.original_view(&original, &changes).unwrap_or_default();
+        assert!(view.contains(&file("cart.py", "fixed")));
+        assert!(view.contains(&file("tests/test_cart.py", "assert total() == 3")));
+        assert!(view.contains(&file("tests/test_new.py", "assert True")));
+        assert!(!view.iter().any(|(p, _)| p == "conftest.py"));
         let kept = found.without(&changes);
         assert!(
             !kept

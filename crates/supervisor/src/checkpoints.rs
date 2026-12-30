@@ -295,6 +295,22 @@ impl Session {
         self.history.timeline.latest.as_deref()
     }
 
+    /// The last task boundary before this outstanding delegated edit. A fork
+    /// may have inherited the obligation without a usable local checkpoint.
+    pub fn proposal_checkpoint(&self, path: &str) -> Option<&str> {
+        let history = &self.history;
+        if !history.unverified_proposals.contains(path) {
+            return None;
+        }
+        history
+            .timeline
+            .messages
+            .iter()
+            .rev()
+            .find(|point| !point.unverified_proposals.contains(path))
+            .map(|point| point.snapshot.as_str())
+    }
+
     /// May be recorded before an operation's result. This does not settle
     /// the pending intent or authorize an automatic retry.
     pub fn snapshot_taken(&mut self, snapshot: &str) -> Result<(), RunError> {

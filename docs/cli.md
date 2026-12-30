@@ -1585,6 +1585,19 @@ A session keeps up to 64 checks. Give each a distinct name. Names and commands m
 
 The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification unless a pack reports a failure or incomplete work. After a change, iEvolve runs the checks independently in temporary sandbox copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
 
+Native verification starts from the permitted working files at the beginning of the request, including uncommitted edits. Each repair gets a fresh candidate. The original tests stay fixed through repairs and delegated edits. File classification uses names and directories such as `tests/`, `test_*.py`, `*.test.ts` and `conftest.py`.
+
+| Change | Copies used for each required command |
+| --- | --- |
+| Product files or ordinary new tests | One copy with the proposed code and all tests |
+| An existing test or shared test helper changed, or a shared helper was added | First the proposed code with original tests and without new helpers, then the same code with proposed tests and helpers. Both copies include ordinary new tests. |
+| Either run failed | The requirement failed, even if the other run passed |
+| No failure, but a run was refused or unavailable | The requirement remains unverified |
+
+The two runs share the task deadline. Each goes through normal permission checks. The host checks the workspace and configured tool folders again after approval. A changed revision leaves the task unverified. Sandbox copies never replace the local test files. These checks can only exercise what the configured commands actually run.
+
+Native receipts include `evidence` with the task checkpoint, candidate snapshot, an input digest covering both file sets, required checks and tool directories, and per-view times and verdicts in `original` and `candidate`. A null `original` means only one copy was needed. Older records omit this field. A requirement counts once even when it ran twice.
+
 Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. Read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
 
 Only acceptance checks appear in `Checked` and `Summary.checks`. [Pack actions](#what-a-matching-pack-can-do) can prevent a passing verdict even if every listed check passed.

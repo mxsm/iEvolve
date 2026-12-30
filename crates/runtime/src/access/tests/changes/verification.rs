@@ -4,6 +4,7 @@ use ievolve_core::{Check, Verdict};
 use std::time::SystemTime;
 
 mod direct;
+mod dual;
 
 const CART_COMMAND: &str =
     "grep -Fq 'totalCents(cart = [])' cart.js || { echo missing_empty_array; exit 7; }";

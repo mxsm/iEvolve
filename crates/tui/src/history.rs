@@ -1057,6 +1057,7 @@ mod tests {
 
     fn receipt(verdict: Verdict, output: &str) -> CheckResult {
         CheckResult {
+            evidence: None,
             check: Check {
                 requirement: "Empty cart default".into(),
                 command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),

@@ -25,6 +25,7 @@ pub(in crate::pack) fn record_with_quote(store: &Store, trusted: bool, quote: &s
         .collect(&session, 1, Kind::Correction, quote, &"".into())?
         .ok_or("correction")?;
     let receipt = CheckResult {
+        evidence: None,
         check: Check {
             requirement: "Read older orders".into(),
             command: COMMAND.into(),

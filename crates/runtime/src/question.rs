@@ -561,6 +561,7 @@ impl CloudAccess {
             packs.clone(),
         );
         let verification = crate::verification::Verification {
+            baseline: (!required.is_empty() && !direct).then(|| changes.baseline()),
             changes: changes.clone(),
             required,
             log: log.clone(),

@@ -1,6 +1,9 @@
 //! Only these independent checks can establish that edited files passed.
+use crate::changes::acceptance::{Attempt, Baseline};
 use crate::{SessionOptions, capture::RunLog, changes::Changes, meter::Meter};
-use ievolve_core::{AgentEvent, Check, CheckResult, RunError, ToolCall, Verdict};
+use ievolve_core::{
+    AgentEvent, Check, CheckEvidence, CheckObservation, CheckResult, RunError, ToolCall, Verdict,
+};
 use ievolve_supervisor::Session;
 use ievolve_tools::Project;
 use std::{
@@ -74,6 +77,7 @@ pub(crate) fn check_verdict(status: Option<i64>, ok: bool) -> Verdict {
 }
 
 pub struct Verification {
+    pub baseline: Option<Result<Baseline>>,
     pub changes: Arc<Changes>,
     pub required: Vec<Check>,
     pub log: RunLog,
@@ -81,7 +85,12 @@ pub struct Verification {
 }
 
 impl Verification {
-    async fn run_one(&self, check: Check) -> Result<CheckResult> {
+    async fn run_view(
+        &self,
+        check: Check,
+        attempt: Arc<Attempt>,
+        original: bool,
+    ) -> Result<(CheckObservation, String)> {
         let changes = self.changes.clone();
         tokio::task::spawn_blocking(move || {
             let started_ms = SystemTime::now()
@@ -99,24 +108,69 @@ impl Verification {
                 )
                 .map_err(|_| error("invalid_check"))?,
             };
-            let out = changes.command(&call, &check.command, false)?;
+            changes.gate.commands.ensure_running()?;
+            if Instant::now() >= changes.deadline {
+                return Err(error("time_limit"));
+            }
+            let out = changes.check_view(&call, &check.command, &attempt, original)?;
+            changes.gate.commands.ensure_running()?;
+            changes.check_revision(attempt.candidate)?;
             let data = serde_json::from_str::<serde_json::Value>(&out.output).ok();
             let status = data.as_ref().and_then(|v| v["exit"].as_i64());
-            let verdict = check_verdict(status,out.ok);
+            let verdict = check_verdict(status, out.ok);
             let mut output = out.output;
             if matches!(status, Some(126 | 127)) {
                 output.push_str("\nThe check could not start a program it needs. Install it where the sandbox can use it, or change the check.");
             }
-            Ok(CheckResult {
-                check,
+            Ok((CheckObservation {
                 started_ms,
                 duration_ms: start.elapsed().as_millis() as u64,
                 verdict,
-                output,
-            })
+            }, output))
         })
         .await
         .map_err(|_| error("check_worker_failed"))?
+    }
+
+    async fn run_one(&self, check: Check, attempt: &Arc<Attempt>) -> Result<CheckResult> {
+        let first = if attempt.dual() {
+            Some(self.run_view(check.clone(), attempt.clone(), true).await?)
+        } else {
+            None
+        };
+        let (candidate, mut output) = self.run_view(check.clone(), attempt.clone(), false).await?;
+        let original = first.map(|(observation, diagnostic)| {
+            // Keep a noisy passing run from obscuring the failure in the
+            // bounded repair prompt. Both diagnostics stay in the receipt.
+            let first = format!("Original tests ({:?})\n{diagnostic}", observation.verdict);
+            let second = format!("Proposed tests ({:?})\n{output}", candidate.verdict);
+            output =
+                if observation.verdict == Verdict::Passed && candidate.verdict != Verdict::Passed {
+                    format!("{second}\n{first}")
+                } else {
+                    format!("{first}\n{second}")
+                };
+            observation
+        });
+        let started_ms = original.as_ref().unwrap_or(&candidate).started_ms;
+        let duration_ms = candidate
+            .duration_ms
+            .saturating_add(original.as_ref().map_or(0, |r| r.duration_ms));
+        let evidence = CheckEvidence {
+            baseline: attempt.baseline.to_string(),
+            snapshot: attempt.candidate.to_string(),
+            inputs_sha256: attempt.inputs_sha256.clone(),
+            original,
+            candidate,
+        };
+        Ok(CheckResult {
+            check,
+            started_ms,
+            duration_ms,
+            verdict: evidence.verdict(),
+            evidence: Some(Box::new(evidence)),
+            output,
+        })
     }
 
     pub fn remaining(&self) -> Result<crate::Limits> {
@@ -134,7 +188,15 @@ impl Verification {
     ) -> Result<(Verdict, ievolve_workspace::Snapshot)> {
         let commands = &self.changes.gate.commands;
         commands.ensure_running()?;
-        let snapshot = self.changes.version()?;
+        results.clear();
+        let Some(baseline) = &self.baseline else {
+            return Ok((Verdict::NotVerified, self.changes.version()?));
+        };
+        let attempt = Arc::new(
+            self.changes
+                .attempt(baseline.as_ref().map_err(Clone::clone)?, &self.required)?,
+        );
+        let snapshot = attempt.candidate;
         for check in &self.required {
             commands.ensure_running()?;
             if Instant::now() >= self.changes.deadline {
@@ -143,7 +205,7 @@ impl Verification {
             if let Some(user) = user {
                 user.phase(crate::Phase::Verifying);
             }
-            let receipt = self.run_one(check.clone()).await;
+            let receipt = self.run_one(check.clone(), &attempt).await;
             if let Some(user) = user {
                 user.phase(crate::Phase::Working);
             }
@@ -161,9 +223,7 @@ impl Verification {
         if Instant::now() >= self.changes.deadline {
             return Err(error("time_limit"));
         }
-        if self.changes.version()? != snapshot {
-            return Err(error("workspace_changed"));
-        }
+        self.changes.check_revision(snapshot)?;
         Ok((
             ievolve_supervisor::verdict(&self.required, results),
             snapshot,

@@ -66,6 +66,7 @@ async fn collect_result(output: String) -> Result {
     let reply = c.approve(&event, crate::Offer::default())?;
     assert!(reply.is_some_and(|reply| !reply.allows()));
     let mut check = CheckResult {
+        evidence: None,
         check: Check {
             requirement: "tests".into(),
             command: "cargo test".into(),

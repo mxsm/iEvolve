@@ -29,6 +29,7 @@ impl Changes {
             Ok(now < deadline)
         };
         let receipt = |verdict, output| CheckResult {
+            evidence: None,
             check: Check {
                 requirement: format!("Pack {pack}: {name}"),
                 command: name.to_owned(),

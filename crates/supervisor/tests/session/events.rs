@@ -26,6 +26,7 @@ fn both_builds_can_resume_a_journal_with_learning_metadata() -> Test {
     let mut session = Session::open(root, &vault, Some(&id))?;
     session.record_event(&AgentEvent::Checkpoint { message: 1 })?;
     let result = CheckResult {
+        evidence: None,
         check: Check {
             requirement: "Tests".into(),
             command: "make test".into(),

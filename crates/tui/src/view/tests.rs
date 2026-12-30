@@ -995,6 +995,7 @@ fn short_report_keeps_repair_evidence_and_project_count() -> io::Result<()> {
         command: "node --test --test-reporter=./brief.mjs cart.test.js".into(),
     };
     let pass = CheckResult {
+        evidence: None,
         check: check.clone(),
         verdict: Verdict::Passed,
         output: serde_json::json!({"exit":0,"output":"3/3 passed\n"}).to_string(),
@@ -1061,6 +1062,7 @@ fn retry_approvals_keep_the_exception_and_decision_visible() -> io::Result<()> {
     let command = "node --test --test-reporter=./brief.mjs cart.test.js";
     let error = "TypeError: Cannot read properties of null (reading 'reduce')";
     let lines = [Entry::Checked(CheckResult {
+    evidence: None,
         check: Check { requirement: "Cart behavior".into(), command: command.into() },
         started_ms: 0, duration_ms: 1, verdict: Verdict::Failed,
         output: serde_json::json!({"exit":1,"output":format!("FAIL omitted | {error}\n2/3 passed\n")}).to_string(),
@@ -1123,6 +1125,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
     use crate::decision::Command;
     use ievolve_core::{Check, CheckResult, Verdict};
     let receipt = CheckResult {
+        evidence: None,
         check: Check {
             requirement: "cart".into(),
             command: "node --test".into(),
@@ -1172,6 +1175,7 @@ fn retry_approval_is_bound_to_the_command_and_turn() {
 #[test]
 fn failure_excerpt_preserves_the_original_for_audit() {
     let r = ievolve_core::CheckResult{
+        evidence: None,
         check:ievolve_core::Check{requirement:"cart".into(), command:"node --test --test-reporter=./brief.mjs cart.test.js".into()},
         started_ms:0,duration_ms:1,verdict:ievolve_core::Verdict::Failed,
         output:serde_json::json!({"exit":1,"output":"FAIL cart | TypeError\u{1b}[0m\nsource code\n2/3 passed\n"}).to_string(),
@@ -1219,6 +1223,7 @@ fn early_claim_cannot_verify_a_write() -> io::Result<()> {
         }
         if stage == 2 {
             chat.apply(Checked(CheckResult {
+                evidence: None,
                 check: Check {
                     command: "node --test".into(),
                     requirement: "cart".into(),
@@ -1268,6 +1273,7 @@ fn final_report_keeps_the_first_failure_and_counts_the_last_check_only() -> io::
         command: "grep -Fq 'totalCents(cart = [])' cart.js".into(),
     };
     let pass = CheckResult {
+        evidence: None,
         check: check.clone(),
         started_ms: 0,
         duration_ms: 93,

@@ -226,6 +226,7 @@ async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
                     .map_err(|_| "lock")?
                     .add_project_checks(std::slice::from_ref(&check))?;
                 let verification = Verification {
+                    baseline: Some(changes.baseline()),
                     changes,
                     required: vec![check],
                     log: commands.log.clone(),

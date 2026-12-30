@@ -37,6 +37,7 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
         usd_micros: None,
     })?;
     let mut result = CheckResult {
+        evidence: None,
         check: check.clone(),
         verdict: Verdict::Passed,
         output: "first attempt".into(),
