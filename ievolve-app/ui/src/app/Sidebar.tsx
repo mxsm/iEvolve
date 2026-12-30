@@ -150,7 +150,8 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, f
         {projects.map(p => <ProjectList key={p.id ?? p.name} project={p} current={project === p} route={route} forget={forget}/>)}
       </> : <>
         <h2 className="side-title">{t(titles[section])}</h2>
-        {sections[section].map(([to, text, icon]) => <a className="side-row" key={to} href={href(to)}
+        {sections[section].map(([to, text, icon]) => <a className="side-row" key={to}
+          href={href(to, forget && route.project ? {project:route.project} : {})}
           aria-current={path === to ? 'page' : undefined}><Icon name={icon}/>{t(text)}</a>)}
         {section === 'monitor' && !forget && <div className="monitor-counts">
           <h2 className="side-title">{t('nav.status')}</h2>
@@ -163,8 +164,8 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, f
       </>}
     </div>
     <div className="side-foot">
-      <a className="side-row grow" href={href('/settings/general')} aria-current={section === 'settings' || undefined}><Icon name="gear" size={20}/>{t('nav.settings')}</a>
-      {forget && !onThemeChange ? <a className="icon-btn" aria-label={t('nav.switchTheme')} href={href('/settings/appearance')}><Icon name={theme === 'light' ? 'moon' : 'sun'}/></a> :
+      <a className="side-row grow" href={href('/settings/general', forget && project?.id ? {project:project.id} : {})} aria-current={section === 'settings' || undefined}><Icon name="gear" size={20}/>{t('nav.settings')}</a>
+      {forget && !onThemeChange ? <a className="icon-btn" aria-label={t('nav.switchTheme')} href={href('/settings/appearance', project?.id ? {project:project.id} : {})}><Icon name={theme === 'light' ? 'moon' : 'sun'}/></a> :
         <ChoiceMenu className="icon-btn" align="right" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
           onChange={onThemeChange ?? setTheme} showValue={<span className="theme-symbol"><Icon name="moon"/><Icon name="sun"/></span>}/>}
     </div>

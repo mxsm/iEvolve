@@ -31,6 +31,27 @@ export function SelectField({ title, icon, disabled, value, change, children }: 
   </label>;
 }
 
+export function Toggle({ title, icon, value, disabled, change }: {
+  title: string; icon: IconName; value: boolean; disabled: boolean; change: (value:boolean) => void;
+}) {
+  return <label className="pref-row">
+    <Icon name={icon}/><span>{title}</span>
+    <input type="checkbox" className="pref-toggle" checked={value} disabled={disabled}
+      onChange={event => change(event.target.checked)}/>
+  </label>;
+}
+
+export function Disclosure({ title, icon, note, children, status }: {
+  title: string; icon: IconName; note?: string; children: ReactNode; status?: ReactNode;
+}) {
+  return <details className="pref-expand">
+    <summary className="pref-row"><Icon name={icon}/><span>{title}{note && <small>{note}</small>}</span>
+      <span className="pref-end">{status}<Icon name="right" size={16}/></span>
+    </summary>
+    <div className="pref-expanded">{children}</div>
+  </details>;
+}
+
 // Always patch the revision the user saw. A stale result invalidates the host
 // view in RuntimeBackend and is never retried with someone else's changes.
 export function usePreferences(prefs: SharedPreferences) {

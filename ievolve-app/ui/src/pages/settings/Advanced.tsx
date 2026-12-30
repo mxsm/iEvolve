@@ -57,7 +57,7 @@ function Profiles({ profiles, initial }: { profiles: ModelDetails[]; initial: st
       <dd>{model.efforts.map(level => knownEffort(level) ? t(`home.levels.${level}`) : level).join(' · ')}</dd>
       <dt>{t('settings.tools')}</dt><dd>{t(model.tools ? 'settings.yes' : 'settings.no')}</dd>
       <dt>{t('settings.images')}</dt><dd>{t(model.images ? 'settings.yes' : 'settings.no')}</dd>
-      {model.results && <><dt>{t('settings.profileHint')}</dt><dd>{model.results}</dd></>}
+      <dt>{t('settings.profileHint')}</dt><dd>{model.results ?? t('native.noScore')}</dd>
     </dl>
     {model.destination === 'deepseek' && <p className="small pref-note">{t('settings.deepseekScope')}</p>}
     <p className="small pref-note">{t('settings.noFallback')}</p>

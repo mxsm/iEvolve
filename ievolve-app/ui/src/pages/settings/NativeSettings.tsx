@@ -1,54 +1,30 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { href } from '../../app/routes';
-import { useBackend, useView } from '../../backend/context';
+import { useView } from '../../backend/context';
 import { Icon } from '../../components/ui';
-import type { Project, SharedPreferences } from '../../domain/generated';
+import type { SharedPreferences } from '../../domain/generated';
 import { displayName, knownEffort, providerName } from '../../domain/native';
 import { useT } from '../../i18n';
 import { HomeEmblem } from '../home/HomeEmblem';
-import { actionProblem, ProjectPicker, ProjectReview, useConnections } from '../native/Connections';
+import { ProjectReview, useConnections } from '../native/Connections';
 import { ProviderRows } from '../native/ProviderRows';
 import { Advanced } from './Advanced';
 import { PreferencesSection, SelectField, usePreferences } from './Preferences';
 
-type Props = { projects: Project[]; prefs: SharedPreferences; initial?: string };
+type Props = { prefs: SharedPreferences; project?: string; picker: (busy:boolean) => ReactNode };
 
-export function NativeSettings({ projects, prefs, initial }: Props) {
+export function NativeSettings({ prefs, project, picker }: Props) {
   const t = useT();
-  const backend = useBackend();
-  const [selected, choose] = useState(initial);
-  const project = projects.find(p => p.id === selected)?.id ?? projects[0]?.id;
-  const [picker, setPicker] = useState(false);
-  const [problem, report] = useState('');
   const connection = useConnections(project);
   const { data, pending, run } = connection;
   const { save, saving, notice } = usePreferences(prefs);
-  const busy = picker || saving || !!pending;
+  const busy = saving || !!pending;
   const catalog = useView('userData', project ? undefined : {});
   const profiles = data?.profiles ?? catalog.snapshot?.data?.profiles ?? [];
   const values = prefs.values;
   const current = profiles.find(p => p.name === values.model);
   const providers = data?.providers ?? [];
   const external = values.executor !== 'native';
-
-  async function open() {
-    if (busy) return;
-    setPicker(true);
-    report('');
-    try {
-      const result = await backend.act({type:'chooseProject'});
-      if (result.kind !== 'done') { report(actionProblem(t,result)); return; }
-      const next = (await backend.load('projects',{})).data.find(p => p.available && p.id)?.id;
-      if (next) changeProject(next);
-    } catch { report(t('common.failed')); }
-    finally { setPicker(false); }
-  }
-
-  function changeProject(id: string) {
-    choose(id);
-    report('');
-    location.hash = href('/settings/model', {project:id});
-  }
 
   function selectModel(name: string) {
     const model = profiles.find(p => p.name === name);
@@ -72,14 +48,11 @@ export function NativeSettings({ projects, prefs, initial }: Props) {
         <div><h1>{t('native.heading')}</h1><p>{t('native.subtitle')}</p></div>
         <HomeEmblem/>
       </header>
-      <PreferencesSection heading={t('native.connections')} scope={
-        <ProjectPicker projects={projects} project={project} choose={changeProject} disabled={busy} open={() => void open()}/>
-      }>
+      <PreferencesSection heading={t('native.connections')} scope={picker(busy)}>
         {!project ? <p className="pref-note">{t('native.missingProject')}</p> :
           data ? <ProviderRows key={project} disabled={busy} connection={connection}/> :
           !connection.error && <p role="status" className="pref-note">{t('common.loading')}</p>}
       </PreferencesSection>
-      {problem && <p role="alert">{problem}</p>}
       {connection.notice}
       {project && <ProjectReview key={project} project={project} busy={!!pending}/>}
       <PreferencesSection heading={t('native.defaults')} scope={

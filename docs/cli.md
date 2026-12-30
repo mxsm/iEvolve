@@ -194,6 +194,17 @@ Expand **Advanced settings** to inspect models or open the sandbox diagnostics. 
 Use at most six decimal places. Zero blocks paid requests and a blank field restores the standard limit.
 The lowest applicable cap wins. Changing reasoning effort does not raise it.
 
+### Find desktop settings
+
+The settings rail has six pages. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to chat** returns to the selected project.
+
+- **General** contains language, send and queue shortcuts, tray behavior and the default executor.
+- **Native kernel** manages the two providers and new-chat defaults.
+- **Project & permissions** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only Linux dependency folders are shared across projects and require explicit review.
+- **Learning & memory** controls recall and background learning per project. Learning starts off, needs approval and may be absent from the build. Retention and sharing are separate decisions.
+- **Appearance & notifications** controls theme, text size, motion and approval, completion or failure notifications. Notifications contain a project name and status, without task text.
+- **Data & updates** shows local storage and the selected project's update permissions.
+
 ### Control desktop updates
 
 Local builds without an update public key cannot check or install updates. In a configured build, open **Settings → Data & updates** and select a project. In its outbound settings, allow both `github.com` and `release-assets.githubusercontent.com` only if you want to contact GitHub Releases. Local-only projects cannot send update requests. Each attempt appears as `desktop_update` in that project's connection log.
