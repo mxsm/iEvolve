@@ -25,6 +25,27 @@ function setup(props: Partial<SessionView> = {}) {
   return { act, onOpen, user: userEvent.setup(), input: screen.getByRole('textbox', { name: '追加消息' }) };
 }
 
+test('worker updates stay advisory and keep exact token totals when switching languages', () => {
+  const { act } = setup({ who: 'dsh', items: [
+    { kind: 'progress', seq: 1, step: { action: 'read', value: 1 } },
+    { kind: 'progress', seq: 2, step: { action: 'hookWarning' } },
+    { kind: 'progress', seq: 3, step: { action: 'usage', value: '9007199254740993' } },
+    { kind: 'text', text: '<button>Review</button>' },
+    { kind: 'progress', seq: 4, step: { action: 'completed', value: 1 } },
+    { kind: 'progress', seq: 5, step: { action: 'checkFailed' } },
+  ] });
+  expect(screen.getByText('工具 1 · 读取')).toBeTruthy();
+  expect(screen.getByText('个人钩子发出警告')).toBeTruthy();
+  expect(screen.getByText('宿主检查失败')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+  update(() => setLanguage('en'));
+  expect(screen.getByText('Tool 1 · Completed')).toBeTruthy();
+  expect(screen.getByText('Reported token usage · 9007199254740993')).toBeTruthy();
+  expect(screen.getByText('Host check failed')).toBeTruthy();
+  expect(screen.getByText('<button>Review</button>')).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+});
+
 test('a working session distinguishes interjections, queued messages and interrupts', async () => {
   const { input, user, act } = setup();
   await user.type(input, '先看这里{Enter}然后检查{Tab}{Escape}');

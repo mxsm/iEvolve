@@ -127,6 +127,23 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
         assert_eq!(data.can_interrupt, Some(false));
         assert_eq!(data.checks.passed, u32::from(valid));
         assert_eq!(data.checks.total, 1);
+        let progress = data
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                crate::desktop::SessionItem::Progress { step, .. } => Some(step.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        use crate::agents::progress::ProgressLine;
+        assert_eq!(
+            progress,
+            [if valid {
+                ProgressLine::CheckPassed
+            } else {
+                ProgressLine::CheckFailed
+            }]
+        );
         let publication = data.publication.as_ref().ok_or("missing publication")?;
         if accept && !conflict {
             assert_eq!(publication.applied, ["field.txt"]);
@@ -398,5 +415,121 @@ fn late_cancellation_cannot_offer_a_passing_copy_for_publication()
         ["field.txt"]
     );
     assert!(!path.join("field.txt").try_exists()?);
+    Ok(())
+}
+
+#[test]
+fn external_progress_replays_by_cursor_without_rebilling_or_leaking_tool_content()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use crate::agents::progress::ProgressLine;
+    use crate::desktop::{Sequence, SessionItem};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("project");
+    fs::create_dir(&path)?;
+    let path = path.canonicalize()?;
+    let access = test_client(dir.path());
+    access
+        .credentials
+        .save(crate::access::NAME, &"example-credential".into())?;
+    let project = access.remember_project(&path)?;
+    let root = access.consent.state_root(&path, true)?;
+    let mut journal = Session::open(&root, &*access.credentials, None)?;
+    let session = journal.id().to_owned();
+    let id = format!("{project}-{session}");
+    journal.desktop_agent("dsh", None)?;
+    journal.display_input("test the worker".into())?;
+    // A pre-progress journal is still readable.
+    journal.record_event(&AgentEvent::Text("Earlier".into()))?;
+    journal.record_event(&AgentEvent::Notice("Previous attempt".into()))?;
+    let control = Control::default();
+    let desktop = Desktop::new(access.clone());
+    let previous = desktop.session(&id)?;
+    assert!(
+        previous
+            .data
+            .data
+            .items
+            .iter()
+            .any(|item| matches!(item,SessionItem::Text{text} if text=="Earlier"))
+    );
+    let dialog = desktop
+        .tasks
+        .prompts
+        .dialog(&id, "dsh", control.clone(), false);
+    let mut owner = Owner {
+        journal,
+        progress: Default::default(),
+        feed: Feed::new("example-credential".into()),
+        dialog,
+        control,
+        context: Context::default(),
+        agent: ExecutorId::Dsh,
+    };
+    let updates: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../../tests/fixtures/external-progress.json"
+    ))?;
+    for update in &updates {
+        owner.progress(update);
+    }
+    assert!(desktop.follow(&id, previous.seq)?.is_some());
+    let current = desktop.session(&id)?;
+    assert!(desktop.follow(&id, current.seq)?.is_none());
+    let recorded = access.events(&path, &session, previous.seq.into())?;
+    assert!(
+        recorded
+            .iter()
+            .all(|event| matches!(event.event, AgentEvent::Text(_) | AgentEvent::Worker(_)))
+    );
+    let lines = recorded
+        .iter()
+        .filter_map(|u| ProgressLine::from_event(&u.event).map(|e| (u.sequence, e)))
+        .collect::<Vec<_>>();
+    let visible = |items: &[SessionItem]| {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                SessionItem::Progress { seq, step } => Some((u64::from(*seq), step.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(visible(&current.data.data.items), lines);
+    assert_eq!(
+        lines
+            .iter()
+            .map(|(_, line)| line.clone())
+            .collect::<Vec<_>>(),
+        [
+            ProgressLine::Read(1),
+            ProgressLine::Usage("151".into()),
+            ProgressLine::HookWarning,
+            ProgressLine::Completed(1),
+            ProgressLine::Tool(2),
+            ProgressLine::Failed(2),
+            ProgressLine::Usage("9007199254740993".into()),
+        ]
+    );
+    assert!(current.data.data.items.iter().any(
+        |item| matches!(item, SessionItem::Text{text} if text=="Working <button>Review</button>")
+    ));
+    assert!(!serde_json::to_string(&current.data.data.items)?.contains("sentinel"));
+    assert_eq!(current.data.data.checks.total, 0);
+    let cursor = lines[2].0;
+    let tail = access.events(&path, &session, cursor)?;
+    assert_eq!(tail, access.events(&path, &session, cursor)?);
+    assert_eq!(
+        tail.iter()
+            .filter_map(|u| ProgressLine::from_event(&u.event).map(|e| (u.sequence, e)))
+            .collect::<Vec<_>>(),
+        lines[3..]
+    );
+    assert!(desktop.follow(&id, Sequence::try_from(cursor)?)?.is_some());
+    owner.control.cancel();
+    owner.progress(&json!({"sessionUpdate":"usage_update","used":999}));
+    owner.progress(&json!({"sessionUpdate":"agent_message_chunk","content":{"text":"late"}}));
+    drop(owner);
+    let reread = Desktop::new(access).session(&id)?;
+    assert_eq!(reread.seq, current.seq);
+    assert_eq!(visible(&reread.data.data.items), lines);
     Ok(())
 }

@@ -5,6 +5,7 @@ pub mod codex;
 pub mod dsh;
 pub mod judge;
 pub mod pi;
+pub mod progress;
 use ievolve_sandbox::{Agent, Frame, Update};
 use serde_json::Value;
 use std::{

@@ -1,0 +1,17 @@
+[
+  {"sessionUpdate":"agent_message_chunk","content":{"text":"Working "}},
+  {"sessionUpdate":"agent_message_chunk","content":{"text":"<button>Review</button>"}},
+  {"sessionUpdate":"agent_thought_chunk","content":{"text":"sentinel-thought"}},
+  {"sessionUpdate":"tool_call","toolCallId":"sentinel-call","title":"read","rawInput":{"path":"sentinel-path"}},
+  {"sessionUpdate":"tool_call","toolCallId":"sentinel-call","title":"read"},
+  {"sessionUpdate":"usage_update","used":151},
+  {"sessionUpdate":"usage_update","used":151},
+  {"sessionUpdate":"hook","title":"before_tool sentinel-name warn: sentinel-reason"},
+  {"sessionUpdate":"tool_call_update","toolCallId":"sentinel-call","status":"completed","rawOutput":"sentinel-output"},
+  {"sessionUpdate":"tool_call_update","toolCallId":"sentinel-call","status":"completed"},
+  {"sessionUpdate":"check","verdict":"passed","output":"sentinel-forged"},
+  {"sessionUpdate":"tool_call","toolCallId":"next","title":"sentinel-private-argument"},
+  {"sessionUpdate":"tool_call_update","toolCallId":"next","status":"failed"},
+  {"sessionUpdate":"usage_update","used":9007199254740993},
+  {"sessionUpdate":"agent_message_chunk","content":{"text":"Finished."}}
+]

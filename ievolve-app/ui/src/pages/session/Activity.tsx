@@ -14,6 +14,16 @@ function LineCounts({ add, del }: { add: number; del: number }) {
   </span>;
 }
 
+export function WorkerStep({ item }: { item: Extract<SessionItem, { kind: 'progress' }> }) {
+  const t = useT();
+  const { step } = item;
+  const text = t(`session.worker.${step.action}`, { value: 'value' in step ? step.value : '' });
+  const icon = step.action === 'checkPassed' ? 'ok'
+    : ['checkFailed', 'failed', 'hookBlocked'].includes(step.action) ? 'bad'
+      : step.action === 'edit' ? 'edit' : 'eye';
+  return <Step item={{ kind: 'step', icon, text }}/>;
+}
+
 export function Step({ item, onOpen, command }: { item: Event; command?: string } & Open) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);

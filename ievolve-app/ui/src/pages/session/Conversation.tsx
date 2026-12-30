@@ -11,7 +11,7 @@ import { TaskProblem } from '../../components/TaskProblem';
 import { Atom, Icon, IconButton, Menu } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, refusalText, useT } from '../../i18n';
-import { editsAt, EditSummary, Step, TaskPlan } from './Activity';
+import { editsAt, EditSummary, Step, TaskPlan, WorkerStep } from './Activity';
 import './conversation.css';
 
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
@@ -188,6 +188,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       case 'by': return <div className="chat-author"><Icon name="agent" size={23}/>{item.who}</div>;
       case 'earlier': return <p className="chat-earlier mute small">{item.text}</p>;
       case 'text': return <Reply text={item.text}/>;
+      case 'progress': return <WorkerStep item={item}/>;
       case 'step': return <Step item={item} onOpen={onOpen}/>;
       case 'approval': return <ApprovalCard key={item.request.id} request={item.request}/>;
       case 'question': return <Question key={item.request} item={item} busy={busy}
@@ -234,7 +235,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     for (let index = 0; index < count; index++) {
       const item = items[index]!;
       const edits = item.kind === 'step' && item.icon === 'edit' ? editsAt(items, index) : [];
-      rows.push(<div className={'chat-entry entry-' + item.kind} key={index}>
+      rows.push(<div className={'chat-entry entry-' + item.kind} key={item.kind === 'progress' ? `progress-${item.seq}` : index}>
         {author(index)}
         {edits.length > 1 ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(item, index)}
       </div>);

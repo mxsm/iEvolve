@@ -30,6 +30,7 @@ pub(super) struct Launch {
 
 struct Owner {
     journal: Session,
+    progress: crate::agents::progress::ProgressStream,
     feed: Feed,
     dialog: crate::desktop::prompts::Dialog,
     control: Control,
@@ -73,9 +74,8 @@ impl Controller for Owner {
         if self.cancelled() {
             return;
         }
-        if update["sessionUpdate"] == "agent_message_chunk"
-            && let Some(text) = update["content"]["text"].as_str()
-            && self.emit(AgentEvent::Text(text.into())).is_err()
+        if let Some(event) = self.progress.observe(update)
+            && self.emit(event).is_err()
         {
             self.control.cancel();
         }
@@ -303,6 +303,7 @@ impl Desktop {
                 let _lease = lease;
                 let mut owner = Owner {
                     journal,
+                    progress: Default::default(),
                     feed: Feed::new(key),
                     dialog,
                     control,
@@ -402,6 +403,7 @@ impl Desktop {
                 let _running = running;
                 let mut owner = Owner {
                     journal,
+                    progress: Default::default(),
                     feed: Feed::new(key),
                     dialog,
                     control,

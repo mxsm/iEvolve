@@ -5,6 +5,7 @@ use ievolve_runtime::{
     agents::{
         Controller,
         dsh::{DSH_VERSION, LOCAL_LIMITS, Login, Proposal, Recovery, Task},
+        progress::{ProgressLine, ProgressStream},
     },
 };
 use serde_json::Value;
@@ -31,6 +32,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 struct Console {
+    progress: ProgressStream,
     cancelled: Arc<AtomicBool>,
     task_mcp: bool,
     pi: bool,
@@ -51,27 +53,15 @@ impl Controller for Console {
         self.task_mcp
     }
     fn progress(&mut self, update: &Value) {
-        let event = update["sessionUpdate"].as_str().unwrap_or("update");
-        let detail = match event {
-            "agent_message_chunk" => &update["content"]["text"],
-            "tool_call" => &update["title"],
-            "tool_call_update" => &update["status"],
-            "usage_update" => &update["used"],
-            "agent_thought_chunk" => return,
-            "hook" => {
-                eprintln!("{}", update["title"].as_str().unwrap_or_default());
-                return;
-            }
-            "pack" => &update["title"],
-            _ => &Value::Null,
-        };
-        if detail.is_null() {
+        if self.cancelled() {
             return;
         }
-        if let Some(text) = detail.as_str() {
-            eprintln!("Agent {event:?} {text:?}");
-        } else {
-            eprintln!("Agent {event:?} {detail}");
+        match self.progress.observe(update) {
+            Some(ievolve_core::AgentEvent::Text(text)) => eprintln!("Agent {text:?}"),
+            Some(ievolve_core::AgentEvent::Worker(step)) => {
+                eprintln!("{}", ProgressLine::from(step))
+            }
+            _ => {}
         }
     }
     fn cancelled(&self) -> bool {
@@ -97,6 +87,7 @@ pub(super) async fn run(project: PathBuf, command: Agent) -> Result {
     let cancelled = Arc::new(AtomicBool::new(false));
     let pi = matches!(command, Agent::Pi(_));
     let mut owner = Console {
+        progress: Default::default(),
         cancelled: Arc::clone(&cancelled),
         task_mcp: false,
         pi,
@@ -116,11 +107,16 @@ pub(super) async fn run(project: PathBuf, command: Agent) -> Result {
     Ok(())
 }
 
-fn show(results: &[CheckResult]) {
+fn show(results: &[CheckResult], observation: bool) {
     for result in results {
+        let label = if observation {
+            format!("Observation {:?}", result.verdict)
+        } else {
+            ProgressLine::checked(result.verdict).to_string()
+        };
         println!(
-            "Check {:?}  {:?}  {}ms\n{:?}",
-            result.check.requirement, result.verdict, result.duration_ms, result.output
+            "{label}  {:?}  {}ms\n{:?}",
+            result.check.requirement, result.duration_ms, result.output
         );
     }
 }
@@ -276,12 +272,19 @@ fn review(run: Proposal, access: &CloudAccess, project: &Path, owner: &Console) 
         run.id, outcome.stop, outcome.status.status, run.usage.requests
     );
     if let Some(changed) = &run.changed_results {
+        for receipt in run.verification_results() {
+            println!(
+                "{}  {:?}",
+                ProgressLine::checked(receipt.verdict),
+                receipt.check.requirement
+            );
+        }
         println!("\nWith the original tests");
-        show(&run.results);
+        show(&run.results, true);
         println!("\nWith the tests changed by the agent");
-        show(changed);
+        show(changed, true);
     } else {
-        show(&run.results);
+        show(&run.results, false);
     }
     println!("Verification {:?}", run.verdict());
     for (name, before, after) in run.preview() {

@@ -196,6 +196,8 @@ export type PreflightMark = "you" | "mem" | "folder";
 
 export type PreviewElement = { revision: string, tag: string, text: string, };
 
+export type ProgressLine = { "action": "read", "value": number } | { "action": "search", "value": number } | { "action": "edit", "value": number } | { "action": "command", "value": number } | { "action": "tool", "value": number } | { "action": "running", "value": number } | { "action": "completed", "value": number } | { "action": "failed", "value": number } | { "action": "cancelled", "value": number } | { "action": "hook" } | { "action": "hookAllowed" } | { "action": "hookWarning" } | { "action": "hookCheck" } | { "action": "hookBlocked" } | { "action": "hookIgnored" } | { "action": "pack" } | { "action": "usage", "value": string } | { "action": "limited" } | { "action": "checkPassed" } | { "action": "checkFailed" } | { "action": "checkUnknown" };
+
 export type Project = { id?: string, available?: boolean, name: string, sessions: Array<SessionSummary>, };
 
 export type ProjectAccess = { revision: string, policy: Policy, openai: boolean, deepseek: boolean, search: boolean, fetch: boolean, domains: Array<string>, skills: Array<ProjectSkill>, directoryBytes: number, connections: Array<Traffic>, logAvailable: boolean, };
@@ -266,7 +268,7 @@ export type SessionChecks = { passed: number, running: number, total: number, };
 
 export type SessionEvent = { "kind": "changed", seq: Sequence, id: string, };
 
-export type SessionItem = { "kind": "user", text: string, quote?: SessionQuote, } | { "kind": "text", text: string, } | { "kind": "by", who: string, } | { "kind": "earlier", text: string, } | { "kind": "step", icon: StepIcon, text: string, add?: number, del?: number, tail?: string, detail?: Array<string>, open?: string, } | { "kind": "memory", text: string, used: string, skipped: string, } | { "kind": "approval", request: ApprovalRequest, } | { "kind": "question", request: string, digest: string, question: string, options: Array<string>, } | { "kind": "broken", run: BrokenRun, } | { "kind": "recovery", recovery: Recovery, };
+export type SessionItem = { "kind": "progress", seq: Sequence, step: ProgressLine, } | { "kind": "user", text: string, quote?: SessionQuote, } | { "kind": "text", text: string, } | { "kind": "by", who: string, } | { "kind": "earlier", text: string, } | { "kind": "step", icon: StepIcon, text: string, add?: number, del?: number, tail?: string, detail?: Array<string>, open?: string, } | { "kind": "memory", text: string, used: string, skipped: string, } | { "kind": "approval", request: ApprovalRequest, } | { "kind": "question", request: string, digest: string, question: string, options: Array<string>, } | { "kind": "broken", run: BrokenRun, } | { "kind": "recovery", recovery: Recovery, };
 
 export type SessionPreview = { title: string, columns: Array<string>, rows: Array<Array<string>>, action: string, };
 
