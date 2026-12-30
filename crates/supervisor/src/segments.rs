@@ -15,6 +15,8 @@ pub(super) struct Progress {
     pub(super) last_input: u64,
     #[serde(default)]
     pub(super) last_items: usize,
+    #[serde(skip)]
+    pub(super) tool_status: BTreeMap<String, bool>,
 }
 
 impl Progress {
@@ -29,6 +31,9 @@ impl Progress {
                 for result in checks {
                     self.check(result);
                 }
+            }
+            AgentEvent::ToolFinished { id, ok } => {
+                self.tool_status.insert(id.clone(), *ok);
             }
             AgentEvent::Usage { tokens, .. } => self.last_input = tokens.input,
             _ => {}
@@ -80,6 +85,11 @@ impl Session {
             }
         }
         tasks
+    }
+
+    /// The actual host outcome for an unsubmitted tool result, if known.
+    pub fn pending_tool_status(&self, id: &str) -> Option<bool> {
+        self.history.progress.tool_status.get(id).copied()
     }
 
     pub fn last_input_tokens(&self) -> u64 {

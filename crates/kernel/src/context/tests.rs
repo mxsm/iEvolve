@@ -216,3 +216,47 @@ fn compact_retains_goal_pixels_but_never_inlines_the_data_url_into_the_summary()
     assert!(next.items.iter().any(|i| i.raw.get() == goal.raw.get()));
     Ok(())
 }
+
+#[test]
+fn only_complete_unsent_pairs_and_following_steering_leave_the_summary() -> Test {
+    let mut source = request(vec![encode(NewInput::User("goal".into()))?])?;
+    let call = |id: &str| {
+        item(json!({"type":"function_call","name":"read","call_id":id,"arguments":"{}"}))
+    };
+    let result = |id: &str| {
+        encode(NewInput::ToolResult {
+            call_id: id.into(),
+            output: format!("private-{id}"),
+        })
+    };
+    source.items.extend([call("old")?, result("old")?]);
+    let boundary = source.items.len();
+    source.items.extend([
+        call("a")?,
+        call("b")?,
+        result("a")?,
+        result("b")?,
+        encode(NewInput::User("goal".into()))?,
+    ]);
+    let original = source.clone();
+    let pending = pending_batch(&mut source, boundary)?;
+    assert_eq!(pending, original.items[boundary..]);
+    let (mut next, summary) = compact(encode, &source, &Carry::default())?;
+    assert!(!summary.contains("private"));
+    next.items.extend(pending);
+    let (_, second) = compact(encode, &next, &Carry::default())?;
+    assert!(!second.contains("private"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&second)?["follow_ups"],
+        json!(["goal"])
+    );
+    for broken in [
+        vec![call("x")?],
+        vec![result("x")?],
+        vec![call("x")?, result("x")?, result("x")?],
+    ] {
+        let mut request = request(broken)?;
+        assert!(pending_batch(&mut request, 0).is_err());
+    }
+    Ok(())
+}

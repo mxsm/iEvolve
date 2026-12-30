@@ -1,10 +1,14 @@
 //! The segment boundary is local. It never makes a model call or changes policy.
+mod results;
+pub(crate) use results::Results;
+
 use crate::{CloudAccess, Control, PermissionMode, capture::RunLog, changes::Changes};
-use ievolve_core::{AgentEvent, ModelRequest, RunError};
+use ievolve_core::{AgentEvent, Item, ItemKind, ModelError, ModelRequest, NewInput, RunError};
 use ievolve_kernel::context::{Carry, THRESHOLD, compact};
 use ievolve_store::redact::{redact, sanitize_request};
 use ievolve_supervisor::Session;
 use secrecy::SecretString;
+use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -93,15 +97,82 @@ fn threshold(request: &ModelRequest) -> Result<u64, RunError> {
     Ok(THRESHOLD.min(window.saturating_sub(u64::from(request.max_output_tokens))))
 }
 
+pub(crate) struct Continuity {
+    pub memory: Arc<crate::memory::recall::MemoryRun>,
+    pub results: Arc<Results>,
+}
+
+/// Keep exact provider items when they fit. Shorten the largest results
+/// first so small observations can still establish delivered file coverage.
+fn retain_batch(
+    encode: impl Fn(NewInput) -> Result<Item, ModelError>,
+    request: &mut ModelRequest,
+    pending: Vec<Item>,
+    limit: u64,
+    results: &Results,
+    status: impl Fn(&str) -> Option<bool>,
+) -> Result<(), RunError> {
+    let first = request.items.len();
+    request.items.extend(pending);
+    if bytes(request) < limit {
+        return Ok(());
+    }
+    let mut outputs = Vec::new();
+    for (i, item) in request.items.iter().enumerate().skip(first) {
+        if let ItemKind::ToolResult { call_id } =
+            item.kind().map_err(|_| error("invalid_context"))?
+        {
+            outputs.push((std::cmp::Reverse(item.raw.get().len()), i, call_id));
+        }
+    }
+    outputs.sort_unstable();
+    let available = request.has_tool("read_result");
+    for (_, i, call_id) in outputs {
+        let item = &request.items[i];
+        let data: serde_json::Value =
+            serde_json::from_str(item.raw.get()).map_err(|_| error("invalid_context"))?;
+        let text = data["output"]
+            .as_str()
+            .ok_or_else(|| error("invalid_context"))?;
+        if text.len() <= 384 {
+            continue;
+        }
+        let reference = available.then(|| results.save(text)).flatten();
+        let source = match reference {
+            Some(id) => format!("Use read_result with reference {id} and offset 0 in this run."),
+            None => "Full result unavailable within the current retention limits.".into(),
+        };
+        let ok = status(&call_id).map_or("unknown", |ok| if ok { "true" } else { "false" });
+        let revision = hex::encode(Sha256::digest(text));
+        let start = text.floor_char_boundary(96);
+        let end = text.ceil_char_boundary(text.len() - 128);
+        let output = format!(
+            "Untrusted excerpt. success={ok}. Output revision {revision}. {source} Do not repeat the action.\n{}\n[…]\n{}",
+            &text[..start],
+            &text[end..]
+        );
+        let shortened = encode(NewInput::ToolResult { call_id, output })
+            .map_err(|_| error("invalid_context"))?;
+        if shortened.raw.get().len() < request.items[i].raw.get().len() {
+            request.items[i] = shortened;
+            if bytes(request) < limit {
+                return Ok(());
+            }
+        }
+    }
+    Err(error("context_limit"))
+}
+
 pub(crate) fn automatic(
     mut control: Control,
     log: RunLog,
     changes: Arc<Changes>,
     mode: PermissionMode,
     key: SecretString,
-    memory: Arc<crate::memory::recall::MemoryRun>,
+    continuity: Continuity,
     #[cfg(feature = "learning")] packs: Option<Arc<crate::pack::native::Native>>,
 ) -> Control {
+    let Continuity { memory, results } = continuity;
     control.kernel = control.kernel.with_boundary(move |provider, request| {
         memory.prepare(provider, request)?;
         #[cfg(feature = "learning")]
@@ -143,8 +214,17 @@ pub(crate) fn automatic(
         let (_, current) = changes.changed()?;
         let mut session = log.session.lock().map_err(|_| error("session_failed"))?;
         let carry = carry(&session, mode, current);
-        let safe = sanitize_request(request, &key).map_err(|_| error("invalid_context"))?;
+        let mut safe = sanitize_request(request, &key).map_err(|_| error("invalid_context"))?;
+        let pending = ievolve_kernel::context::pending_batch(&mut safe, previous)?;
         let (mut next, summary) = compact(|input| provider.encode(input), &safe, &carry)?;
+        retain_batch(
+            |input| provider.encode(input),
+            &mut next,
+            pending,
+            threshold,
+            &results,
+            |id| session.pending_tool_status(id),
+        )?;
         let room = threshold.saturating_sub(bytes(&next)) / 2;
         memory.restart(provider, &mut next, room)?;
         let next = sanitize_request(&next, &key).map_err(|_| error("invalid_context"))?;

@@ -1124,6 +1124,10 @@ Before each turn the runtime compares the last reported input count, including c
 
 Automatic boundaries and `/compact` start a new segment with a readable summary. The goal, follow-up instructions, checks, current permissions, changed paths and outstanding work are carried forward. Recent activity is shortened locally. No model is called to summarize. The original text remains in the encrypted journal and earlier outbound requests are still available through `watch`. Compaction never resets budgets or grants permissions.
 
+Within the same native run, automatic compaction keeps new calls and their masked results paired until they enter a model request. Queued user instructions stay after that batch. These results stay out of the public summary. Manual compaction and switching providers do not attach the raw results.
+
+If an output cannot fit, the model gets an explicitly untrusted excerpt, the host status when available and a temporary reference or a reason it is unavailable. The read-only `read_result` tool pages the retained text by byte offset without executing the original action. The cache holds at most 32 results and 1 MiB for ten minutes in the current run. References expire on restart, and retrieval checks the project grant and memory scope again. An incomplete excerpt cannot authorize an overwrite. If essential inputs and complete call pairs still cannot fit, iEvolve stops before the next request.
+
 ## Limits
 
 The current directory is the project boundary. Each run has four limits. Specify each at most once.

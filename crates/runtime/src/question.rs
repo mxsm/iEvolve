@@ -664,7 +664,21 @@ impl CloudAccess {
                 let toolset = history
                     .as_ref()
                     .map_or(self.toolset, ModelRequest::native_tools);
+                let results = {
+                    let access = self.clone();
+                    let project = project.clone();
+                    let selection = selection.clone();
+                    let check = memory.clone();
+                    crate::context::Results::new(move || {
+                        access.check_native(&project, &selection).ok()?;
+                        check.check().ok()?;
+                        access.redaction(&selection).redaction_key().ok()
+                    })?
+                };
                 let mut extensions = memory.tools()?;
+                if toolset.includes("read_result") {
+                    extensions.push(results.clone());
+                }
                 let mut extra_context = vec![];
                 #[cfg(feature = "learning")]
                 if let Some(input) = trial {
@@ -773,7 +787,10 @@ impl CloudAccess {
                         changes.clone(),
                         mode,
                         key,
-                        memory.clone(),
+                        crate::context::Continuity {
+                            memory: memory.clone(),
+                            results,
+                        },
                         #[cfg(feature = "learning")]
                         packs.clone(),
                     ),
@@ -1233,7 +1250,14 @@ pub(crate) async fn replay_interactive(
     }
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
-    let mut extensions = vec![];
+    let mut extensions: Vec<Arc<dyn ievolve_core::Tool>> = vec![];
+    if provider
+        .native_tools()
+        .map_err(|_| error("replay_unavailable"))?
+        .includes("read_result")
+    {
+        extensions.push(crate::context::Results::new(|| None)?);
+    }
     if !plan && !approved && !selection.local() && !selection.deepseek() {
         extensions.push(delegation::tool(None, false, false)?);
         extensions.push(delegation::tool(None, true, false)?);
