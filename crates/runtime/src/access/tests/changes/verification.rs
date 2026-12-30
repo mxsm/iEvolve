@@ -481,3 +481,83 @@ async fn question_never_launches_checks() -> Result {
     assert!(events.iter().eq(replay.iter().map(|u| &u.event)));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "runs the existence check in the real sandbox with a loopback model"]
+async fn overwrite_requires_a_complete_read_in_an_earlier_request() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    let original = format!("标题\r\n{}tail-marker\r\n", "repeated\r\n".repeat(550));
+    fs::write(root.join("code"), &original)?;
+    fs::write(root.join("short"), "你好\r\n")?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    mock(
+        &server,
+        json!([
+            call("long", "read", json!({"path":"code"})),
+            call("short", "read", json!({"path":"short"})),
+            call(
+                "same",
+                "write",
+                json!({"path":"short","content":"too soon"})
+            )
+        ]),
+    )
+    .await;
+    mock(
+        &server,
+        json!([
+            call("loss", "write", json!({"path":"code","content":"header\n"})),
+            call(
+                "allowed",
+                "write",
+                json!({"path":"short","content":"updated"})
+            ),
+            call(
+                "local",
+                "edit",
+                json!({"path":"code","old_string":"标题","new_string":"header"})
+            ),
+            call("new", "write", json!({"path":"created","content":"new"}))
+        ]),
+    )
+    .await;
+    complete(&server).await;
+    let mut outcomes = Vec::new();
+    access
+        .run(&root, "Update the heading", options(), |event| {
+            if let AgentEvent::ToolFinished { id, ok } = event {
+                outcomes.push((id, ok));
+            }
+            Ok(())
+        })
+        .await?;
+    let requests = server.received_requests().await.ok_or("no requests")?;
+    assert_eq!(requests.len(), 3);
+    let second = std::str::from_utf8(&requests[1].body)?;
+    assert!(second.contains("[truncated]") && !second.contains("tail-marker"));
+    assert!(second.contains("你好"));
+    for (id, ok) in [
+        ("long", true),
+        ("short", true),
+        ("same", false),
+        ("loss", false),
+        ("allowed", true),
+        ("local", true),
+        ("new", true),
+    ] {
+        assert!(outcomes.contains(&(id.into(), ok)), "{id} in {outcomes:?}");
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("code"))?,
+        original.replace("标题", "header")
+    );
+    assert_eq!(fs::read(root.join("short"))?, b"updated");
+    assert_eq!(fs::read(root.join("created"))?, b"new");
+    Ok(())
+}

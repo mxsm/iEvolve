@@ -11,11 +11,12 @@ struct Project {
 impl Project {
     /// Let the agent write some files, then return the session.
     async fn agent(&mut self, id: Option<&str>, files: &[(&str, &str)]) -> Result<String> {
+        let mut reads = vec![];
         let mut items = vec![];
         for (path, content) in files {
             self.calls += 2;
             let read = format!("read-{}", self.calls);
-            items.push(call(&read, "read", json!({"path":path})));
+            reads.push(call(&read, "read", json!({"path":path})));
             let write = format!("write-{}", self.calls);
             items.push(call(
                 &write,
@@ -24,6 +25,7 @@ impl Project {
             ));
         }
         if !items.is_empty() {
+            mock(&self.server, json!(reads)).await;
             mock(&self.server, json!(items)).await;
         }
         complete(&self.server).await;

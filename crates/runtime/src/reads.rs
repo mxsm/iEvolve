@@ -260,7 +260,7 @@ mod tests {
         let started = log.session.clone();
         let mut tools = ievolve_tools::read_tracked(
             work.path(),
-            Arc::new(move |_, _| {
+            Arc::new(move |_| {
                 mark.store(
                     started
                         .lock()

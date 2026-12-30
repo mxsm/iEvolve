@@ -112,9 +112,9 @@ impl Draft {
         let owner = self.clone();
         let mut tools = ievolve_tools::read_tracked(
             &self.directory.path().join("project"),
-            Arc::new(move |name, bytes| {
+            Arc::new(move |read| {
                 if let Ok(mut state) = owner.state.lock() {
-                    state.reads.observe(name, bytes);
+                    state.reads.observe(read);
                 }
             }),
         )?;
@@ -124,6 +124,17 @@ impl Draft {
                 .filter(|tool| matches!(tool.spec().name.as_str(), "edit" | "write")),
         );
         Ok(tools)
+    }
+
+    pub(crate) fn delivered(
+        &self,
+        items: &[ievolve_core::Item],
+    ) -> std::result::Result<(), ievolve_core::ModelError> {
+        self.state
+            .lock()
+            .map_err(|_| ievolve_core::ModelError::InvalidItem)?
+            .reads
+            .delivered(items)
     }
 
     pub(crate) fn proposal(&self) -> Result<Vec<Replacement>> {
@@ -163,8 +174,11 @@ impl Editor for Draft {
             return Ok(failure("File is unavailable for editing."));
         };
         let expected = state.edited.get(name).or_else(|| self.original.get(name));
-        if current.as_ref() != expected || !state.reads.matches(name, current.as_deref(), true) {
+        if current.as_ref() != expected {
             return Ok(failure("Read the current file before editing it."));
+        }
+        if let Err(reason) = state.reads.authorize(name, current.as_deref(), &action) {
+            return Ok(failure(reason));
         }
         if current
             .as_deref()
@@ -218,6 +232,16 @@ mod tests {
         tool.run(&call).await
     }
 
+    fn deliver(draft: &Draft, output: &str) -> Test {
+        let item = ievolve_core::Item {
+            raw: to_raw_value(
+                &json!({"type":"function_call_output","call_id":"test","output":output}),
+            )?,
+        };
+        draft.delivered(&[item]).map_err(|_| "delivery failed")?;
+        Ok(())
+    }
+
     #[test]
     fn snapshot_limits_apply_to_the_result_of_each_edit() -> Test {
         let full = Size {
@@ -241,6 +265,34 @@ mod tests {
                 .replacing("large", None, &vec![0; 1024 * 1024 + 1])
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn draft_overwrite_rejects_truncated_masked_and_missing_results() -> Test {
+        let text = format!("heading\r\n{}tail", "文".repeat(2000));
+        let draft = Draft::new(
+            vec![("long".into(), text), ("short".into(), "hello".into())],
+            "test-secret".into(),
+        )?;
+        let tools = draft.tools()?;
+        let partial = invoke(&tools, "read", json!({"path":"long"})).await?;
+        assert!(partial.output.contains("[truncated]"));
+        deliver(&draft, &partial.output)?;
+        assert!(
+            !invoke(&tools, "write", json!({"path":"long","content":"loss"}))
+                .await?
+                .ok
+        );
+        let short = invoke(&tools, "read", json!({"path":"short"})).await?;
+        deliver(&draft, "1: [REDACTED]\n")?;
+        let write = json!({"path":"short","content":"loss"});
+        assert!(!invoke(&tools, "write", write.clone()).await?.ok);
+        invoke(&tools, "read", json!({"path":"short"})).await?;
+        draft.delivered(&[]).map_err(|_| "delivery failed")?;
+        deliver(&draft, &short.output)?;
+        assert!(!invoke(&tools, "write", write).await?.ok);
+        assert!(draft.proposal()?.is_empty());
         Ok(())
     }
 
@@ -288,12 +340,10 @@ mod tests {
         );
         let write = json!({"path":"src/lib.rs", "content":"three"});
         assert!(!invoke(&tools, "write", write.clone()).await?.ok);
-        assert!(
-            invoke(&tools, "read", read.clone())
-                .await?
-                .output
-                .contains("two")
-        );
+        let result = invoke(&tools, "read", read.clone()).await?;
+        assert!(result.output.contains("two"));
+        assert!(!invoke(&tools, "write", write.clone()).await?.ok);
+        deliver(&a, &result.output)?;
         assert!(invoke(&tools, "write", write).await?.ok);
         assert!(
             invoke(
@@ -311,7 +361,7 @@ mod tests {
         assert_eq!(batch[0].after, b"three");
         assert_eq!(batch[1].before, None);
         assert_eq!(batch[1].after, b"new");
-        assert!(invoke(&tools, "read", read).await?.ok);
+        deliver(&a, &invoke(&tools, "read", read).await?.output)?;
         assert!(
             invoke(
                 &tools,
@@ -381,6 +431,7 @@ mod tests {
         let tools = draft.tools()?;
         let masked = invoke(&tools, "read", json!({"path":"settings"})).await?;
         assert!(masked.ok && masked.output.contains("[REDACTED]"));
+        deliver(&draft, &masked.output)?;
         assert!(
             !invoke(
                 &tools,
@@ -390,7 +441,10 @@ mod tests {
             .await?
             .ok
         );
-        assert!(invoke(&tools, "read", json!({"path":"lib"})).await?.ok);
+        deliver(
+            &draft,
+            &invoke(&tools, "read", json!({"path":"lib"})).await?.output,
+        )?;
         assert!(
             invoke(&tools, "write", json!({"path":"lib","content":"changed"}))
                 .await?
