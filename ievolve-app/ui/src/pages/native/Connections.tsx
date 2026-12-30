@@ -9,7 +9,7 @@ import './connections.css';
 
 export function ProviderMark({ provider }: { provider: NativeProvider }) {
   return <span className="provider-mark" data-provider={provider}>
-    <Icon name={provider === 'openai' ? 'cloud' : 'deepseek'} size={23}/>
+    <Icon name={provider === 'openai' ? 'cloud' : 'depth'} size={23}/>
   </span>;
 }
 

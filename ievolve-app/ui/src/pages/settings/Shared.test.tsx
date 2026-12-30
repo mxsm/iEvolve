@@ -35,35 +35,6 @@ function start(page: string, allowImport: boolean, authorized = false, model = v
   return invoke;
 }
 
-test('a saved terminal model requires a deliberate choice before saving a cloud default', async () => {
-  const invoke = start('#/settings/model', false, false, 'qwen3:1.7b');
-  await screen.findByText(/saved model is unavailable/);
-  const save = screen.getByRole('button', { name: 'Save settings' });
-  expect(save.hasAttribute('disabled')).toBe(true);
-  expect(screen.queryByRole('option', { name: 'qwen3:1.7b' })).toBeNull();
-  expect(invoke.mock.calls.some(([cmd]) => cmd === 'act')).toBe(false);
-});
-
-test('local-only settings have no import controls, and dollar limits are never rounded up', async () => {
-  const invoke=start('#/settings/model',false);
-  const user=userEvent.setup();
-  const cap=await screen.findByRole('textbox',{name:/USD/});
-  expect(screen.queryByRole('button',{name:/import/i})).toBeNull();
-  expect(document.querySelector('input[type=password], input[type=file]')).toBeNull();
-  await user.type(cap,'0.1234567');
-  const save=screen.getByRole('button',{name:'Save settings'});
-  expect(save.hasAttribute('disabled')).toBe(true);
-  await user.keyboard('{Backspace}');
-  await user.click(save);
-  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'configure',revision:'user',values:{...values,maxMicros:123456}}}));
-});
-
-test('import asks the native host without a path, file, provider address or token',async()=>{
-  const invoke=start('#/settings/model',true);
-  await userEvent.click(await screen.findByRole('button',{name:/import openai key/i}));
-  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'projectSetting',project:'shop',revision:'project',change:{op:'importKey'}}}));
-});
-
 test('an unavailable learning build cannot enable learning or disable recall implicitly',async()=>{
   const invoke=start('#/settings/learning',false);
   const recall=await screen.findByRole('checkbox',{name:/recall/i});

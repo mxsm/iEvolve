@@ -1,0 +1,103 @@
+.preferences {
+  flex: 1;
+  min-width: 0;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  container-type: inline-size;
+}
+.pref-content {
+  max-width: 856px;
+  margin: 0 auto;
+  padding: 26px 32px 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.pref-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.pref-heading h1 { font-size: 27px; font-weight: 650; line-height: 1.35; color: var(--ws-text); }
+.pref-heading p { margin-top: 9px; color: var(--ws-muted); }
+.pref-heading .home-emblem { width: min(36%, 276px); flex: none; }
+.pref-heading .home-nucleus { width: 19%; }
+.pref-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pref-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 31px;
+  padding: 0 2px;
+}
+.pref-section h2 { color: var(--ws-text); font-size: 16px; font-weight: 600; }
+.pref-scope { display: flex; flex-wrap: wrap; gap: 8px 15px; font-size: var(--small-size, 13px); color: var(--ws-muted); }
+.pref-saved { color: var(--ws-green); }
+.pref-error { color: var(--ws-red); }
+.pref-list {
+  background: var(--ws-ghost);
+  border: 1px solid var(--ws-line);
+  border-radius: 16px;
+  padding: 0 16px;
+}
+.pref-list > * + * { border-top: 1px solid var(--ws-rule); }
+.pref-row {
+  min-height: 58px;
+  padding: 10px 6px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  color: var(--ws-text);
+  cursor: pointer;
+}
+.pref-row .icon { color: var(--ws-muted); }
+.pref-row:hover { background: var(--ws-ghost); }
+.pref-select { position: relative; display: flex; align-items: center; min-width: 0; max-width: min(40cqi, 360px); }
+.pref-select select {
+  max-width: 100%;
+  width: fit-content;
+  min-width: 74px;
+  margin-left: auto;
+  text-align: right;
+  text-overflow: ellipsis;
+  padding: 6px 25px 6px 7px;
+  font: inherit;
+  field-sizing: content;
+  border: 0;
+  border-radius: 7px;
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+  color: var(--ws-sub);
+}
+.pref-select select:disabled { cursor: default; opacity: .72; }
+.pref-select select:enabled:hover { background: var(--ws-hover); }
+.pref-select :is(option, optgroup) { color: var(--ws-text); background: var(--ws-floating); }
+.pref-select .icon { position: absolute; right: 3px; pointer-events: none; }
+.pref-help { margin: -9px 4px 0; display: flex; gap: 9px; align-items: baseline; color: var(--ws-muted); }
+.pref-help .icon { transform: translateY(2px); }
+.pref-note { padding: 13px 6px; color: var(--ws-muted); }
+.pref-advanced summary { list-style: none; min-height: 74px; }
+.pref-advanced summary::-webkit-details-marker { display: none; }
+.pref-advanced[open] summary > .icon:last-child { transform: rotate(90deg); }
+.pref-advanced summary small { display: block; color: var(--ws-muted); margin-top: 2px; font-size: var(--small-size, 13px); }
+.pref-limit { padding: 15px 6px; display: grid; gap: 9px; }
+.pref-limit .actions { flex-wrap: wrap; }
+.pref-limit input { min-width: 0; width: 14ch; border: 1px solid var(--ws-edge); border-radius: 9px; background: var(--ws-ghost); padding: 6px 10px; }
+.pref-limit input[aria-invalid=true] { border-color: var(--ws-red); }
+.pref-profile { display: grid; gap: 6px 15px; grid-template-columns: auto minmax(0, 1fr); padding: 0 6px 10px; }
+.pref-profile dt { display: flex; align-items: center; gap: 6px; color: var(--ws-muted); }
+.pref-profile dd { text-align: right; overflow-wrap: anywhere; }
+@container (width < 620px) {
+  .pref-content { padding: 20px 17px 35px; gap: 17px; }
+  .pref-heading .home-emblem { display: none; }
+  .pref-list { padding-inline: 9px; }
+  .pref-row { gap: 8px; }
+  .pref-profile { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@container (width < 420px) {
+  .pref-row:has(select) { grid-template-columns: 20px minmax(0, 1fr); gap: 3px 10px; }
+  .pref-select { grid-column: 2; max-width: 100%; }
+  .pref-select select { text-align: left; margin: 0; padding-left: 0; flex: 1; }
+}
