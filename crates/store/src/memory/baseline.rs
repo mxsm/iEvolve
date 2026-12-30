@@ -2,6 +2,8 @@
 use super::*;
 use crate::tests::Vault;
 
+mod bilingual;
+
 type Test<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 // Preserve the original fixture row even when a confirmation replaces its entry ID.

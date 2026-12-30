@@ -8,6 +8,9 @@ import json
 import math
 import re
 import sys
+import time
+import unicodedata
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 from typing import Sequence
@@ -127,7 +130,210 @@ def compare(port, baseline):
     }
 
 
+PROBE_HASH = "a35aafc354b23a1bca2b4447e945b798542c10e4aaa82c4084295d8fdc23eb55"
+GROUPS = ("en", "zh", "path")
+
+
+def probes():
+    path = Path(__file__).with_name("bilingual.tsv")
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32768:
+        raise ValueError("invalid probe file")
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != PROBE_HASH:
+        raise ValueError("the bilingual assignment changed")
+    rows = [line.split("\t") for line in raw.decode("utf-8").splitlines()[1:]]
+    return [(group, int(gold), text) for group, gold, text in rows]
+
+
+def read_runs(lines, count):
+    marker = "BILINGUAL_RANKS="
+    found = [line.split(marker, 1)[1] for line in lines if marker in line]
+    if len(found) != 1:
+        raise ValueError("expected one bilingual_recall_fixture output")
+    data = json.loads(found[0])
+    if (data.get("version") != 1 or data["corpus"] != FIXTURE or data["queries"] != PROBE_HASH
+            or data["audience"] != "local" or set(data["runs"]) != {"initial", "search", "cue"}):
+        raise ValueError("mismatched corpus, assignment, audience or recall modes")
+    for mode, result in data["runs"].items():
+        times = result["ns"]
+        rows = result["rows"]
+        if len(rows) != count or len(times) != count or any(type(t) is not int or t < 0 for t in times):
+            raise ValueError("missing observation")
+        for row in rows:
+            if (not isinstance(row, list) or len(row) > (3 if mode == "cue" else TOP)
+                    or any(type(i) is not int or not 1 <= i <= COUNT for i in row)
+                    or len(set(row)) != len(row)):
+                raise ValueError("invalid row IDs")
+    return data["runs"]
+
+
+def samples(times):
+    values = sorted(times)
+    def us(p):
+        return round(values[math.ceil(len(values)*p)-1] / 1000, 2)
+    return {"observed": len(values), "p50_us": us(.5), "p95_us": us(.95)}
+
+
+def metrics(queries, rows, times, path_only=False):
+    limit = 3 if path_only else TOP
+    result = {}
+    measured = []
+    for group in (("path",) if path_only else GROUPS):
+        cases = [(gold, row[:limit], ns)
+                 for (tag, gold, _), row, ns in zip(queries, rows, times, strict=True) if tag == group]
+        positives = [(gold, row) for gold, row, _ in cases if gold]
+        negatives = [row for gold, row, _ in cases if not gold]
+        measured.extend(ns for _, _, ns in cases)
+        result[group] = {
+            "positive": len(positives), "negative": len(negatives),
+            **{f"hits@{k}": sum(g in r[:k] for g, r in positives)
+               for k in ((1, 3) if path_only else (1, 3, TOP))},
+            "empty_positive": sum(not r for _, r in positives),
+            "false_return": sum(bool(r) for r in negatives),
+            "empty_negative": sum(not r for r in negatives),
+        }
+    return {"groups": result, "timing": samples(measured)}
+
+
+def grams(text):
+    counts = Counter()
+    for word in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()):
+        for size in (2, 3):
+            counts.update(word[i:i+size] for i in range(len(word)-size+1))
+    return counts
+
+
+def sparse_index(documents):
+    # Fit only on public documents. Never use gold rows, questions or negatives.
+    counts = [grams(doc) for doc in documents]
+    frequency = Counter(g for row in counts for g in row)
+    idf = {g: 1 + math.log((len(documents)+1)/(df+1)) for g, df in frequency.items()}
+
+    def vector(row):
+        weights = {g: n*idf[g] for g, n in row.items() if g in idf}
+        norm = math.hypot(*weights.values())
+        return {g: w/norm for g, w in weights.items()} if norm else {}
+
+    index = [vector(row) for row in counts]
+
+    def lookup(text):
+        query = vector(grams(text))
+        scores = [(math.fsum(x * doc.get(g, 0) for g, x in query.items()), i)
+                  for i, doc in enumerate(index, 1)]
+        return [i for score, i in sorted(scores, key=lambda pair: (-pair[0], pair[1]))
+                if score > 0][:TOP]
+    return lookup
+
+
+def local_index(port, documents):
+    digest = installed(port)
+    version = request(port, "/api/version")["version"]
+    if not isinstance(version, str) or not re.fullmatch(r"[a-zA-Z0-9.+_-]{1,64}", version):
+        raise ValueError("unexpected server version")
+
+    def embed(batch):
+        result = request(port, "/api/embed", {"model": MODEL, "input": batch, "truncate": False})
+        if result["model"] != MODEL or len(result["embeddings"]) != len(batch):
+            raise ValueError("invalid local embedding response")
+        return [normalize(v) for v in result["embeddings"]]
+
+    vectors = []
+    for i in range(0, len(documents), 10):
+        vectors.extend(embed(documents[i:i+10]))
+    meta = {"model": MODEL, "digest": digest, "ollama": version, "dimensions": len(vectors[0])}
+
+    def lookup(text):
+        return nearest(vectors, embed([PREFIX + text])[0])
+    return lookup, meta
+
+
+def track(function, inputs):
+    rows, times = [], []
+    for args in inputs:
+        start = time.perf_counter_ns()
+        item = function(*args)
+        times.append(time.perf_counter_ns() - start)
+        rows.append(item)
+    return rows, times
+
+
+def vector_comparison(lookup, queries, runs):
+    rows, times = track(lookup, ((text,) for _, _, text in queries))
+    scores = {"vector": metrics(queries, rows, times)}
+    for mode, base in runs.items():
+        k = 3 if mode == "cue" else TOP
+        combined, extra = track(fuse, ((a, b[:k]) for a, b in zip(base["rows"], rows, strict=True)))
+        total = [a + b + c for a, b, c in zip(times, base["ns"], extra, strict=True)]
+        scores[mode + "_rrf"] = metrics(queries, combined, total, mode == "cue")
+    return scores
+
+
+def bilingual(lines, port=None):
+    documents = fixture()[:COUNT]
+    queries = probes()
+    runs = read_runs(lines, len(queries))
+    methods = {mode: metrics(queries, data["rows"], data["ns"], mode == "cue")
+               for mode, data in runs.items()}
+    start = time.perf_counter_ns()
+    lookup = sparse_index(documents)
+    setup = time.perf_counter_ns() - start
+    sparse = {"version": "char-tfidf-v1", "setup_us": round(setup/1000, 2),
+              "methods": vector_comparison(lookup, queries, runs)}
+    dense = {"model": MODEL, "status": "not-requested", "methods": None}
+    if port is not None:
+        try:
+            start = time.perf_counter_ns()
+            lookup, info = local_index(port, documents)
+            setup = time.perf_counter_ns() - start
+            scores = vector_comparison(lookup, queries, runs)
+            if installed(port) != info["digest"]:
+                raise ValueError("model changed")
+            dense = {**info, "setup_us": round(setup/1000, 2), "status": "available", "methods": scores}
+        except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError, OverflowError):
+            dense["status"] = "unavailable-or-invalid"
+    return {"version": 1, "corpus": FIXTURE, "queries": PROBE_HASH, "assigned": len(queries),
+            "audience": "local", "documents": COUNT, "billed_usd": 0,
+            "lexical": methods, "sparse": sparse, "dense": dense}
+
+
+def bilingual_test():
+    labels = [("en", 1, "known"), ("en", 0, "absent"),
+              ("zh", 2, "已知"), ("zh", 0, "无关"),
+              ("path", 3, "code"), ("path", 0, "menu")]
+    rows = [[1], [3], [1, 2], [], [], []]
+    scores = metrics(labels, rows, [10] * len(rows))
+    assert scores["groups"]["en"]["false_return"] == 1
+    assert scores["groups"]["zh"]["empty_negative"] == 1
+    assert scores["groups"]["zh"]["hits@10"] == 1
+    assert scores["groups"]["zh"]["hits@1"] == 0
+    assert scores["groups"]["path"]["empty_positive"] == 1
+    assert "hits@10" not in metrics(labels, rows, [10] * len(rows), True)["groups"]["path"]
+    sparse = sparse_index(["字节位置", "project source"])
+    assert sparse("字节") == [1] and sparse("source") == [2] and not sparse("空白")
+    sample = {"version": 1, "corpus": FIXTURE, "queries": PROBE_HASH, "audience": "local",
+              "runs": {mode: {"ns": [1], "rows": [[1]]} for mode in ("initial", "search", "cue")}}
+    def parse(info):
+        return read_runs(["BILINGUAL_RANKS=" + json.dumps(info)], 1)
+
+    assert parse(sample)["initial"]["rows"] == [[1]]
+    for bad in (dict(sample, audience="cloud"), dict(sample, corpus="other"),
+                dict(sample, queries="changed"), dict(sample, runs={})):
+        try:
+            parse(bad)
+        except ValueError:
+            continue
+        raise AssertionError("accepted different conditions")
+    for bad in ([], [[0]], [[51]], [[1, 1]], [[1, 2, 3, 4]]):
+        sample["runs"]["cue"]["rows"] = bad
+        try:
+            parse(sample)
+        except ValueError:
+            continue
+        raise AssertionError("accepted an invalid ranking")
+
+
 def self_test():
+    bilingual_test()
     # Only the top ten from each method participate in fusion.
     assert fuse([4, 2], [3, 2]) == [2, 3, 4]
     assert fuse([2], [1]) == [1, 2]
@@ -154,10 +360,15 @@ if __name__ == "__main__":
     mode.add_argument("--self-test", action="store_true", help="run offline scoring checks")
     mode.add_argument("--lexical", action="store_true", help="score the Rust rankings offline")
     mode.add_argument("--ollama-loopback", action="store_true", help="embed only the fixed fixture")
+    mode.add_argument("--bilingual", action="store_true", help="score the public bilingual fixture offline")
+    mode.add_argument("--bilingual-ollama-loopback", action="store_true", help="also try local embeddings for the fixed probes")
     parser.add_argument("--port", type=int, default=11434)
     args = parser.parse_args()
     self_test()
-    if not args.self_test:
+    if args.bilingual or args.bilingual_ollama_loopback:
+        port = args.port if args.bilingual_ollama_loopback else None
+        print(json.dumps(bilingual(sys.stdin, port), indent=2))
+    elif not args.self_test:
         baseline = lexical(sys.stdin)
         if args.ollama_loopback:
             report = compare(args.port, baseline)
