@@ -60,3 +60,21 @@ test('the tray gets live status without project, history or action access', asyn
     expect(invoke.mock.calls.map(([, args]) => (args.request as { view: string }).view).sort()).toEqual(['approval','tray']);
   } finally { panel.close(); }
 });
+
+test('the native connection adapter sends catalog choices and invalidates affected views', async () => {
+  const invoke = vi.fn<Invoke>().mockImplementation(async cmd => cmd === 'act'
+    ? { kind: 'stale' } : { seq: 0, data: [] });
+  const client = new RuntimeBackend(invoke);
+  const changed = vi.fn();
+  const stop = client.onChanged(changed);
+  try {
+    await client.load('nativeConnections', { project: 'one', scene: 'ignored' });
+    const action = { type: 'nativeConnection', provider: 'deepseek', op: 'test', revision: 'r', project: 'one' } as const;
+    expect(await client.act(action)).toEqual({ kind: 'stale' });
+    expect(invoke).toHaveBeenCalledWith('load_view', { request: { view: 'nativeConnections', args: { project: 'one' } } });
+    expect(invoke).toHaveBeenCalledWith('act', { action });
+    for (const view of ['nativeConnections', 'projectSettings', 'projectAccess', 'session', 'home']) {
+      expect(changed).toHaveBeenCalledWith(view);
+    }
+  } finally { stop(); }
+});

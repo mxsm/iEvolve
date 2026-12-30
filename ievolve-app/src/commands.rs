@@ -237,6 +237,7 @@ pub enum Request {
     Updates(KnowledgeArgs),
     UserData,
     ProjectSettings(KnowledgeArgs),
+    NativeConnections(KnowledgeArgs),
     PreviewPick(KnowledgeArgs),
     Overview,
     Evidence(SessionArgs),
@@ -263,6 +264,7 @@ pub enum View {
     Updates(Snapshot<ievolve_runtime::desktop::UpdateView>),
     UserData(Box<Snapshot<UserData>>),
     ProjectSettings(Box<Snapshot<ProjectSettings>>),
+    NativeConnections(Box<Snapshot<ievolve_runtime::desktop::NativeConnections>>),
     PreviewPick(Box<Snapshot<Option<ievolve_runtime::desktop::PreviewElement>>>),
     Overview(Box<Snapshot<Overview>>),
     Evidence(Box<Snapshot<DeliveryEvidence>>),
@@ -341,6 +343,14 @@ pub async fn load_view<R: Runtime>(
                     }
                 };
                 Ok(View::PreviewPick(Box::new(selected)))
+            })
+            .await
+        }
+        Request::NativeConnections(args) => {
+            worker(move |d| {
+                d.native_connections(&args.project)
+                    .map(Box::new)
+                    .map(View::NativeConnections)
             })
             .await
         }
@@ -499,7 +509,10 @@ pub async fn act<R: Runtime>(
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }));
         }
         // Changing the desktop-wide boundary must exclude simultaneous launches.
-        if matches!(action, Action::FinishSetup { .. }) {
+        if matches!(
+            action,
+            Action::FinishSetup { .. } | Action::CompleteNativeSetup(_)
+        ) {
             let closing = gate.0.try_write().map_err(|_| refused("session_busy"))?;
             if *closing {
                 return Err(refused("session_busy"));
@@ -539,6 +552,9 @@ pub async fn act<R: Runtime>(
                     .cite_preview(&id, &shown.page, index, &revision, &text)
                     .unwrap_or_else(|reason| ActionResult::Refused { reason }))
             }
+            Action::NativeConnection(change) => Ok(desktop
+                .change_connection(change, pick_credential)
+                .unwrap_or_else(|reason| ActionResult::Refused { reason })),
             Action::ProjectSetting {
                 project,
                 revision,
@@ -575,7 +591,7 @@ fn pick_credential() -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     {
         rfd::FileDialog::new()
-            .set_title("Import an OpenAI key into the system credential store")
+            .set_title("Choose an API key file")
             .pick_file()
     }
     #[cfg(not(windows))]

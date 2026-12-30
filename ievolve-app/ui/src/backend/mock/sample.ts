@@ -154,6 +154,7 @@ export class SampleBackend implements Backend {
     userData: () => { throw new Error('Use the sample settings view'); },
     previewPick: () => null,
     tray: () => [],
+    nativeConnections: () => { throw new Error('Use the runtime for native connections'); },
     projectAccess: () => { throw new Error('Use the sample access view'); },
     knowledgeReview: () => null,
     home: args => this.preflight(args),
@@ -282,6 +283,7 @@ export class SampleBackend implements Backend {
   }
 
   async act(action: Action): Promise<Result> {
+    if (action.type === 'nativeConnection' || action.type === 'completeNativeSetup') return refused('operation_unavailable');
     if (action.type === 'updates' || action.type === 'chooseProject' || action.type === 'inspectSandbox' || action.type === 'finishSetup') {
       return refused('operation_unavailable');
     }

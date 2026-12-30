@@ -12,6 +12,7 @@ mod lines;
 pub(crate) use lines::displayed;
 mod management;
 mod monitor;
+mod native;
 mod pages;
 mod preferences;
 mod preview;
@@ -30,6 +31,7 @@ pub use equipment::*;
 pub use knowledge::*;
 pub use management::*;
 pub use monitor::*;
+pub use native::*;
 mod onboarding;
 pub use onboarding::*;
 pub use pages::SessionPages;
@@ -144,6 +146,8 @@ pub enum Action {
         op: UpdateStep,
     },
     ChooseProject {},
+    NativeConnection(ConnectionChange),
+    CompleteNativeSetup(CompleteNativeSetup),
     InspectSandbox {},
     FinishSetup {
         revision: String,
@@ -385,6 +389,8 @@ pub struct Views {
     pub user_data: ((), UserData),
     #[cfg_attr(test, ts(rename = "projectSettings"))]
     pub project_settings: (KnowledgeArgs, ProjectSettings),
+    #[cfg_attr(test, ts(rename = "nativeConnections"))]
+    pub native_connections: (KnowledgeArgs, NativeConnections),
     pub setup: ((), SetupData),
     pub onboarding: ((), Onboarding),
     pub updates: (KnowledgeArgs, UpdateView),

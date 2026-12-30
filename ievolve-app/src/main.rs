@@ -253,6 +253,7 @@ mod tests {
                     json!({"view":"userData"}),
                     json!({"view":"previewPick","args":{"project":"private"}}),
                     json!({"view":"projectSettings","args":{"project":"private"}}),
+                    json!({"view":"nativeConnections","args":{"project":"private"}}),
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),
                     json!({"view":"comparison","args":{"project":"private"}}),
@@ -292,6 +293,8 @@ mod tests {
             if label == "main" {
                 for field in ["key", "path", "url"] {
                     let forged = json!({"action":{"type":"projectSetting","project":"private","revision":"old","change":{"op":"importKey",(field):"fake"}}});
+                    assert!(send("act", forged).is_err());
+                    let forged = json!({"action":{"type":"nativeConnection","project":"private","revision":"old","provider":"deepseek","op":"import",(field):"fake"}});
                     assert!(send("act", forged).is_err());
                 }
                 answer["type"] = "approve".into();
