@@ -14,7 +14,7 @@ pub use checks::{MAX_CHECKS, MAX_COMMAND_BYTES, MAX_REQUIREMENT_BYTES, fresh_che
 #[cfg(feature = "learning")]
 pub use packs::PackFailure;
 pub use packs::PackPin;
-pub use recovery::{FileState, ProposalChange, ProposalFile};
+pub use recovery::{FileState, ProposalChange, ProposalFile, PublicationIntent};
 pub use transcript::{CommandStatus, Headline, Input, RecordedCommand, Transcript};
 
 use std::{
@@ -100,6 +100,18 @@ enum Record {
     ProposalStarted {
         call: ToolCall,
         files: Vec<ProposalFile>,
+    },
+    PublicationStarted {
+        batch: PublicationIntent,
+    },
+    FilePublished {
+        id: String,
+        index: usize,
+    },
+    PublicationReconciled {
+        id: String,
+        status: ievolve_core::Publication,
+        result: ToolOutput,
     },
     CommandFinished {
         id: String,
@@ -320,6 +332,9 @@ impl History {
             Record::Event { .. }
                 | Record::ModelSelected { .. }
                 | Record::CommandFinished { .. }
+                | Record::PublicationStarted { .. }
+                | Record::FilePublished { .. }
+                | Record::PublicationReconciled { .. }
                 | Record::CommandUncertain { .. }
                 | Record::RecoveryGuard { .. }
                 | Record::PackNote { .. }
@@ -422,6 +437,19 @@ impl History {
                 self.validate_call(call, &["read", "search", "read_range", "search_scope"])
             }
             Record::ReadFinished { id, .. } => self.read_index(id).map(|_| ()),
+            Record::PublicationStarted { batch } => self.validate_batch(batch),
+            Record::FilePublished { id, index } => self.validate_file(id, *index),
+            Record::PublicationReconciled { id, status, result } => {
+                self.validate_reconciliation(id, status, result)
+            }
+            Record::CommandFinished {
+                published: None, ..
+            }
+            | Record::CommandUncertain { .. }
+                if self.batch().is_some() =>
+            {
+                Err(failed())
+            }
             Record::CommandFinished { id, .. } | Record::CommandUncertain { id, .. }
                 if self.pending.as_ref().map(|p| &p.call.call_id) != Some(id) =>
             {
@@ -589,6 +617,11 @@ impl History {
             }
             Record::ProposalStarted { call, files } => {
                 self.start_command(call, recovery::Intent::Proposal(files));
+            }
+            Record::PublicationStarted { batch } => self.start_publication(batch)?,
+            Record::FilePublished { .. } => self.confirm_file()?,
+            Record::PublicationReconciled { status, result, .. } => {
+                self.settle_publication(status, result)?
             }
             Record::CommandFinished {
                 result, published, ..

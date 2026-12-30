@@ -217,7 +217,7 @@ async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Resu
     complete(&server).await;
     let mut events = vec![];
     let progress = super::verification::Progress::default();
-    access
+    let result = access
         .run(
             &root,
             "delegate edits",
@@ -230,7 +230,11 @@ async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Resu
                 Ok(())
             },
         )
-        .await?;
+        .await;
+    assert_eq!(
+        result.err().map(|e| e.code).as_deref(),
+        Some("publication_incomplete")
+    );
     assert_eq!(
         progress.stats.into_inner()?,
         [(
@@ -245,20 +249,77 @@ async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Resu
     drop(lock);
     assert_eq!(fs::read_to_string(root.join("locked"))?, "unchanged");
     assert_eq!(fs::read_to_string(root.join("code"))?, "first");
-    for id in ["first", "second"] {
-        assert!(events.contains(&AgentEvent::ToolFinished {
-            id: id.into(),
-            ok: false,
-        }));
-    }
-    let sent = server.received_requests().await.ok_or("requests")?;
-    let reply = std::str::from_utf8(&sent.last().ok_or("final")?.body)?;
-    assert!(reply.contains("conflict"));
+    assert!(events.iter().any(|event| matches!(event, AgentEvent::Publication(status)
+        if status.applied == ["code"] && status.pending == ["locked"] && status.conflicts.is_empty())));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentEvent::Summary {
+            verdict: ievolve_core::Verdict::NotVerified,
+            ..
+        }
+    )));
+    // The parent and the first worker made four requests. The second
+    // delegate and any automatic repair must not run after a partial write.
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 4);
     let Some(AgentEvent::Session { id }) = events.first() else {
         return Err("missing session".into());
     };
     access.undo(&root, id, 1)?;
     assert_eq!(fs::read_to_string(root.join("code"))?, "original");
     assert_eq!(fs::read_to_string(root.join("locked"))?, "unchanged");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "real sandbox with a Windows replacement failure"]
+async fn shell_publication_stops_after_one_locked_destination() -> Result {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir(&root)?;
+    fs::write(root.join("code"), "original")?;
+    fs::write(root.join("locked"), "preserved")?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(root.join("locked"))?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault);
+    access.set(&root, true)?;
+    mock(&server, json!([call("batch", "shell", json!({"command":"printf first > code; printf second > locked; printf third > third","background":false}))])).await;
+    complete(&server).await;
+    let mut events = vec![];
+    let result = access
+        .run(&root, "write three files", options(), |event| {
+            events.push(event);
+            Ok(())
+        })
+        .await;
+    drop(lock);
+    assert_eq!(
+        result.err().map(|e| e.code).as_deref(),
+        Some("publication_incomplete")
+    );
+    assert_eq!(fs::read_to_string(root.join("code"))?, "first");
+    assert_eq!(fs::read_to_string(root.join("locked"))?, "preserved");
+    assert!(!root.join("third").try_exists()?);
+    assert!(events.iter().any(|event| matches!(event, AgentEvent::Publication(status)
+        if status.applied == ["code"] && status.pending == ["locked","third"] && status.conflicts.is_empty())));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentEvent::Summary {
+            verdict: ievolve_core::Verdict::NotVerified,
+            ..
+        }
+    )));
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    let Some(AgentEvent::Session { id }) = events.first() else {
+        return Err("session".into());
+    };
+    access.undo(&root, id, 1)?;
+    assert_eq!(fs::read_to_string(root.join("code"))?, "original");
     Ok(())
 }

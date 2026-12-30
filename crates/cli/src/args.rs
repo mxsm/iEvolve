@@ -808,6 +808,11 @@ pub(super) enum Agent {
     Continue(Recover),
     /// Start a saved run again
     Restart(Recover),
+    /// Inspect file publication without rerunning the agent
+    Status {
+        #[arg(value_name = "RUN")]
+        run: String,
+    },
     /// Delete the receipt and saved edits of a run
     Delete {
         #[arg(value_name = "RUN")]

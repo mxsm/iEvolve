@@ -288,3 +288,58 @@ fn adopting_a_revised_specification_preserves_the_failed_original_in_delivery()
     assert_eq!(publication.applied, [name]);
     Ok(())
 }
+
+#[test]
+fn desktop_recovers_a_publication_without_the_final_journal_event()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use ievolve_supervisor::PublicationIntent;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("project");
+    fs::create_dir(&path)?;
+    let path = path.canonicalize()?;
+    let access = test_client(temp.path());
+    access
+        .credentials
+        .save(crate::access::NAME, &"example-credential".into())?;
+    let project = access.remember_project(&path)?;
+    let root = access.consent.state_root(&path, true)?;
+    let run = "b".repeat(32);
+    let mut journal = Session::open(&root, &*access.credentials, None)?;
+    let session = format!("{project}-{}", journal.id());
+    journal.desktop_agent("pi", Some(run.clone()))?;
+    journal.display_input("show publication".into())?;
+    let changed = vec!["one".into(), "two".into(), "three".into()];
+    journal.record_event(&AgentEvent::Publication(ievolve_core::Publication {
+        pending: changed.clone(),
+        ..Default::default()
+    }))?;
+    journal.record_event(&AgentEvent::Summary {
+        changed,
+        checks: vec![],
+        verdict: Verdict::Passed,
+    })?;
+    drop(journal);
+    let plan = PublicationIntent::new(
+        &run,
+        &[
+            ("one", None, b"1"),
+            ("two", None, b"2"),
+            ("three", None, b"3"),
+        ],
+        false,
+    )?;
+    access
+        .project_store(&path)?
+        .write_publication(&run, &serde_json::to_vec(&plan)?)?;
+    fs::write(path.join("one"), "1")?;
+    fs::write(path.join("three"), "mine")?;
+    let data = Desktop::new(access).session(&session)?.data.data;
+    let status = data.publication.ok_or("publication")?;
+    assert_eq!(status.applied, ["one"]);
+    assert_eq!(status.pending, ["two"]);
+    assert_eq!(status.conflicts, ["three"]);
+    assert!(matches!(data.verdict, Some(CheckOutcome::NotVerified)));
+    assert_eq!(fs::read_to_string(path.join("three"))?, "mine");
+    assert!(!path.join("two").try_exists()?);
+    Ok(())
+}

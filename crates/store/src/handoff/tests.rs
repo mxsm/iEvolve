@@ -31,3 +31,32 @@ fn saved_edits_are_encrypted_bound_to_run_and_project_and_erasable()
     assert!(store.read_handoff(&id).is_err());
     Ok(())
 }
+
+#[test]
+fn publication_progress_has_its_own_project_and_run_identity()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let id = "a".repeat(32);
+    let one = Store::open_in(&root.path().join("one"), &vault)?;
+    let two = Store::open_in(&root.path().join("two"), &vault)?;
+    one.write_handoff(&id, b"handoff")?;
+    assert!(one.write_publication("..", b"invalid").is_err());
+    one.write_publication(&id, b"secret path")?;
+    let sealed = fs::read(publication_path(&one.root, &id)?)?;
+    assert!(!sealed.windows(11).any(|w| w == b"secret path"));
+    fs::write(publication_path(&two.root, &id)?, &sealed)?;
+    assert!(two.read_publication(&id).is_err());
+    let different = "b".repeat(32);
+    fs::write(publication_path(&one.root, &different)?, &sealed)?;
+    assert!(one.read_publication(&different).is_err());
+    one.write_publication(&id, b"completed")?;
+    assert_eq!(
+        one.read_publication(&id)?.as_deref(),
+        Some(&b"completed"[..])
+    );
+    one.remove_publication(&id)?;
+    assert!(one.read_publication(&id)?.is_none());
+    assert_eq!(one.read_handoff(&id)?, b"handoff");
+    Ok(())
+}

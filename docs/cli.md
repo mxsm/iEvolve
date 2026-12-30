@@ -1613,6 +1613,8 @@ The terminal, the desktop Checks panel and Delivery show the original and propos
 
 The host records file publication separately. In JSON, `publication` lists `applied`, `pending` and `conflicts` and identifies acceptance under a `revised` specification. JSON lines use a `Publication` event. A native edit can already be on disk when verification fails or you refuse a check. Use the checkpoint to inspect or undo it. A proposal awaiting publication has not changed the project. Older journals may have no publication record.
 
+For an approved shell or delegated batch, the host journals the ordered paths and content digests before replacing the first file. It records each completed replacement separately. Cancellation and replacement failures stop the batch. A later inspection compares the files to both versions, including the possible last replacement whose receipt was interrupted. A reverted, unreadable or unexpected file is a conflict. If the batch is partial or conflicted, review the individual paths before accepting the observed state. Declining leaves it unresolved. Recovery never repeats the command or writes the remaining files. Independent verification is still required. Changes outside the batch and conflicts block undo across those changes.
+
 If a native requirement changes, review the files and explicitly replace the requirement with `--remove-check` and `--check`. Verify the new requirement independently. Starting a new request or reading an earlier result alone does not run a check.
 
 Each `Checked` event includes the requirement and command in `check`, the start time in milliseconds since the Unix epoch (`started_ms`), `duration_ms`, `output` and `verdict`. Read the final `Summary` event for the changed paths, check results and overall verdict. A model's answer alone cannot establish success.
@@ -1712,7 +1714,9 @@ External proposals follow the same [test classification and verification rules](
 
 iEvolve recognizes tests by common file and folder names, such as `tests/`, `test_cart.py`, `cart.spec.ts` and `CartTest.java`. It lists changed and added tests before it asks. It also lists changes to files that can decide what a check runs but hold other settings or code, such as `package.json`, a script named in the check, or a Rust file with its own tests. These files are not restored for the first run, so review them yourself.
 
-Inspect the before and after text. Only an explicit acceptance can write to the original project. The CLI checks for concurrent changes before publication and again at each replacement. If a later replacement fails, earlier accepted files may have been written.
+Inspect the before and after text. Only an explicit acceptance can write to the original project. The host checks for concurrent changes before publication and again at each replacement. It compares the staged project and tool folders with the verified candidate after the last replacement. If a later replacement fails, earlier accepted files may have been written.
+
+Run `ievolve agent status <run-id>` in the original project to inspect applied, pending and conflicting paths. This reads the current files against the encrypted publication record. A proposal that passed checks on a disposable copy can still leave the project only partially updated. Review any conflicts and verify the actual project before starting a fresh task. The desktop also recovers these paths when you reopen an interrupted publication. Runs from older versions and proposals that never entered publication may have no per-file record. Once publication starts, `agent continue` and `agent restart` cannot reuse the saved proposal.
 
 The session directory is discarded as soon as the worker stops. The run ID identifies a project-specific receipt with usage and verdict. Deleting it removes any saved edits for this run and leaves the project and the connection log intact. Live test builds also support an explicitly approved `--record` file outside the example project. It contains private ACP messages and must be sanitized before sharing. See the [offline example](../tests/fixtures/acp/dsh-local.json).
 
@@ -1772,7 +1776,7 @@ ievolve agent delete <run-id>
 
 Continue reserves the remaining time and model calls once. It checks saved edits first. If they pass, review them immediately without another model request. Restart begins with the unchanged project and a fresh local budget using the original time limit. Both require explicit approval for the built-in agent to edit a disposable copy and run offline sandbox commands. They use only the pinned local Ollama model. When continuing a paid run, no provider grant is inherited. A changed checkout stops recovery.
 
-Before starting a continuation, iEvolve reserves its remaining allowance so another controller cannot spend it again. If the controller itself exits unexpectedly after reservation, the saved edits stay encrypted and restart remains available. A failed follow-up gets a new run ID. Independent checks use the original tests, and publication still requires acceptance. Delete removes the selected receipt and any encrypted handoff. It leaves the project and connection log alone.
+Before starting a continuation, iEvolve reserves its remaining allowance so another controller cannot spend it again. If the controller itself exits unexpectedly after reservation, the saved edits stay encrypted and restart remains available. A failed follow-up gets a new run ID. Independent checks use the original tests, and publication still requires acceptance. Delete removes the selected receipt, per-file publication record and any encrypted handoff. It leaves the project and connection log alone.
 
 ### Reproduce the Codex sandbox experiment
 

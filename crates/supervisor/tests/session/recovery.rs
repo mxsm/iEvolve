@@ -420,3 +420,75 @@ fn commands_remember_background_and_unreported_results_across_restart_until_send
     assert!(!Session::open(dir.path(), &vault, None)?.had_background());
     Ok(())
 }
+
+#[test]
+fn only_one_lost_receipt_can_follow_a_durable_publication_prefix() -> Test {
+    use ievolve_supervisor::PublicationIntent;
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut session = Session::open(dir.path(), &vault, None)?;
+    let id = session.id().to_owned();
+    session.checkpoint(A)?;
+    let shell = call(
+        "batch",
+        "shell",
+        json!({"command":"create","background":false}),
+    )?;
+    let intent = PublicationIntent::new(
+        "batch",
+        &[
+            ("one", Some(b"old"), b"1"),
+            ("two", None, b"2"),
+            ("three", None, b"3"),
+        ],
+        false,
+    )?;
+    assert!(session.begin_publication(intent.clone()).is_err());
+    session.command_started(&shell)?;
+    session.begin_publication(intent.clone())?;
+    assert!(session.begin_publication(intent).is_err());
+    assert!(session.file_published("other", 0).is_err());
+    assert!(session.file_published("batch", 1).is_err());
+    session.file_published("batch", 0)?;
+    assert!(session.file_published("batch", 0).is_err());
+    assert!(session.command_finished("batch", &output(true)).is_err());
+    assert!(
+        session
+            .proposal_finished("batch", &output(true), 3)
+            .is_err()
+    );
+    drop(session);
+    let mut session = Session::open(dir.path(), &vault, Some(&id))?;
+    let batch = session.pending_publication().ok_or("intent missing")?;
+    assert_eq!(batch.completed(), 1);
+    let status = batch.inspect(|path| {
+        Ok(match path {
+            "one" => Some(b"1".to_vec()),
+            "two" => Some(b"2".to_vec()),
+            _ => None,
+        })
+    });
+    assert_eq!(status.applied, ["one", "two"]);
+    assert_eq!(status.pending, ["three"]);
+    let conflict = batch.inspect(|path| {
+        Ok(match path {
+            "one" => Some(b"old".to_vec()),
+            "three" => Some(b"3".to_vec()),
+            _ => None,
+        })
+    });
+    assert_eq!(conflict.conflicts, ["one", "three"]);
+    assert!(
+        session
+            .reconcile_publication("batch", status.clone(), output(true))
+            .is_err()
+    );
+    session.reconcile_publication("batch", status, output(false))?;
+    assert_eq!(session.unverified_proposal_paths(), ["one", "two"]);
+    drop(session);
+    let session = Session::open(dir.path(), &vault, Some(&id))?;
+    assert!(session.pending_command().is_none());
+    assert_eq!(session.unverified_proposal_paths(), ["one", "two"]);
+    assert_eq!(session.uncertain_commands().len(), 1);
+    Ok(())
+}

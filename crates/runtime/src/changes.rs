@@ -6,6 +6,7 @@ mod hooks;
 mod packs;
 pub(crate) use hooks::hook_decision;
 mod proposal;
+pub(crate) mod publication;
 
 use crate::{
     ApprovalReply, CloudAccess,
@@ -216,6 +217,7 @@ pub(crate) struct Changes {
     /// The last copy made for a hook and the exact project version it shows.
     hook_copy: Mutex<Option<HookCopy>>,
     modified: Mutex<(usize, BTreeSet<String>)>,
+    stopped: Mutex<Option<ievolve_core::Publication>>,
     delegated: Mutex<BTreeSet<String>>,
 }
 
@@ -324,6 +326,7 @@ impl Changes {
             files: Mutex::new(files),
             deadline,
             hook_copy: Mutex::default(),
+            stopped: Mutex::default(),
             modified: Mutex::new((outstanding.len(), outstanding.iter().cloned().collect())),
             delegated: Mutex::new(
                 outstanding
@@ -543,9 +546,6 @@ impl Changes {
         session.snapshot_taken(&now.to_string())?;
         Ok(now)
     }
-    fn publish(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
-        Ok(self.approve_batch(changes, key)? && self.apply_approved(changes)? == changes.len())
-    }
     fn approve_batch(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
         for change in changes {
             if self.gate.commands.control.cancelled() || !self.approve(change, key)? {
@@ -567,54 +567,6 @@ impl Changes {
         }
         Ok(true)
     }
-    /// Replacements are atomic per file. Keep ownership of the completed prefix
-    /// when cancellation or a filesystem error stops the batch.
-    fn apply_approved(&self, changes: &[Replacement]) -> Result<usize> {
-        let files = self.files.lock().map_err(unavailable)?;
-        let workspace = files.workspace()?;
-        let paths = changes
-            .iter()
-            .filter(|c| c.before.as_deref() != Some(c.after.as_slice()))
-            .map(|c| slashes(&c.path))
-            .collect::<Vec<_>>();
-        if let Some(tracker) = self.tracker.as_ref().filter(|_| !paths.is_empty()) {
-            tracker
-                .store(&self.project)?
-                .hold_agent_files(&paths)
-                .map_err(|_| error("project_store_unavailable"))?;
-        }
-        for (completed, change) in changes.iter().enumerate() {
-            // Never interrupt a replacement halfway through publication.
-            if self.gate.commands.control.cancelled() || Instant::now() >= self.deadline {
-                return Ok(completed);
-            }
-            self.reads
-                .lock()
-                .map_err(unavailable)?
-                .0
-                .remove(&comparison_key(&change.path));
-            if workspace
-                .replace(
-                    Path::new(&change.path),
-                    change.before.as_deref(),
-                    &change.after,
-                )
-                .is_err()
-            {
-                return Ok(completed);
-            }
-            if change.before.as_deref() != Some(change.after.as_slice()) {
-                let mut state = self.modified.lock().map_err(unavailable)?;
-                state.0 += 1;
-                state.1.insert(change.path.clone());
-                self.written
-                    .lock()
-                    .map_err(unavailable)?
-                    .insert(slashes(&change.path), Sha256::digest(&change.after).into());
-            }
-        }
-        Ok(changes.len())
-    }
     fn finish(
         &self,
         call: &ToolCall,
@@ -628,7 +580,27 @@ impl Changes {
         {
             commands.files_written(&call.call_id, applied, &key);
         }
-        if call.name == "delegate_edit" {
+        let batch = {
+            let session = self.session()?;
+            session
+                .pending_publication()
+                .is_some()
+                .then(|| session.pending_proposal().map_or(0, <[_]>::len))
+        };
+        if batch.is_some_and(|count| count != applied.len()) {
+            // Only settle an exact, acknowledged prefix. This permits undo of
+            // a known partial write. A conflict or a missing receipt still
+            // requires recovery before the project can be touched again.
+            let status = self.publication(&[])?;
+            if status.conflicts.is_empty() && status.applied.len() == applied.len() {
+                self.session()?
+                    .reconcile_publication(&call.call_id, status.clone(), output)?;
+                *self.stopped.lock().map_err(unavailable)? = Some(status);
+            }
+            self.track()?;
+            return Err(error("publication_incomplete"));
+        }
+        if batch.is_some() || call.name == "delegate_edit" {
             self.session()?
                 .proposal_finished(&call.call_id, &output, applied.len())?;
         } else {
@@ -804,7 +776,7 @@ impl Changes {
                 &[],
             );
         };
-        if !self.publish(&replacements, &key)? {
+        if !self.approve_batch(&replacements, &key)? {
             let result = done(
                 withheld(
                     "The command ran, but its file changes were refused or stale. Check the project before continuing. Command result",
@@ -813,6 +785,13 @@ impl Changes {
             )?;
             commands.ensure_running()?;
             return Ok(result);
+        }
+        let count = self.apply_approved(call, &replacements)?;
+        if count < replacements.len() {
+            return done(
+                withheld("File publication stopped. Review the applied and pending files."),
+                &replacements[..count],
+            );
         }
         done(output, &replacements)
     }
@@ -860,7 +839,9 @@ impl Editor for Changes {
         self.snapshot(&[])?;
         self.session()?
             .file_started(call, changes[0].before.as_deref(), &changes[0].after)?;
-        if !self.publish(&changes, &key)? {
+        if !self.approve_batch(&changes, &key)?
+            || self.apply_approved(call, &changes)? != changes.len()
+        {
             return self.finish(
                 call,
                 failure("Write refused or stale. Read again before editing."),
