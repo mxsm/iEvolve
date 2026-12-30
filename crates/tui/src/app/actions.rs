@@ -172,6 +172,7 @@ impl App {
             Intent::Shortcuts => self.picker = Some(Picker::Shortcuts(0)),
             Intent::Help => self.picker = Some(Picker::Help(0)),
             Intent::Status => self.show_status(),
+            Intent::Sandbox => self.inspect_sandbox(),
             Intent::Copy => self.copy_reply()?,
             Intent::Servers => self.show_servers(),
             Intent::SignIn => self.sign_in(),

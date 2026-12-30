@@ -46,6 +46,7 @@ pub(crate) enum Intent {
     /// List the commands and the keys.
     Help,
     Status,
+    Sandbox,
     /// Copy the last reply.
     Copy,
     /// Start another session, and optionally clear the screen.
@@ -157,6 +158,15 @@ pub(crate) const COMMANDS: &[Command] = &[
         ),
         Running::Works,
         |text| alone(text, Intent::Status),
+    ),
+    command(
+        "sandbox",
+        (
+            "Check command isolation, network and tool folders",
+            "检查命令隔离、网络和工具目录",
+        ),
+        Running::Waits,
+        |text| alone(text, Intent::Sandbox),
     ),
     command(
         "model",
@@ -503,6 +513,8 @@ mod tests {
             }
         }
         assert_eq!(parse("/exit now"), Intent::Invalid);
+        assert_eq!(parse("/sandbox"), Intent::Sandbox);
+        assert_eq!(parse("/sandbox off"), Intent::Invalid);
         assert_eq!(matching("q"), ["exit"]);
     }
 

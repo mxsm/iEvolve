@@ -641,6 +641,7 @@ mod tests {
         let prefs = UserPreferences::default();
         for flags in [
             &["--mode", "ask"][..],
+            &["--mode", "ask", "--sandbox-mode", "required"],
             &["--mode", "auto", "--deny-write", "deploy"],
             &["--mode", "read-only"],
             &["--permission-mode", "plan"],
@@ -671,6 +672,21 @@ mod tests {
         let denied = ["--mode", "read-only", "--deny-write", "deploy"];
         assert!(opened(&denied, &prefs).is_err());
         assert!(requested(false, &denied, |_, _| ()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_legacy_sandbox_switch_still_disables_publication() -> Result {
+        for resume in [false, true] {
+            requested(
+                resume,
+                &["--sandbox", "--sandbox-mode", "required"],
+                |_, options| {
+                    assert!(matches!(options.writes, ievolve_runtime::Writes::Disabled));
+                    assert_eq!(options.mode, PermissionMode::Auto);
+                },
+            )?;
+        }
         Ok(())
     }
 

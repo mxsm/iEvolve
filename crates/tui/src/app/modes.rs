@@ -130,6 +130,9 @@ impl App {
 
     /// Finish a change to automatic mode once the check has a result.
     pub(super) fn sandbox_checked(&mut self) -> bool {
+        if matches!(self.sandbox, Sandbox::Inspecting(_)) {
+            return self.inspection_done();
+        }
         let Sandbox::Checking(result, next) = &self.sandbox else {
             return false;
         };
@@ -178,7 +181,7 @@ impl App {
 
     pub(super) fn change_mode(&mut self, mode: Option<SessionMode>) {
         // A newer choice replaces one that still waits for the sandbox.
-        if mode.is_some() && matches!(self.sandbox, Sandbox::Checking(..)) {
+        if mode.is_some() && self.sandbox.pending() {
             self.sandbox = Sandbox::Unknown;
         }
         match mode {

@@ -38,6 +38,31 @@ fn refused(line: &str) -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
+fn isolation_is_required_independently_of_who_approves() -> Result<(), Box<dyn Error>> {
+    for prefix in ["", "resume --last", "exec", "exec resume --last"] {
+        for mode in ["read-only", "plan", "ask", "auto"] {
+            read(&format!(
+                "{prefix} --permission-mode {mode} --sandbox-mode required task"
+            ))?;
+        }
+        for mode in ["off", "allow-once", "host"] {
+            let error = refused(&format!(
+                "{prefix} --permission-mode ask --sandbox-mode {mode} task"
+            ))?;
+            assert!(error.contains("required"), "{error}");
+        }
+    }
+    let Some(Command::Exec(task)) = read("exec --sandbox --sandbox-mode required task")?.command
+    else {
+        return Err("expected exec".into());
+    };
+    assert!(
+        matches!(*task, Exec::New(task) if task.sandbox && task.launch.permission_mode.is_none())
+    );
+    Ok(())
+}
+
+#[test]
 fn every_command_explains_itself() -> Result<(), Box<dyn Error>> {
     fn walk(command: &clap::Command, path: &str) -> Result<(), Box<dyn Error>> {
         for form in [
@@ -300,6 +325,8 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
         mcp rule cart total read 15
         mcp revoke cart
         sandbox check
+        sandbox status
+        sandbox status --json
         sandbox tools status
         sandbox tools clear
         sandbox tools set /opt/rust 'C:/Program Files/rust'

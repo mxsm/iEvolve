@@ -171,6 +171,9 @@ pub(super) struct Launch {
     /// Set what the agent may do without asking [default: ask in a new session of the interface, otherwise read-only]
     #[arg(long, visible_alias = "mode", value_name = "MODE", value_enum)]
     pub permission_mode: Option<Mode>,
+    /// Require isolated commands regardless of approval mode (the only supported policy)
+    #[arg(long, value_name = "MODE", value_parser = [ievolve_runtime::SANDBOX_MODE])]
+    pub sandbox_mode: Option<String>,
     /// Plan first. Add --permission-mode ask to confirm each command as well
     #[arg(long)]
     pub plan: bool,
@@ -779,6 +782,12 @@ pub(super) enum Mcp {
 
 #[derive(Debug, Subcommand)]
 pub(super) enum Sandbox {
+    /// Show the native command backend, local probes and tool grant status
+    Status {
+        /// Write a single machine-readable report
+        #[arg(long)]
+        json: bool,
+    },
     /// Test that the sandbox blocks writes, private reads and network access
     Check,
     /// Manage extra folders that sandboxed commands can read

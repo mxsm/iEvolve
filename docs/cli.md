@@ -574,7 +574,8 @@ While a task runs, the menu says what a command would do. Some work at once, som
 | Command | Result | While a task runs |
 | --- | --- | --- |
 | `/help` | List all commands and keys. | Works |
-| `/status` | Show the session, model, permission mode, OpenAI access, usage and known checks. | Works |
+| `/status` | Show the session, model, permissions, sandbox backend and last check, OpenAI access, usage and known checks. | Works |
+| `/sandbox` | Run the local checks in the background. Show the command boundary and tool folder readiness without changing permission mode. | Waits |
 | `/model` | Choose a model and then its reasoning effort from a list. `/model qwen3:1.7b` or `/model gpt-6.2-sol low` changes them directly. | Stop the task first |
 | `/permissions` | Choose the permission mode from a list. Add `ask`, `auto`, `plan` or `read-only` to change it. The list also shows what you allowed for this session. Enter on such an entry makes the agent ask again. | The mode applies to the next message. Asking again starts at once |
 | `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. | The message waits for the task |
@@ -1595,6 +1596,8 @@ A step may be pending, in progress, reported with research references, or awaiti
 
 ## Run commands in a read-only sandbox
 
+The command policy is `required`. The terminal, `exec` and resumed tasks also accept an explicit `--sandbox-mode required`. It keeps commands isolated regardless of permission mode. This version rejects `off` and `allow-once` before the task starts. It never retries on the host.
+
 Choose the [platform's native sandbox](experiments/sandbox.md) by running the client on that platform. The command interpreter is fixed by the backend.
 
 | Host | Command environment | Requirements |
@@ -1614,9 +1617,15 @@ On upgrade, a previous desktop sandbox approval needs a new native check. Explic
 Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together.
 
 ```sh
+ievolve sandbox status
+ievolve sandbox status --json
 ievolve sandbox check
-ievolve exec --json --sandbox "Count the lines in cart.js using the available shell"
+ievolve exec --json --sandbox --sandbox-mode required "Count the lines in cart.js using the available shell"
 ```
+
+Use `sandbox status` for a fresh local diagnostic. It runs the fixed probes, then checks the selected tool folders and the project path. The report contains no project text, directory names or provider keys. It sends no model request. The terminal's `/sandbox` does the same work without blocking input. Use `/status` to see the last result without launching a probe.
+
+`sandbox status --json` exits successfully when it can print a report. Check `ready` and `reason` for this project's command readiness. `direct_network` describes the policy. `probes.network_blocked` describes the observation. A missing or inconclusive check returns `probes: null`. A stale Windows tool grant can make `ready` false even with passing probes. `linux_bridge` identifies builds that support the Linux command broker and local process integrations. Each requires separate configuration. Use `sandbox check` for a probe-only pass or fail exit code. Neither command grants permission to run a task.
 
 The Windows check runs a fixed script on a synthetic project with IPv4 and IPv6 TCP and UDP listeners. A restricted positive control must reach all four sockets. The same script under the offline policy must reach none of them, fail to access the synthetic private files and edit the disposable project. A missing control result cannot pass. Separate [integration tests](experiments/sandbox.md) cover inbound connections, public TCP and DNS. The routine check makes no request to public sites.
 

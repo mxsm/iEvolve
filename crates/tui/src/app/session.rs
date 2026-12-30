@@ -210,6 +210,7 @@ impl App {
                 ),
             };
             row(l.text("Permissions", "权限"), format!("{mode}{count}"));
+            row(l.text("Sandbox", "沙箱"), self.sandbox.summary(l));
             let access = if ready.allowed {
                 l.text("allowed for this project", "本项目已授权")
             } else {

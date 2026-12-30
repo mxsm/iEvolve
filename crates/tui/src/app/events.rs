@@ -8,7 +8,7 @@ use super::{
 use crate::packs;
 use crate::{
     Motion, Status,
-    app::{Page, Sandbox},
+    app::Page,
     command::Intent,
     external,
     gate::Gate,
@@ -209,7 +209,7 @@ impl App {
                 }
             }
             let delay = if self.worker.is_some()
-                || matches!(self.sandbox, Sandbox::Checking(..))
+                || self.sandbox.pending()
                 || matches!(self.picker, Some(Picker::Checking(_)))
                 || matches!(&self.page, Some(Page::Changes(c)) if c.loading())
                 || self.files.loading()
