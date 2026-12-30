@@ -1,0 +1,143 @@
+group	gold	input
+en	1	Will Hamming accept strings of equal byte size but unequal character length?
+zh	1	按字节一样长、字符个数却不同的两段文本，汉明距离函数该如何处理？
+en	2	Which error name must a caller still see if Hamming lengths disagree?
+zh	2	汉明距离两端长度不一致时，下游代码要继续匹配哪个错误名？
+en	3	May Hamming consume an owned iterator that cannot be cloned or rewound?
+zh	3	泛型汉明距离能接收无法克隆且只可读取一次的迭代器吗？
+en	4	What should the distance be when Hamming compares two blanks?
+zh	4	若左右操作数均无字符，汉明距离的结果是多少？
+en	5	Does Hamming count differences by byte or by Unicode character?
+zh	5	汉明算法统计非 ASCII 文本的差异时按字节还是按字符？
+en	6	How narrow may the Jaro matching window get for a single letter?
+zh	6	Jaro 只有一个字符时，匹配范围的下限是多少？
+en	7	In Jaro, can two occurrences of a letter share one partner?
+zh	7	Jaro 遇到重复字母时，能否同时匹配对方的同一位置？
+en	8	How do out-of-sequence matches contribute to Jaro's exchange term?
+zh	8	计算 Jaro 得分时，乱序的匹配数怎样换算成换位次数？
+en	9	For Jaro with a shorter left word, what must hold after flipping the inputs?
+zh	9	Jaro 两个词长短不同，颠倒传入顺序后结果应满足什么条件？
+en	10	Can Jaro still compare numeric token sequences through references?
+zh	10	Jaro 的通用接口还支持借用的数字序列吗？
+en	11	After how many leading matches does Winkler stop increasing the bonus?
+zh	11	Winkler 最多会奖励开头相同的几个字符？
+en	12	At exactly what base-score condition is the extra Winkler weighting enabled?
+zh	12	基础分满足怎样的条件才启用 Winkler 加权？
+en	13	Which suffix mismatch must remain visible after a long shared Winkler prefix?
+zh	13	Winkler 比较中，一长段共同开头是否会让最后一位的不同消失？
+en	14	Which Jaro Winkler value represents two empty operands?
+zh	14	两个输入都为空时，Jaro Winkler 给出什么相似度？
+en	15	Must the generic Winkler interface accept references to byte arrays?
+zh	15	泛型 Winkler 函数还要接受借来的字节切片吗？
+en	16	How much does replacing a single letter cost under Levenshtein?
+zh	16	Levenshtein 把一个字母替换成另一个的代价是多少？
+en	17	How should a Levenshtein implementation avoid excessive memory on long inputs?
+zh	17	遇到很长的文本，编辑距离算法是否必须建立整张二维表？
+en	18	What distance does Levenshtein charge to remove the entire left string?
+zh	18	Levenshtein 的右侧为空时，左边每个字符要付多少删除代价？
+en	19	Can the generic Levenshtein entry point compare two integer arrays?
+zh	19	通用 Levenshtein 入口能否直接比较两组整数？
+en	20	How many Levenshtein positions does one UTF-8 symbol occupy?
+zh	20	一个汉字编码需要多个字节，算编辑距离时占几个位置？
+en	21	Which length is the denominator when turning a Levenshtein distance into a score?
+zh	21	把 Levenshtein 距离换成相似度时分母应该取哪一侧的长度？
+en	22	Are the endpoints included in the valid normalized Levenshtein score interval?
+zh	22	归一化 Levenshtein 的允许范围包括两个端点吗？
+en	23	How can normalized Levenshtein avoid an undefined value for two blank strings?
+zh	23	两个字符串都没有内容，归一化 Levenshtein 怎样避免算出非数值？
+en	24	For normalized Levenshtein, what if just one side has no characters?
+zh	24	归一化 Levenshtein 里只有一边是空串，应该得到几分？
+en	25	What tolerance should a test use for nonintegral Levenshtein similarities?
+zh	25	测试带小数的 Levenshtein 相似度时采用哪种误差容限？
+en	26	Under OSA may the same substring be edited again after a swap?
+zh	26	OSA 已经互换过的那一段还能再改一次吗？
+en	27	How much does exchanging the first two letters cost in OSA?
+zh	27	在 OSA 中最前面的一对字符颠倒要算多少步？
+en	28	Does OSA detect a swap of the final two letters?
+zh	28	OSA 会不会漏掉最后两个字符的位置互换？
+en	29	How many OSA steps does a swap of neighboring letters take?
+zh	29	OSA 把相邻两字母调换一次的成本是多少？
+en	30	Which short example separates OSA from unrestricted Damerau behavior?
+zh	30	哪个短字符串案例能区分受限 OSA 和不受限的 Damerau 算法？
+en	31	May a Damerau algorithm insert a symbol between two letters it just exchanged?
+zh	31	Damerau 算法刚交换两个字符，能接着在它们中间插入新字符吗？
+en	32	Which guard cells need coverage when testing the Damerau matrix offset?
+zh	32	测试 Damerau 展开矩阵的下标时要检查哪些哨兵位置？
+en	33	Can the generic Damerau implementation handle sequences of values other than text?
+zh	33	通用 Damerau 接口能处理元素不是字符串的切片吗？
+en	34	What should a Damerau lookup table do on the next occurrence of a letter?
+zh	34	Damerau 计算中再次遇到同一个字符，位置表应该怎样更新？
+en	35	What size check belongs before Damerau creates its storage matrix?
+zh	35	Damerau 申请矩阵空间前应检查哪种尺寸错误？
+en	36	What does normalized Damerau report when neither input has any content?
+zh	36	两个操作数都为空时，归一化 Damerau 的结果应该是多少？
+en	37	Should normalized Damerau truncate precision before returning its value?
+zh	37	归一化 Damerau 返回浮点数前应当先四舍五入吗？
+en	38	How should the normalized Damerau symmetry test use unequal Unicode strings?
+zh	38	测试归一化 Damerau 的对称性时，两段多字节文本的长度怎样安排？
+en	39	What is the normalized Damerau value for matching nonempty strings?
+zh	39	两个有内容的参数逐字一致时，归一化 Damerau 得分是多少？
+en	40	What fraction of a normalized Damerau score survives reversing a two-letter word?
+zh	40	两个字母顺序颠倒后，归一化 Damerau 相似度应保留几成？
+en	41	For Dice, does a repeated pair contribute once or once per occurrence?
+zh	41	Dice 求交集时，同一个字母组合出现多次要去重吗？
+en	42	At what stage should Dice strip blanks and tab characters?
+zh	42	Dice 计算中，制表符和空白应该在何时去掉？
+en	43	Why are two different one-letter words disjoint under Dice?
+zh	43	两个不同的单字母输入用 Dice 比较时有没有相同的字符对？
+en	44	Which representation should Dice use to generate pairs from Unicode text?
+zh	44	Dice 构造连续字符对时应该用字节下标还是 Unicode 标量？
+en	45	Does the final possible two-letter window count for Dice?
+zh	45	Dice 滑动遍历时，要不要包含最右边的那一对？
+en	46	Can an external caller rely on the internal string wrapper type?
+zh	46	外部调用者能把包装字符串的内部类型当成公开接口使用吗？
+en	47	Must callers distinguish a Hamming error from an exact match?
+zh	47	调用方应怎样区分汉明距离为零和两端长度不等？
+en	48	Which command should verify the example when the machine is offline?
+zh	48	没有网络连接时，应该用哪条命令验证示例工程？
+en	49	What information belongs in a failed floating point assertion?
+zh	49	比较小数的断言没通过时，诊断里要列出哪两个值？
+en	50	Which argument permutation should survive a distance-test refactor?
+zh	50	重构距离测试时，参数顺序方面的哪类用例不能删掉？
+en	0	Where does the sidebar menu read the theme colors?
+zh	0	侧栏菜单的主题颜色从哪里读取？
+en	0	When should an invoice reminder email be sent?
+zh	0	发票催收邮件应该在什么时候发送？
+en	0	How do I sort active customers by registration date?
+zh	0	怎么按照注册时间给活跃客户排序？
+en	0	Should the billing screen show a tax total?
+zh	0	账单页面需要显示税额汇总吗？
+en	0	Which branch contains the onboarding illustrations?
+zh	0	新用户引导插图在哪个分支里？
+en	0	Where are printer settings stored on Linux?
+zh	0	Linux 打印机设置保存在什么位置？
+en	0	What is the warehouse stock alert level?
+zh	0	仓库库存告警阈值设为多少？
+en	0	Does the calendar handle daylight saving time?
+zh	0	日历会自动处理夏令时吗？
+en	0	Can I export receipts to a spreadsheet?
+zh	0	可以把收据导出为电子表格吗？
+en	0	How often are database backups rotated?
+zh	0	数据库备份隔多久轮换一次？
+en	0	Is it possible to resize the approval dialog?
+zh	0	审批弹窗的大小能不能调整？
+en	0	Which API returns the shipment tracking URL?
+zh	0	哪个接口可以取得快递的跟踪链接？
+path	1	src/hamming.rs
+path	2	src/errors/DifferentLengthArgs.rs
+path	3	tests/generic_hamming.rs
+path	10	benches/generic_jaro.rs
+path	15	examples/generic_jaro_winkler.rs
+path	19	src/metrics/generic_levenshtein.rs
+path	29	tests/osa_distance.rs
+path	32	src/math/flatIndex.rs
+path	33	tests/generic_damerau_levenshtein.rs
+path	36	tests/normalized_damerau_levenshtein.rs
+path	47	src/errors/HammingResult.rs
+path	49	tests/float/assert_close.rs
+path	0	src/billing/invoice.rs
+path	0	ui/menu/theme.ts
+path	0	assets/图片/笑脸.svg
+path	0	ops/backups/run.sh
+path	0	server/routes/customers.ts
+path	0	src/仓库/库存.rs

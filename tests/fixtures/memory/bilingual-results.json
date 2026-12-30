@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "corpus": "0f419f2269c61a86e6d5738f438ef12114246798ac47c14dba2f6621aa4fc50f",
+  "queries": "a35aafc354b23a1bca2b4447e945b798542c10e4aaa82c4084295d8fdc23eb55",
+  "assigned": 142,
+  "audience": "local",
+  "documents": 50,
+  "billed_usd": 0,
+  "lexical": {
+    "cue": {
+      "groups": {
+        "path": {
+          "positive": 12,
+          "negative": 6,
+          "hits@1": 12,
+          "hits@3": 12,
+          "empty_positive": 0,
+          "false_return": 0,
+          "empty_negative": 6
+        }
+      },
+      "timing": {
+        "observed": 18,
+        "p50_us": 132.1,
+        "p95_us": 252.5
+      }
+    },
+    "initial": {
+      "groups": {
+        "en": {
+          "positive": 50,
+          "negative": 12,
+          "hits@1": 26,
+          "hits@3": 33,
+          "hits@10": 46,
+          "empty_positive": 0,
+          "false_return": 1,
+          "empty_negative": 11
+        },
+        "zh": {
+          "positive": 50,
+          "negative": 12,
+          "hits@1": 10,
+          "hits@3": 18,
+          "hits@10": 35,
+          "empty_positive": 0,
+          "false_return": 3,
+          "empty_negative": 9
+        },
+        "path": {
+          "positive": 12,
+          "negative": 6,
+          "hits@1": 11,
+          "hits@3": 12,
+          "hits@10": 12,
+          "empty_positive": 0,
+          "false_return": 0,
+          "empty_negative": 6
+        }
+      },
+      "timing": {
+        "observed": 142,
+        "p50_us": 473.6,
+        "p95_us": 839.9
+      }
+    },
+    "search": {
+      "groups": {
+        "en": {
+          "positive": 50,
+          "negative": 12,
+          "hits@1": 23,
+          "hits@3": 32,
+          "hits@10": 40,
+          "empty_positive": 0,
+          "false_return": 12,
+          "empty_negative": 0
+        },
+        "zh": {
+          "positive": 50,
+          "negative": 12,
+          "hits@1": 10,
+          "hits@3": 18,
+          "hits@10": 35,
+          "empty_positive": 0,
+          "false_return": 4,
+          "empty_negative": 8
+        },
+        "path": {
+          "positive": 12,
+          "negative": 6,
+          "hits@1": 11,
+          "hits@3": 12,
+          "hits@10": 12,
+          "empty_positive": 0,
+          "false_return": 0,
+          "empty_negative": 6
+        }
+      },
+      "timing": {
+        "observed": 142,
+        "p50_us": 512.6,
+        "p95_us": 786.3
+      }
+    }
+  },
+  "sparse": {
+    "version": "char-tfidf-v1",
+    "setup_us": 2937.0,
+    "methods": {
+      "vector": {
+        "groups": {
+          "en": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 22,
+            "hits@3": 30,
+            "hits@10": 38,
+            "empty_positive": 0,
+            "false_return": 12,
+            "empty_negative": 0
+          },
+          "zh": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 10,
+            "hits@3": 21,
+            "hits@10": 42,
+            "empty_positive": 0,
+            "false_return": 4,
+            "empty_negative": 8
+          },
+          "path": {
+            "positive": 12,
+            "negative": 6,
+            "hits@1": 11,
+            "hits@3": 12,
+            "hits@10": 12,
+            "empty_positive": 0,
+            "false_return": 6,
+            "empty_negative": 0
+          }
+        },
+        "timing": {
+          "observed": 142,
+          "p50_us": 147.1,
+          "p95_us": 356.6
+        }
+      },
+      "cue_rrf": {
+        "groups": {
+          "path": {
+            "positive": 12,
+            "negative": 6,
+            "hits@1": 12,
+            "hits@3": 12,
+            "empty_positive": 0,
+            "false_return": 6,
+            "empty_negative": 0
+          }
+        },
+        "timing": {
+          "observed": 18,
+          "p50_us": 260.7,
+          "p95_us": 429.6
+        }
+      },
+      "initial_rrf": {
+        "groups": {
+          "en": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 26,
+            "hits@3": 34,
+            "hits@10": 40,
+            "empty_positive": 0,
+            "false_return": 12,
+            "empty_negative": 0
+          },
+          "zh": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 10,
+            "hits@3": 22,
+            "hits@10": 37,
+            "empty_positive": 0,
+            "false_return": 4,
+            "empty_negative": 8
+          },
+          "path": {
+            "positive": 12,
+            "negative": 6,
+            "hits@1": 11,
+            "hits@3": 12,
+            "hits@10": 12,
+            "empty_positive": 0,
+            "false_return": 6,
+            "empty_negative": 0
+          }
+        },
+        "timing": {
+          "observed": 142,
+          "p50_us": 768.3,
+          "p95_us": 999.9
+        }
+      },
+      "search_rrf": {
+        "groups": {
+          "en": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 24,
+            "hits@3": 34,
+            "hits@10": 38,
+            "empty_positive": 0,
+            "false_return": 12,
+            "empty_negative": 0
+          },
+          "zh": {
+            "positive": 50,
+            "negative": 12,
+            "hits@1": 10,
+            "hits@3": 22,
+            "hits@10": 37,
+            "empty_positive": 0,
+            "false_return": 4,
+            "empty_negative": 8
+          },
+          "path": {
+            "positive": 12,
+            "negative": 6,
+            "hits@1": 11,
+            "hits@3": 12,
+            "hits@10": 12,
+            "empty_positive": 0,
+            "false_return": 6,
+            "empty_negative": 0
+          }
+        },
+        "timing": {
+          "observed": 142,
+          "p50_us": 768.8,
+          "p95_us": 968.7
+        }
+      }
+    }
+  },
+  "dense": {
+    "model": "qwen3-embedding:0.6b",
+    "status": "unavailable-or-invalid",
+    "methods": null
+  }
+}

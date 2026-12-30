@@ -85,3 +85,53 @@ Windows x86-64, Intel Core i7-11700K, pinned Rust 1.99.1, bundled SQLite through
 **Decision.** Keep the streaming query. It reduced both statement count and warm p95 at all three sizes. The scan still examines every eligible draft and keeps scores for matching IDs. SQLite can perform multiple operations inside a single statement. This does not establish constant latency or warrant a persistent index. The cloud path also checks the sharing switch.
 
 The regular tests cap statement counts independently of candidate count and compare the returned entries with the earlier implementation. They cover citations and ties, seen entries, a legacy plain sentence, reminders, expiry, a missing file, correction and deletion, restarted catalogs, the recall switch, shared and local entries and two projects with matching IDs. No timing threshold is enforced in CI.
+
+## Bilingual rewrites, path hints and negative controls
+
+The [v1 queries](../../tests/fixtures/memory/bilingual.tsv) keep the original 50 synthetic strsim entries and add one English and one Simplified Chinese rewrite per entry. Twelve unrelated questions in each language and six unrelated paths have label 0. Twelve more paths target a specific cue. These 142 probes were assigned before ranking. Expected IDs are one-based rows in the original corpus. No probe, label, private project, conversation or sealed learning example enters the document index.
+
+The [retained report](../../tests/fixtures/memory/bilingual-results.json) contains both SHA-256 digests, counts and timings. Rust and Python independently check the LF-normalized fixture digests. The Rust test reopens the database, checks project-local IDs **and** draft contents, and emits row numbers and timing samples. A separate negative control rejects billing memory on a menu task and checks two projects with the same entry ID, name and scope but different facts. It also withdraws cloud sharing and repeats the lookups.
+
+### Fixed methods
+
+- **Initial** uses `Store::initial_memory` before the runtime's wire budget. A nonempty result on a negative is a potential false injection. This measures candidate selection. The experiment does not observe final model requests.
+- **Search** uses `Recall::Search` for explicit lookup. A false return here is an irrelevant search response. The path-specific **Cue** method uses `Recall::Match` and its normal three-entry limit.
+- **Vector** is the offline `char-tfidf-v1` baseline. Normalize Unicode with NFKC and case folding, then count two- and three-character fragments inside alphanumeric words. Multiply counts by `1 + ln((1 + documents) / (1 + document frequency))`. Use cosine similarity on the document vocabulary, exclude zero overlap and break ties by ascending row number. The sparse vectors contain no learned parameters.
+- **Fusion** uses the existing reciprocal rank formula `1 / (60 + rank)` over the union of each method's first ten rows. For the path trigger both inputs and the output are capped at three. No score threshold was tuned on these probes.
+
+All methods see the same 50 local entries without citations or updates. First-place and top-ten scores count the assigned answer anywhere within the respective cutoff. Negative columns give false returns and abstentions separately. All five methods returned at least one candidate on every positive rewrite, even when they missed the labeled answer.
+
+| Method | English first | English top ten | English false / empty | Chinese first | Chinese top ten | Chinese false / empty |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 26/50 | 46/50 | 1/12 · 11/12 | 10/50 | 35/50 | 3/12 · 9/12 |
+| Search | 23/50 | 40/50 | 12/12 · 0/12 | 10/50 | 35/50 | 4/12 · 8/12 |
+| Vector | 22/50 | 38/50 | 12/12 · 0/12 | 10/50 | 42/50 | 4/12 · 8/12 |
+| Initial + vector | 26/50 | 40/50 | 12/12 · 0/12 | 10/50 | 37/50 | 4/12 · 8/12 |
+| Search + vector | 24/50 | 38/50 | 12/12 · 0/12 | 10/50 | 37/50 | 4/12 · 8/12 |
+
+| Path input | First | Top three | False return | Abstained on negatives |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 11/12 | 12/12 | 0/6 | 6/6 |
+| Search | 11/12 | 12/12 | 0/6 | 6/6 |
+| Cue | 12/12 | 12/12 | 0/6 | 6/6 |
+| Vector | 11/12 | 12/12 | 6/6 | 0/6 |
+| Cue + vector | 12/12 | 12/12 | 6/6 | 0/6 |
+
+### Reproduce and interpret
+
+Run on PowerShell from the repository root. The offline comparison never contacts a server.
+
+```powershell
+python -I -S -B tests/fixtures/memory/compare.py --self-test
+$rows = cargo test --locked --offline --release -p ievolve-store --lib bilingual_recall -- --nocapture --test-threads=1
+if ($LASTEXITCODE) { throw "fixture failed" }
+$rows | python -I -S -B tests/fixtures/memory/compare.py --bilingual
+```
+
+For an explicitly requested local dense comparison, pass `--bilingual-ollama-loopback` in place of `--bilingual`. That option sends only the checksum-verified public corpus and probes to numeric loopback. It records the installed model digest, dimensions and server version when successful. If the backend is absent, invalid or changes during the experiment, the learned model and its fusion results are unavailable with null metrics. There is no remote fallback or model download.
+
+The 2026-12-30 run used the [bf4d8f7b](https://github.com/mxsm/iEvolve/commit/bf4d8f7bfdf994c315876cda316e0e16b5214466) retrieval code on Windows x86-64 with Rust 1.99.1 release and Python 3.15.1. The local `qwen3-embedding:0.6b` service was unavailable, so the earlier 50-question dense results cannot be applied to these probes. Provider charges were $0. Local compute was not priced.
+
+Each Rust lookup was warmed once and then timed once per probe. The sparse index took 2.94 ms to construct. The stored p50 and p95 values in microseconds are 474/840 for initial selection, 513/786 for search and 147/357 for sparse lookup across 142 probes. Cue lookup over 18 paths took 132/253. The corresponding fusion estimates are 768/1,000 for initial, 769/969 for search and 261/430 for cues. Each estimate sums the component times and the fusion work for the same probe. These timings exclude model generation.
+
+**Decision.** Keep the current ranking. The sparse baseline increased Chinese top-ten hits from 35 to 42, but its fusion with initial recall raised English negative returns from 1 to 12 and lost six English top-ten hits. Path-trigger fusion added six false returns without improving first place. This small public corpus has many English identifiers. It cannot establish the quality of a learned bilingual retriever or predict adoption of recalled entries.
