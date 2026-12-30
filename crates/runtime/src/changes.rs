@@ -302,7 +302,16 @@ fn replacement_previews_preserve_bytes_and_reject_sensitive_content() -> Result<
 
 impl Changes {
     pub fn with_interactive_edits(mut self, user: Option<&dyn crate::User>) -> Self {
-        self.interactive_edits = user.is_some_and(crate::User::interactive);
+        // Only the trusted desktop controller sets this reviewed scope.
+        // It grants no command, session approval or interactive setup rights.
+        let desktop_review = self
+            .gate
+            .commands
+            .control
+            .context
+            .as_ref()
+            .is_some_and(|scope| scope.ask && scope.files_only);
+        self.interactive_edits = user.is_some_and(|user| desktop_review || user.interactive());
         self
     }
 

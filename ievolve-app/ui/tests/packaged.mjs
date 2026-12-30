@@ -361,6 +361,24 @@ async function checkSandboxChoice(page, project, locale) {
   await page.keyboard.press('Escape');
   await page.locator('main.sandbox-setup [role=alert]').waitFor();
   assert.equal((await preferences()).startup, 'readOnly');
+  const files = page.locator('[data-review-files]');
+  await files.click();
+  await prompt.waitFor();
+  assert.match(await prompt.innerText(), /recent-folder/);
+  assert.match(await prompt.innerText(), /keep commands disabled|一直禁用命令/);
+  await captureNative(page, locale, 'review-files');
+  await page.keyboard.press('Escape');
+  await page.getByRole('alert').filter({text:/File review was declined|已拒绝文件审批/}).waitFor();
+  assert.equal((await preferences()).startup, 'readOnly');
+  await files.click();
+  await prompt.getByRole('button', { name: /Allow file reviews|允许文件审批/ }).click();
+  await page.getByRole('button', { name: /Permissions, Review edits only|授权方式.*仅审批文件修改/ }).waitFor();
+  const restricted = await preferences();
+  assert.equal(restricted.startup, 'fileReview');
+  assert.equal(restricted.mode, 'read');
+  assert.equal(await editor.inputValue(), 'Read the greeting');
+  await page.evaluate(id => { location.hash = '/setup?scene=sandbox&project=' + id; }, project);
+  await inspect.waitFor({timeout:45000});
   if (locale === 'en') {
     await page.locator('[data-enable-sandbox]').click();
     await prompt.getByRole('button', { name: 'Enable sandbox' }).click();
@@ -376,7 +394,7 @@ async function checkSandboxChoice(page, project, locale) {
   await page.getByRole('button',{ name: /Permissions, Read only|授权方式.*只读/ }).waitFor();
   assert.equal((await preferences()).startup, 'readOnly');
   assert.equal(await editor.inputValue(), 'Read the greeting');
-  console.log('Verified four on-demand checks, separate sandbox decision and retained draft', locale);
+  console.log('Verified four checks, separate file review and sandbox decisions, and retained draft', locale);
 }
 
 async function checkCatalog(page, profile, locale, tray, pid) {

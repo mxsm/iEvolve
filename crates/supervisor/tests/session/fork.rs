@@ -3,6 +3,33 @@ use ievolve_core::{AgentEvent, Check};
 use super::{A, B, BODY, Effect, Session, Store, Test, ToolOutput, Vault, command, request};
 
 #[test]
+fn a_file_review_limit_survives_later_scopes_and_both_kinds_of_fork() -> Test {
+    let dir = tempfile::tempdir()?;
+    let vault = Vault::default();
+    let mut parent = Session::open(&dir.path().join("source"), &vault, None)?;
+    assert!(!parent.files_only());
+    parent.checkpoint(A)?;
+    parent.sent(&request()?, BODY)?;
+    parent.completed(&[])?;
+    parent.snapshot_taken(B)?;
+    parent.desktop_scope(ievolve_supervisor::TaskScope {
+        files_only: true,
+        ..Default::default()
+    })?;
+    parent.desktop_scope(Default::default())?;
+    assert!(parent.files_only());
+    for (name, message) in [("fork", Some(1)), ("copy", None)] {
+        let root = dir.path().join(name);
+        let child = parent.copy_to(message, &root, &vault)?;
+        let id = child.id().to_owned();
+        drop(child);
+        let reopened = Session::open(&root, &vault, Some(&id))?;
+        assert!(reopened.files_only());
+    }
+    Ok(())
+}
+
+#[test]
 fn forks_restore_the_selected_request_without_grants_or_unrelated_audit_entries() -> Test {
     let dir = tempfile::tempdir()?;
     let source = dir.path().join("source");

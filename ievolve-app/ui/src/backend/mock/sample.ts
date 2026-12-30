@@ -159,7 +159,7 @@ export class SampleBackend implements Backend {
     knowledgeReview: () => null,
     home: args => this.preflight(args),
     updates: () => { throw new Error('Use the sample settings view'); },
-    onboarding: () => ({ missing: null, checks: null }),
+    onboarding: () => ({ backend: null, project: null, tools: null, missing: null, checks: null }),
     setup: ({ scene }) => this.setup.read(scene),
     settings: () => this.settings.read(),
     errors: () => this.errors.read(),
@@ -284,7 +284,7 @@ export class SampleBackend implements Backend {
 
   async act(action: Action): Promise<Result> {
     if (action.type === 'nativeConnection' || action.type === 'completeNativeSetup') return refused('operation_unavailable');
-    if (action.type === 'updates' || action.type === 'chooseProject' || action.type === 'inspectSandbox' || action.type === 'finishSetup') {
+    if (action.type === 'updates' || action.type === 'chooseProject' || action.type === 'inspectSandbox' || action.type === 'finishSetup' || action.type === 'reviewFiles') {
       return refused('operation_unavailable');
     }
     if (action.type === 'forgetProject') {

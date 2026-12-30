@@ -280,6 +280,8 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       {session.canInterrupt && <IconButton label={t('session.interrupt')} icon="stop" disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}
     </div>}
     {!readOnly && <div className="chat-bottom">
+      {session.filesOnly && session.who === 'native' && session.mode === 'each' &&
+        <p className="small mute">{t('native.fileReviewHint')}</p>}
       {error && <p role="alert" className="c-bad small">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       {settings && <section className="chat-settings scroll small" aria-label={t('session.execution')}>
         <b>{executors[session.who]} · {t(`home.${session.mode}`)}</b>

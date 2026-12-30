@@ -37,7 +37,7 @@ export function NativeSettings({ prefs, project, picker }: Props) {
   }
 
   function permission(mode: string) {
-    if (mode === 'each' && values.startup !== 'checked') {
+    if (mode === 'each' && values.startup !== 'checked' && values.startup !== 'fileReview') {
       location.hash = href('/setup', {scene:'sandbox', source:'defaults', ...(project ? {project} : {})});
     } else if (mode === 'each' || (mode === 'read' && !external)) void save({mode});
   }
@@ -77,7 +77,7 @@ export function NativeSettings({ prefs, project, picker }: Props) {
         </SelectField>
         <SelectField icon="shield" title={t('native.permission')} value={values.mode}
           disabled={busy || external} change={permission}>
-          <option value="read">{t('home.read')}</option><option value="each">{t('native.ask')}</option>
+          <option value="read">{t('home.read')}</option><option value="each">{t(values.startup === 'fileReview' ? 'native.fileReview' : 'native.ask')}</option>
         </SelectField>
       </PreferencesSection>
       <p className="pref-help small"><Icon name="clock" size={15}/>{t(external ? 'native.externalNote' : 'native.defaultsNote')}</p>

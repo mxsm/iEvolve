@@ -128,10 +128,18 @@ impl Desktop {
             None
         };
         let available = unavailable.is_none();
+        let files_only = pages
+            .transcript
+            .scope
+            .as_ref()
+            .is_some_and(|s| s.files_only)
+            || self.access.preferences().map_err(reason)?.startup == super::StartupMode::FileReview;
         let data = SessionData {
+            files_only: files_only.then_some(true),
             preview_project: Some(project.into()),
             can_take_over: Some(
                 available
+                    && !files_only
                     && matches!(summary.status, Status::Idle)
                     && pages.transcript.scope.is_none()
                     && pages.transcript.agent.is_none(),
@@ -339,8 +347,20 @@ impl Desktop {
             Action::CompleteNativeSetup(request) => self
                 .complete_native_setup(request)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
-            Action::InspectSandbox {} => self
-                .inspect_sandbox()
+            Action::InspectSandbox { project } => self
+                .inspect_sandbox(project.as_deref())
+                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
+            Action::ReviewFiles {
+                revision,
+                project,
+                set_default,
+            } => self
+                .finish_setup(
+                    &revision,
+                    Some(&project),
+                    super::StartupMode::FileReview,
+                    set_default,
+                )
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::FinishSetup {
                 revision,
@@ -351,7 +371,11 @@ impl Desktop {
                 .finish_setup(
                     &revision,
                     project.as_deref(),
-                    read_only,
+                    if read_only {
+                        super::StartupMode::ReadOnly
+                    } else {
+                        super::StartupMode::Checked
+                    },
                     set_default == Some(true),
                 )
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),

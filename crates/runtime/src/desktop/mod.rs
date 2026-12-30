@@ -149,7 +149,18 @@ pub enum Action {
     ChooseProject {},
     NativeConnection(ConnectionChange),
     CompleteNativeSetup(CompleteNativeSetup),
-    InspectSandbox {},
+    InspectSandbox {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        project: Option<String>,
+    },
+    ReviewFiles {
+        revision: String,
+        project: String,
+        #[serde(rename = "setDefault")]
+        #[cfg_attr(test, ts(rename = "setDefault"))]
+        set_default: bool,
+    },
     FinishSetup {
         revision: String,
         project: Option<String>,

@@ -5,14 +5,14 @@ import { useT } from '../../i18n';
 
 type Mode = Exclude<GrantMode,'auto'>;
 
-export function DraftPermissions({mode,disabled,locked,choose}:{
-  mode:GrantMode; disabled:boolean; locked:boolean; choose:(value:Mode) => void;
+export function DraftPermissions({mode,disabled,locked,filesOnly,choose}:{
+  mode:GrantMode; disabled:boolean; locked:boolean; filesOnly?:boolean; choose:(value:Mode) => void;
 }) {
   const t = useT();
   const id = useId();
   const entries = [
     {key:'read', name:t('home.read'), note:t('native.readNote'), icon:'eye'},
-    {key:'each', name:t('native.ask'), note:t('native.askNote'), icon:'shield'},
+    {key:'each', name:t(filesOnly ? 'native.fileReview' : 'native.ask'), note:t(filesOnly ? 'native.fileReviewReason' : 'native.askNote'), icon:'shield'},
   ] as const;
   const selected = mode === 'each' ? entries[1] : entries[0];
   return <Menu disabled={disabled} className="tool-btn draft-permission"
