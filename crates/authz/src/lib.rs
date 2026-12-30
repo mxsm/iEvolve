@@ -2,7 +2,7 @@
 mod path;
 mod permissions;
 
-pub use permissions::{Approval, PermissionMode, decide};
+pub use permissions::{Approval, PermissionMode, decide, reviewed_edit};
 
 use ievolve_core::{Effect, Tool, ToolCall};
 use std::{

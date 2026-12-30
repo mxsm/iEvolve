@@ -87,6 +87,7 @@ pub(crate) enum Choice {
 
 pub(crate) struct Decision {
     pub file: Option<ReplacementPreview>,
+    pub file_only: bool,
     pub details: Details,
     pub command: Option<Command>,
     /// Whether the user can allow the same action for the whole session.
@@ -105,6 +106,7 @@ impl Decision {
     pub fn new(file: Option<ReplacementPreview>, details: Details, session: bool) -> Self {
         Self {
             file,
+            file_only: false,
             details,
             command: None,
             session,

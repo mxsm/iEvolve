@@ -1443,6 +1443,14 @@ fn decisions_scroll_without_moving_the_reply_and_disable_tiny_approvals() -> io:
             },
         )
     };
+    d.file_only = true;
+    assert!(
+        draw_decision(&d, 96, 24)?
+            .0
+            .contains("This edit will remain unverified")
+    );
+    assert!(draw_decision(&d, 40, 12)?.0.contains("No checks"));
+    d.file_only = false;
     let (text, b) = draw_decision(&d, 40, 12)?;
     assert!(
         d.readable.get() && text.contains("cart.js") && text.contains("- first"),

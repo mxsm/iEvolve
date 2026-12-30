@@ -75,22 +75,25 @@ pub(crate) fn mismatch(check: &Check) -> Result<Option<CheckResult>> {
     if check.shell == native {
         return Ok(None);
     }
+    skipped(check, format!(
+        "shell_mismatch. This check needs {}. The current sandbox uses {}. Review a compatible command before replacing the check.",
+        check.shell.name(), native.name()
+    )).map(Some)
+}
+
+fn skipped(check: &Check, output: String) -> Result<CheckResult> {
     let started_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| error("clock_failed"))?
         .as_millis() as u64;
-    Ok(Some(CheckResult {
+    Ok(CheckResult {
         check: check.clone(),
         started_ms,
         duration_ms: 0,
         evidence: None,
         verdict: Verdict::NotVerified,
-        output: format!(
-            "shell_mismatch. This check needs {}. The current sandbox uses {}. Review a compatible command before replacing the check.",
-            check.shell.name(),
-            native.name()
-        ),
-    }))
+        output,
+    })
 }
 
 pub struct Verification {
@@ -149,10 +152,16 @@ impl Verification {
         .map_err(|_| error("check_worker_failed"))?
     }
 
-    async fn run_one(&self, check: Check, attempt: &Arc<Attempt>) -> Result<CheckResult> {
+    async fn run_one(&self, check: Check, attempt: Option<&Arc<Attempt>>) -> Result<CheckResult> {
         if let Some(skipped) = mismatch(&check)? {
             return Ok(skipped);
         }
+        let Some(attempt) = attempt else {
+            return skipped(
+                &check,
+                "sandbox_unavailable. The edit was saved. The required command did not run.".into(),
+            );
+        };
         let first = if attempt.dual() {
             Some(self.run_view(check.clone(), attempt.clone(), true).await?)
         } else {
@@ -190,11 +199,17 @@ impl Verification {
         let Some(baseline) = &self.baseline else {
             return Ok((Verdict::NotVerified, self.changes.version()?));
         };
-        let attempt = Arc::new(
-            self.changes
-                .attempt(baseline.as_ref().map_err(Clone::clone)?, &self.required)?,
-        );
-        let snapshot = attempt.candidate;
+        // An approved file edit may have no command backend. Do not stage
+        // another copy or attach execution evidence for a check we cannot run.
+        let (attempt, snapshot) = if self.changes.gate.available.get() == Some(&false) {
+            (None, self.changes.version()?)
+        } else {
+            let attempt = self
+                .changes
+                .attempt(baseline.as_ref().map_err(Clone::clone)?, &self.required)?;
+            let snapshot = attempt.candidate;
+            (Some(Arc::new(attempt)), snapshot)
+        };
         for check in &self.required {
             commands.ensure_running()?;
             if Instant::now() >= self.changes.deadline {
@@ -203,7 +218,7 @@ impl Verification {
             if let Some(user) = user {
                 user.phase(crate::Phase::Verifying);
             }
-            let receipt = self.run_one(check.clone(), &attempt).await;
+            let receipt = self.run_one(check.clone(), attempt.as_ref()).await;
             if let Some(user) = user {
                 user.phase(crate::Phase::Working);
             }

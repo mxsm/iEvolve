@@ -347,7 +347,9 @@ pub(super) async fn run(
         && let Some(fault) = ievolve_runtime::sandbox_fault()
     {
         let (problem, fix) = doctor::explain(fault);
-        eprintln!("Auto mode is unavailable. {problem}. {fix} This task can only read files.");
+        eprintln!(
+            "Auto mode is unavailable. {problem}. {fix} This task can only read files. To review individual text edits, use --permission-mode ask in an interactive terminal."
+        );
     }
     let user = interactive::user(prompt.piped, pictures);
     let options = SessionOptions {

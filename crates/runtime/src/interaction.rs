@@ -143,11 +143,23 @@ pub(crate) enum Reply {
     Decision(ApprovalReply),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApprovalScope {
+    Once,
+    Session,
+    FileOnly,
+}
+
+impl ApprovalScope {
+    pub(crate) fn standard(session: bool) -> Self {
+        if session { Self::Session } else { Self::Once }
+    }
+}
+
 pub(crate) struct Prompt {
     pub event: AgentEvent,
     pub preview: Option<ReplacementPreview>,
-    /// Whether the approval may cover the rest of the session.
-    pub session: bool,
+    pub scope: ApprovalScope,
     pub reply: oneshot::Sender<Reply>,
 }
 
@@ -167,24 +179,26 @@ impl Channel {
     // Only called by blocking tool workers. Wait for the UI to see the event
     // before returning the tool result or authorizing any side effect.
     pub fn request(&self, event: AgentEvent) -> Result<Option<String>, RunError> {
-        match self.send(event, None, false)? {
+        match self.send(event, None, ApprovalScope::Once)? {
             Reply::Text(text) => Ok(Some(text)),
             _ => Ok(None),
         }
     }
 
     pub fn approve(&self, event: AgentEvent) -> Result<Option<ApprovalReply>, RunError> {
-        self.approve_with(event, None, false)
+        self.approve_with(event, None, ApprovalScope::Once)
     }
 
     pub fn approve_with(
         &self,
         event: AgentEvent,
         preview: Option<ReplacementPreview>,
-        session: bool,
+        scope: ApprovalScope,
     ) -> Result<Option<ApprovalReply>, RunError> {
-        match self.send(event, preview, session)? {
-            Reply::Decision(ApprovalReply::Session) if !session => Ok(Some(ApprovalReply::Once)),
+        match self.send(event, preview, scope)? {
+            Reply::Decision(ApprovalReply::Session) if scope != ApprovalScope::Session => {
+                Ok(Some(ApprovalReply::Once))
+            }
             Reply::Decision(reply) => Ok(Some(reply)),
             _ => Ok(None),
         }
@@ -194,14 +208,14 @@ impl Channel {
         &self,
         event: AgentEvent,
         preview: Option<ReplacementPreview>,
-        session: bool,
+        scope: ApprovalScope,
     ) -> Result<Reply, RunError> {
         let (reply, receiver) = oneshot::channel();
         self.0
             .send(Prompt {
                 event,
                 preview,
-                session,
+                scope,
                 reply,
             })
             .map_err(|_| error("user_disconnected"))?;
@@ -390,6 +404,7 @@ fn a_preview_needs_a_committed_request_and_answers_never_approve() -> Result<(),
     let offer = Offer {
         preview: Some(&preview),
         session: false,
+        file_only: false,
     };
     let event = AgentEvent::ApprovalRequested {
         request: "create code".into(),

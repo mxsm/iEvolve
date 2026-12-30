@@ -37,6 +37,21 @@ pub fn decide(
         .max(evaluation.decision)
 }
 
+/// A controller can review one built-in text replacement without a process
+/// sandbox. Never apply this decision to the outputs of a command or a batch.
+/// The caller must show the exact before and after bytes for this one write.
+pub fn reviewed_edit(mode: PermissionMode, plan: bool, evaluation: &Evaluation<'_>) -> Decision {
+    if mode == PermissionMode::Ask
+        && !plan
+        && matches!(evaluation.effects.as_slice(), [Effect::Write(_)])
+        && evaluation.sandbox.is_none()
+    {
+        Decision::Ask.max(evaluation.decision)
+    } else {
+        Decision::Deny
+    }
+}
+
 /// A single-use record of what was shown. Deliberately neither cloneable nor
 /// printable. The caller must still re-evaluate policy before dispatch.
 ///

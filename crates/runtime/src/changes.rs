@@ -204,6 +204,13 @@ pub(crate) fn slashes(path: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Review {
+    Standard,
+    // Only the built-in editor can request this path, for one exact preview.
+    SingleTextEdit,
+}
+
 pub(crate) struct Changes {
     pub gate: Gate,
     tracker: Option<Tracker>,
@@ -211,6 +218,7 @@ pub(crate) struct Changes {
     egress: Option<Arc<ievolve_store::consent::ConsentStore>>,
     project: PathBuf,
     publish: bool,
+    interactive_edits: bool,
     model_shell: ievolve_core::CheckShell,
     reads: Mutex<Reads>,
     files: Mutex<Files>,
@@ -293,6 +301,11 @@ fn replacement_previews_preserve_bytes_and_reject_sensitive_content() -> Result<
 }
 
 impl Changes {
+    pub fn with_interactive_edits(mut self, user: Option<&dyn crate::User>) -> Self {
+        self.interactive_edits = user.is_some_and(crate::User::interactive);
+        self
+    }
+
     pub fn with_model_shell(mut self, shell: ievolve_core::CheckShell) -> Self {
         self.model_shell = shell;
         self
@@ -335,6 +348,7 @@ impl Changes {
             egress: None,
             project: project.into(),
             publish,
+            interactive_edits: false,
             model_shell: ievolve_core::CheckShell::native(),
             reads: Mutex::default(),
             files: Mutex::new(files),
@@ -447,7 +461,7 @@ impl Changes {
         }
         Ok(policy)
     }
-    fn allowed(&self, change: &Replacement) -> Result<Decision> {
+    fn allowed(&self, change: &Replacement, review: Review) -> Result<Decision> {
         if !self.publish
             || change
                 .path
@@ -456,6 +470,16 @@ impl Changes {
             return Ok(Decision::Deny);
         }
         let policy = self.policy()?;
+        let evaluation = policy.evaluate(&change.effects());
+        if review == Review::SingleTextEdit {
+            // Use the real mode. An uncertain automatic run cannot become
+            // eligible just because another rule requires a fresh approval.
+            return Ok(ievolve_authz::reviewed_edit(
+                self.gate.mode,
+                self.gate.plan,
+                &evaluation,
+            ));
+        }
         let mode =
             if self.gate.mode == crate::PermissionMode::Auto && self.needs_new_approval(change)? {
                 crate::PermissionMode::Ask
@@ -466,7 +490,7 @@ impl Changes {
             mode,
             self.gate.plan,
             self.gate.sandbox(),
-            &policy.evaluate(&change.effects()),
+            &evaluation,
         ))
     }
     /// An uncertain command or an earlier refusal of this file requires an
@@ -479,13 +503,13 @@ impl Changes {
                 .iter()
                 .any(|effect| session.declined().contains(effect)))
     }
-    fn approve(&self, change: &Replacement, key: &SecretString) -> Result<bool> {
+    fn approve(&self, change: &Replacement, key: &SecretString, review: Review) -> Result<bool> {
         let description = change.describe();
         if redact(&description, key) != description || description.contains("[REDACTED]") {
             return Ok(false);
         }
         let effects = change.effects();
-        match self.allowed(change)? {
+        match self.allowed(change, review)? {
             Decision::Deny => Ok(false),
             Decision::Allow => Ok(true),
             Decision::Ask => {
@@ -500,9 +524,13 @@ impl Changes {
                 if approvals.declined(&content) {
                     return Ok(false);
                 }
-                let offer = !self.needs_new_approval(change)?;
+                let offer = review == Review::Standard && !self.needs_new_approval(change)?;
                 if offer && approvals.allows(&file) {
                     return Ok(true);
+                }
+                let preview = change.preview(key)?;
+                if review == Review::SingleTextEdit && preview.is_none() {
+                    return Ok(false);
                 }
                 let approval = Approval::new(&description, &effects, &change.after);
                 let reply = self.gate.channel.approve_with(
@@ -510,8 +538,12 @@ impl Changes {
                         request: description,
                         effects: effects.to_vec(),
                     },
-                    change.preview(key)?,
-                    offer,
+                    preview,
+                    if review == Review::SingleTextEdit {
+                        crate::interaction::ApprovalScope::FileOnly
+                    } else {
+                        crate::interaction::ApprovalScope::standard(offer)
+                    },
                 )?;
                 if let Some(ApprovalReply::Refuse(_)) = reply {
                     self.session()?.decline(&effects)?;
@@ -523,7 +555,7 @@ impl Changes {
                 if !approval.matches(&change.describe(), &effects, &change.after) {
                     return Ok(false);
                 }
-                if reply == ApprovalReply::Session {
+                if offer && reply == ApprovalReply::Session {
                     approvals.allow(file);
                 }
                 Ok(true)
@@ -561,14 +593,26 @@ impl Changes {
         Ok(now)
     }
     fn approve_batch(&self, changes: &[Replacement], key: &SecretString) -> Result<bool> {
+        self.review_changes(changes, key, Review::Standard)
+    }
+
+    fn review_changes(
+        &self,
+        changes: &[Replacement],
+        key: &SecretString,
+        review: Review,
+    ) -> Result<bool> {
+        if review == Review::SingleTextEdit && (!self.interactive_edits || changes.len() != 1) {
+            return Ok(false);
+        }
         for change in changes {
-            if self.gate.commands.control.cancelled() || !self.approve(change, key)? {
+            if self.gate.commands.control.cancelled() || !self.approve(change, key, review)? {
                 return Ok(false);
             }
         }
         // Check all destinations again after the last prompt, before writing any.
         for change in changes {
-            if self.allowed(change)? == Decision::Deny
+            if self.allowed(change, review)? == Decision::Deny
                 || !self
                     .gate
                     .commands
@@ -819,9 +863,16 @@ impl Editor for Changes {
             Change::Edit { path, .. } | Change::Write { path, .. } => path.clone(),
         };
         let key = self.gate.commands.checked_key(call)?;
-        if !self.publish || !self.gate.sandbox() {
+        if !self.publish {
             return Ok(failure("Workspace writes are disabled."));
         }
+        let review = if self.gate.sandbox() {
+            Review::Standard
+        } else if self.interactive_edits && self.gate.mode == crate::PermissionMode::Ask {
+            Review::SingleTextEdit
+        } else {
+            return Ok(failure("Workspace writes are disabled."));
+        };
         let Ok(current) = self.gate.commands.root.current(&name) else {
             return Ok(failure("File is unavailable for editing."));
         };
@@ -854,7 +905,7 @@ impl Editor for Changes {
         self.snapshot(&[])?;
         self.session()?
             .file_started(call, changes[0].before.as_deref(), &changes[0].after)?;
-        if !self.approve_batch(&changes, &key)?
+        if !self.review_changes(&changes, &key, review)?
             || self.apply_approved(call, &changes)? != changes.len()
         {
             return self.finish(
