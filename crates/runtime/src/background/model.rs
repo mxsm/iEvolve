@@ -284,7 +284,7 @@ pub(crate) async fn generate(
     } else {
         access
             .credentials
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| StoreError::Credential)?
     };
     let message = sanitize_items(&[message], &key)

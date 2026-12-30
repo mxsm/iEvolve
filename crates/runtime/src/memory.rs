@@ -363,7 +363,7 @@ impl CloudAccess {
 
     pub(crate) fn memory_key(&self, store: &Store) -> Result<SecretString> {
         if store.sharing_enabled().map_err(store_error)? {
-            match self.credentials.get(crate::access::NAME) {
+            match self.credentials.redaction_key() {
                 Ok(key) => return Ok(key),
                 Err(CredentialError::Missing) => {}
                 Err(_) => {

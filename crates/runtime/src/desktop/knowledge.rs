@@ -253,7 +253,7 @@ impl Desktop {
     }
 
     pub(super) fn knowledge_key(&self) -> Result<SecretString> {
-        match self.access.credentials.get(crate::access::NAME) {
+        match self.access.credentials.redaction_key() {
             Ok(key) => Ok(key),
             Err(CredentialError::Missing) => Ok("".into()),
             Err(_) => Err(refused("credential_unavailable")),

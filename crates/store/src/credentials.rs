@@ -25,6 +25,37 @@ pub trait Credentials: Send + Sync {
         Err(CredentialError::Unavailable)
     }
 
+    /// A mask is never used for authentication. Resolve both slots so that
+    /// content pasted into one provider's session cannot expose the other key.
+    fn redaction_key(&self) -> Result<SecretString, CredentialError> {
+        match self.get("openai") {
+            Ok(first) => self.with_other_mask("openai", &first),
+            Err(CredentialError::Missing) => self.get("deepseek"),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Include the exact secret already fetched for this attempt, even if
+    /// another window replaces it during authorization. Imports reject NUL.
+    fn with_other_mask(
+        &self,
+        name: &str,
+        current: &SecretString,
+    ) -> Result<SecretString, CredentialError> {
+        let other = match name {
+            "openai" => "deepseek",
+            "deepseek" => "openai",
+            _ => return Err(CredentialError::Invalid),
+        };
+        match self.get(other) {
+            Ok(other) => {
+                Ok(format!("{}\0{}", current.expose_secret(), other.expose_secret()).into())
+            }
+            Err(CredentialError::Missing) => Ok(current.clone()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// A restricted vault may veto a model request even after project consent.
     #[cfg(feature = "learning")]
     fn permits_model(&self, _local: bool) -> bool {
@@ -129,6 +160,26 @@ pub fn read_key_from(input: impl Read) -> Result<SecretString, CredentialError> 
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn native_provider_names_are_distinct_on_the_same_keyring_service()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let store: std::sync::Arc<keyring_core::CredentialStore> =
+            keyring_core::mock::Store::new()?;
+        let existing = keyring_core::Entry::new_in_store(&store, "ievolve", "openai")?;
+        existing.set_password("original")?;
+        let second = native_entry(&store, "deepseek")?;
+        second.set_password("candidate")?;
+        second.set_password("replacement")?;
+        assert_eq!(native_entry(&store, "openai")?.get_password()?, "original");
+        assert_eq!(
+            native_entry(&store, "deepseek")?.get_password()?,
+            "replacement"
+        );
+        second.delete_credential()?;
+        assert_eq!(existing.get_password()?, "original");
+        Ok(())
+    }
 
     #[test]
     fn native_backend_preserves_existing_entry_names() -> Result<(), Box<dyn std::error::Error>> {

@@ -13,7 +13,7 @@ static TOKENS: LazyLock<Result<Regex, regex::Error>> =
 static ASCII_ESCAPE: LazyLock<Result<Regex, regex::Error>> =
     LazyLock::new(|| Regex::new(r"\\u00([2-7][A-Fa-f0-9])"));
 
-/// Mask the configured secret and recognizable OpenAI and GitHub tokens.
+/// Mask every configured API key and recognizable provider and GitHub tokens.
 pub fn redact(text: &str, key: &SecretString) -> String {
     redact_nested(text, key, MAX_JSON_LAYERS)
 }
@@ -47,7 +47,7 @@ fn redact_nested(text: &str, key: &SecretString, layers: u8) -> String {
         for token in tokens.find_iter(input) {
             hits.push((position(token.start()), position(token.end())));
         }
-        if !secret.is_empty() {
+        for secret in secret.split('\0').filter(|s| !s.is_empty()) {
             for (start, _) in input.match_indices(secret) {
                 hits.push((position(start), position(start + secret.len())));
             }

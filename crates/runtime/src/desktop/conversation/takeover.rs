@@ -97,7 +97,7 @@ impl Conversation {
             .ok_or_else(|| refused("model_unavailable"))?;
         let vault = client.redaction(selection);
         let key = vault
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| refused("credential_unavailable"))?;
         let root = client
             .consent

@@ -10,7 +10,13 @@ const FILE: &str = "preferences.json";
 /// interface keeps its own.
 const TERMINAL: &str = "terminal.json";
 const LIMIT: u64 = 64 * 1024;
-const STAMP: &str = "openai-imported-at";
+fn stamp(provider: &str) -> Result<&'static str, ConsentError> {
+    match provider {
+        "openai" => Ok("openai-imported-at"),
+        "deepseek" => Ok("deepseek-imported-at"),
+        _ => Err(ConsentError::Invalid),
+    }
+}
 
 impl ConsentStore {
     fn read_profile(&self, name: &str) -> Result<Option<Vec<u8>>, ConsentError> {
@@ -72,9 +78,10 @@ impl ConsentStore {
         Ok(true)
     }
 
-    pub fn note_import(&self) -> Result<(), ConsentError> {
+    pub fn note_import(&self, provider: &str) -> Result<(), ConsentError> {
+        let stamp = stamp(provider)?;
         directory(&self.home, true)?;
-        let file = self.home.join(STAMP);
+        let file = self.home.join(stamp);
         checked_file(&file, false)?;
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -82,8 +89,8 @@ impl ConsentStore {
         publish(&file, time.as_secs().to_string().as_bytes())
     }
 
-    pub fn imported_at(&self) -> Option<u64> {
-        let bytes = self.read_profile(STAMP).ok()??;
+    pub fn imported_at(&self, provider: &str) -> Option<u64> {
+        let bytes = self.read_profile(stamp(provider).ok()?).ok()??;
         std::str::from_utf8(&bytes).ok()?.parse().ok()
     }
 

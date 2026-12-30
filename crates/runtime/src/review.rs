@@ -151,7 +151,7 @@ impl CloudAccess {
         let deadline = account.deadline();
         let vault = self.redaction(&selection);
         let key = vault
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| error("credential_unavailable"))?;
         let root = self
             .consent

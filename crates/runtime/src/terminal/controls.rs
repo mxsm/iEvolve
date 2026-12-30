@@ -28,6 +28,9 @@ impl Credentials for Vault {
         if name == NAME {
             return Ok("synthetic-only-credential".into());
         }
+        if name == "deepseek" {
+            return Err(CredentialError::Missing);
+        }
         self.0.get().cloned().ok_or(CredentialError::Missing)
     }
 }

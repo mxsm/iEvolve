@@ -280,7 +280,7 @@ impl CloudAccess {
         }
         let redaction = self.redaction(&selection);
         let key = redaction
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| error("credential_unavailable"))?;
         let collector = crate::evidence::Collector {
             access: self,
@@ -1043,7 +1043,7 @@ impl CloudAccess {
             let content = proposal.content();
             let key = log
                 .vault
-                .get(crate::access::NAME)
+                .redaction_key()
                 .map_err(|_| error("credential_unavailable"))?;
             let safe = ievolve_store::redact::redact(&content, &key);
             log.session

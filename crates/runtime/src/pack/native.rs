@@ -348,7 +348,7 @@ impl Native {
         let local = self
             .selection
             .local()
-            .then(|| log.vault.get(crate::access::NAME))
+            .then(|| log.vault.redaction_key())
             .transpose()
             .map_err(invalid)?;
         let once = std::sync::OnceLock::new();

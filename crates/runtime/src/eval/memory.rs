@@ -89,7 +89,7 @@ pub(super) fn capture(
         return Ok(frozen);
     }
     let project = Project::open(project).map_err(|_| UNAVAILABLE)?;
-    let key = match owner.redaction(selection).get(crate::access::NAME) {
+    let key = match owner.redaction(selection).redaction_key() {
         Ok(key) => key,
         Err(CredentialError::Missing) => "".into(),
         Err(_) => return Err(UNAVAILABLE.into()),

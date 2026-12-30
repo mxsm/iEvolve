@@ -208,7 +208,7 @@ impl SessionPages {
         // A still-open view can outlive session erasure, an evaluation
         // reservation or a credential change. Recheck before returning data.
         self.visible()?;
-        let key = match self.vault.get(crate::access::NAME) {
+        let key = match self.vault.redaction_key() {
             Ok(key) => key,
             Err(CredentialError::Missing) => "".into(),
             Err(_) => return Err(error("credential_unavailable")),

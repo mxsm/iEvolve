@@ -785,7 +785,7 @@ impl Conversation {
         let key = self
             .client
             .redaction(&model)
-            .get(crate::access::NAME)
+            .redaction_key()
             .map_err(|_| refused("credential_unavailable"))?;
         let mut journal = self.journal()?;
         if first {

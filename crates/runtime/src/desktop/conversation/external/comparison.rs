@@ -61,7 +61,7 @@ impl Comparisons {
 }
 
 fn credential(access: &CloudAccess) -> Result<SecretString> {
-    match access.credentials.get(crate::access::NAME) {
+    match access.credentials.redaction_key() {
         Ok(key) => Ok(key),
         Err(ievolve_store::credentials::CredentialError::Missing) => Ok("".into()),
         Err(_) => Err(refused("credential_unavailable")),

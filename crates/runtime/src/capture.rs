@@ -184,7 +184,7 @@ impl RunLog {
                     _ => None,
                 })
                 .collect();
-            let key = self.vault.get(crate::access::NAME).map_err(|_| failed())?;
+            let key = self.vault.redaction_key().map_err(|_| failed())?;
             let items = ievolve_store::redact::sanitize_items(&items, &key)?;
             self.session
                 .lock()

@@ -253,25 +253,19 @@ impl Desktop {
 
     pub fn user_data(&self) -> Result<Snapshot<UserData>, Refusal> {
         let store = &self.access.consent;
-        let (available, directory) = match self.access.credentials.get(crate::access::NAME) {
-            Ok(key) => (
-                true,
-                redact(&store.config_root().display().to_string(), &key),
-            ),
-            Err(ievolve_store::credentials::CredentialError::Missing) => (
-                false,
-                redact(&store.config_root().display().to_string(), &"".into()),
-            ),
-            Err(_) => return Err(refused("credential_unavailable")),
-        };
+        let status = self
+            .access
+            .credential_status(crate::NativeProvider::OpenAi)
+            .map_err(|_| refused("credential_unavailable"))?;
+        let directory = redact(
+            &store.config_root().display().to_string(),
+            &self.knowledge_key()?,
+        );
         snapshot(UserData {
             directory,
             bytes: store.profile_bytes().map(|n| n.to_string()),
-            available,
-            imported_at: store
-                .imported_at()
-                .filter(|_| available)
-                .map(|n| n.to_string()),
+            available: status.available,
+            imported_at: status.imported_at.map(|n| n.to_string()),
             profiles: model_profiles(),
         })
     }
