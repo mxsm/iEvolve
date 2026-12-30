@@ -71,7 +71,8 @@ impl Control {
         Ok(())
     }
 
-    pub(super) async fn wait_cancelled(&self) {
+    /// Wake outstanding work when this run or its parent stops.
+    pub async fn wait_cancelled(&self) {
         async fn stopped(signal: &watch::Sender<bool>) {
             let _ = signal.subscribe().wait_for(|&stop| stop).await;
         }

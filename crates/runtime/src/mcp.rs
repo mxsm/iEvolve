@@ -14,6 +14,7 @@ impl ievolve_mcp::Lines for Local {
 }
 
 mod config;
+mod discovery;
 #[cfg(test)]
 pub(crate) mod tests;
 mod tools;

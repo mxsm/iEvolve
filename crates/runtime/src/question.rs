@@ -744,14 +744,18 @@ impl CloudAccess {
                         if pasted { "" } else { goal },
                         &mut extensions,
                     )?;
-                    self.mcp_context(
-                        plans,
-                        changes.clone(),
-                        history.as_ref(),
-                        &mut extensions,
-                        &mut extra_context,
-                    )
-                    .await?;
+                    if let Some(notice) = self
+                        .mcp_context(
+                            plans,
+                            changes.clone(),
+                            history.as_ref(),
+                            &mut extensions,
+                            &mut extra_context,
+                        )
+                        .await?
+                    {
+                        publish(AgentEvent::Notice(notice))?;
+                    }
                     if !deepseek {
                         crate::web::Web {
                             access: self.clone(),

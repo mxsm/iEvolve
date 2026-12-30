@@ -49,3 +49,56 @@ async fn streamable_http_checks_each_exchange_before_sending()
     assert_eq!(requests.len(), 6);
     Ok(())
 }
+
+#[tokio::test]
+async fn listing_stops_at_a_repeated_cursor_or_excess_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (mode, expected) in [
+        ("ok", 2),
+        ("repeat", 2),
+        ("size", 1),
+        ("total", 5),
+        ("pages", 8),
+        ("count", 1),
+    ] {
+        let server = MockServer::start().await;
+        let pages = Arc::new(AtomicUsize::new(0));
+        let seen = pages.clone();
+        Mock::given(method("POST")).respond_with(move |req:&Request| {
+            let msg:Value=serde_json::from_slice(&req.body).unwrap_or_default();
+            let result = match msg["method"].as_str() {
+                Some("initialize") => json!({"protocolVersion":"2025-11-25","serverInfo":{"name":"fixture","version":"1"},"capabilities":{"tools":{}}}),
+                Some("notifications/initialized") => return ResponseTemplate::new(202),
+                Some("tools/list") => {
+                    let page = seen.fetch_add(1, Ordering::SeqCst);
+                    if mode == "ok" && page == 1 && msg["params"]["cursor"] != "1" {
+                        return ResponseTemplate::new(400);
+                    }
+                    let size = match mode { "size" => 65536, "total" => 56000, _ => 4 };
+                    let count = match mode { "count" => 513, "total" => 2, _ => 1 };
+                    let tool = json!({"name":format!("item{page}"),"description":"x".repeat(size),"inputSchema":{"type":"object"}});
+                    let mut data = json!({"tools":vec![tool;count]});
+                    if mode != "ok" || page == 0 {
+                        data["nextCursor"] = json!(if mode == "repeat" { "same".to_string() } else { (page+1).to_string() });
+                    }
+                    data
+                }
+                _ => return ResponseTemplate::new(400),
+            };
+            ResponseTemplate::new(200).set_body_json(json!({"jsonrpc":"2.0","id":msg["id"],"result":result}))
+        }).mount(&server).await;
+        let url = format!("{}/mcp", server.uri());
+        let client = Client::builder().no_proxy().build()?;
+        let result = start(&url, client, Arc::new(|| true), Operation::List).await;
+        if mode == "ok" {
+            assert_eq!(result?.data[1]["name"], "item1");
+        } else {
+            assert!(
+                matches!(result, Err(e) if e.kind() == io::ErrorKind::InvalidData),
+                "{mode}"
+            );
+        }
+        assert_eq!(pages.load(Ordering::SeqCst), expected, "{mode}");
+    }
+    Ok(())
+}
