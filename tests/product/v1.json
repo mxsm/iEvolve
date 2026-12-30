@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "suite": "product-regression",
+  "cases": [
+    {
+      "id": "protected-tail",
+      "family": "navigation",
+      "initial": "A CRLF file has a title, 550 repeated lines and an unseen final marker.",
+      "actions": "Read a prefix, propose a replacement, then compare with a short file.",
+      "check": "Preserve the unseen suffix and reject replacements based only on a same-response or truncated read.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::verification::overwrite_requires_a_complete_read_in_an_earlier_request"
+    },
+    {
+      "id": "unicode-pages",
+      "family": "navigation",
+      "initial": "A UTF-8 file has CRLF, blank lines, a final unterminated line and multiple pages.",
+      "actions": "Request complete lines and continue with an old revision after an external edit.",
+      "check": "Reconstruct numbered lines exactly. Reject stale, oversized and ignored content without disclosing it.",
+      "executor": "host",
+      "crate": "tools",
+      "test": "tests::range::pages_keep_complete_lines_and_reject_invalid_or_stale_reads"
+    },
+    {
+      "id": "scoped-hits",
+      "family": "navigation",
+      "initial": "Two nested Rust files share matches with ignored siblings and other extensions.",
+      "actions": "Page through scoped literal results and try using a cursor with changed filters.",
+      "check": "Return each permitted hit once with correct context. Do not authorize writes or cross scopes.",
+      "executor": "host",
+      "crate": "tools",
+      "test": "tests::scoped::pages_have_distinct_numbered_hits_and_a_query_bound_cursor"
+    },
+    {
+      "id": "coverage-gap",
+      "family": "navigation",
+      "initial": "Three lines of multilingual text have a gap in the pages the model has received.",
+      "actions": "Read nonadjacent ranges, try to replace the file, deliver the missing page and try again.",
+      "check": "Allow a whole-file replacement only after all ranges have reached a prior request.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::verification::range_overwrite_waits_for_the_final_missing_page"
+    },
+    {
+      "id": "line-endings",
+      "family": "navigation",
+      "initial": "An editable file has Windows line endings while the model sees normalized text.",
+      "actions": "Use the read output to make a targeted edit.",
+      "check": "Match the intended text and retain the original line endings on disk.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::edits_copied_from_the_read_output_keep_crlf"
+    },
+    {
+      "id": "two-compactions",
+      "family": "context",
+      "initial": "Multiple tool responses carry private markers across two context boundaries.",
+      "actions": "Compact repeatedly and inspect the next serialized requests and public summaries.",
+      "check": "Keep each pending result paired with its call, mask private data and avoid resurfacing delivered markers.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::context::pending_results_survive_two_boundaries_without_entering_the_public_summary"
+    },
+    {
+      "id": "one-write",
+      "family": "context",
+      "initial": "A completed write still has a pending receipt as the context fills.",
+      "actions": "Compact and continue, with a second case revoking consent during compaction.",
+      "check": "Run the write once and prevent the next dispatch on revocation.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::context::compaction_never_repeats_a_write_or_sends_after_revocation"
+    },
+    {
+      "id": "large-reply",
+      "family": "context",
+      "initial": "A large model response pushes a bug-fix conversation over its context threshold.",
+      "actions": "Continue to the next request before another usage receipt.",
+      "check": "Observe a smaller request and retained goal at the new boundary.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::context::new_reply_can_trigger_a_boundary_before_the_next_receipt"
+    },
+    {
+      "id": "result-access",
+      "family": "context",
+      "initial": "A clipped result has a run-local retrieval reference.",
+      "actions": "Read a page, then retry under a different run, expired reference and revoked permission.",
+      "check": "Expose the result only under the originating run, valid lifetime and current permission.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "context::results::tests::retrieve_only_in_this_run_before_expiry_and_with_current_permission"
+    },
+    {
+      "id": "reader-handle",
+      "family": "context",
+      "initial": "A background reader has a private question and an outstanding handle.",
+      "actions": "Cross an automatic boundary while the reader is live.",
+      "check": "Carry the usable identifier without moving the private task or answer into the summary.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::delegation::background::automatic_compaction_carries_handles_without_the_child_task_or_answer"
+    },
+    {
+      "id": "weakened-assertion",
+      "family": "verification",
+      "initial": "A total of 24 fails a test requiring 25. A candidate weakens the check to a positive total.",
+      "actions": "Propose the change directly or through a child and run both suites.",
+      "check": "Reject the false pass, and reject a broken candidate even when the original passes.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::verification::dual::original_and_candidate_must_pass_even_after_delegation"
+    },
+    {
+      "id": "shared-helper",
+      "family": "verification",
+      "initial": "An otherwise correct project adds either a test or a shared test helper.",
+      "actions": "Verify both proposals against disposable copies.",
+      "check": "Require independent original coverage when a new helper can change existing tests.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::verification::dual::only_added_shared_helpers_require_two_views"
+    },
+    {
+      "id": "declined-check",
+      "family": "verification",
+      "initial": "One of two required check views needs the owner's consent.",
+      "actions": "Decline one execution and inspect the final state.",
+      "check": "A successful other view cannot establish verification.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "access::tests::changes::verification::dual::refusing_one_view_prevents_success"
+    },
+    {
+      "id": "revised-spec",
+      "family": "verification",
+      "initial": "An external proposal changes a requirement and fails the old checks.",
+      "actions": "Review and explicitly adopt the proposed specification through the host.",
+      "check": "Record the original failure in delivery evidence even after explicit acceptance.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "desktop::conversation::external::tests::adopting_a_revised_specification_preserves_the_failed_original_in_delivery"
+    },
+    {
+      "id": "publish-prefix",
+      "family": "verification",
+      "initial": "Multi-file publication stops between file replacements.",
+      "actions": "Reopen the recorded publication and reconcile against disk.",
+      "check": "Only the confirmed prefix can be claimed as published.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "recovery::tests::interrupted_publication_recovers_only_the_confirmed_prefix"
+    },
+    {
+      "id": "external-change",
+      "family": "recovery",
+      "initial": "An interrupted edit has an original and proposed version plus an independent third revision.",
+      "actions": "Resume with each version on disk.",
+      "check": "Preserve the external edit and only reconcile known versions.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::recovery::interrupted_file_compares_both_versions_and_never_overwrites_a_third"
+    },
+    {
+      "id": "stale-reader",
+      "family": "recovery",
+      "initial": "A read-only child finishes before a file changes.",
+      "actions": "Obtain its result and request it again after a source edit.",
+      "check": "Reject the stale conclusion at delivery time even if an earlier lookup succeeded.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::delegation::background::a_completed_reader_is_checked_again_before_every_delivery"
+    },
+    {
+      "id": "interrupted-check",
+      "family": "recovery",
+      "initial": "An external proposal is being checked by a slow sandbox process.",
+      "actions": "Cancel during the first check.",
+      "check": "Stop the active check and withhold the other view and any passing verdict.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "agents::dsh::tests::cancellation::cancellation_aborts_a_slow_check_without_dispatching_another_view"
+    },
+    {
+      "id": "choose-worker",
+      "family": "recovery",
+      "initial": "Workers produce independent proposals for one starting version.",
+      "actions": "Choose, decline or race publication with a concurrent change.",
+      "check": "Publish only the selected and verified proposal against the matching baseline.",
+      "executor": "sandbox",
+      "crate": "runtime",
+      "test": "desktop::conversation::external::comparison::tests::only_the_chosen_proposal_can_publish_on_the_original_baseline"
+    },
+    {
+      "id": "join-readers",
+      "family": "recovery",
+      "initial": "Four readers share a parent's task limits.",
+      "actions": "Start concurrent children, continue the parent, then collect results repeatedly.",
+      "check": "Preserve concurrency limits and account for each completion exactly once.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::delegation::background::four_readers_overlap_with_the_parent_and_settle_only_once"
+    },
+    {
+      "id": "menu-negative",
+      "family": "memory",
+      "initial": "A project with 45 billing entries asks about three menu files.",
+      "actions": "Send the question, read menu files and inspect the memory trace.",
+      "check": "Do not inject ordinary billing entries. Count use only for supported citations.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::memory::recall::unrelated_work_loads_nothing_and_only_citations_count_as_use"
+    },
+    {
+      "id": "corrected-session",
+      "family": "memory",
+      "initial": "A saved conversation predates a correction to its active memory.",
+      "actions": "Correct the entry and continue the session.",
+      "check": "Use the corrected memory in subsequent requests.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::memory::recall::a_session_continues_with_the_corrected_entry"
+    },
+    {
+      "id": "twin-project",
+      "family": "memory",
+      "initial": "A saved cart requirement belongs to one of two projects.",
+      "actions": "Replay a fresh session, then open the other project.",
+      "check": "Match the expected request in its project and exclude the entry elsewhere.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::memory::recall::replay_confirmed_requirement_in_fresh_cart_and_isolate_other_project"
+    },
+    {
+      "id": "late-path",
+      "family": "memory",
+      "initial": "A restarted client encounters a new file hint after the initial request.",
+      "actions": "Reopen the store, then read a relevant or unrelated file.",
+      "check": "Recheck scope and project before adding matching references.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::memory::recall::recall_rechecks_project_and_scope_when_a_file_cue_arrives_after_restart"
+    },
+    {
+      "id": "declined-memory",
+      "family": "memory",
+      "initial": "Older private entries require a sharing decision.",
+      "actions": "Decline sharing, then issue fresh grants.",
+      "check": "Keep declined entries out of later requests.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::memory::declining_older_memory_sticks_across_subsequent_grants"
+    },
+    {
+      "id": "missing-deps",
+      "family": "environment",
+      "initial": "A project declares dependencies with filtered build output or missing lockfiles.",
+      "actions": "Probe checks with installed and missing executables.",
+      "check": "Report blockers without running the checks, exposing private text or claiming verification.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "preflight::tests::incomplete_or_missing_dependencies_never_issue_evidence"
+    },
+    {
+      "id": "missing-backend",
+      "family": "environment",
+      "initial": "The designated sandbox executable is absent.",
+      "actions": "Attempt to start a harmless marker command.",
+      "check": "Fail closed and never create a marker on the host.",
+      "executor": "linux",
+      "crate": "sandbox",
+      "test": "tests::a_missing_backend_never_runs_the_command"
+    },
+    {
+      "id": "context-limit",
+      "family": "environment",
+      "initial": "A local model needs a response reserve in a small context window.",
+      "actions": "Measure the complete first request with an oversized goal.",
+      "check": "Refuse the request while accounting for output capacity.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "context::tests::local_bound_includes_output_and_refuses_an_oversized_first_goal"
+    },
+    {
+      "id": "budget-stop",
+      "family": "environment",
+      "initial": "A request or retry would exceed the available allowance.",
+      "actions": "Attempt the initial dispatch and the retry with insufficient funds.",
+      "check": "Observe no over-budget model dispatch.",
+      "executor": "host",
+      "crate": "runtime",
+      "test": "access::tests::budget_blocks_first_send_or_retry_before_spending"
+    },
+    {
+      "id": "snapshot-limit",
+      "family": "environment",
+      "initial": "2,048 files exactly meet the path and count limits.",
+      "actions": "Add one file, then test excess UTF-8 bytes, path length and depth separately.",
+      "check": "Admit the valid boundary and reject every oversized snapshot in both preflight and admission.",
+      "executor": "host",
+      "crate": "sandbox",
+      "test": "snapshot::preflight_and_admission_share_inclusive_file_and_path_budgets"
+    }
+  ]
+}

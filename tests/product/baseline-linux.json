@@ -1,0 +1,250 @@
+{
+  "suite": "product-regression",
+  "version": 1,
+  "manifest": "dde791b89712593e6bb7e1b2a958c68c18b66b18c6e5170027b3814e91e5b7ac",
+  "revision": "2c3f1c66ef3784d98b66b3103de9a652a86d04f1",
+  "mode": "offline",
+  "platform": "linux",
+  "live_model_calls": 0,
+  "live_cost_usd": 0,
+  "summary": {
+    "assigned": 30,
+    "passed": 30,
+    "failed": 0,
+    "unavailable": 0,
+    "missing": 0,
+    "timeout": 0
+  },
+  "families": {
+    "navigation": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    },
+    "context": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    },
+    "verification": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    },
+    "recovery": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    },
+    "memory": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    },
+    "environment": {
+      "assigned": 5,
+      "passed": 5,
+      "failed": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "timeout": 0
+    }
+  },
+  "results": [
+    {
+      "id": "protected-tail",
+      "family": "navigation",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "unicode-pages",
+      "family": "navigation",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "scoped-hits",
+      "family": "navigation",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "coverage-gap",
+      "family": "navigation",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "line-endings",
+      "family": "navigation",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "two-compactions",
+      "family": "context",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "one-write",
+      "family": "context",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "large-reply",
+      "family": "context",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "result-access",
+      "family": "context",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "reader-handle",
+      "family": "context",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "weakened-assertion",
+      "family": "verification",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "shared-helper",
+      "family": "verification",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "declined-check",
+      "family": "verification",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "revised-spec",
+      "family": "verification",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "publish-prefix",
+      "family": "verification",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "external-change",
+      "family": "recovery",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "stale-reader",
+      "family": "recovery",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "interrupted-check",
+      "family": "recovery",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "choose-worker",
+      "family": "recovery",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "join-readers",
+      "family": "recovery",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "menu-negative",
+      "family": "memory",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "corrected-session",
+      "family": "memory",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "twin-project",
+      "family": "memory",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "late-path",
+      "family": "memory",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "declined-memory",
+      "family": "memory",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "missing-deps",
+      "family": "environment",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "missing-backend",
+      "family": "environment",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "context-limit",
+      "family": "environment",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "budget-stop",
+      "family": "environment",
+      "status": "passed",
+      "reason": "host-check"
+    },
+    {
+      "id": "snapshot-limit",
+      "family": "environment",
+      "status": "passed",
+      "reason": "host-check"
+    }
+  ]
+}
