@@ -125,6 +125,7 @@ export function ModelPicker({ preview, choice, disabled, fallback, onChange }: P
         </button>
         <p className="model-note" id={id + '-hint'}>{fixed ? t('home.fixedEffort') :
           knownEffort(effort) ? t(`home.hints.${effort}`) : effort}</p>
+        {current.destination === 'deepseek' && <p className="model-note">{t('settings.deepseekScope')}</p>}
         {!fixed && <div className="effort-controls">
           <div className="effort-track" style={{ '--fill': (index / max * 100) + '%' } as CSSProperties}>
             <div className="effort-ticks" aria-hidden="true">

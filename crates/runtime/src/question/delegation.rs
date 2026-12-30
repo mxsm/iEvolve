@@ -44,14 +44,15 @@ struct Delegate {
 }
 
 pub(super) fn enabled(choice: &crate::Selection, prior: Option<&ModelRequest>, name: &str) -> bool {
-    prior.map_or_else(
-        || !choice.local(),
-        |r| {
-            r.tools.iter().any(|t| {
-                serde_json::from_str::<Value>(t.get()).is_ok_and(|def| def["name"] == name)
-            })
-        },
-    )
+    !choice.deepseek()
+        && prior.map_or_else(
+            || !choice.local(),
+            |r| {
+                r.tools.iter().any(|t| {
+                    serde_json::from_str::<Value>(t.get()).is_ok_and(|def| def["name"] == name)
+                })
+            },
+        )
 }
 
 pub(super) fn named(prior: Option<&ModelRequest>, agents: &ievolve_skills::Agents) -> bool {
@@ -194,7 +195,11 @@ impl Host {
         let selected = match definition.and_then(|agent| agent.model.as_deref()) {
             None => self.selection.clone(),
             Some(model) => match crate::select(model, Some(&self.selection.effort)) {
-                Ok(choice) if !choice.local() => choice,
+                Ok(choice)
+                    if !choice.local() && choice.provider()? == self.selection.provider()? =>
+                {
+                    choice
+                }
                 _ => return Ok(crate::terminal::failure("Subagent model unavailable.")),
             },
         };

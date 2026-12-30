@@ -140,6 +140,7 @@ impl Desktop {
             ExecutorId::Native => model.local(),
             _ => false,
         };
+        let deepseek = who == ExecutorId::Native && model.deepseek();
         let mut context = Context {
             ask,
             ..Default::default()
@@ -179,9 +180,18 @@ impl Desktop {
                 installation: None,
             });
         }
-        if local || self.access.check_consent(project) {
+        let provider = if deepseek {
+            crate::NativeProvider::DeepSeek
+        } else {
+            crate::NativeProvider::OpenAi
+        };
+        if local || self.access.permits_provider(project, provider) {
             let store = self.access.project_store(project).map_err(reason)?;
-            let key = self.access.memory_key(&store).map_err(reason)?;
+            let key = if local {
+                self.access.memory_key(&store).map_err(reason)?
+            } else {
+                self.knowledge_key()?
+            };
             required = crate::verification::configured(project, true, &[], &key).map_err(reason)?;
             for check in &required {
                 view.criteria.push(super::PreflightCriterion {
@@ -217,7 +227,7 @@ impl Desktop {
                 Audience::Cloud
             };
             let invalid = |e| reason(store_error(e));
-            if store.offer_memory_tools(audience).map_err(invalid)? {
+            if !deepseek && store.offer_memory_tools(audience).map_err(invalid)? {
                 let mut entries = Vec::new();
                 if who == ExecutorId::Native {
                     for due in store.due_todos().map_err(invalid)? {
@@ -258,38 +268,40 @@ impl Desktop {
                 }
             }
             #[cfg(feature = "learning")]
-            for version in store.active_packs().map_err(invalid)? {
-                let Some(grant) = store.approved_id(&version).map_err(invalid)? else {
-                    continue;
-                };
-                let choice = format!(
-                    "pack-{}",
-                    hex::encode(Sha256::digest(format!(
-                        "{}-{}-{grant}",
-                        version.id, version.content_sha
-                    )))
-                );
-                if !omit.contains(&choice) {
-                    context.packs.push((
-                        version.id.clone(),
-                        version.version,
-                        version.content_sha,
-                        grant,
-                    ));
-                }
-                view.carried.push(CarriedItem {
-                    choice: Some(choice),
-                    kind: CarriedKind::Pack,
-                    text: redact(&version.title, &key),
-                    note: redact(
-                        &format!(
-                            "{} v{} · benefit {}",
-                            version.id, version.version, version.effect_claim
+            if !deepseek {
+                for version in store.active_packs().map_err(invalid)? {
+                    let Some(grant) = store.approved_id(&version).map_err(invalid)? else {
+                        continue;
+                    };
+                    let choice = format!(
+                        "pack-{}",
+                        hex::encode(Sha256::digest(format!(
+                            "{}-{}-{grant}",
+                            version.id, version.content_sha
+                        )))
+                    );
+                    if !omit.contains(&choice) {
+                        context.packs.push((
+                            version.id.clone(),
+                            version.version,
+                            version.content_sha,
+                            grant,
+                        ));
+                    }
+                    view.carried.push(CarriedItem {
+                        choice: Some(choice),
+                        kind: CarriedKind::Pack,
+                        text: redact(&version.title, &key),
+                        note: redact(
+                            &format!(
+                                "{} v{} · benefit {}",
+                                version.id, version.version, version.effect_claim
+                            ),
+                            &key,
                         ),
-                        &key,
-                    ),
-                    local: None,
-                });
+                        local: None,
+                    });
+                }
             }
         }
         let body = serde_json::to_vec(&(
@@ -356,8 +368,8 @@ impl Desktop {
         }
         let path = self.access.recent_project(&project).map_err(reason)?;
         let model = self.access.selection.clone().unwrap_or_default();
-        if who == ExecutorId::Native && !model.local() && !self.access.check_consent(&path) {
-            return Err(refused("project_consent_required"));
+        if who == ExecutorId::Native {
+            self.access.check_native(&path, &model).map_err(reason)?;
         }
         if plan && who != ExecutorId::Native {
             return Err(refused("operation_unavailable"));
@@ -779,9 +791,9 @@ impl Conversation {
 
     fn save(&self, message: &Submission, first: bool) -> Result<()> {
         let model = self.client.selection.clone().unwrap_or_default();
-        if !model.local() && !self.client.check_consent(&self.path) {
-            return Err(refused("project_consent_required"));
-        }
+        self.client
+            .check_native(&self.path, &model)
+            .map_err(reason)?;
         let key = self
             .client
             .redaction(&model)

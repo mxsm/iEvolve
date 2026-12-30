@@ -178,40 +178,54 @@ impl CloudAccess {
         before: impl Fn(&ModelRequest) -> Result<(), ModelError> + Send + Sync + 'static,
         report: impl Fn(Report) + Send + Sync + 'static,
     ) -> Result<OpenAi, AccessError> {
+        // Background jobs and named subagents explicitly require the OpenAI grant.
+        self.native_provider(project, NativeProvider::OpenAi, prices, before, report)
+    }
+
+    pub(crate) fn native_provider(
+        &self,
+        project: PathBuf,
+        provider: NativeProvider,
+        prices: PriceTable,
+        before: impl Fn(&ModelRequest) -> Result<(), ModelError> + Send + Sync + 'static,
+        report: impl Fn(Report) + Send + Sync + 'static,
+    ) -> Result<OpenAi, AccessError> {
         let project = project.canonicalize().map_err(|_| AccessError::Consent)?;
-        let audit = self.model_audit(project.clone(), Some(crate::NativeProvider::OpenAi));
-        let consent = self.consent.clone();
+        let audit = self.model_audit(project.clone(), Some(provider));
+        let access = self.clone();
         let vault = self.credentials.clone();
-        Ok(OpenAi::new(
-            &self.endpoint,
-            move |original| {
-                if !matches!(consent.allowed(&project), Ok(true)) {
-                    return Err(ModelError::NeedsUser {
-                        code: "project_consent_required".into(),
-                    });
-                }
-                let key = vault.get(NAME).map_err(|_| ModelError::NeedsUser {
-                    code: "credential_unavailable".into(),
-                })?;
-                let mask =
-                    vault
-                        .with_other_mask(NAME, &key)
+        Ok(self
+            .native_transport(
+                provider,
+                move |original| {
+                    if !access.permits_provider(&project, provider) {
+                        return Err(ModelError::NeedsUser {
+                            code: "project_consent_required".into(),
+                        });
+                    }
+                    let key = vault
+                        .get(provider.id())
                         .map_err(|_| ModelError::NeedsUser {
                             code: "credential_unavailable".into(),
                         })?;
-                let request = original
-                    .as_ref()
-                    .map(|r| sanitize_request(r, &mask))
-                    .transpose()?;
-                if let Some(sanitized) = &request {
-                    before(sanitized)?;
-                }
-                Ok(Authorized { key, request })
-            },
-            prices,
-            report,
-        )?
-        .with_audit(audit))
+                    let mask = vault.with_other_mask(provider.id(), &key).map_err(|_| {
+                        ModelError::NeedsUser {
+                            code: "credential_unavailable".into(),
+                        }
+                    })?;
+                    let request = original
+                        .as_ref()
+                        .map(|r| sanitize_request(r, &mask))
+                        .transpose()?;
+                    if let Some(sanitized) = &request {
+                        before(sanitized)?;
+                    }
+                    Ok(Authorized { key, request })
+                },
+                prices,
+                report,
+            )?
+            .with_audit(audit))
     }
 }
 

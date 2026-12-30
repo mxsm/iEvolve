@@ -123,7 +123,14 @@ impl App {
     }
 
     fn needs(&self, command: bool) -> Option<Need> {
-        if self.local() && !self.wants_cloud {
+        if !self.wants_cloud
+            && (self.local()
+                || self
+                    .options
+                    .selection
+                    .as_ref()
+                    .is_some_and(Selection::deepseek))
+        {
             return None;
         }
         need(self.client.readiness(&self.options.project), command)
@@ -185,7 +192,14 @@ impl App {
 
     fn setup_done(&mut self) -> Result<(), String> {
         self.signing_in = false;
-        if std::mem::take(&mut self.wants_cloud) && self.local() {
+        if std::mem::take(&mut self.wants_cloud)
+            && (self.local()
+                || self
+                    .options
+                    .selection
+                    .as_ref()
+                    .is_some_and(Selection::deepseek))
+        {
             let cloud = Selection::default();
             self.change_model(cloud.clone())?;
             self.client.save_default_model(&cloud).map_err(|e| e.code)?;

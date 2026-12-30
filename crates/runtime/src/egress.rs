@@ -294,28 +294,39 @@ impl CloudAccess {
     pub(crate) fn approve_provider(
         &self,
         project: &Path,
+        provider: NativeProvider,
         session: &mut Session,
         user: Option<&dyn User>,
         mut emit: impl FnMut(&mut Session, AgentEvent) -> Result<(), RunError>,
     ) -> Result<(), RunError> {
-        let effect = connection("api.openai.com");
+        let effect = connection(provider.host());
         if session.refusals().contains(&effect) {
             return Err(required());
         }
-        if self.check_consent(project) {
+        if self.permits_provider(project, provider) {
             return Ok(());
         }
-        if self.egress(project).map_err(|_| required())?.level != Level::Unrestricted {
+        let observed = self.egress(project).map_err(|_| required())?;
+        if observed.level != Level::Unrestricted {
             return Err(required());
         }
         let event = AgentEvent::ApprovalRequested {
-            request: format!("{OPENAI_NOTICE}\nAllow this provider for this project?"),
+            request: format!(
+                "{}\nAllow this provider for this project?",
+                provider.notice()
+            ),
             effects: vec![effect.clone()],
         };
         match crate::interaction::approve(event, user, &mut |e| emit(session, e))? {
-            Some(reply) if reply.allows() => {
-                self.consent.approve_openai(project).map_err(|_| required())
-            }
+            Some(reply) if reply.allows() => self
+                .consent
+                .replace_settings(
+                    project,
+                    &observed,
+                    &provider.change(&observed, true),
+                    provider == NativeProvider::OpenAi,
+                )
+                .map_err(|_| required()),
             reply => {
                 if reply.is_some() {
                     session.refuse(&[effect])?;

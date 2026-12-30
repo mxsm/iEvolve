@@ -5,6 +5,7 @@ use crate::{
     capture::{Capture, RecordingProvider, RunLog},
     interaction::Reply,
     meter::Meter,
+    switching::Route,
 };
 use ievolve_core::{AgentEvent, ModelError, ModelProvider, ModelRequest, NewInput, RunError};
 use ievolve_model::openai::{OpenAi, PriceTable};
@@ -46,14 +47,14 @@ impl CloudAccess {
     pub(crate) fn metered_provider(
         &self,
         project: &Path,
-        local_key: Option<secrecy::SecretString>,
+        route: Route,
         meter: Arc<Mutex<Meter>>,
         requests: RunLog,
         validate: impl Fn() -> Result<(), ModelError> + Send + Sync + 'static,
     ) -> Result<OpenAi, RunError> {
         self.metered_transport(
             project,
-            local_key,
+            route,
             meter,
             move |request| requests.sent(request),
             validate,
@@ -64,7 +65,7 @@ impl CloudAccess {
     pub(crate) fn metered_transport(
         &self,
         project: &Path,
-        local_key: Option<secrecy::SecretString>,
+        route: Route,
         meter: Arc<Mutex<Meter>>,
         sent: impl Fn(&ModelRequest) -> Result<(), ModelError> + Send + Sync + 'static,
         validate: impl Fn() -> Result<(), ModelError> + Send + Sync + 'static,
@@ -85,8 +86,8 @@ impl CloudAccess {
                 m.report(notice);
             }
         };
-        if let Some(mask) = local_key {
-            Ok(OpenAi::ollama(
+        match route {
+            Route::Local(mask) => Ok(OpenAi::ollama(
                 move |req| {
                     let safe = ievolve_store::redact::sanitize_request(req, &mask)?;
                     before(&safe)?;
@@ -95,10 +96,10 @@ impl CloudAccess {
                 report,
             )
             .map_err(|_| error("ollama_unavailable"))?
-            .with_audit(self.model_audit(project.to_owned(), None)))
-        } else {
-            self.checked_provider(project.to_owned(), prices, before, report)
-                .map_err(|_| error("provider_unavailable"))
+            .with_audit(self.model_audit(project.to_owned(), None))),
+            Route::Native(provider) => self
+                .native_provider(project.to_owned(), provider, prices, before, report)
+                .map_err(|_| error("provider_unavailable")),
         }
     }
 
@@ -213,6 +214,11 @@ impl CloudAccess {
             (None, None) => crate::Selection::default(),
         };
         self.authorize_model(&project, &selection)?;
+        let provider = selection.provider()?;
+        let deepseek = selection.deepseek();
+        if isolated && deepseek {
+            return Err(error("unsupported_evaluation_provider"));
+        }
         let images = if isolated {
             vec![]
         } else {
@@ -248,7 +254,7 @@ impl CloudAccess {
         let sequence = started.sequence;
         send(started)?;
         #[cfg(feature = "learning")]
-        if !isolated {
+        if !isolated && !deepseek {
             for notice in self
                 .pack_notices(&project)
                 .map_err(|_| error("pack_unavailable"))?
@@ -256,14 +262,16 @@ impl CloudAccess {
                 send(first.record(&mut session, crate::pack::monitoring::event(notice))?)?;
             }
         }
-        if !selection.local() {
-            self.approve_provider(&project, &mut session, options.user, |s, e| {
+        if let Some(provider) = provider {
+            self.approve_provider(&project, provider, &mut session, options.user, |s, e| {
                 send(first.record(s, e)?)
             })?;
             session.select_model(&selection.model, &selection.effort)?;
         }
 
-        if !selection.local() && options.user.is_some_and(crate::User::interactive) {
+        if provider == Some(crate::NativeProvider::OpenAi)
+            && options.user.is_some_and(crate::User::interactive)
+        {
             let count = self.older_memories(&project)?;
             if count > 0 {
                 let event = AgentEvent::ApprovalRequested {
@@ -306,10 +314,18 @@ impl CloudAccess {
             send(update)
         };
         let mut send = observe;
-        collector.setup(&mut |e| send(first.record(&mut session, e)?))?;
+        // Background learning is scoped to the original local/OpenAI workflow.
+        // Never enqueue this provider's input, repairs or approval replies there.
+        if !deepseek {
+            collector.setup(&mut |e| send(first.record(&mut session, e)?))?;
+        }
         let pasted = options.user.is_some_and(crate::User::pasted);
         let options = SessionOptions {
-            user: options.user.map(|_| &collector as &dyn crate::User),
+            user: if deepseek {
+                options.user
+            } else {
+                options.user.map(|_| &collector as &dyn crate::User)
+            },
             ..options
         };
         let mut feed = crate::interface::Feed::new(key.clone());
@@ -339,7 +355,7 @@ impl CloudAccess {
             previous.items.retain(|item| !pack_reference(item));
         }
         // A typed command says what to run, not what the project requires.
-        let _goal_id = if isolated || control.typed.is_some() {
+        let _goal_id = if isolated || deepseek || control.typed.is_some() {
             None
         } else {
             collector.input(
@@ -351,7 +367,7 @@ impl CloudAccess {
                 },
             )?
         };
-        for check in &options.checks {
+        for check in options.checks.iter().filter(|_| !deepseek) {
             collector.input(&check.requirement, crate::evidence::Kind::Requirement)?;
         }
 
@@ -369,7 +385,7 @@ impl CloudAccess {
             // or persist it as an approved pin, even after an interruption.
             session.skip_packs()?;
             std::mem::take(&mut input.pins)
-        } else if control.skip_packs {
+        } else if control.skip_packs || deepseek {
             session.skip_packs()?;
             Vec::new()
         } else {
@@ -409,13 +425,13 @@ impl CloudAccess {
         #[cfg(not(feature = "learning"))]
         let message = files.start(&mut session, &options.writes)?;
         early(&mut session, AgentEvent::Checkpoint { message })?;
-        let tracker =
-            (!isolated && collector.edits(&files, session.latest_snapshot())?).then(|| {
-                crate::changes::Tracker {
-                    access: self.clone(),
-                    message,
-                }
-            });
+        let tracker = (!isolated
+            && !deepseek
+            && collector.edits(&files, session.latest_snapshot())?)
+        .then(|| crate::changes::Tracker {
+            access: self.clone(),
+            message,
+        });
         let required = if isolated {
             // Independent acceptance checks run after the attempt on a fresh copy.
             vec![]
@@ -448,14 +464,11 @@ impl CloudAccess {
                 control.context.clone(),
             )
         };
-        #[cfg(feature = "learning")]
-        let memory = if isolated {
+        let memory = if isolated || deepseek {
             crate::memory::recall::MemoryRun::disabled(&collector, &selection)
         } else {
             recall()?
         };
-        #[cfg(not(feature = "learning"))]
-        let memory = recall()?;
         memory.remind(|event| early(&mut session, event))?;
         let validate = memory.clone();
         let capture = record.map(|_| Capture::default());
@@ -470,7 +483,7 @@ impl CloudAccess {
         };
         let provider = self.metered_provider(
             &project,
-            selection.local().then(|| key.clone()),
+            Route::new(&selection, &key)?,
             meter.clone(),
             log.clone(),
             move || {
@@ -568,7 +581,7 @@ impl CloudAccess {
             if let AgentEvent::Pack(event) = &update.event {
                 trial_uses.observe(event);
             }
-            if let AgentEvent::Checked(result) = &update.event {
+            if !deepseek && let AgentEvent::Checked(result) = &update.event {
                 collector
                     .sequence
                     .store(update.sequence, std::sync::atomic::Ordering::Relaxed);
@@ -656,15 +669,17 @@ impl CloudAccess {
                         &mut extra_context,
                     )
                     .await?;
-                    crate::web::Web {
-                        access: self.clone(),
-                        project: project.clone(),
-                        memory: memory.clone(),
-                        changes: changes.clone(),
-                        meter: meter.clone(),
-                        local: selection.local(),
+                    if !deepseek {
+                        crate::web::Web {
+                            access: self.clone(),
+                            project: project.clone(),
+                            memory: memory.clone(),
+                            changes: changes.clone(),
+                            meter: meter.clone(),
+                            local: selection.local(),
+                        }
+                        .install(history.as_ref(), &mut extensions)?;
                     }
-                    .install(history.as_ref(), &mut extensions)?;
                     if delegation::enabled(&selection, history.as_ref(), "delegate") {
                         let agents = if selection.local() {
                             ievolve_skills::Agents::default()
@@ -1200,7 +1215,7 @@ pub(crate) async fn replay_interactive(
     let (channel, mut inbox) = crate::interaction::Channel::new();
     let approved = history.is_some();
     let mut extensions = vec![];
-    if !plan && !approved && !selection.local() {
+    if !plan && !approved && !selection.local() && !selection.deepseek() {
         extensions.push(delegation::tool(None, false, false)?);
         extensions.push(delegation::tool(None, true, false)?);
     }

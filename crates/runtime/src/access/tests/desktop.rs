@@ -125,6 +125,19 @@ async fn preview_is_local_and_does_not_grant_consent_or_accept_stale_choices() -
     access.memory_command(&project, "/remember Cart | total | quantity | Use units")?;
     let next = desktop.home(home(&key))?.data;
     assert_eq!(next.carried.len(), 1);
+    access.set_provider(&project, NativeProvider::DeepSeek, true)?;
+    let flash = desktop
+        .home(HomeArgs {
+            model_choice: Some(crate::desktop::ModelChoice {
+                model: "deepseek-flash".into(),
+                effort: "high".into(),
+            }),
+            ..home(&key)
+        })?
+        .data;
+    assert!(flash.carried.is_empty());
+    assert_ne!(flash.revision, next.revision);
+    assert_eq!(flash.model.as_deref(), Some("deepseek-flash"));
     assert!(matches!(
         desktop.act(start(&key, &revision, vec![])),
         ActionResult::Stale

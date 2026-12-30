@@ -358,6 +358,18 @@ defaulting to high. A listed model does not grant access. Existing local prefere
 stay on disk and never silently select a cloud model. The terminal picker retains Ollama.
 
 DeepSeek uses the stateless [Responses API](https://api-docs.deepseek.com/guides/responses_api/).
+To use the same credential in a script, import it in the desktop app, grant the
+current project access with `ievolve egress allow deepseek`, then run
+`ievolve exec --model deepseek-flash "Where is the parser defined?"`. The model
+fixes the destination, credential and connection log for every attempt. A missing
+credential or permission stops the request. No other provider takes over.
+
+DeepSeek tasks can use project instructions, files, checks and approved tools.
+They exclude project memory, reminders, memory tools, hosted search, web tools,
+delegation, learned packs and background learning inputs. Read-only reviews also
+exclude memory. Existing background jobs and external workers keep their own
+permissions. Use a fresh session to change between DeepSeek and another provider.
+
 The host replays the current conversation and tool results to the same provider. A tool
 call becomes eligible only after a completed response. Dropping a partial stream cancels
 retries. Raw reasoning is excluded from the live display and exported recordings.

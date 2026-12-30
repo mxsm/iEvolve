@@ -31,6 +31,7 @@ mod proposals;
 #[cfg(feature = "learning")]
 mod retrospective;
 mod review;
+mod routing;
 mod skills;
 mod web;
 use ievolve_core::{ModelProvider, ModelRequest, NewInput};

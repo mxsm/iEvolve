@@ -193,9 +193,18 @@ impl Web {
             web.log("web_search", "api.openai.com", None, "attempt")
                 .map_err(|_| invalid())
         };
+        // The redaction mask may contain more than one credential. Never use it as a bearer.
+        let bearer = self
+            .access
+            .credentials
+            .get(crate::NativeProvider::OpenAi.id())
+            .map_err(failed)?;
+        if redact(query, &bearer) != query {
+            return Ok(failure("Sensitive web argument blocked."));
+        }
         let result = match ievolve_model::openai::Search::request(
             &self.access.endpoint,
-            key.clone(),
+            bearer,
             query,
             authorize,
         )
