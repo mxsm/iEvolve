@@ -128,5 +128,22 @@
   "reviewUpdate": "Checks use this project’s network permissions.",
   "noScore": "No data yet",
   "pageMode": "Choose how new tasks run. External executors require a sandbox and individual approvals.",
-  "noOther": "This project’s other provider permissions stay unchanged."
+  "noOther": "This project’s other provider permissions stay unchanged.",
+  "context": "Context and checks",
+  "plan": "Plan first",
+  "planOn": "Plan first is on. Click to turn off",
+  "reviewNext": "Review the latest preview",
+  "reviewed": "I’ve reviewed the changes",
+  "draftMissing": "{{provider}} · {{step}}",
+  "draftChanged": "Connection ready for this draft. Review it before sending.",
+  "providerDestination": "Send to {{provider}}",
+  "loadingPreview": "Updating preview",
+  "tasks": "Task shortcuts",
+  "worker": "Executor",
+  "legacyModel": "Choose a supported model for this draft.",
+  "setupMissing": "Complete setup",
+  "permissionNotice": "This affects the current draft only.",
+  "connectedDraft": "Connected for this draft.",
+  "checking": "Checking connection…",
+  "defaultFallback": "Use a supported model"
 }

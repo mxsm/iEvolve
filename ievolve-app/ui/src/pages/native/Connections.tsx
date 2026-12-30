@@ -52,7 +52,7 @@ export function useConnections(project?: string) {
   const backend = useBackend();
   const t = useT();
   const [version, refresh] = useReducer(n => n + 1, 0);
-  const { snapshot, error } = useView('nativeConnections', project ? { project } : undefined, String(version));
+  const { snapshot, error, pending:loading } = useView('nativeConnections', project ? { project } : undefined, String(version));
   const data = snapshot?.data?.project === project ? snapshot?.data : undefined;
   const [pending, setPending] = useState<NativeProvider>();
   const [message, report] = useState('');
@@ -109,7 +109,7 @@ export function useConnections(project?: string) {
 
   const notice = error ? <div role="alert">{t('native.load')} <Button size="s" onClick={refresh}>{t('native.retry')}</Button></div>
     : (pending || message) && <p className="small mute" role="status">{pending ? t('native.waiting') : message}</p>;
-  return { data, pending, run, refresh, notice, error };
+  return { data, pending, run, refresh, notice, error, loading };
 }
 
 function ReviewDialog({ request, answered }: { request: ApprovalRequest; answered: () => void }) {

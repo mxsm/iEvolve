@@ -10,7 +10,7 @@ export function useBackend() {
   return backend;
 }
 
-type Load<T> = { key: string; snapshot?: Snapshot<T>; error?: string };
+type Load<T> = { key: string; snapshot?: Snapshot<T>; error?: string; pending?: boolean };
 
 /** Ignore superseded loads. Events are invalidations, so a gap also reloads a full snapshot. */
 export function useView<V extends View>(view: V, args: Args<V> | undefined, refresh?: string) {
@@ -22,12 +22,19 @@ export function useView<V extends View>(view: V, args: Args<V> | undefined, refr
   const key = view + query;
   const [result, set] = useState<Load<Data<V>>>({ key });
   useEffect(() => {
-    if (!query) return;
+    if (!query) {
+      // A paused preview must not revive a cached revision when the text returns to the same value.
+      set(previous => previous.key === key ? previous : { key });
+      return;
+    }
     let generation = 0;
     let unfollow: (() => void) | undefined;
     const params: Args<V> = JSON.parse(query);
     const load = async () => {
       const current = ++generation;
+      if (view === 'home' || view === 'nativeConnections') {
+        set(previous => previous.key === key ? {...previous,pending:true} : {key,pending:true});
+      }
       try {
         const snapshot = await backend.load(view, params);
         if (current !== generation) return;

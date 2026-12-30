@@ -138,7 +138,7 @@ test('an enrolled user never silently loses write access or changes defaults on 
 test('a skipped provider cannot send from the keyboard or the button', async () => {
   const {actions} = open(status('deepseek',true,false), {startup:'readOnly',route:'#/?project=cart'});
   await userEvent.type(await screen.findByRole('textbox'), 'Inspect{Enter}');
-  await screen.findByRole('link', {name:'Connect a model'});
+  await screen.findByRole('button', {name:'DeepSeek · Import a key'});
   const send = screen.getByRole<HTMLButtonElement>('button',{name:'Send task'});
   expect(send.disabled).toBe(true);
   await userEvent.click(send);
