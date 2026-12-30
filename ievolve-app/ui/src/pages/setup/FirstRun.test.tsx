@@ -1,51 +1,146 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { RuntimeApp } from '../../app/RuntimeApp';
 import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
+import type { Action, ApprovalRequest, NativeProvider, ProviderStatus } from '../../domain/generated';
+import { providerName } from '../../domain/native';
 import { setLanguage } from '../../i18n';
-import { RuntimeApp } from '../../app/RuntimeApp';
+import { connections, status } from '../native/fixtures';
 
 afterEach(() => { cleanup(); setLanguage('system'); location.hash = ''; });
 
-function open(checks: boolean[] | null, missing: string | null) {
+function open(initial: ProviderStatus, options: {
+  empty?: boolean; prompt?: boolean; fail?: string; startup?: string; route?: string;
+} = {}) {
   setLanguage('en');
-  location.hash = '#/settings/data';
+  location.hash = options.route ?? '#/setup';
+  const project = {id:'cart', name:'Cart', available:true, sessions:[]};
+  const projects = options.empty ? [] : [project];
+  let row = initial;
+  let fail = options.fail;
+  let revision = 1;
+  let pending: ApprovalRequest | null = null;
+  let resolve: (allow: boolean) => void;
+  const actions: Action[] = [];
   const invoke = vi.fn(async (command: string, args: Record<string, unknown>) => {
-    if (command === 'act') return {kind:'done'};
+    if (command === 'approve') {
+      const { allow } = args.answer as { allow:boolean };
+      expect(args.answer).toMatchObject({request:pending?.id, digest:pending?.digest, id:pending?.session});
+      pending = null;
+      resolve(allow);
+      return {kind:'done'};
+    }
+    if (command === 'act') {
+      const action = args.action as Action;
+      actions.push(action);
+      if (action.type === 'chooseProject') projects.unshift(project);
+      if (action.type === 'nativeConnection') {
+        expect(action.revision).toBe('r' + revision);
+        if (options.prompt) {
+          pending = {id:'q' + revision, digest:'host', session:'knowledge-cart', who:'iEvolve',
+            title:'', short:'', claim:'', task:'', live:true, facts:[],
+            native:{provider:row.provider, project:'/projects/cart', host:row.host, op:action.op}};
+          const allow = await new Promise<boolean>(done => { resolve = done; });
+          if (!allow) return {kind:'refused', reason:{code:'approval_declined', details:{}}};
+        }
+        if (fail && action.op === 'import') {
+          const code = fail;
+          fail = undefined;
+          return code === 'stale' ? {kind:'stale'} : {kind:'refused',reason:{code,details:{}}};
+        }
+        row = status(row.provider, row.granted || action.op === 'grant', row.hasKey || action.op === 'import');
+        revision++;
+      }
+      return {kind:'done'};
+    }
     const {view} = args.request as {view:string};
+    const providers = (['openai','deepseek'] as const).map(p => p === row.provider ? row : status(p, false, false));
     const data: Record<string, unknown> = {
-      projects:[{id:'cart', name:'Cart', available:true, sessions:[]}],
-      preferences:{revision:'r', values:{startup:'initial',model:'gpt-6-luna', effort:'none'}},
-      onboarding:{checks,missing},
-      userData:{profiles:[{name:'gpt-6-luna',efforts:['none'],destination:'openai'}],available:false},
-      projectAccess:{policy:'local',openai:false,search:false,domains:[],revision:'access'},
-      projectSettings:{revision:'project',allowImport:false,learning:null},
+      projects:[...projects],
+      preferences:{revision:'prefs', values:{startup:options.startup ?? 'initial',model:row.defaultModel, effort:'high'}},
+      nativeConnections:{...connections('cart', undefined, providers), revision:'r' + revision},
+      knowledgeReview:pending,
+      home:{revision:'preview', model:row.defaultModel, effort:'high', criteria:[], carried:[]},
     };
     return {seq:0, data:data[view] ?? null};
   });
   render(<BackendContext value={new RuntimeBackend(invoke)}><RuntimeApp/></BackendContext>);
-  return invoke;
+  return { actions, invoke, choose: () => screen.findByRole('button',{name:new RegExp('^' + providerName[initial.provider])}) };
 }
 
-test.each(['wsl','bubblewrap','python','inconclusive'])('missing %s cannot authorize normal tasks or key import', async missing => {
-  const invoke=open(null,missing);
-  await screen.findByText('Sandbox unavailable. Do not run commands.');
-  expect(screen.queryByRole('button',{name:/Import OpenAI/})).toBeNull();
-  expect(screen.queryByRole('checkbox',{name:/learn/i})).toBeNull();
-  expect(screen.getByRole('button',{name:'Start'}).hasAttribute('disabled')).toBe(true);
-  await userEvent.click(screen.getByRole('button',{name:'Use read-only mode'}));
-  await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'finishSetup',revision:'r',project:'cart',readOnly:true}}));
-  expect(invoke.mock.calls.filter(([cmd])=>cmd==='act').map(([,a])=>a.action)).toEqual([
-    {type:'inspectSandbox'},expect.objectContaining({type:'finishSetup'})]);
+for (const provider of ['openai','deepseek'] as NativeProvider[]) {
+  test.each([[false,false],[true,false],[false,true],[true,true]])(
+    provider + ' requests only missing steps with grant=%s and key=%s', async (grant, key) => {
+      const { actions, choose } = open(status(provider,grant,key), {route:'#/settings/data'});
+      const row = await choose();
+      expect(row.textContent).toContain(provider === 'openai' ? 'GPT-6.1 Terra · Medium' : 'DeepSeek Flash · High');
+      expect(screen.getByText(/default for new chats/)).toBeTruthy();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(actions).toEqual([]);
+      await userEvent.click(row);
+      await waitFor(() => expect(location.hash).toBe('#/?project=cart'));
+      const steps = [...(grant ? [] : ['grant']), ...(key ? [] : ['import'])];
+      expect(actions).toEqual([
+        ...steps.map((op, i) => ({type:'nativeConnection',op,provider,project:'cart',revision:'r' + (i+1)})),
+        {type:'completeNativeSetup', project:'cart', provider, preferences:'prefs',revision:'r' + (steps.length+1)},
+      ]);
+    });
+}
+
+test('skip before choosing a project and reopen the picker without running sandbox probes', async () => {
+  const {actions} = open(status('openai'), {empty:true});
+  await userEvent.click(await screen.findByRole('button',{name:/Set up later/}));
+  expect(actions).toEqual([{type:'finishSetup',readOnly:true,project:null,revision:'prefs'}]);
+  expect(location.hash).toBe('#/settings/model');
+  cleanup();
+  const resumed = open(status('openai'), {empty:true, startup:'readOnly'});
+  await userEvent.click(await screen.findByRole('button',{name:/Open a folder/}));
+  await resumed.choose();
+  expect(resumed.actions).toEqual([{type:'chooseProject'}]);
 });
 
-test('one unblocked probe or a missing result cannot appear ready',async()=>{
-  for(const flags of [[true,true,false,true],[true,true,true]]) {
-    open(flags,null);
-    await screen.findByText('Sandbox unavailable. Do not run commands.');
-    expect(screen.queryByText('All sandbox checks passed')).toBeNull();
-    expect(screen.getByRole('button',{name:'Start'}).hasAttribute('disabled')).toBe(true);
-    cleanup();
-  }
+test.each([['approval_declined',/Completed steps/],['invalid_api_key',/Check the API key/],['stale',/Settings changed/]] as const)(
+  'resume after %s during key import without repeating project consent', async (fail, notice) => {
+    const {actions, choose} = open(status('deepseek',false,false), {fail});
+    await userEvent.click(await choose());
+    await screen.findByText(notice);
+    expect(actions).toHaveLength(2);
+    await userEvent.click(await choose());
+    await waitFor(() => expect(actions.at(-1)?.type).toBe('completeNativeSetup'));
+    expect(actions.filter(a => a.type === 'nativeConnection').map(a=>a.op)).toEqual(['grant','import','import']);
+  });
+
+test('render the host destination, deny without side effects and retry each approval separately', async () => {
+  const {actions, choose} = open(status('deepseek',false,false), {prompt:true});
+  await userEvent.click(await choose());
+  await screen.findByRole('dialog');
+  expect(screen.getByText('api.deepseek.com')).toBeTruthy();
+  expect(screen.getByText('/projects/cart')).toBeTruthy();
+  expect(screen.getByText(/Project memory, OpenAI search/)).toBeTruthy();
+  await userEvent.keyboard('{Escape}');
+  await screen.findByText(/Completed steps/);
+  expect(actions).toHaveLength(1);
+  await userEvent.click(await choose());
+  await userEvent.click(await screen.findByRole('button',{name:'Allow this project'}));
+  await userEvent.click(await screen.findByRole('button',{name:'Choose key file'}));
+  await waitFor(() => expect(actions.at(-1)?.type).toBe('completeNativeSetup'));
+});
+
+test('an enrolled user never silently loses write access or changes defaults on return', async () => {
+  const {actions, choose} = open(status('openai'), {startup:'checked'});
+  await userEvent.click(await choose());
+  expect(actions).toEqual([]);
+  expect(location.hash).toBe('#/settings/model?project=cart');
+});
+
+test('a skipped provider cannot send from the keyboard or the button', async () => {
+  const {actions} = open(status('deepseek',true,false), {startup:'readOnly',route:'#/?project=cart'});
+  await userEvent.type(await screen.findByRole('textbox'), 'Inspect{Enter}');
+  await screen.findByRole('link', {name:'Connect a model'});
+  const send = screen.getByRole<HTMLButtonElement>('button',{name:'Send task'});
+  expect(send.disabled).toBe(true);
+  await userEvent.click(send);
+  expect(actions).toEqual([]);
 });

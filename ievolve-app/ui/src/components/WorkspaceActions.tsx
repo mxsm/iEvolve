@@ -22,7 +22,7 @@ export function WorkspaceActions({ home, live, readOnly }: { home?: boolean; liv
   return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
     className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>
     {close => <>
-      <a role="menuitem" href={href('/setup')} onClick={close}>
+      <a role="menuitem" href={href('/setup', live ? {scene:'sandbox'} : {})} onClick={close}>
         <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.sandbox')}
         {!live && <span className={readOnly ? 'c-sun' : 'c-ok'}>{t(readOnly ? 'nav.viewOnly' : 'nav.enabled')}</span>}
       </a>

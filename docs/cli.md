@@ -165,13 +165,19 @@ $ievolve = Join-Path $env:LOCALAPPDATA 'iEvolve\ievolve.exe'
 
 Setup does not change `PATH`, install WSL or download a model. Sandbox execution uses the embedded Linux helpers, the default WSL2 distribution, Bubblewrap and Python 3. The copies under `linux` are for inspection. Editing them cannot change a sandbox launch. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
 
-### Check isolation on first run
+### Connect the desktop to one model provider
 
-The desktop app starts with a real check in a disposable project. The sandbox must block writing to a temporary Desktop, reading a temporary SSH file and connecting to an external address. A project edit must succeed and be visible outside the namespace in the disposable copy. Missing or unexpected results cannot pass. If WSL2, Python 3 or Bubblewrap is unavailable, review the suggested commands and run the applicable ones yourself. Choose **Check again** after making changes.
+Open a project and choose OpenAI or DeepSeek. Opening the folder only registers it locally.
+The page shows the starting model and effort before you choose. Finishing setup selects the native kernel in read-only mode and sets that model for new conversations across projects.
+Each project needs its own permission for each provider. Review the destination and the data it may receive, even for read-only questions.
+Import a single-line key file through the system picker if you have no saved key. The system validates the key before saving it for your user account. Cancelling or failing validation leaves completed steps in place.
 
-Choose a model and open a folder with the system picker. Opening a folder registers it locally. Cloud use needs separate project consent. Review OpenAI access before importing a key through the system file picker. The page sees only credential availability. Learning starts off for new projects and requires a separate decision when available.
+You can skip to settings without opening a folder and return through **Connect a model**.
+Sending is disabled until the selected provider has both project permission and a saved key.
+No sandbox check, learning decision or software installation is required for a first read-only question.
+Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
 
-Choose **Use read-only mode** even if the sandbox is unavailable. The desktop remembers this across launches and restricts tasks to native reads and planning. It blocks editing, command execution, external workers and continuations of writable tasks. To change this, open **View startup checks**, select a project and choose **Start** after all four checks pass. Review the change in the approval card. Normal per-task permissions, sandbox checks and project consent still apply. The terminal has its own task permissions.
+For write access, open the sandbox checks from the workspace menu. On a disposable project the sandbox must block writing to a temporary Desktop, reading a temporary SSH file and direct external connections. An edit inside the temporary project must succeed. Review the result, fix any missing WSL2, Python 3 or Bubblewrap installation, then choose **Check again**. After all four checks pass, select a project and approve enabling write-capable modes. This does not grant permission for a specific operation. Terminal task permissions are separate.
 
 ### Control desktop updates
 

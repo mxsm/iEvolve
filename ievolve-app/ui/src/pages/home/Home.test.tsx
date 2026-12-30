@@ -5,6 +5,7 @@ import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
 import { SampleBackend } from '../../backend/mock/sample';
 import { setLanguage } from '../../i18n';
+import { cloudProfile, connections } from '../native/fixtures';
 import { Home } from './Home';
 
 afterEach(() => {
@@ -136,6 +137,7 @@ test('English shortcuts insert editable English prompts', async () => {
 test('only reviewed context identifiers cross the start boundary and a stale draft stays editable', async () => {
   const invoke = vi.fn(async (command: string, params: Record<string, unknown>) => {
     if (command === 'act') return { kind: 'stale' };
+    if ((params.request as { view: string }).view === 'nativeConnections') return { seq:0, data:connections('opaque', [cloudProfile('test-model')]) };
     if ((params.request as { view: string }).view === 'projects') return { seq: 0, data: [] };
     return { seq: 0, data: {
       revision: 'preview', model: 'test-model', sample: '', carried: [
@@ -175,6 +177,7 @@ test('an unavailable executor stays disabled and a ready choice needs a fresh re
     if (command === 'act') return { kind: 'stale' };
     const query = params.request as { view: string; args?: { who?: string; mode?: string } };
     if (query.view === 'projects') return { seq: 0, data: [] };
+    if (query.view === 'nativeConnections') return { seq:0, data:connections('shop', ['model-native','read','each'].map(name => cloudProfile(name))) };
     const model = query.args?.who ?? 'native';
     return { seq: 0, data: {
       model: 'model-' + model, revision: model + '-' + query.args?.mode, criteria: [], carried: [],
@@ -209,6 +212,7 @@ test('live editing explicitly requests review and the preview follows the permis
     if (name === 'act') return { kind: 'stale' };
     const query = params.request as { view: string; args?: { mode: string } };
     if (query.view === 'projects') return { seq: 0, data: [] };
+    if (query.view === 'nativeConnections') return { seq:0, data:connections('shop', ['model-native','read','each'].map(name => cloudProfile(name))) };
     return { seq: 0, data: { model: query.args?.mode, revision: query.args?.mode, sample: '', carried: [], criteria: [] } };
   });
   render(<BackendContext value={new RuntimeBackend(invoke)}>

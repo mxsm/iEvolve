@@ -6,7 +6,7 @@ import { LanguageSelector } from '../../components/LanguageSelector';
 import { Button, Icon } from '../../components/ui';
 import { passed, sandboxReady, type SetupAction, type SetupData } from '../../domain/setup';
 import { refusalText, useT } from '../../i18n';
-import { SetupChecks, SetupHeading } from './FirstRun';
+import { SetupChecks, SetupHeading } from './SandboxSetup';
 
 const alternatives = ['update', 'wsl', 'docker', 'readonly'] as const;
 const alternativeIcons = { update: 'reload', wsl: 'terminal', docker: 'pack', readonly: 'eye' } as const;

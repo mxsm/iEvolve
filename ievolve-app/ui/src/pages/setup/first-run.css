@@ -1,0 +1,72 @@
+.first-run {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  background: var(--ws-bg);
+  container-type: inline-size;
+  color: var(--ws-text);
+}
+.first-run > aside { position: absolute; top: 4px; right: 16px; }
+.first-run-body {
+  margin: auto;
+  width: min(510px, 100% - 40px);
+  padding-block: 40px 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-size: 15px;
+}
+.first-run .home-emblem { width: min(100%, 492px); margin-bottom: 19px; }
+.first-run .home-nucleus { width: 18%; }
+.first-run h1 { font-size: 28px; font-weight: 650; letter-spacing: -.025em; line-height: 1.35; }
+.first-run h1 + p { margin: 10px 0 24px; }
+.first-providers {
+  width: 100%;
+  border: 1px solid var(--ws-line);
+  border-radius: 19px;
+  margin: 22px 0 13px;
+  overflow: clip;
+  background: var(--ws-ghost);
+}
+.first-providers button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 41px minmax(0, 1fr) 17px;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  min-height: 88px;
+  padding: 17px 21px;
+  text-align: left;
+  outline-offset: -4px;
+}
+.first-providers button + button::before {
+  content: '';
+  position: absolute;
+  inset: 0 21px auto;
+  border-top: 1px solid var(--ws-rule);
+}
+.first-providers button:enabled:hover { background: var(--ws-hover); }
+.first-providers strong { font-weight: 600; font-size: 16px; font-family: var(--disp); }
+.first-providers small { display: block; margin-top: 5px; color: var(--ws-muted); font-size: 13px; }
+.first-providers button > .icon { color: var(--ws-faint); }
+.first-scope { line-height: 1.8; text-wrap: pretty; }
+.first-scope .icon { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.first-scope span { display: block; }
+.first-run-body :is([role='alert'], [role='status']) { margin-top: 13px; }
+.first-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 15px; }
+.first-actions :is(button, a) { padding: 7px; color: var(--ws-sub); text-decoration: underline; text-underline-offset: 4px; font-size: 14px; }
+@container (width < 420px) {
+  .first-run-body { width: calc(100% - 28px); }
+  .first-providers button { padding-inline: 12px; gap: 11px; }
+}
+@media (max-height: 660px) {
+  .first-run .home-emblem { width: min(75%, 280px); margin-bottom: 10px; }
+  .first-run-body { padding-block: 40px 12px; }
+  .first-run h1 + p { margin: 7px 0 15px; }
+  .first-actions { margin-top: 7px; }
+  .first-providers { margin-block: 14px 10px; }
+  .first-providers button { min-height: 74px; padding-block: 12px; }
+}

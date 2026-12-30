@@ -1,0 +1,55 @@
+.provider-mark {
+  width: 41px;
+  height: 41px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--ws-green);
+  border: 1px solid var(--ws-rule);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.provider-mark[data-provider='deepseek'] { color: var(--ws-blue); }
+.native-project {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  max-width: 100%;
+  border: 1px solid var(--ws-line);
+  border-radius: 9px;
+  background: var(--ws-ghost);
+  color: var(--ws-ink);
+}
+.native-project:hover { background: var(--ws-hover); }
+.native-project select {
+  min-width: 0;
+  max-width: min(100%, 22rem);
+  appearance: none;
+  padding: 6px 32px 6px 35px;
+  field-sizing: content;
+  border-radius: inherit;
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.native-project option { color: var(--ink); background: var(--raise); }
+.native-project .icon { position: absolute; pointer-events: none; }
+.native-project .icon:first-child { left: 10px; }
+.native-project .icon:last-child { right: 10px; }
+.connection-review {
+  margin: auto;
+  padding: 0;
+  width: min(474px, 100% - 32px);
+  max-height: calc(100% - 48px);
+  overflow: auto;
+  background: var(--ws-floating);
+  border: 1px solid var(--ws-line);
+  border-radius: 20px;
+  color: var(--ws-text);
+  box-shadow: var(--ws-drop);
+  text-align: left;
+}
+.connection-review::backdrop { background: color-mix(in srgb, var(--shadow) 95%, transparent); }
+.connection-review .approval-card { margin: 0; border: 0; border-radius: 0; }

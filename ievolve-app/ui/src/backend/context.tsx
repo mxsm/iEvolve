@@ -13,15 +13,16 @@ export function useBackend() {
 type Load<T> = { key: string; snapshot?: Snapshot<T>; error?: string };
 
 /** Ignore superseded loads. Events are invalidations, so a gap also reloads a full snapshot. */
-export function useView<V extends View>(view: V, args: Args<V>, refresh?: string) {
+export function useView<V extends View>(view: V, args: Args<V> | undefined, refresh?: string) {
   const backend = useBackend();
   // Refresh translated records in place. Diff annotations can change. Raw logs and output stay unchanged.
   const displayLanguage = useSyncExternalStore(subscribeLanguage, getLocale);
   const locale = view === 'log' || view === 'output' ? undefined : displayLanguage;
-  const query = JSON.stringify(args);
+  const query = args === undefined ? '' : JSON.stringify(args);
   const key = view + query;
   const [result, set] = useState<Load<Data<V>>>({ key });
   useEffect(() => {
+    if (!query) return;
     let generation = 0;
     let unfollow: (() => void) | undefined;
     const params: Args<V> = JSON.parse(query);

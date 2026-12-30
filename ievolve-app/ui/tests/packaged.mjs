@@ -637,10 +637,16 @@ async function run(profile, locale) {
     console.log('Startup rendered the real project view with bundled fonts in', readyMs, 'ms');
     if (!splash.isClosed()) await splash.waitForEvent('close');
     if (!relaunch) {
+      await main.locator('[data-setup-read]').waitFor();
+      const setup = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view:'onboarding' } }));
+      assert.equal(setup.data.checks, null);
+      await main.locator('[data-setup-read]').click();
+      await main.waitForFunction(() => location.hash.startsWith('#/settings/model'));
+      await main.evaluate(() => { location.hash = '/setup?scene=sandbox'; });
       await main.locator('[data-setup] .setup-checks[data-ready="true"]').waitFor({timeout:45000});
       assert.equal(await main.locator('[data-setup] li[data-passed="true"]').count(), 4);
       await main.locator('[data-setup-read]').click();
-      console.log('Four real boundary checks passed and the user selected read-only setup');
+      console.log('Setup skipped probes, four on-demand checks passed and the user stayed read-only');
     }
     await main.locator('[data-setup]').waitFor({state:'detached'});
     const prefs = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } }));

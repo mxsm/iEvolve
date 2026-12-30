@@ -1,3 +1,5 @@
+import nativeEn from './locales/en/native.json';
+import nativeZh from './locales/zh-CN/native.json';
 import navEn from './locales/en/nav.json';
 import navZh from './locales/zh-CN/nav.json';
 import commonEn from './locales/en/common.json';
@@ -33,6 +35,7 @@ import refusalsZh from './locales/zh-CN/refusals.json';
 
 export const resources = {
   en: { translation: {
+    native: nativeEn,
     nav: navEn,
     common: commonEn,
     home: homeEn,
@@ -51,6 +54,7 @@ export const resources = {
     refusals: refusalsEn,
   } },
   'zh-CN': { translation: {
+    native: nativeZh,
     nav: navZh,
     common: commonZh,
     home: homeZh,

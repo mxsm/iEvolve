@@ -4,6 +4,8 @@ import type { Refused } from '../backend/refusal';
 import type { ApprovalRequest } from '../domain/types';
 import { refusalText, useT } from '../i18n';
 import { inShell, showApproval } from '../platform/shell';
+import { providerName } from '../domain/native';
+import { NativeReviewBody } from './NativeReviewBody';
 import { Button, Mark } from './ui';
 import './approval.css';
 
@@ -69,6 +71,31 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   });
+
+  const review = request.live && request.native;
+  if (review && review.op !== 'revoke' && review.op !== 'test') {
+    const op = review.op;
+    const provider = providerName[review.provider];
+    const button = op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
+    return <section ref={card} aria-labelledby={title} className="approval-card native-approval">
+      <p className="small mute">{t(op === 'grant' ? 'native.reviewScope' : 'native.keyScope', {provider})}</p>
+      <h2 className="h2" id={title}>{t(`native.${op}Title`, {provider})}</h2>
+      <NativeReviewBody review={review}/>
+      <details>
+        <summary>{t('native.details')}</summary>
+        {request.facts.map((fact, index) => <p key={index}>{fact.value}</p>)}
+        <code>{request.session} · {request.id}</code>
+        <p>SHA-256 · <code>{request.digest}</code></p>
+      </details>
+      <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>
+      <div className="actions">
+        <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('native.cancel')}</Button>
+        <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
+          onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing)) e.preventDefault(); }}
+          onClick={() => void answer(true)}>{t(button)}</Button>
+      </div>
+    </section>;
+  }
 
   return <section ref={card} aria-labelledby={title} className="approval-card card gold">
     <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {request.live ? t('approval.review') : request.title}</h2>

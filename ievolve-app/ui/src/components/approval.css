@@ -14,3 +14,29 @@
   .approval-card .btn { padding-inline: 10px; }
   .approval-card .btn .small { font-size: 12px; }
 }
+
+.native-approval {
+  padding: clamp(16px, 4vw, 25px);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ws-sub);
+  background: var(--ws-floating);
+  text-align: left;
+}
+.native-approval h2 { margin: 5px 0 15px; font-size: 19px; color: var(--ws-text); }
+.native-approval p + p { margin-top: 10px; }
+.native-approval dl {
+  margin: 16px 0;
+  padding: 0 16px;
+  border-radius: 13px;
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-rule);
+}
+.native-approval dl div { display: flex; gap: 20px; align-items: start; justify-content: space-between; padding: 12px 0; }
+.native-approval dl div + div { border-top: 1px solid var(--ws-rule); }
+.native-approval dt { display: flex; align-items: center; gap: 8px; flex: none; color: var(--ws-ink); }
+.native-approval dd { min-width: 0; text-align: right; }
+.native-approval details { margin-top: 12px; font-size: 12px; white-space: pre-wrap; }
+.native-approval summary { color: var(--ws-muted); cursor: pointer; width: fit-content; }
+.native-approval .actions { margin-top: 20px; justify-content: end; flex-wrap: wrap; }
+.native-approval .btn { border-radius: 999px; min-height: 37px; }
