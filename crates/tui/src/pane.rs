@@ -59,6 +59,7 @@ pub(crate) fn hints(view: &View<'_>, width: usize) -> Vec<Line<'static>> {
             ("Enter", ("steer", "引导当前任务")),
             ("Tab", ("queue", "排队")),
             ("Esc", ("stop", "停止")),
+            ("F7", ("pause/resume", "暂停或继续")),
         ],
     };
     if !view.lines.is_empty()

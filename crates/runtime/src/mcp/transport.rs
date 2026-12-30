@@ -72,6 +72,7 @@ impl CloudAccess {
         if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(plan.server, Server::Local { .. }) {
             return Err(error("mcp_unavailable"));
         }
+        let owner = control.clone();
         let active = Arc::new(AtomicBool::new(true));
         let _lifetime = Lifetime(active.clone());
         let control = control.clone();
@@ -107,6 +108,9 @@ impl CloudAccess {
                         let root = ievolve_tools::Project::open(&approved.project)?;
                         let snapshot =
                             terminal::stage(&root, &terminal::policy(&approved.project)?, &secret)?;
+                        if owner.pause_pending() {
+                            return Err(error("skipped_paused"));
+                        }
                         if !access.current_mcp(&approved) || !live() {
                             return Err(error("mcp_approval_required"));
                         }
@@ -129,7 +133,8 @@ impl CloudAccess {
                     // Resolve once and pin an approved public address. Disable
                     // redirects, implicit proxies and automatic retries.
                     let authorize = move || {
-                        let allowed = live() && access.current_mcp(&approved);
+                        let allowed =
+                            live() && !owner.pause_pending() && access.current_mcp(&approved);
                         crate::egress::record(
                             &access.consent,
                             &approved.project,

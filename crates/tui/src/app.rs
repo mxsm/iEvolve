@@ -643,7 +643,8 @@ impl App {
 
     /// Show what the task waits for. The draft comes back afterwards.
     fn ask(&mut self, asked: Asked) {
-        let stopped = |w: &Worker| w.reviewing() || w.control.cancelled();
+        let stopped =
+            |w: &Worker| w.reviewing() || w.control.cancelled() || w.control.pause_pending();
         if self.worker.as_ref().is_none_or(stopped) {
             return;
         }
@@ -686,6 +687,36 @@ impl App {
         }
         let lang = &mut self.options.display.language;
         *lang = lang.switched();
+        true
+    }
+
+    fn pause_shortcut(&mut self, key: event::KeyEvent) -> bool {
+        use ievolve_runtime::PauseState;
+        if keymap::action(key) != Some(Action::Pause)
+            || key.kind != event::KeyEventKind::Press
+            || self.watch
+        {
+            return false;
+        }
+        let Some(worker) = self.worker.as_ref().filter(|w| !w.reviewing()) else {
+            return false;
+        };
+        match worker.control.pause_state() {
+            PauseState::Running(token) => {
+                if worker.control.request_pause(token) {
+                    // Dropping the sender withdraws an unanswered prompt.
+                    // Keep the user's draft, steering messages and queue.
+                    if let Some(prompt) = self.prompt.take() {
+                        self.input = prompt.saved;
+                    }
+                }
+            }
+            PauseState::Paused(token) => {
+                worker.control.resume_paused(token);
+            }
+            PauseState::Requested => {}
+            PauseState::Inactive => return false,
+        }
         true
     }
 

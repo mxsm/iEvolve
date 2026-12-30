@@ -113,7 +113,9 @@ impl Web {
     }
 
     fn live(&self) -> bool {
-        !self.changes.gate.commands.control.cancelled() && Instant::now() < self.changes.deadline
+        !self.changes.gate.commands.control.cancelled()
+            && !self.changes.gate.commands.control.pause_pending()
+            && Instant::now() < self.changes.deadline
     }
 
     /// OpenAI is covered by its own permission, not by the list of domains.
@@ -328,6 +330,9 @@ impl Action {
         let valid = search || ievolve_netproxy::web_domain(&arg).is_some();
         if !valid || !web.admit(&call.name, &host).await? {
             web.log(&call.name, &host, None, "blocked")?;
+            if gate.commands.control.pause_pending() {
+                return Ok(ToolOutput::skipped_for_pause());
+            }
             return Ok(failure("Web destination or operation not approved."));
         }
         let scope = if search {
@@ -350,6 +355,9 @@ impl Action {
         {
             web.log(&call.name, &host, None, "blocked")?;
             return Ok(denied);
+        }
+        if gate.commands.control.pause_pending() {
+            return Ok(ToolOutput::skipped_for_pause());
         }
         if !web.check(&call.name, &host)? {
             web.log(&call.name, &host, None, "blocked")?;

@@ -55,7 +55,9 @@ impl<'a> Proxy<'a> {
     }
 
     fn live(&self) -> bool {
-        !self.gate.commands.control.cancelled() && Instant::now() < self.deadline
+        !self.gate.commands.control.cancelled()
+            && !self.gate.commands.control.pause_pending()
+            && Instant::now() < self.deadline
     }
 
     fn allowed(&self, host: &str) -> Result<bool, RunError> {
@@ -127,6 +129,9 @@ pub(crate) fn ask(
         ),
         effects: vec![effect.clone()],
     })?;
+    if gate.commands.control.pause_pending() {
+        return Ok(false);
+    }
     if reply.as_ref().is_some_and(ApprovalReply::allows) {
         return Ok(live() && store.approve_domain(project, host).is_ok());
     }

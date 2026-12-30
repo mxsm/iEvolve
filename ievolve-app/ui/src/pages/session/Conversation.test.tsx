@@ -58,6 +58,26 @@ test('a working session distinguishes interjections, queued messages and interru
   expect(document.activeElement).not.toBe(input);
 });
 
+test('pause and resume target the current native run and leave drafts alone', async () => {
+  const running = setup({ runControl: { phase: 'running', token: '11' }, queued: 'later' });
+  await running.user.type(running.input, 'my draft');
+  await running.user.click(screen.getByRole('button', { name: '暂停任务' }));
+  expect(running.act).toHaveBeenCalledExactlyOnceWith({ type: 'pauseRun', id: 'a', token: '11' });
+  expect((running.input as HTMLTextAreaElement).value).toBe('my draft');
+  expect(screen.getByText('later')).toBeTruthy();
+  cleanup();
+  setup({ runControl: { phase: 'requested' } });
+  expect(screen.queryByRole('button', { name: /暂停任务|继续任务/ })).toBeNull();
+  expect(screen.getByText(/正在暂停/)).toBeTruthy();
+  cleanup();
+  const paused = setup({ runControl: { phase: 'paused', token: '12' } });
+  await paused.user.click(screen.getByRole('button', { name: '继续任务' }));
+  expect(paused.act).toHaveBeenCalledExactlyOnceWith({ type: 'resumeRun', id: 'a', token: '12' });
+  cleanup();
+  setup({ who: 'pi', runControl: { phase: 'running', token: '11' } });
+  expect(screen.queryByRole('button', { name: /暂停任务|继续任务/ })).toBeNull();
+});
+
 test('only a typed undo targets the visible checkpoint and queued actions carry the current token', async () => {
   const { input, act, user } = setup({ running: false, canControl: true, checkpoint: 3,
     queued: 'Review tests', queueCount: 2, queueToken: 'current' });

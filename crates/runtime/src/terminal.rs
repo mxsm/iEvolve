@@ -103,6 +103,9 @@ impl Gate {
         scope: &str,
     ) -> Result<Option<ToolOutput>, RunError> {
         self.commands.ensure_running()?;
+        if self.commands.control.pause_pending() {
+            return Ok(Some(ToolOutput::skipped_for_pause()));
+        }
         if self
             .commands
             .session()?
@@ -164,6 +167,9 @@ impl Gate {
                     None,
                     crate::interaction::ApprovalScope::standard(offer),
                 )?;
+                if self.commands.control.pause_pending() {
+                    return Ok(Some(ToolOutput::skipped_for_pause()));
+                }
                 // An explicit refusal is durable even if Esc races the reply.
                 if let Some(ApprovalReply::Refuse(_)) = reply {
                     self.commands.session()?.decline(effects)?;
@@ -445,6 +451,9 @@ impl Commands {
 
     fn dispatch(&self, action: TerminalAction, key: &SecretString) -> Result<ToolOutput, RunError> {
         let mut jobs = self.jobs.lock().map_err(unavailable)?;
+        if self.control.pause_pending() {
+            return Ok(ToolOutput::skipped_for_pause());
+        }
         let missing = || failure("Unknown or finished process.");
         Ok(match action {
             TerminalAction::Shell {
@@ -463,6 +472,9 @@ impl Commands {
                         unavailable(e)
                     }
                 };
+                if self.control.pause_pending() {
+                    return Ok(ToolOutput::skipped_for_pause());
+                }
                 let job = ievolve_sandbox::ProjectSandbox::new(self.root.root(), &self.tools)
                     .spawn(snapshot, &command, background, cancelled)
                     .map_err(failed)?;

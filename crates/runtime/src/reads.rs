@@ -11,6 +11,7 @@ use std::{path::Path, sync::Arc};
 use tokio::task::spawn_blocking;
 
 struct Reader {
+    control: crate::Control,
     channel: Option<crate::interaction::Channel>,
     inner: Arc<dyn Tool>,
     log: RunLog,
@@ -69,6 +70,7 @@ impl Tool for Reader {
         Box::pin(async move {
             let effects = self.effects(call)?;
             let channel = self.channel.clone();
+            let control = self.control.clone();
             let log = self.log.clone();
             let pending = call.clone();
             let secret = spawn_blocking(ievolve_core::CallMetrics::carry(move || {
@@ -85,6 +87,7 @@ impl Tool for Reader {
                         request: format!("Send project image {path:?} to the model? Visible secrets in pixels cannot be redacted."),
                         effects: effects.clone(),
                     })?;
+                    if control.pause_pending() {return Ok(None);}
                     if !reply.as_ref().is_some_and(crate::ApprovalReply::allows) {
                         if let Some(crate::ApprovalReply::Refuse(_)) = reply {
                             log.session.lock().map_err(failed)?.refuse(&effects)?;
@@ -102,6 +105,9 @@ impl Tool for Reader {
             .map_err(failed)??;
 
             let Some(secret) = secret else {
+                if self.control.pause_pending() {
+                    return Ok(ToolOutput::skipped_for_pause());
+                }
                 return Ok(crate::terminal::failure(
                     "Image read not approved. Do not retry.",
                 ));
@@ -123,6 +129,7 @@ impl Tool for Reader {
 }
 
 pub(crate) fn journal(
+    control: &crate::Control,
     tools: &mut [Arc<dyn Tool>],
     log: RunLog,
     channel: Option<crate::interaction::Channel>,
@@ -133,6 +140,7 @@ pub(crate) fn journal(
             "read" | "search" | "read_range" | "search_scope"
         ) {
             *tool = Arc::new(Reader {
+                control: control.clone(),
                 inner: tool.clone(),
                 channel: channel.clone(),
                 log: log.clone(),
@@ -274,7 +282,7 @@ mod tests {
             }),
         )?;
         let definitions = ievolve_kernel::definitions(&tools)?;
-        journal(&mut tools, log.clone(), None);
+        journal(&crate::Control::default(), &mut tools, log.clone(), None);
         assert_eq!(
             serde_json::to_vec(&definitions)?,
             serde_json::to_vec(&ievolve_kernel::definitions(&tools)?)?

@@ -54,7 +54,7 @@ impl Changes {
     }
 
     pub(super) fn apply_approved(&self, call: &ToolCall, changes: &[Replacement]) -> Result<usize> {
-        if changes.is_empty() {
+        if changes.is_empty() || self.gate.commands.control.pause_pending() {
             return Ok(0);
         }
         let files = self.files.lock().map_err(unavailable)?;
@@ -83,7 +83,10 @@ impl Changes {
             &workspace,
             &replacements,
             |index| {
-                if self.gate.commands.control.cancelled() || Instant::now() >= self.deadline {
+                if self.gate.commands.control.cancelled()
+                    || self.gate.commands.control.pause_pending()
+                    || Instant::now() >= self.deadline
+                {
                     return Ok(false);
                 }
                 self.reads

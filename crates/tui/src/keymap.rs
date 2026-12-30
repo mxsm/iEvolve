@@ -35,6 +35,7 @@ pub(crate) enum Action {
     /// Show or hide the details of the conversation.
     Details,
     Language,
+    Pause,
     /// Go on to the next permission mode.
     NextMode,
     Type(char),
@@ -80,6 +81,11 @@ const BINDINGS: &[(KeyCode, Held, Action)] = &[
     ),
     (KeyCode::F(6), Held::Any, Action::PasteImage),
     (
+        KeyCode::F(7),
+        Held::Exactly(KeyModifiers::NONE),
+        Action::Pause,
+    ),
+    (
         KeyCode::Enter,
         Held::Exactly(KeyModifiers::SHIFT),
         Action::Newline,
@@ -121,6 +127,11 @@ pub(crate) const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Tab", "Send after the running task", "排到当前任务之后发送"),
     ("Shift+Enter  Ctrl+J", "Break the line", "换行"),
     ("Shift+Tab", "Change the permission mode", "切换权限模式"),
+    (
+        "F7",
+        "Pause or resume the native task",
+        "暂停或继续原生任务",
+    ),
     ("Esc", "Stop the task", "停止任务"),
     ("Esc Esc", "Undo an earlier message", "撤销以前的消息"),
     ("Ctrl+C", "Stop, clear, then exit", "依次停止、清空、退出"),

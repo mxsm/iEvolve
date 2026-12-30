@@ -341,6 +341,7 @@ export class SampleBackend implements Backend {
     }
     if (action.type === 'start') return this.start(action);
     if (action.type === 'undo' || action.type === 'answer' || action.type === 'proceed' ||
+      action.type === 'pauseRun' || action.type === 'resumeRun' ||
       action.type === 'openPreview' || action.type === 'citePreview' ||
       action.type === 'configure' || action.type === 'projectSetting' ||
       action.type === 'manageAccess' || action.type === 'manageTools' || action.type === 'manageKnowledge' ||

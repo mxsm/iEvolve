@@ -640,6 +640,13 @@ impl Transcript {
             #[cfg(not(feature = "learning"))]
             PackNotice { .. } => {}
             Notice(text) => self.push(format!("Notice  {text}")),
+            Paused => self.push_localized("", "Paused by user".into(), "用户已暂停任务".into()),
+            Resumed => self.push_localized("", "Resumed by user".into(), "用户已继续任务".into()),
+            ToolSkipped { name, .. } => self.push_localized(
+                "",
+                format!("Skipped while pausing · {name}"),
+                format!("暂停时已跳过 · {name}"),
+            ),
             Compacted { summary } => self.push(format!("Summary  {summary}")),
             Checkpoint { message } => {
                 self.finish();

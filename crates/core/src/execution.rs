@@ -43,6 +43,17 @@ pub struct ToolOutput {
     pub output: String,
 }
 
+impl ToolOutput {
+    /// A host pause discards a pending action. This is not a retry request.
+    pub fn skipped_for_pause() -> Self {
+        Self {
+            ok: false,
+            image: None,
+            output: r#"{"status":"skipped_paused","message":"The user paused before this action. It did not run. Do not replay it automatically."}"#.into(),
+        }
+    }
+}
+
 /// Inspect effects before requesting authorization. Run only the authorized call.
 pub trait Tool: Send + Sync {
     fn spec(&self) -> &ToolSpec;
@@ -268,6 +279,12 @@ pub enum ChildState {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AgentEvent {
+    Paused,
+    Resumed,
+    ToolSkipped {
+        id: String,
+        name: String,
+    },
     Session {
         id: String,
     },

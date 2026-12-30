@@ -296,6 +296,14 @@ pub enum Action {
     Interrupt {
         id: String,
     },
+    PauseRun {
+        id: String,
+        token: String,
+    },
+    ResumeRun {
+        id: String,
+        token: String,
+    },
     SkipMemory {
         id: String,
         index: u32,

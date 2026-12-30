@@ -304,7 +304,7 @@ impl Host {
             if let Some(agent) = definition {
                 tools.retain(|tool| agent.allows(&tool.spec().name));
             }
-            crate::reads::journal(&mut tools, log.clone(), None);
+            crate::reads::journal(&control, &mut tools, log.clone(), None);
             host.hooks.wrap(&mut tools, Some(deadline));
             let before = account.clone();
             let requests = log.clone();

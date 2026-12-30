@@ -414,8 +414,8 @@ async fn disabled_tools_are_inert_and_notes_reject_a_claimed_source() -> Result 
         user: None,
         sequence: 1.into(),
     };
-    let tools =
-        MemoryRun::open(&collector, &crate::Selection::default(), None, "test", None)?.tools()?;
+    let tools = MemoryRun::open(&collector, &crate::Selection::default(), None, "test", None)?
+        .tools(&crate::Control::default())?;
     assert_eq!(tools.len(), 3);
     let draft = json!({"text":"guess","topic":"choice","cues":["keep"],"scope":"cart"});
     let mut forged = draft.clone();

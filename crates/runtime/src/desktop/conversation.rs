@@ -57,6 +57,44 @@ impl Tasks {
         self.live.lock().is_ok_and(|list| list.contains_key(id))
     }
 
+    pub(super) fn run_control(&self, id: &str) -> Option<super::RunControl> {
+        use super::RunControl;
+        use crate::PauseState;
+        let list = self.live.lock().ok()?;
+        let live = list.get(id).filter(|l| !l.exclusive)?;
+        Some(match live.control.pause_state() {
+            PauseState::Running(token) => RunControl::Running {
+                token: token.to_string(),
+            },
+            PauseState::Paused(token) => RunControl::Paused {
+                token: token.to_string(),
+            },
+            PauseState::Requested => RunControl::Requested,
+            PauseState::Inactive => return None,
+        })
+    }
+
+    pub(super) fn change_pause(&self, id: &str, token: &str, pause: bool) -> ActionResult {
+        let Ok(list) = self.live.lock() else {
+            return ActionResult::Stale;
+        };
+        let Some(live) = list.get(id).filter(|l| !l.exclusive) else {
+            return ActionResult::Stale;
+        };
+        let Ok(current) = token.parse::<u64>() else {
+            return ActionResult::Stale;
+        };
+        if token != current.to_string() {
+            return ActionResult::Stale;
+        }
+        let changed = if pause {
+            live.control.request_pause(current)
+        } else {
+            live.control.resume_paused(current)
+        };
+        if changed { done() } else { ActionResult::Stale }
+    }
+
     pub(super) fn working_in(&self, project: &str) -> bool {
         self.comparisons.contains(project)
             || self

@@ -319,3 +319,102 @@ async fn a_stale_native_tool_grant_allows_review_but_cannot_run_a_command() -> R
     )
     .await
 }
+
+#[tokio::test]
+async fn pause_during_file_approval_settles_the_journal_and_discards_late_answers() -> Result {
+    use crate::PauseState;
+
+    struct PauseAtApproval(Control, ApprovalReply);
+    impl crate::User for PauseAtApproval {
+        fn interactive(&self) -> bool {
+            true
+        }
+        fn approve(
+            &self,
+            _: &AgentEvent,
+            offer: Offer<'_>,
+        ) -> std::result::Result<Option<ApprovalReply>, RunError> {
+            assert_eq!(offer.preview.map(|p| p.path.as_str()), Some("note"));
+            let PauseState::Running(token) = self.0.pause_state() else {
+                panic!("missing native task")
+            };
+            assert!(self.0.request_pause(token));
+            Ok(Some(self.1.clone()))
+        }
+    }
+
+    for answer in [
+        ApprovalReply::Session,
+        ApprovalReply::Refuse(Some("late".into())),
+    ] {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        fs::create_dir(&root)?;
+        let server = MockServer::start().await;
+        let vault = Arc::new(FakeStore::default());
+        vault.save(NAME, &FAKE.into())?;
+        let access = temporary(temp.path(), &server, vault);
+        access.set(&root, true)?;
+        access.set_collection(&root, false)?;
+        mock(
+            &server,
+            json!([
+                call("one", "write", json!({"path":"note","content":"first"})),
+                call("two", "write", json!({"path":"next","content":"second"}))
+            ]),
+        )
+        .await;
+        complete(&server).await;
+        let grants = SessionApprovals::default();
+        let mut control = Control::default().with_approvals(grants.clone());
+        control.no_command_sandbox = true;
+        let reviewer = PauseAtApproval(control.clone(), answer);
+        let opts = SessionOptions {
+            mode: PermissionMode::Ask,
+            user: Some(&reviewer),
+            ..options()
+        };
+        let mut events = vec![];
+        access
+            .run_numbered(
+                &root,
+                "Review both files",
+                opts,
+                control.clone(),
+                |update| {
+                    if update.event == AgentEvent::Paused {
+                        let PauseState::Paused(token) = control.pause_state() else {
+                            panic!("missing pause")
+                        };
+                        assert!(control.resume_paused(token));
+                    }
+                    events.push(update.event);
+                    Ok(())
+                },
+            )
+            .await?;
+        assert!(!root.join("note").exists() && !root.join("next").exists());
+        assert!(grants.list().is_empty());
+        assert!(events.contains(&AgentEvent::Resumed));
+        assert!(events.contains(&AgentEvent::ToolSkipped {
+            id: "two".into(),
+            name: "write".into()
+        }));
+        let Some(AgentEvent::Session { id }) = events.first() else {
+            return Err("missing session".into());
+        };
+        let replay = access.events(&root, id, 0)?;
+        assert!(events.iter().eq(replay.iter().map(|u| &u.event)));
+        assert!(
+            !access
+                .evidence(&root, None)?
+                .iter()
+                .any(|entry| entry.kind == crate::evidence::Kind::Refusal)
+        );
+        let sent = server.received_requests().await.ok_or("requests")?;
+        assert_eq!(sent.len(), 2);
+        let body = std::str::from_utf8(&sent[1].body)?;
+        assert_eq!(body.matches("skipped_paused").count(), 2);
+    }
+    Ok(())
+}

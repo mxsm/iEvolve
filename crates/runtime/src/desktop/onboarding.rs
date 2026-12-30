@@ -182,6 +182,8 @@ impl Desktop {
         if matches!(
             action,
             Action::Interrupt { .. }
+                | Action::PauseRun { .. }
+                | Action::ResumeRun { .. }
                 | Action::Updates { .. }
                 | Action::InspectSandbox {}
                 | Action::FinishSetup { .. }

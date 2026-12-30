@@ -294,6 +294,9 @@ impl Calls {
             .deadline
             .min(Instant::now() + Duration::from_secs(rule.seconds));
         let session = || gate.commands.log.session.lock().map_err(failed);
+        if gate.commands.control.pause_pending() {
+            return Ok(ToolOutput::skipped_for_pause());
+        }
         session()?.command_started(call)?;
         let output = match self
             .access
@@ -302,6 +305,7 @@ impl Calls {
         {
             Ok(reply) if reply.data.to_string().len() <= 65536 => wrap(reply.ok, reply.data),
             Ok(_) => failure("MCP outside content exceeded the result limit."),
+            Err(e) if e.code == "skipped_paused" => ToolOutput::skipped_for_pause(),
             Err(e) => failure(&format!(
                 "MCP operation stopped ({}). Check the server before retrying.",
                 e.code
