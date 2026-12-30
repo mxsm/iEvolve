@@ -81,7 +81,12 @@ async fn child_has_an_inspectable_private_history_and_returns_only_the_conclusio
         let tools = request["tools"].as_array().ok_or("tools")?;
         assert_eq!(
             tools.iter().map(|t| t["name"].as_str()).collect::<Vec<_>>(),
-            [Some("read"), Some("search"), Some("read_range")]
+            [
+                Some("read"),
+                Some("search"),
+                Some("read_range"),
+                Some("search_scope")
+            ]
         );
         assert!(!request.to_string().contains("parent-only"));
     }

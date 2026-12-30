@@ -1169,7 +1169,7 @@ Find callers of the cart total function.
 
 Ask the parent to delegate a question to `cart`. The filename supplies the name. An optional `name` must match it. Use the body or a `description` field for the purpose. The model can see names, purposes and tool lists as untrusted data. Keep private information out of these files.
 
-List only `read`, `read_range`, `search`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
+List only `read`, `read_range`, `search`, `search_scope`, `edit` and `write`. A read-only assignment still has no editing tools. A project file can restrict a user definition of the same name to the tools they share. It cannot change the user definition's purpose or set a model. An invalid or empty intersection disables that name. An unknown name never falls back to the default agent.
 
 Only a user definition can choose another supported OpenAI model. It must support the parent's effort and uses the same project authorization and budget. Omitting `model` inherits the parent's selection. Start a new session after adding the first definition. Resuming preserves the delegation tool schemas and checks named agents against the current definitions.
 
@@ -1539,6 +1539,10 @@ ievolve undo <session-id> 1
 ```
 
 New native sessions can use `read_range(path, start_line, max_lines, revision)` to read up to 1,000 complete lines per page within 4 KiB. Start with line 1 and a null revision. The first output line reports the file revision, actual line range, `next_line` and `eof`. Continue with the same revision. A change requires a new read. A line too long for one page produces an explicit failure. Empty files return no line numbers. The host combines only delivered pages of the same version and requires gap-free coverage for a replacement. Images still require the separate image flow.
+
+Use `search_scope(query, directory, extension, context, cursor)` for case-sensitive literal matches. Pass null for the project root, all file types or the initial cursor. Use a relative directory, a single extension such as `rs` and 0–3 context lines. Lines with a dash after the number are neighbors. Text too large for a page is explicitly marked. Search results do not count as reads for editing.
+
+Each 4 KiB page starts with a JSON header. `no_matches` means the completed scan found nothing. `page_limit` means another match is available with the same filters and `next_cursor`. A non-null `scan_limit` or `incomplete` means the scan missed files. Narrow the directory or file type. Scans are bounded by 20,000 entries, 32 MiB, three seconds and 1 MiB per file. A cursor uses a position in a fresh sorted traversal. Restart after project changes.
 
 The session records a tool set version and digest with each request. Resuming a session retains its recorded tools and ordering, including earlier sessions without paged reads. A restart requires new reads before overwriting a file.
 

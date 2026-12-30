@@ -207,7 +207,10 @@ impl Host {
         if let Some(agent) = definition {
             let usable = match kind {
                 Kind::Read => {
-                    agent.allows("read") || agent.allows("search") || agent.allows("read_range")
+                    agent.allows("read")
+                        || agent.allows("search")
+                        || agent.allows("read_range")
+                        || agent.allows("search_scope")
                 }
                 Kind::Edit => agent.allows("edit") || agent.allows("write"),
             };

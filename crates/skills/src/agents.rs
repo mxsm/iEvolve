@@ -49,7 +49,7 @@ impl Agent {
         for tool in definition.tools {
             if !matches!(
                 tool.as_str(),
-                "read" | "search" | "read_range" | "edit" | "write"
+                "read" | "search" | "read_range" | "search_scope" | "edit" | "write"
             ) || !tools.insert(tool)
             {
                 return None;

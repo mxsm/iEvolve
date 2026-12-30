@@ -15,6 +15,7 @@ mod instructions;
 pub mod pack;
 mod range;
 mod scan;
+mod scoped;
 mod skills;
 mod staging;
 pub use skills::SkillFile;
@@ -55,6 +56,7 @@ enum Request {
     Read(String),
     Range(range::Page),
     Search(String),
+    Scoped(scoped::Query),
 }
 
 fn invalid() -> RunError {
@@ -86,6 +88,7 @@ impl ProjectTool {
                 let Read { path } = serde_json::from_str(raw).map_err(|_| invalid())?;
                 Ok(Request::Read(scan::relative(path)?))
             }
+            "search_scope" => scoped::Query::parse(raw).map(Request::Scoped),
             "search" => {
                 let Search { query } = serde_json::from_str(raw).map_err(|_| invalid())?;
                 if query.is_empty() || query.len() > 512 || query.contains(['\n', '\r', '\0']) {
@@ -112,6 +115,7 @@ impl Tool for ProjectTool {
             }
             Request::Read(path) => path.into(),
             Request::Range(page) => page.path.into(),
+            Request::Scoped(query) => query.directory.unwrap_or_else(|| ".".into()).into(),
             Request::Search(_) => ".".into(),
         };
         Ok(vec![Effect::Read(path)])
@@ -238,7 +242,7 @@ pub fn readers(
             "Find a case-sensitive literal in project text. Returns bounded path:line: text matches.",
         )?,
         Arc::new(ProjectTool {
-            root,
+            root: root.clone(),
             observe,
             images: false,
             spec: ToolSpec {
@@ -253,6 +257,28 @@ pub fn readers(
                         "revision":{"type":["string","null"]}
                     },
                     "required":["path","start_line","max_lines","revision"],
+                    "additionalProperties":false
+                })).map_err(|_| invalid())?,
+                retry: RetrySafety::Repeatable,
+            },
+        }),
+        Arc::new(ProjectTool {
+            root,
+            observe: None,
+            images: false,
+            spec: ToolSpec {
+                name: "search_scope".into(),
+                description: "Page case-sensitive literal matches in project text. Use a relative directory or null for root, extension without a dot or null, 0-3 context lines and a null initial cursor. Continue with next_cursor and unchanged filters. Check scan_limit for partial results.".into(),
+                parameters: to_raw_value(&json!({
+                    "type":"object",
+                    "properties":{
+                        "query":{"type":"string"},
+                        "directory":{"type":["string","null"]},
+                        "extension":{"type":["string","null"]},
+                        "context":{"type":"integer","minimum":0,"maximum":3},
+                        "cursor":{"type":["string","null"]}
+                    },
+                    "required":["query","directory","extension","context","cursor"],
                     "additionalProperties":false
                 })).map_err(|_| invalid())?,
                 retry: RetrySafety::Repeatable,
