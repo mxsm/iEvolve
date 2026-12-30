@@ -80,15 +80,17 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
   const op = review?.op;
   if (sandbox || (op && op !== 'revoke' && op !== 'test')) {
     const provider = review ? providerName[review.provider] : '';
-    const button = sandbox ? 'native.enableSandbox' : op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
+    const button = sandbox
+      ? (sandbox.filesOnly ? 'native.fileReviewEnable' : 'native.enableSandbox')
+      : op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
     return <section ref={card} data-live-approval aria-labelledby={title} className="approval-card native-approval">
       {sandbox ? <>
-        <p className="small mute">{t('native.sandboxReviewLabel')}</p>
-        <h2 className="h2" id={title}>{t('native.sandboxTitle')}</h2>
+        <p className="small mute">{t(sandbox.filesOnly ? 'native.fileReviewLabel' : 'native.sandboxReviewLabel')}</p>
+        <h2 className="h2" id={title}>{t(sandbox.filesOnly ? 'native.fileReviewTitle' : 'native.sandboxTitle')}</h2>
         <code>{sandbox.project}</code>
-        <p>{t('native.sandboxOnly')}</p>
+        <p>{t(sandbox.filesOnly ? 'native.fileReviewBody' : 'native.sandboxOnly')}</p>
         <p>{t(sandbox.setDefault ? 'native.sandboxDefaults' : 'native.sandboxUnchanged')}</p>
-        <p>{t('native.askNote')}</p>
+        <p>{t(sandbox.filesOnly ? 'native.fileReviewSticky' : 'native.askNote')}</p>
       </> : review && op && op !== 'revoke' && op !== 'test' && <>
         <p className="small mute">{t(op === 'grant' ? 'native.reviewScope' : 'native.keyScope', {provider})}</p>
         <h2 className="h2" id={title}>{t(`native.${op}Title`, {provider})}</h2>

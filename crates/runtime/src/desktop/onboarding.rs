@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub enum StartupMode {
     Initial,
     ReadOnly,
+    FileReview,
     Checked,
 }
 
@@ -30,6 +31,9 @@ pub enum Missing {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Onboarding {
+    pub backend: Option<crate::SandboxBackend>,
+    pub project: Option<String>,
+    pub tools: Option<crate::ToolReadiness>,
     pub missing: Option<Missing>,
     pub checks: Option<[bool; 4]>,
 }
@@ -40,6 +44,8 @@ pub struct Onboarding {
 pub struct SandboxReview {
     pub project: String,
     pub set_default: bool,
+    #[serde(default)]
+    pub files_only: bool,
 }
 
 impl Onboarding {
@@ -70,16 +76,38 @@ impl Desktop {
         })
     }
 
-    pub(super) fn inspect_sandbox(&self) -> Result<ActionResult, Refusal> {
+    fn can_enable_commands(&self, project: &str, path: &std::path::Path) -> Result<bool, Refusal> {
+        let report = self.onboarding()?.data;
+        Ok(report.passed()
+            && report.project.as_deref() == Some(project)
+            && matches!(report.tools, Some(crate::ToolReadiness::Checked { .. }))
+            && report.tools == Some(crate::SandboxStatus::check_tools(&self.access, path)))
+    }
+
+    pub(super) fn inspect_sandbox(&self, project: Option<&str>) -> Result<ActionResult, Refusal> {
         use ievolve_sandbox::Fault;
         let mut state = self
             .tasks
             .readiness
             .try_lock()
             .map_err(|_| refused("session_busy"))?;
-        *state = Onboarding::default();
-        match ievolve_sandbox::assess() {
+        *state = Onboarding {
+            backend: Some(crate::SandboxBackend::current()),
+            missing: Some(Missing::Inconclusive),
+            ..Default::default()
+        };
+        let assessment = if let Some(id) = project {
+            let path = self.access.recent_project(id).map_err(reason)?;
+            let status = crate::SandboxStatus::inspect(Some(&self.access), &path);
+            state.project = Some(id.to_owned());
+            state.tools = Some(status.tools);
+            status.assessment
+        } else {
+            ievolve_sandbox::assess()
+        };
+        match assessment {
             Ok(result) => {
+                state.missing = None;
                 state.checks = Some([
                     result.desktop_blocked,
                     result.ssh_blocked,
@@ -104,10 +132,10 @@ impl Desktop {
         &self,
         revision: &str,
         project: Option<&str>,
-        read_only: bool,
+        target: StartupMode,
         set_default: bool,
     ) -> Result<ActionResult, Refusal> {
-        if read_only && set_default {
+        if target == StartupMode::Initial || (target == StartupMode::ReadOnly && set_default) {
             return Err(refused("invalid_preferences"));
         }
         let current = self.preferences()?.data;
@@ -121,14 +149,18 @@ impl Desktop {
         let selected = project
             .map(|id| self.access.recent_project(id).map_err(reason))
             .transpose()?;
-        if read_only {
+        let files_only = target == StartupMode::FileReview;
+        if target == StartupMode::ReadOnly {
             values.startup = StartupMode::ReadOnly;
             values.executor = ExecutorId::Native;
             values.mode = GrantMode::Read;
         } else {
             let project = project.ok_or_else(|| refused("project_unavailable"))?;
             let path = selected.ok_or_else(|| refused("project_unavailable"))?;
-            if !self.onboarding()?.data.passed() {
+            if files_only && values.startup == StartupMode::Initial {
+                return Err(refused("setup_read_only"));
+            }
+            if !files_only && !self.can_enable_commands(project, &path)? {
                 return Err(refused("sandbox_unavailable"));
             }
             let _review = self.acquire_review(project)?;
@@ -140,11 +172,25 @@ impl Desktop {
             let scope = SandboxReview {
                 project: path.display().to_string(),
                 set_default,
+                files_only,
             };
-            let message = format!(
-                "Project {}\nAll four temporary sandbox checks passed. Enable Ask for approval for all projects. {default} Each edit or sandbox command still requires approval. Project connections stay unchanged.",
-                scope.project
-            );
+            let (title, message) = if files_only {
+                (
+                    "Enable individual file reviews?",
+                    format!(
+                        "Project {}\nAllow native file reviews across projects. {default} Every text edit needs separate approval. Commands, external workers and verification stay disabled. Chats started or continued in this mode keep this restriction. Project connections stay unchanged.",
+                        scope.project
+                    ),
+                )
+            } else {
+                (
+                    "Enable sandbox access?",
+                    format!(
+                        "Project {}\nAll four temporary sandbox checks passed. Enable Ask for approval for all projects. {default} Each edit or sandbox command still requires approval. Project connections stay unchanged.",
+                        scope.project
+                    ),
+                )
+            };
             if ievolve_store::redact::redact(&message, &self.knowledge_key()?) != message {
                 return Err(refused("invalid_preferences"));
             }
@@ -156,7 +202,7 @@ impl Desktop {
             );
             if !dialog
                 .review_with(
-                    "Enable sandbox access?",
+                    title,
                     &message,
                     Some(super::prompts::ReviewScope::Sandbox(scope)),
                 )
@@ -164,12 +210,15 @@ impl Desktop {
             {
                 return Err(refused("approval_declined"));
             }
-            if !self.onboarding()?.data.passed()
+            if (!files_only && !self.can_enable_commands(project, &path)?)
                 || self.access.recent_project(project).map_err(reason)? != path
             {
                 return Ok(ActionResult::Stale);
             }
-            values.startup = StartupMode::Checked;
+            values.startup = target;
+            if files_only {
+                values.executor = ExecutorId::Native;
+            }
             if set_default {
                 values.mode = GrantMode::Each;
             }
@@ -183,8 +232,9 @@ impl Desktop {
             action,
             Action::Interrupt { .. }
                 | Action::Updates { .. }
-                | Action::InspectSandbox {}
+                | Action::InspectSandbox { .. }
                 | Action::FinishSetup { .. }
+                | Action::ReviewFiles { .. }
                 | Action::NativeConnection(_)
                 | Action::CompleteNativeSetup(_)
                 | Action::ChooseProject {}
@@ -206,7 +256,20 @@ impl Desktop {
         {
             return Ok(());
         }
+        let files_only = startup == StartupMode::FileReview;
         match action {
+            Action::Start {
+                who: ExecutorId::Native,
+                mode: GrantMode::Each,
+                ..
+            } if files_only => Ok(()),
+            Action::Undo { id, .. } | Action::Proceed { id, .. } if files_only => {
+                let session = self.session(id)?.data.data;
+                if session.who == ExecutorId::Native && matches!(session.mode, GrantMode::Each) {
+                    return Ok(());
+                }
+                Err(refused("setup_read_only"))
+            }
             Action::Start {
                 who: ExecutorId::Native,
                 mode: GrantMode::Read,
@@ -224,7 +287,10 @@ impl Desktop {
             | Action::Queue { id, .. }
             | Action::Answer { id, .. } => {
                 let session = self.session(id)?.data.data;
-                if session.who == ExecutorId::Native && matches!(session.mode, GrantMode::Read) {
+                if session.who == ExecutorId::Native
+                    && (matches!(session.mode, GrantMode::Read)
+                        || (files_only && matches!(session.mode, GrantMode::Each)))
+                {
                     return Ok(());
                 }
                 Err(refused("setup_read_only"))
@@ -236,8 +302,9 @@ impl Desktop {
     pub fn guard_window(&self, action: &Action) -> Result<(), Refusal> {
         if matches!(
             action,
-            Action::InspectSandbox {}
+            Action::InspectSandbox { .. }
                 | Action::FinishSetup { .. }
+                | Action::ReviewFiles { .. }
                 | Action::NativeConnection(_)
                 | Action::CompleteNativeSetup(_)
                 | Action::ChooseProject {}
@@ -262,6 +329,15 @@ mod tests {
     #[test]
     #[ignore = "starts the real sandbox and reviews the actual result"]
     fn checking_is_not_approval_and_declining_keeps_the_desktop_locked() -> Test {
+        review_setup(false)
+    }
+
+    #[test]
+    fn only_a_separate_approval_allows_file_review_without_commands() -> Test {
+        review_setup(true)
+    }
+
+    fn review_setup(files_only: bool) -> Test {
         use std::time::{Duration, Instant};
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("shop");
@@ -269,18 +345,62 @@ mod tests {
         let access = super::super::test_client(temp.path());
         let project = access.remember_project(&path)?;
         let desktop = Desktop::new(access.clone()).with_prompts(super::super::Prompts::default());
-        desktop.finish_setup(&desktop.preferences()?.data.revision, None, true, false)?;
-        desktop.inspect_sandbox()?;
-        assert_eq!(desktop.onboarding()?.data.checks, Some([true; 4]));
+        desktop.finish_setup(
+            &desktop.preferences()?.data.revision,
+            None,
+            StartupMode::ReadOnly,
+            false,
+        )?;
+        if !files_only {
+            desktop.inspect_sandbox(Some(&project))?;
+            let result = desktop.onboarding()?.data;
+            assert_eq!(result.backend, Some(crate::SandboxBackend::current()));
+            assert_eq!(result.checks, Some([true; 4]));
+            assert!(matches!(
+                result.tools,
+                Some(crate::ToolReadiness::Checked {
+                    active: 0,
+                    omitted: 0
+                })
+            ));
+            let another = temp.path().join("other");
+            std::fs::create_dir(&another)?;
+            let other = access.remember_project(&another)?;
+            assert!(!desktop.can_enable_commands(&other, &another)?);
+        }
+        let mut forged = desktop.preferences()?.data;
+        forged.values.startup = StartupMode::FileReview;
+        assert!(matches!(
+            desktop.act(Action::Configure {
+                revision: forged.revision,
+                values: forged.values
+            }),
+            ActionResult::Refused { .. }
+        ));
         for (allow, set_default) in [(false, false), (true, false), (true, true)] {
-            desktop.finish_setup(&desktop.preferences()?.data.revision, None, true, false)?;
+            desktop.finish_setup(
+                &desktop.preferences()?.data.revision,
+                None,
+                StartupMode::ReadOnly,
+                false,
+            )?;
             let client = desktop.clone();
-            let pending = Action::FinishSetup {
-                revision: desktop.preferences()?.data.revision,
-                project: Some(project.clone()),
-                read_only: false,
-                set_default: Some(set_default),
+            let revision = desktop.preferences()?.data.revision;
+            let pending = if files_only {
+                Action::ReviewFiles {
+                    revision,
+                    project: project.clone(),
+                    set_default,
+                }
+            } else {
+                Action::FinishSetup {
+                    revision,
+                    project: Some(project.clone()),
+                    read_only: false,
+                    set_default: Some(set_default),
+                }
             };
+            assert!(desktop.guard_window(&pending).is_ok());
             let task = std::thread::spawn(move || client.act(pending));
             let begin = Instant::now();
             let request = loop {
@@ -293,6 +413,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(15));
             };
             let scope = request.sandbox.as_ref().ok_or("missing sandbox review")?;
+            assert_eq!(scope.files_only, files_only);
             assert_eq!(scope.set_default, set_default);
             assert_eq!(
                 scope.project,
@@ -320,18 +441,62 @@ mod tests {
                 ActionResult::Done { .. }
             ));
             let result = task.join().map_err(|_| "setup panicked")?;
+            assert!(matches!(
+                desktop
+                    .tasks
+                    .prompts
+                    .approve(&request.session, &request.id, &request.digest, true),
+                ActionResult::Stale
+            ));
             assert_eq!(matches!(result, ActionResult::Done { .. }), allow);
             let saved = Desktop::new(access.clone()).preferences()?.data.values;
             assert_eq!(
                 saved.startup,
-                if allow {
-                    StartupMode::Checked
-                } else {
-                    StartupMode::ReadOnly
+                match (allow, files_only) {
+                    (false, _) => StartupMode::ReadOnly,
+                    (true, true) => StartupMode::FileReview,
+                    (true, false) => StartupMode::Checked,
                 }
             );
             assert_eq!(matches!(saved.mode, GrantMode::Each), allow && set_default);
             assert!(!access.check_consent(&path));
+            if files_only && allow {
+                let action = |who, mode| Action::Start {
+                    project: project.clone(),
+                    text: "review".into(),
+                    model_choice: None,
+                    plan: None,
+                    who,
+                    mode,
+                    selection: None,
+                };
+                assert!(
+                    desktop
+                        .guard_window(&action(ExecutorId::Native, GrantMode::Each))
+                        .is_ok()
+                );
+                assert!(
+                    desktop
+                        .guard_window(&action(ExecutorId::Native, GrantMode::Auto))
+                        .is_err()
+                );
+                assert!(
+                    desktop
+                        .guard_window(&action(ExecutorId::Codex, GrantMode::Each))
+                        .is_err()
+                );
+                assert!(!desktop.onboarding()?.data.passed());
+                assert!(
+                    desktop
+                        .finish_setup(
+                            &desktop.preferences()?.data.revision,
+                            Some(&project),
+                            StartupMode::Checked,
+                            false
+                        )
+                        .is_err()
+                );
+            }
         }
         Ok(())
     }
@@ -365,11 +530,13 @@ mod tests {
                 Onboarding {
                     checks: Some(checks),
                     missing: None,
+                    ..Default::default()
                 }
             } else {
                 Onboarding {
                     checks: None,
                     missing: Some(Missing::Inconclusive),
+                    ..Default::default()
                 }
             };
             *desktop.tasks.readiness.lock().map_err(|_| "locked")? = report;
@@ -377,14 +544,17 @@ mod tests {
             assert!(desktop.guard_window(&start(GrantMode::Each)).is_err());
             assert!(
                 desktop
-                    .finish_setup(&revision, Some(&project), false, true)
+                    .finish_setup(&revision, Some(&project), StartupMode::Checked, true)
                     .is_err()
             );
             assert!(desktop.knowledge_review(&project)?.data.is_none());
         }
+        assert!(desktop.inspect_sandbox(Some("unknown")).is_err());
+        assert!(desktop.guard_window(&start(GrantMode::Each)).is_err());
+        assert!(desktop.guard_window(&start(GrantMode::Read)).is_ok());
         assert!(
             desktop
-                .finish_setup(&revision, Some(&project), true, true)
+                .finish_setup(&revision, Some(&project), StartupMode::ReadOnly, true)
                 .is_err()
         );
         assert_eq!(desktop.preferences()?.data.revision, revision);
@@ -415,11 +585,11 @@ mod tests {
         ));
         assert!(
             client
-                .finish_setup(&prefs.revision, Some(&id), false, false)
+                .finish_setup(&prefs.revision, Some(&id), StartupMode::Checked, false)
                 .is_err()
         );
         assert!(matches!(
-            client.finish_setup(&prefs.revision, Some(&id), true, false)?,
+            client.finish_setup(&prefs.revision, Some(&id), StartupMode::ReadOnly, false)?,
             ActionResult::Done { .. }
         ));
         let reopened = Desktop::new(access);

@@ -113,7 +113,7 @@ export function RuntimeApp() {
         route.path === '/monitor/compare' ? <Workers projects={available}/> :
         route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
-        selected?.id ? <Home live drafts={drafts} readOnly={profile?.startup === 'readOnly'} key={selected.id} project={selected.id} projects={available}/> :
+        selected?.id ? <Home live drafts={drafts} filesOnly={profile?.startup === 'fileReview'} readOnly={profile?.startup === 'readOnly'} key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
           <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>

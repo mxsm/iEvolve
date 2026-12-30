@@ -235,6 +235,9 @@ pub struct PreflightCriterion {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Preflight {
+    #[serde(rename = "filesOnly", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, rename = "filesOnly"))]
+    pub files_only: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub executors: Option<Vec<ExecutorChoice>>,
@@ -523,6 +526,9 @@ pub struct SessionScope {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionData {
+    #[serde(rename = "filesOnly", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, rename = "filesOnly"))]
+    pub files_only: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub preview_project: Option<String>,

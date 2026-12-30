@@ -50,9 +50,9 @@ function Summary({ data, choices }: { data: Preflight; choices?: Choices }) {
   </div>;
 }
 
-type Props = { drafts?: Drafts; readOnly?: boolean; live?: boolean; project: string; projects: Project[]; scene?: string };
+type Props = { filesOnly?: boolean; drafts?: Drafts; readOnly?: boolean; live?: boolean; project: string; projects: Project[]; scene?: string };
 
-export function Home({ drafts, readOnly, live, project, projects, scene }: Props) {
+export function Home({ drafts, filesOnly, readOnly, live, project, projects, scene }: Props) {
   const t = useT();
   const executors = [
     { key: 'native', name: t('home.native') }, { key: 'codex', name: 'Codex' },
@@ -75,7 +75,7 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
     plan:false, omit:[], original:saved,
   }, drafts);
   const { omit, problem, plan } = draft;
-  const who = readOnly && live ? 'native' : draft.who;
+  const who = (readOnly || filesOnly) && live ? 'native' : draft.who;
   const mode = live ? !readOnly && draft.mode === 'each' ? 'each' : 'read' : draft.mode;
   const native = live && who === 'native';
   const connections = useConnections(native ? project : undefined);
@@ -239,6 +239,7 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
             <Icon name="stack" size={16}/><span>{context}</span><Icon name={expanded ? 'down' : 'right'} size={14}/>
           </button>
         </div>}
+        {live && filesOnly && mode === 'each' && <p className="small mute">{t('native.fileReviewHint')}</p>}
         <div className="home-box">
           <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
             placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : 'home.hint')}
@@ -269,7 +270,7 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
                 {live && <button role="menuitem" onClick={() => { close(); setExpanded(!expanded); }}>
                   <Icon name="stack" size={16}/>{t('native.context')}
                 </button>}
-                {live && !readOnly && configured && <div role="group" aria-label={t('native.worker')} className="home-workers">
+                {live && !readOnly && !filesOnly && configured && <div role="group" aria-label={t('native.worker')} className="home-workers">
                   <span className="mute small">{t('native.worker')}</span>
                   {configured.map(({id,reason}) => {
                     const issue = executorProblem(id,reason);
@@ -297,7 +298,7 @@ export function Home({ drafts, readOnly, live, project, projects, scene }: Props
                   }}><Icon name={icon} size={16}/>{name}</button>)}
               </>}
             </Menu>
-            {live ? <DraftPermissions mode={mode} disabled={busy} locked={!!readOnly} choose={next => {
+            {live ? <DraftPermissions mode={mode} filesOnly={filesOnly} disabled={busy} locked={!!readOnly} choose={next => {
               if (busy) return;
               if (next === 'each' && readOnly) {
                 update({mode:'read',who:'native'});
