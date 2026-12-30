@@ -621,3 +621,211 @@ async fn remote_servers_follow_the_level_of_the_project() -> Result {
     assert!(status()?.contains("blocked"));
     Ok(())
 }
+
+fn directory_changes(root: &Path, p: &Path) -> Result<Arc<crate::changes::Changes>> {
+    use crate::{
+        capture::RunLog,
+        changes::{Changes, Files},
+        terminal::{Commands, Gate},
+    };
+    let state = root.join("a".repeat(64));
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    let session = Session::open(&state, &*vault, None)?;
+    let files = Files::open(p, &state)?;
+    let log = RunLog {
+        session: Arc::new(Mutex::new(session)),
+        vault,
+        example: None,
+    };
+    let gate = Gate {
+        commands: Arc::new(Commands::new(p, log)?),
+        available: true.into(),
+        mode: PermissionMode::Auto,
+        channel: crate::interaction::Channel::new().0,
+        plan: false,
+    };
+    Ok(Arc::new(Changes::new(
+        gate,
+        p,
+        files,
+        &Writes::Disabled,
+        std::time::Instant::now() + Duration::from_secs(30),
+    )?))
+}
+
+#[tokio::test]
+async fn a_plan_from_another_approved_project_never_enters_the_directory() -> Result {
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("project");
+    let other = temp.path().join("other");
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    for root in [&p, &other] {
+        fs::create_dir(root)?;
+        fs::write(root.join(".mcp.json"), CONFIG)?;
+        access.mcp_approve(root, &access.mcp_plan(root, "cart", &[])?)?;
+    }
+    let changes = directory_changes(temp.path(), &p)?;
+    let mut context = vec![];
+    let mut ext = vec![];
+    let foreign = access.mcp_plan(&other, "cart", &[])?;
+    assert!(access.current_mcp(&foreign));
+    let revoked = access.mcp_plan(&p, "cart", &[])?;
+    access.mcp_revoke(&p, "cart")?;
+    let notice = access
+        .mcp_context(
+            vec![foreign, revoked],
+            changes,
+            None,
+            &mut ext,
+            &mut context,
+        )
+        .await?;
+    assert!(ext.is_empty() && context.is_empty() && notice.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "runs concurrent Python fixtures under Bubblewrap"]
+async fn slow_invalid_and_large_peers_leave_the_responsive_tool_and_private_paging_intact() -> Result
+{
+    let temp = tempfile::tempdir()?;
+    let p = temp.path().join("repo");
+    fs::create_dir(&p)?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let mut config = json!({"mcpServers":{}});
+    for name in [
+        "asleep",
+        "big",
+        "duplicate",
+        "empty",
+        "fast",
+        "large",
+        "off",
+    ] {
+        config["mcpServers"][name] =
+            json!({"command":"python3","args":["-I","server.py",name,"private-arg"]});
+    }
+    fs::write(p.join(".mcp.json"), config.to_string())?;
+    let script = crate::mcp::tests::SERVER.replace(
+        "        data={'tools':",
+        r#"
+        mode=sys.argv[1]
+        if mode=='asleep':
+            import time
+            time.sleep(60)
+        tool=lambda i:dict(name='tool%03d'%i, description='demo'*60, inputSchema={'type':'object'})
+        if mode=='duplicate': data={'tools':[tool(1),tool(1)]}
+        elif mode=='large': data={'tools':[dict(tool(1),description='x'*66000)]}
+        elif mode=='empty': data={'tools':[]}
+        elif mode=='big': data={'tools':[tool(i) for i in reversed(range(40))]}
+        else: data={'tools':"#,
+    );
+    fs::write(p.join("server.py"), &script)?;
+    let changes = directory_changes(temp.path(), &p)?;
+    let mut plans = vec![];
+    for name in ["fast", "empty", "big", "large", "duplicate", "asleep"] {
+        let plan = access.mcp_plan(&p, name, &[])?;
+        access.mcp_approve(&p, &plan)?;
+        plans.push(plan);
+    }
+    let mut context = vec![];
+    let mut ext = vec![];
+    let notice = tokio::time::timeout(
+        Duration::from_secs(9),
+        access.mcp_context(plans, changes.clone(), None, &mut ext, &mut context),
+    )
+    .await??
+    .ok_or("missing notice")?;
+    assert!(
+        notice.contains("timed out 1")
+            && notice.contains("invalid or oversized 2")
+            && notice.contains("empty 1"),
+        "{notice}"
+    );
+    assert!(
+        !notice.contains("private-arg")
+            && !notice.contains("asleep")
+            && !notice.contains("tool0")
+            && !notice.contains(FAKE)
+    );
+    let initial = context.join("");
+    assert!(
+        initial.contains("Identify the cart total")
+            && initial.contains("tool000")
+            && initial.contains("Incomplete listings")
+    );
+    assert!(
+        !initial.contains("tool039")
+            && !initial.contains("inputSchema")
+            && !initial.contains("private-arg")
+    );
+    assert!(initial.find("tool000") < initial.find("Identify"));
+    let call = |server: &str, tool: &str, arguments: &str| -> Result<ievolve_core::ToolCall> {
+        Ok(ievolve_core::ToolCall {
+            name: "mcp_call".into(),
+            call_id: "test".into(),
+            arguments: serde_json::value::to_raw_value(
+                &json!({"server":server,"tool":tool,"arguments":arguments}),
+            )?,
+        })
+    };
+    let tool = ext.first().ok_or("missing tool")?;
+    let page = call("big", "", "35")?;
+    let inspect = call("big", "tool039", "")?;
+    let list = tool.run(&page).await?;
+    assert!(list.ok && list.output.contains("tool039") && !list.output.contains("inputSchema"));
+    assert!(tool.run(&inspect).await?.output.contains("inputSchema"));
+    assert!(!tool.run(&call("big", "", "-12")?).await?.ok);
+    assert!(!tool.run(&call("off", "total", "")?).await?.ok);
+    assert!(!tool.run(&call("duplicate", "tool001", "")?).await?.ok);
+    let direct = call("asleep", "total", "{}")?;
+    assert!(
+        !tokio::time::timeout(Duration::from_secs(1), tool.run(&direct))
+            .await??
+            .ok
+    );
+    // The service has recovered. An explicit listing can populate its cell.
+    // Subsequent schema lookups must reuse it even if the peer stalls again.
+    fs::write(p.join("server.py"), crate::mcp::tests::SERVER)?;
+    let recovered = tool.run(&call("asleep", "", "")?).await?;
+    assert!(recovered.ok && recovered.output.contains("total"));
+    fs::write(p.join("server.py"), &script)?;
+    let cached = tool.run(&call("asleep", "total", "")?).await?;
+    assert!(cached.ok && cached.output.contains("inputSchema"));
+
+    access.mcp_revoke(&p, "big")?;
+    for request in [&page, &inspect, &call("big", "tool039", "{}")?] {
+        assert!(
+            tool.run(request)
+                .await?
+                .output
+                .contains("approval required")
+        );
+    }
+    assert!(tool.run(&call("fast", "total", "")?).await?.ok);
+    access.mcp_rule(&p, "fast", "total", "read", 10)?;
+    assert!(!tool.run(&call("fast", "total", "")?).await?.ok);
+
+    let slow = access.mcp_plan(&p, "asleep", &[])?;
+    let mut new_tools = vec![];
+    let mut fresh = vec![];
+    let work = access.mcp_context(
+        vec![slow],
+        changes.clone(),
+        None,
+        &mut new_tools,
+        &mut fresh,
+    );
+    let cancel = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        changes.gate.commands.control.cancel();
+    };
+    let (result, ()) =
+        tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(work, cancel) }).await?;
+    assert!(matches!(result, Err(e) if e.code=="interrupted"));
+    assert!(fresh.is_empty() && new_tools.is_empty());
+    Ok(())
+}

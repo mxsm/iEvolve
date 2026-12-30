@@ -27,26 +27,45 @@ impl Drop for Lifetime {
     }
 }
 
-fn hide(value: &mut Value, values: &BTreeMap<String, String>, key: &SecretString) {
+// Bound work during masking as well as the final encoded reply. A sequence
+// of short private values can match the mask produced by a previous pass.
+fn hide(
+    value: &mut Value,
+    values: &BTreeMap<String, String>,
+    key: &SecretString,
+    remaining: &mut usize,
+) -> Option<()> {
     match value {
         Value::String(s) => {
             for secret in values.values().filter(|s| !s.is_empty()) {
                 *s = s.replace(secret, "[masked]");
+                if s.len() > *remaining {
+                    return None;
+                }
             }
             *s = redact(s, key);
+            *remaining = remaining.checked_sub(s.len())?;
         }
         Value::Array(items) => {
             for v in items {
-                hide(v, values, key)
+                hide(v, values, key, remaining)?;
             }
         }
         Value::Object(map) => {
-            for v in map.values_mut() {
-                hide(v, values, key)
+            for (field, v) in map {
+                // A rewritten field name could change the schema or collide
+                // with another key. Reject the response if one is sensitive.
+                if values.values().any(|s| !s.is_empty() && field.contains(s))
+                    || redact(field, key) != *field
+                {
+                    return None;
+                }
+                hide(v, values, key, remaining)?;
             }
         }
         _ => {}
     }
+    Some(())
 }
 
 impl CloudAccess {
@@ -72,6 +91,14 @@ impl CloudAccess {
         if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(plan.server, Server::Local { .. }) {
             return Err(error("mcp_unavailable"));
         }
+        let listing = matches!(op, Operation::List);
+        let rejected = |cause: std::io::Error| {
+            if listing && cause.kind() == std::io::ErrorKind::InvalidData {
+                error("mcp_directory_limit")
+            } else {
+                failed(cause)
+            }
+        };
         let owner = control.clone();
         let active = Arc::new(AtomicBool::new(true));
         let _lifetime = Lifetime(active.clone());
@@ -126,7 +153,9 @@ impl CloudAccess {
                     })
                     .await
                     .map_err(failed)??;
-                    ievolve_mcp::local(Local(pipe), op).await.map_err(failed)?
+                    ievolve_mcp::local(Local(pipe), op)
+                        .await
+                        .map_err(rejected)?
                 }
                 Server::Remote { url } => {
                     let domain = host(url)?;
@@ -158,10 +187,21 @@ impl CloudAccess {
                     }
                     ievolve_mcp::remote(url, &domain, addrs[0], Arc::new(authorize), op)
                         .await
-                        .map_err(failed)?
+                        .map_err(rejected)?
                 }
             };
-            hide(&mut result.data, &private, key);
+            let mut limit = if listing {
+                ievolve_mcp::DIRECTORY_BYTES
+            } else {
+                65536
+            };
+            hide(&mut result.data, &private, key, &mut limit).ok_or_else(|| {
+                if listing {
+                    error("mcp_directory_limit")
+                } else {
+                    error("mcp_result_limit")
+                }
+            })?;
             Ok(result)
         };
         tokio::time::timeout(duration, exchange)
@@ -185,16 +225,10 @@ impl CloudAccess {
                 control,
             )
             .await?;
-        let mut tools = BTreeMap::new();
-        for tool in reply.data.as_array().ok_or_else(|| failed(()))? {
-            let Some(name) = tool["name"].as_str().filter(|s| identifier(s)) else {
-                continue;
-            };
-            if tool.to_string().len() > 65536 || tools.insert(name.into(), tool.clone()).is_some() {
-                return Err(error("invalid_mcp_definition"));
-            }
+        if !self.current_mcp(plan) {
+            return Err(error("mcp_approval_required"));
         }
-        Ok(tools)
+        definitions(reply.data)
     }
 
     pub async fn mcp_tools(&self, p: &Path, server: &str) -> Result<Vec<String>> {
@@ -224,5 +258,67 @@ impl CloudAccess {
                 )
             })
             .collect())
+    }
+}
+
+// Redaction can expand a response. Apply both limits again to what we keep.
+fn definitions(data: Value) -> Result<BTreeMap<String, Value>> {
+    let Value::Array(items) = data else {
+        return Err(failed(()));
+    };
+    let mut tools = BTreeMap::new();
+    let mut bytes = 2;
+    for tool in items {
+        let size = serde_json::to_vec(&tool).map_err(failed)?.len();
+        bytes += size + usize::from(!tools.is_empty());
+        if size > ievolve_mcp::DEFINITION_BYTES || bytes > ievolve_mcp::DIRECTORY_BYTES {
+            return Err(error("mcp_directory_limit"));
+        }
+        let name = tool["name"]
+            .as_str()
+            .filter(|s| identifier(s))
+            .ok_or_else(|| error("invalid_mcp_definition"))?;
+        if tools.insert(name.to_string(), tool).is_some() {
+            return Err(error("invalid_mcp_definition"));
+        }
+    }
+    Ok(tools)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn invalid_or_expanded_definitions_fail_as_a_unit() {
+        let item = json!({"name":"one","description":"a".repeat(62000)});
+        for items in [json!([item, item]), json!([item, {"name":"bad name"}])] {
+            assert!(matches!(definitions(items),Err(e) if e.code == "invalid_mcp_definition"));
+        }
+        let large = (0..9)
+            .map(|i| json!({"name":format!("t{i}"),"description":"a".repeat(62000)}))
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(definitions(Value::Array(large)), Err(e) if e.code == "mcp_directory_limit")
+        );
+        let mut data = json!([item]);
+        let private = [("KEY".into(), "x".into())].into();
+        data[0]["description"] = json!("x".repeat(62000));
+        let mut limit = ievolve_mcp::DIRECTORY_BYTES;
+        assert!(hide(&mut data, &private, &"".into(), &mut limit).is_some());
+        assert!(matches!(definitions(data),Err(e) if e.code == "mcp_directory_limit"));
+        let private = [("K1".into(), "x".into()), ("K2".into(), "a".into())].into();
+        let mut limit = ievolve_mcp::DIRECTORY_BYTES;
+        assert!(
+            hide(
+                &mut json!("x".repeat(62000)),
+                &private,
+                &"".into(),
+                &mut limit
+            )
+            .is_none()
+        );
+        assert!(hide(&mut json!({"x":"public"}), &private, &"".into(), &mut limit).is_none());
     }
 }
