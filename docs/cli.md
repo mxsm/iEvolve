@@ -353,7 +353,7 @@ A new session can start without any memory. It gives priority to due reminders, 
 
 Automatic memory guidance has separate limits for complete JSON references and titles. With the normal output reservation the local model accepts up to 4 entries (1 KiB) and 8 titles (256 bytes) per update. The larger models accept up to 20 entries (8 KiB) and 60 titles (2 KiB). A smaller remaining budget after compaction can reduce those counts. The controller checks current versions and sharing again before reloading and gives corrections priority.
 
-Later, a path, name, command or error that contains one of an entry's cues adds that entry, up to three for each. Different spellings such as `readV1` and `read_v1` match, and a longer cue wins over a shorter one. Very common words such as "the" never match. A plain sentence has no cues, so iEvolve uses the paths, code names and text in backticks that it contains.
+Later, a path, name, command or error that contains one of an entry's cues adds that entry, up to three for each. Different spellings such as `readV1` and `read_v1` match, and a longer cue wins over a shorter one. Very common words such as "the" never match. A plain sentence has no cues, so iEvolve uses the paths, code names and text in backticks that it contains. Each lookup scans the current project's eligible entries and fetches full details and evidence only for the selected matches. See the [cue measurements](experiments/memory.md#database-work-for-in-session-cues).
 
 The agent cites an entry by its ID, such as `[M12]`, when the entry decides part of an answer or a plan. Only a citation counts as a use and raises the entry's rank in later sessions, at most once per run. The terminal reports loaded and used entries separately.
 

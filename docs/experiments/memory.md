@@ -56,3 +56,32 @@ Keep the existing full-text search. It placed the correct entry first on 49 ques
 One run used Ollama 0.40.26 and `qwen3-embedding:0.6b` with 1,024 dimensions and manifest SHA-256 `ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d`. The comparison used only the fixed fixture. The vector model adds about 639 MB of weights and did not improve these scores. A different decision would need evidence from a larger, independently labeled set with more paraphrases.
 
 The offline consolidation test found all 50 answers in the top ten before the suggestion, while it was pending and after confirmation. The pending suggestion left every ranking unchanged. After confirmation the new cue also retrieved its entry.
+
+## Database work for in-session cues
+
+The [scale experiment](../../crates/store/src/memory/recall/scale.rs) compares two ways to collect matching IDs for `Recall::Match`. The earlier path from [9d588914](https://github.com/mxsm/iEvolve/commit/9d58891430d6331508d1b222445dfb9f323fac4f) first collected every eligible ID. It then fetched the complete entry and its evidence links for each ID, even on a miss. The replacement streams the eligible row's ID, draft fields and applicable path through one SQLite statement. Both paths apply the same scoring, seen-ID filter and three-result cap. Only the selected entries need full evidence in the replacement.
+
+Reproduce from the repository root with a populated offline Cargo cache.
+
+```sh
+cargo test --offline --locked --release -p ievolve-store --lib measure_recall_cues -- --ignored --nocapture --test-threads=1
+cargo test --offline --locked -p ievolve-store --lib recall
+cargo test --offline --locked -p ievolve-runtime --lib recall
+```
+
+For each size, create one disk-backed temporary catalog. A transaction inserts synthetic confirmed entries with unique subjects, half explicit cues, a quarter plain sentences containing a path and a quarter path-triggered reminders. Insertion, interactive conflict detection and indexing are outside the measurement. The cue path does not use FTS. A local query names the first three source paths or an unrelated menu file. There is no citation history in the timing fixture. Both lookups operate on the same open connection, alternating first position, with five warmups and 41 measured calls per lookup and query. The timed interval covers the complete call through construction of the ordered result. Each pair must return identical entries. Collect SQLite statement starts separately with the test-only `trace_v2` hook. No SQL text or values are retained.
+
+Windows x86-64, Intel Core i7-11700K, pinned Rust 1.99.1, bundled SQLite through rusqlite 0.44.0, optimized build on 2026-12-30. The results below are paired warm runs. The OS cache was left intact. These are neither cold-start times nor an estimate of end-to-end model latency. Times are microseconds. The median and p95 are the 21st and 39th sorted observations.
+
+| Entries | Query | Prior SQL | Stream SQL | Prior median | Stream median | Prior p95 | Stream p95 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | Three hits | 209 | 9 | 899 | 261 | 1,009 | 279 |
+| 100 | Miss | 202 | 2 | 802 | 164 | 838 | 168 |
+| 1,000 | Three hits | 2,009 | 9 | 8,957 | 2,082 | 10,077 | 2,445 |
+| 1,000 | Miss | 2,002 | 2 | 8,902 | 1,756 | 9,415 | 1,934 |
+| 10,000 | Three hits | 20,009 | 9 | 84,532 | 19,289 | 90,725 | 21,449 |
+| 10,000 | Miss | 20,002 | 2 | 80,087 | 16,057 | 86,973 | 16,987 |
+
+**Decision.** Keep the streaming query. It reduced both statement count and warm p95 at all three sizes. The scan still examines every eligible draft and keeps scores for matching IDs. SQLite can perform multiple operations inside a single statement. This does not establish constant latency or warrant a persistent index. The cloud path also checks the sharing switch.
+
+The regular tests cap statement counts independently of candidate count and compare the returned entries with the earlier implementation. They cover citations and ties, seen entries, a legacy plain sentence, reminders, expiry, a missing file, correction and deletion, restarted catalogs, the recall switch, shared and local entries and two projects with matching IDs. No timing threshold is enforced in CI.

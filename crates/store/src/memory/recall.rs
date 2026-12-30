@@ -1,8 +1,11 @@
 use super::{
-    Audience, Entry, Recall, Result, Store, StoreError, When, details::USABLE, entry, search,
+    Audience, Draft, Entry, Recall, Result, Store, StoreError, details::USABLE, entry, search,
 };
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+mod scale;
 
 /// Topics and full entries have independent budgets. Keep the source ID
 /// with each title until the controller knows which ones it will include.
@@ -210,11 +213,6 @@ impl Store {
             return Ok(vec![]);
         }
         let local = audience == Audience::Local;
-        let scope = match mode {
-            Recall::Start => format!("{USABLE} AND place IS NULL"),
-            Recall::Match => USABLE.into(),
-            Recall::Search => "status='active'".into(),
-        };
         let mut scores = HashMap::new();
         let text = match mode {
             Recall::Match => {
@@ -234,6 +232,21 @@ impl Store {
                 scores.insert(row.get::<_, i64>(0)?, row.get::<_, f64>(1)?);
             }
         }
+        self.rank_scores(local, mode, seen, &scores)
+    }
+
+    fn rank_scores(
+        &self,
+        local: bool,
+        mode: Recall,
+        seen: &[i64],
+        scores: &HashMap<i64, f64>,
+    ) -> Result<Vec<Candidate>> {
+        let scope = match mode {
+            Recall::Start => format!("{USABLE} AND place IS NULL"),
+            Recall::Match => USABLE.into(),
+            Recall::Search => "status='active'".into(),
+        };
         if mode != Recall::Start && scores.is_empty() {
             return Ok(vec![]);
         }
@@ -288,22 +301,31 @@ impl Store {
     /// A longer cue is more specific and scores higher.
     fn cue_matches(&self, text: &str, local: bool) -> Result<HashMap<i64, f64>> {
         let text = search::phrase(text);
-        let ids = self
-            .db
-            .prepare_cached(&format!(
-                "SELECT id FROM memory WHERE {USABLE} AND (?1 OR sharing='allowed')"
-            ))?
-            .query_map([local], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        // Stream the columns used by Draft::plain and the path trigger.
+        // Leave evidence, proof and version history for the final three
+        // entries. A fresh statement sees current grants and corrections.
+        let mut statement = self.db.prepare_cached(&format!(
+            "SELECT id,topic,text,scope,cues,CASE WHEN due IS NULL THEN place END
+             FROM memory WHERE {USABLE} AND (?1 OR sharing='allowed')"
+        ))?;
+        let mut rows = statement.query([local])?;
         let mut found = HashMap::new();
-        for id in ids {
-            let Entry { draft, details, .. } = entry(&self.db, id)?;
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            let draft = Draft {
+                topic: row.get(1)?,
+                text: row.get(2)?,
+                scope: row.get(3)?,
+                cues: serde_json::from_str(&row.get::<_, String>(4)?)
+                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+            };
+            let place: Option<String> = row.get(5)?;
             let mut cues: Vec<&str> = if draft.plain() {
                 search::code_names(&draft.text)
             } else {
                 draft.cues.iter().map(String::as_str).collect()
             };
-            if let Some(When::Path(path)) = &details.when {
+            if let Some(path) = &place {
                 cues.push(path);
             }
             let longest = cues
