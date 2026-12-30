@@ -17,7 +17,7 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 /** @param {CargoArtifact[]} artifacts */
 export function releaseClient(artifacts) {
   const cli = companions(artifacts.map(a => a.executable).filter(Boolean));
-  if (!artifacts.some(a => a.executable === cli && a.features.includes('learning'))) {
+  if (!artifacts.some(a => a.executable && resolve(a.executable) === cli && a.features.includes('learning'))) {
     throw new Error('CLI artifact requires learning');
   }
   return cli;

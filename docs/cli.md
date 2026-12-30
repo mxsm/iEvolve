@@ -258,7 +258,7 @@ node packaging/cli.mjs
 
 The command builds both executables with the locked dependency graph. Learning is compiled in and starts off. The output in `dist/` includes an unpacked directory, `ievolve-0.1.0-windows-x86_64.zip` and a matching `.zip.sha256` file. Pass a new output directory as the first argument to avoid replacing an earlier build. The packager verifies the embedded native probe, then reads back all ZIP members before writing the archive digest.
 
-Use the [installation instructions](../packaging/INSTALL.md) to verify the archive, run a task outside the checkout and preserve existing state across an upgrade. Read the [limitations](../packaging/RELEASE-NOTES.md) before use. The tag workflow builds and checks the same archive. It has read-only repository access and no publication step.
+Use the [installation instructions](../packaging/INSTALL.md) to verify the archive in a fresh directory, run a task outside the checkout and preserve existing state across an upgrade. The PowerShell check expects the two executables, license, installation guide, release notes and `SHA256SUMS`. It checks each expected file against the manifest before returning the CLI path. Read the [limitations](../packaging/RELEASE-NOTES.md) before use. The tag workflow builds and checks the same archive. It has read-only repository access and no publication step.
 
 ## Release verification
 
