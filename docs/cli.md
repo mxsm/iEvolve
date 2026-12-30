@@ -1,6 +1,6 @@
 # Ask a question about a project
 
-Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. The interface [asks for everything it needs](#set-up-in-the-interface) the first time. For cloud models in scripts, [save an OpenAI key](#sign-in-and-check-the-setup) once, then authorize each project from an interactive terminal.
+Build the command with `cargo build -p ievolve-cli` from the repository root. Run the binary from the project directory. The interface [asks for everything it needs](#set-up-in-the-interface) the first time. For scripts, [save an OpenAI key](#sign-in-and-check-the-setup) or [import a DeepSeek key on the desktop](#connect-the-desktop-to-one-model-provider). Authorize each project for the provider you choose.
 
 ```sh
 ievolve login
@@ -9,7 +9,7 @@ ievolve exec --json --max-turns 8 --max-usd 0.25 "Where does the parser reject e
 ievolve egress revoke openai
 ```
 
-The [desktop client](../ievolve-app/README.md) uses the same runtime for tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. Select **Ask every time** before starting a writable desktop task.
+The [desktop client](../ievolve-app/README.md) uses the same runtime for tasks and history. It translates refusal codes in English and Simplified Chinese and shows unknown codes alongside a general explanation. [Connect a model](#connect-the-desktop-to-one-model-provider) to start in read-only mode. Select **Ask for approval** to request editing and commands.
 
 ## Commands and options
 
@@ -76,7 +76,7 @@ Commands that change permissions or delete something show what will happen and a
 
 ### Set up in the interface
 
-Run `ievolve` in a project. If the selected model needs OpenAI and something is missing, the interface asks for it step by step:
+Run `ievolve` in a project to open the terminal interface. The [desktop setup](#connect-the-desktop-to-one-model-provider) has a separate flow. If the selected model needs OpenAI and something is missing, the interface asks for it step by step:
 
 1. **A model.** Enter an OpenAI API key, or use `qwen3:1.7b` on this computer through [Ollama](#choose-a-model). The key stays hidden, OpenAI checks it once, and the system credential store keeps it. It never becomes part of the draft, a session or the list of earlier messages. Choosing the local model also makes it the default for new sessions.
 2. **Access for this project.** The interface shows what OpenAI receives, in the same words as `ievolve egress allow openai`. The refusal is selected at first, so Enter alone allows nothing.
@@ -167,15 +167,23 @@ Setup leaves `PATH` unchanged. Windows runs PowerShell in a native MXC process c
 
 ### Connect the desktop to one model provider
 
-Open a project and choose OpenAI or DeepSeek. Opening the folder only registers it locally.
-The page shows the starting model and effort before you choose. Finishing setup selects the native kernel in read-only mode and sets that model for new conversations across projects.
-Each project needs its own permission for each provider. Review the destination and the data it may receive, even for read-only questions.
-Import a single-line key file through the system picker if you have no saved key. The system validates the key before saving it for your user account. Cancelling or failing validation leaves completed steps in place.
+You can start from an empty recent list. You do not need to open a terminal first.
 
-You can skip to settings without opening a folder and return through **Connect a model**.
-Sending is disabled until the selected provider has both project permission and a saved key.
-No sandbox check, learning decision or software installation is required for a first read-only question.
-Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
+1. Choose **Open a project** and select the folder in the system dialog. This registers the project locally. You can also choose **Set up later and open settings** and return through **Connect a model**.
+2. Choose **OpenAI** (GPT-6.1 Terra, medium effort) or **DeepSeek** (DeepSeek Flash, high effort). The page shows the starting model. Completing this first connection selects the native kernel, read-only mode and that default for new conversations across projects.
+3. Follow the missing steps below. Check the project and the destination, `api.openai.com` or `api.deepseek.com`. Even read-only questions can send project instructions, messages and file contents to that provider and incur charges.
+4. Review the model and permissions in the composer. Try a question such as “Where does this project define its main entry point?” Review the preview and send when ready. Completing setup never submits the draft.
+
+| Project permission | Key saved for this user | What to do |
+| --- | --- | --- |
+| No | No | Choose **Allow this project**, then approve the separate key import. |
+| No | Yes | Allow this project to use the existing key. |
+| Yes | No | Choose **Import a key**. The project already has permission. |
+| Yes | Yes | Continue to the composer. **Test connection** is optional. |
+
+For an import, choose a text file containing only the single-line API key in the system picker. Keep it outside the project. The host [validates the key](#sign-in-and-check-the-setup) before saving it. Cancelling keeps completed steps. If the system credential store is unavailable, restore access and retry. Sending requires both permission and a saved key for the selected provider.
+
+A first read-only question requires no sandbox check, learning decision or additional installation. Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
 
 The menu next to **+** offers **Read only** and **Ask for approval**. When you first request editing, iEvolve checks that the sandbox blocks writing to a temporary Desktop, reading a temporary SSH file and connections to controlled local network endpoints. An edit inside a disposable project must succeed. On Windows, check MXC process container support, PowerShell and host network policy, then choose **Check again**. A failed recheck also blocks new writable actions in the current process. Choose **Stay read-only** to return to the draft without running it.
 
@@ -192,10 +200,17 @@ Changing the project policy, including revoking and restoring access, invalidate
 ### Manage native connections and defaults
 
 Open **Settings → Native kernel**. Pick the project beside **Model connections**.
-Select a provider to finish connecting it. Expand the details to inspect the host and saved-key status, test or replace a key, revoke the selected project's access or remove the key for all projects.
-Configured means permission and a stored credential are present. Testing checks the key, not the balance or access to every model.
-Connecting another provider here leaves the default unchanged.
-See the [verification report](experiments/native-desktop.md) for the two-provider setup matrix, live coverage and packaged window checks.
+Expand a provider to inspect the host and key status. These actions have different scopes.
+
+| Action | Effect |
+| --- | --- |
+| **Connect** | Complete just the missing steps for this provider. Adding a second provider here keeps the default model. |
+| **Test connection** | Check the saved key with the provider. A successful test confirms authentication only. |
+| **Replace key** | Validate a new key for all projects using this provider under your user account. Cancellation or failure keeps the previous key. |
+| **Revoke project access** | Stop new requests to this provider from this project. A request already sent may finish. Other projects keep access. |
+| **Remove key** | Remove this provider’s saved key for this user. Projects keep their individual permissions and history. They need a valid key to send again. |
+
+The other provider's key and permissions stay unchanged. Closing a project or removing it from the recent list leaves its permissions intact.
 
 Choose **Default model**, **Reasoning effort** or **Permissions** to save a default for new conversations across projects. Changing to an unconfigured model requests the missing steps first. Cancelling leaves the old selection intact.
 The new model keeps the previous effort if supported and otherwise starts at its own default. A saved terminal-only model is never silently converted.
@@ -204,6 +219,16 @@ If another window changes settings, check the reloaded values and try the change
 Expand **Advanced settings** to inspect models or open the sandbox diagnostics. To change the task spending limit, enter an amount in USD and choose **Save limit**.
 Use at most six decimal places. Zero blocks paid requests and a blank field restores the standard limit.
 The lowest applicable cap wins. Changing reasoning effort does not raise it.
+
+### Upgrade or roll back native setup
+
+An existing OpenAI key and project grant remain usable. A missing DeepSeek grant stays off. No credentials, grants or conversations move between providers. A saved terminal-only model stays in the preferences until you select a supported desktop model. Review your defaults before changing them. A draft override lasts for the selected project in this window and does not change the defaults.
+
+- **Resume a conversation.** Restore access to the original provider, check its key and reopen the session. The runtime [checks the saved model and effort](#find-a-session). Review any completed changes before choosing **Retry this turn**. A retry may cost money. Old approval requests cannot be reused. If you cannot verify the original selection, keep the session for reference.
+- **Back out a connection.** Revoke project access for that provider. To switch providers, explicitly select a model in a new, empty conversation. Choose **Read only** to avoid edits. A change of default never transfers a transcript.
+- **Return to an older build.** Before upgrading, stop active tasks, quit the tray app and terminal clients, and keep private backups of the project and the complete user data directory (`IEVOLVE_HOME` or `~/.ievolve`). An older build may not understand newer state. Test it with a separate copy of its matching pre-upgrade snapshot. Check every project's permissions against later revocations before use. System credentials have their own lifecycle and are shared across profiles. Avoid overwriting live state or editing grants by hand.
+
+See the [verification report](experiments/native-desktop.md) for the two-provider setup matrix, tested builds and remaining gaps.
 
 ### Find desktop settings
 
@@ -347,7 +372,7 @@ Run these commands at the project root. The runtime keeps the settings and conne
 
 | Command | Effect |
 | --- | --- |
-| `ievolve egress status` | Print the current level, OpenAI, search and fetch permissions and exact domains as JSON. |
+| `ievolve egress status` | Print the current level, OpenAI, DeepSeek, search and fetch permissions and exact domains as JSON. |
 | `ievolve egress local` | Clear external permissions. Ollama remains available. |
 | `ievolve egress selected openai registry.npmjs.org` | Replace the list after interactive confirmation. Omit `openai` for a local model with approved downloads. |
 | `ievolve egress unrestricted` | Clear the list and ask on first use of each new provider and public domain. Commands, web tools and remote MCP servers are available. |
@@ -357,7 +382,7 @@ Run these commands at the project root. The runtime keeps the settings and conne
 | `ievolve egress revoke openai` | Withdraw OpenAI and its search grant. Use `local` to withdraw every grant. |
 | `ievolve egress log` | Print connection metadata as JSON lines for this project. |
 
-The OpenAI provider grant covers only model requests. A command needs its own domain grant, even for the same host. Domain grants match one ASCII name. A command sending a path or query can disclose project text. Confirm only commands and destinations you trust. Revocation applies to new requests. Already dispatched requests can still finish.
+A native grant covers model requests to the selected provider. Hosted search needs separate OpenAI authorization. A command needs its own domain grant, even for the same host. Domain grants match one ASCII name. A command sending a path or query can disclose project text. Confirm only commands and destinations you trust. Revocation applies to new requests. Already dispatched requests can still finish.
 
 ### Search the web and fetch pages
 
@@ -394,6 +419,8 @@ Models without image input report an error. Use a text-only session when switchi
 
 ## Choose a model
 
+The native desktop menu offers OpenAI and DeepSeek. The terminal also supports a local model. Existing local preferences stay on disk until you explicitly select another model. A model listing confers no permission to use it.
+
 For local work, install [Ollama](https://docs.ollama.com/api/openai-compatibility), download [Qwen3 1.7B](https://ollama.com/library/qwen3:1.7b) in advance and use an Ollama server you trust. Set `OLLAMA_NO_CLOUD=1` and `OLLAMA_CONTEXT_LENGTH=8192` for the server. The model must already be installed when you disconnect.
 
 ```sh
@@ -410,13 +437,11 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `gpt-6.2-sol` | OpenAI | 1,050,000 | low, medium, high, xhigh, max | Yes |
 | `gpt-6.1-terra` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
 | `gpt-6-luna` | OpenAI | 1,050,000 | none, low, medium, high, xhigh, max | Yes |
+| `deepseek-flash` | DeepSeek | 1,048,576 | none, low, high, max | Yes |
+| `deepseek-v4-pro` | DeepSeek | 1,048,576 | none, low, high, max | No |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
-The desktop native picker has a separate catalog. It lists the four GPT models above
-and DeepSeek Flash (`deepseek-flash`, text and image input) and V4 Pro
-(`deepseek-v4-pro`, text only). Both DeepSeek profiles offer none, low, high and max,
-defaulting to high. A listed model does not grant access. Existing local preferences
-stay on disk and never silently select a cloud model. The terminal picker retains Ollama.
+The four GPT models default to medium effort. Both DeepSeek profiles default to high. The [native desktop menu](#connect-the-desktop-to-one-model-provider) omits local deployment options.
 
 DeepSeek uses the stateless [Responses API](https://api-docs.deepseek.com/guides/responses_api/).
 To use the same credential in a script, import it in the desktop app, grant the
@@ -1335,7 +1360,7 @@ For a native task, open the model button in the composer. The menu groups OpenAI
 
 A waiting approval shows the project, session, request ID and exact operation supplied by Rust. Check the command, address, path and replacement text before deciding. Escaped text distinguishes line endings and special characters. A model's proposed plan appears separately. Press Ctrl+Enter to approve the displayed request or Esc to deny it. Enter alone cannot approve it. If the main window is in the background, the approval window opens. Closing it leaves the decision pending. Only the first matching answer counts.
 
-A model question has its own answer field and optional choices. Send an answer or skip the question. Even an answer of `yes` grants no permissions. In an **Ask every time** session, choose **Review plan** to review a proposed plan before work starts. Approving the plan leaves individual operation checks in place.
+A model question has its own answer field and optional choices. Send an answer or skip the question. Even an answer of `yes` grants no permissions. In an **Ask for approval** session, choose **Review plan** to review a proposed plan before work starts. Approving the plan leaves individual operation checks in place.
 
 Send to open the conversation. Switch sessions while the reply streams, then return from the sidebar. The local encrypted journal keeps a redacted display copy of each desktop prompt separately from model requests. In a desktop conversation, press Enter to send a follow-up or steer a running task. Tab queues a separate instruction while the task runs. Esc interrupts the task and clears its queue. Reopening a conversation restores saved messages. Send or discard the first message using the buttons beside it.
 
@@ -1365,12 +1390,12 @@ Open **Settings** in the desktop sidebar or edit `~/.ievolve/preferences.json` (
 
 Reopen a page after an external edit. A stale save reloads the current settings. Omit a field for its default. Use a supported model and effort pair, including `qwen3:1.7b` with `none` for local inference. Invalid settings block new tasks. This file accepts no credentials, provider addresses, commands or permission grants.
 
-- **General** sets the desktop executor (`executor` defaults to `native`), `mode` (`read` or `each`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task. Workers require `each`. The terminal UI uses the new-session mode unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements.
-- **Model** selects defaults for new native desktop, terminal UI and command-line tasks. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
-- **Project** shows required checks and the presence of `AGENTS.md`. Changes to read-only sandbox tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
-- **Appearance & alerts** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
+- **General** sets the desktop executor (`executor` defaults to `native`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task.
+- **Native kernel** sets the model, effort and permission defaults for new native desktop, terminal UI and command-line tasks. `mode` is `read` or `each`. Workers require `each`. The terminal UI uses that default unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
+- **Project & permissions** shows provider grants, required checks and the presence of `AGENTS.md`. Changes to read-only sandbox tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
+- **Appearance & notifications** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
 
-To import a key on Windows, choose a project with OpenAI access on the model page. Review the replacement of the system credential and choose a file in the native dialog. The runtime validates the key with OpenAI before saving it. The web interface sees only whether a credential is available and the recorded import time, if known. Existing credentials can predate tracking. The file picker and validation remain disabled for local-only projects.
+Use [Native kernel → Model connections](#manage-native-connections-and-defaults) to manage either provider's key. Import, replacement and testing require permission for that project. A saved credential can predate import-time tracking.
 
 ### Follow tasks in the tray
 
@@ -1384,7 +1409,7 @@ Choose **Quit** in the panel or the tray menu to stop the desktop app. If tasks 
 
 In a desktop session, open the preview tab in the side panel. Start your own development server, enter its port and review the address shown by the host. Approval permits one HTTP GET for `/` at that port on `127.0.0.1`. The host sends no cookies or credentials and follows no redirects. Reopen the page to refresh it.
 
-For an idle native session with **Ask every time**, you can instead request a sandbox preview. Review the separate forwarding request before it starts. A one-shot Python server inside a new sandbox serves a read-only copy of the project's root `index.html`. The selected port is local to that sandbox. The reply travels through a private pipe and the server stops. There is no listener on the host.
+For an idle native session with **Ask for approval**, you can instead request a sandbox preview. Review the separate forwarding request before it starts. A one-shot Python server inside a new sandbox serves a read-only copy of the project's root `index.html`. The selected port is local to that sandbox. The reply travels through a private pipe and the server stops. There is no listener on the host.
 
 The separate preview window shows static text and structure from UTF-8 HTML up to 256 KiB. It skips scripts, styles, images and form values. For pages that need JavaScript, serve a pre-rendered version. If the server is unreachable, check the port or restart the server. The rest of the session stays available.
 
@@ -1410,7 +1435,7 @@ With `learning` compiled in, review pending suggestions individually. Save, edit
 
 In **Manage → Skills**, choose a project and set how the native agent can use each skill. Automatic skills appear in the opening directory. On-request skills load only when you type `/name` at the start of your task. Disabled skills cannot be invoked. Changing a mode also restricts subsequent `load_skill` requests for scripts. An existing conversation retains text already supplied. Open a new session for an updated directory. Book width shows the full reference size in UTF-8 bytes.
 
-In **Manage → Permissions & sharing**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
+In **Settings → Project & permissions**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
 
 The connection diagram groups the same rows as `ievolve egress log` by source, destination and outcome. Each row contributes one count. A recorded attempt does not establish that a request succeeded. Refresh to see new records. An unavailable history is labeled separately. Changing a grant preserves earlier activity.
 
@@ -1444,13 +1469,13 @@ After recovery you can send a follow-up. Another client may acquire the session 
 
 ### Choose a desktop executor
 
-The native kernel needs no external installation. To enable an [external agent](#external-agents), put its dedicated, absolute Linux program directory in `~/.ievolve/executors.json`. Omit entries you do not use. For example, the following directories would register all three agents.
+The native kernel runs on Windows without an external worker. The following worker protocols require Linux. To enable an [external agent](#external-agents), put its dedicated, absolute Linux program directory in `~/.ievolve/executors.json`. Omit entries you do not use. For example, the following directories would register all three agents.
 
 ```json
 {"dsh":"/opt/ievolve/dsh","codex":"/opt/ievolve/codex","pi":"/opt/ievolve/pi"}
 ```
 
-Keep user profiles and credentials out of these directories. The host checks the installation from a disposable sandbox. DSH and Pi need the pinned local model. Codex needs a stored key, OpenAI access and the project grant for `api.openai.com`. It can make up to four paid requests per launch. The menu explains missing prerequisites. Choose **Ask every time** before selecting a worker. The host rechecks availability before launch. DSH also checks Node and the ACP profile after launch approval.
+Keep user profiles and credentials out of these directories. The host checks the installation from a disposable sandbox. DSH and Pi need the pinned local model. Codex needs a stored key, OpenAI access and the project grant for `api.openai.com`. It can make up to four paid requests per launch. The menu explains missing prerequisites. Choose **Ask for approval** before selecting a worker. The host rechecks availability before launch. DSH also checks Node and the ACP profile after launch approval.
 
 Review the launch, selected references, checks and each requested operation. Workers have a three-minute task limit. iEvolve checks a proposal independently and asks again before applying passing changes. Declining leaves the project unchanged. You can interrupt a running worker and reopen its history. Plans, steering, follow-ups and undo are available for native sessions.
 
@@ -1458,7 +1483,7 @@ Review the launch, selected references, checks and each requested operation. Wor
 
 After a turn stops, its session can remain busy briefly while the runtime saves the reason. Waiting for the journal lock does not send the task again.
 
-The card in the conversation explains the current state. A rate limit calls for a pause. An exhausted OpenAI quota needs a billing or usage limit change. An invalid key needs a fresh import. Check access before retrying. The desktop keeps provider messages out of the card. A local model failure keeps the task local.
+The card in the conversation explains the current state. A rate limit calls for a pause. For exhausted quota, check the selected provider's billing and usage limits. For an invalid key, use **Replace key** under **Settings → Native kernel**. Check access before retrying. The desktop keeps provider messages out of the card. Retrying a native turn keeps its original model and provider.
 
 **Retry this turn** sends the last visible instruction again as a new turn with the saved model, context restrictions and permissions. It can use more tokens. Check earlier edits and command results first. A timeout leaves the last results available for review. A command whose outcome is uncertain needs separate recovery.
 

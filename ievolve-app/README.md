@@ -1,6 +1,25 @@
 # iEvolve desktop app
 
-A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands). Open a project in the terminal, then select that project on the home page. Review the model, memories, packs and checks before sending a task. The [executor menu](../docs/cli.md#choose-a-desktop-executor) lists the native kernel and three optional workers. Unavailable choices explain which prerequisite is missing. For native tasks, start in read-only mode or choose **Ask every time** for individual approvals. Review a plan and its actions separately. Press Ctrl+Enter to approve the displayed request and Esc to deny it. Model questions have a separate answer field. Use Enter to steer, Tab to queue and Esc to stop. The sidebar opens saved conversations with their queues. Type `/undo N` at an idle checkpoint to rewind. Open the side panel to review changes, adjust requirement links and send comments on added or removed lines. Use Terminal for read-only command history, Checks for individual results and the overall verdict, and Plan for the proposal or saved steps. A session controlled by the terminal updates in read-only mode. When the terminal exits, [take over the session](../docs/cli.md#take-over-a-terminal-session) and review any uncertain operation before continuing. If a task stops, [review the error card](../docs/cli.md#recover-a-stopped-desktop-task) before taking another action. Removing a recent entry leaves the project and history intact. Use [Monitor and Delivery](../docs/cli.md#monitor-tasks-and-inspect-delivery) to follow verification across recent projects and inspect a task's recorded evidence. [Compare results](../docs/cli.md#compare-desktop-executors) runs configured external workers against shared requirements. Each launch and publication needs a separate decision. Use [Manage](../docs/cli.md#manage-project-memory-and-packs) to inspect source evidence, correct memory and review capability packs. Pack decisions need a build with the optional `learning` feature. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
+A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The shell embeds the runtime through [four scoped commands](../docs/runtime-interface.md#desktop-commands).
+
+## Connect a native project
+
+1. Start a packaged build or [use the runtime during development](#set-up). Select **Open a project** and choose a folder in the native picker. You can skip setup to inspect settings.
+2. Choose **OpenAI** or **DeepSeek**. Check the project and destination before allowing access. If a key is missing, approve the separate import and select a text file containing just that provider's API key. The host checks the key without sending project data.
+3. Review the model, permissions and preview. Send a read-only question when ready. First connection sets the starting model for new chats across projects. Even read-only requests can send project content and incur charges.
+4. To edit or run commands, choose **Ask for approval** next to **+**. Review the four sandbox checks, then confirm enablement. You can remain read-only if a check fails. Windows runs offline sandbox commands in a native MXC process container. External workers require Linux.
+
+Open **Settings → Native kernel** to connect the other provider, test or replace a key, set defaults and inspect the spending limit. Adding a connection here preserves the default model. **Revoke project access** affects this project only. **Remove key** affects all projects of this user that use the provider. A failed replacement keeps the old key.
+
+The model menu sets model and effort for one draft. Existing chats stay with their original provider. For a stopped chat, check the original permission and key before retrying. See [connection states](../docs/cli.md#connect-the-desktop-to-one-model-provider) and [migration, recovery and rollback](../docs/cli.md#upgrade-or-roll-back-native-setup).
+
+## Work in a session
+
+The [executor menu](../docs/cli.md#choose-a-desktop-executor) lists the native kernel and three optional workers. Unavailable choices explain which prerequisite is missing. Review a plan and its actions separately. Press Ctrl+Enter to approve the displayed request and Esc to deny it. Model questions have a separate answer field. Use Enter to steer, Tab to queue and Esc to stop.
+
+The sidebar opens saved conversations with their queues. Type `/undo N` at an idle checkpoint to rewind. Open the side panel to review changes, adjust requirement links and send comments on added or removed lines. Use Terminal for read-only command history, Checks for individual results and the overall verdict, and Plan for the proposal or saved steps. A session controlled by the terminal updates in read-only mode. When the terminal exits, [take over the session](../docs/cli.md#take-over-a-terminal-session) and review any uncertain operation before continuing. If a task stops, [review the error card](../docs/cli.md#recover-a-stopped-desktop-task) before taking another action. Removing a recent entry leaves the project and history intact.
+
+Use [Monitor and Delivery](../docs/cli.md#monitor-tasks-and-inspect-delivery) to follow verification across recent projects and inspect a task's recorded evidence. [Compare results](../docs/cli.md#compare-desktop-executors) runs configured external workers against shared requirements. Each launch and publication needs a separate decision. Use [Manage](../docs/cli.md#manage-project-memory-and-packs) to inspect source evidence, correct memory and review capability packs. Pack decisions need a build with the optional `learning` feature. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 
@@ -23,7 +42,14 @@ npm --prefix ievolve-app/ui exec -- tauri dev
 
 The first start compiles all Rust dependencies and takes a few minutes. UI changes appear without a restart. Rust changes restart the app.
 
-Development uses examples by default. Set `VITE_IEVOLVE_DATA=runtime` for the local development process to use real projects. The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
+Development uses examples by default. To use real projects, run the following in a dedicated PowerShell session instead of the development command above.
+
+```powershell
+$env:VITE_IEVOLVE_DATA = 'runtime'
+npm --prefix ievolve-app/ui exec -- tauri dev
+```
+
+The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
 
 ## Build a Windows installer
 
@@ -57,7 +83,7 @@ The session panel can [open a static project page](../docs/cli.md#preview-a-loca
 
 ## Display language
 
-Use the language switch on the project list to choose the system language, Simplified Chinese or English. In the example app, use first run or Settings > General. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt and tray use the selected language. User messages, edited content, code and logs keep their original text.
+Open **Settings → General** and choose the system language, Simplified Chinese or English. English system locales select English. Other system locales fall back to Simplified Chinese. Explicit choices persist across restarts. The main window, approval prompt and tray use the selected language. User messages, edited content, code and logs keep their original text.
 
 Add related translation keys to both catalogs in `ui/src/i18n/locales/`. Use `useT()` in React components and keep stable IDs for routes and actions. Supply complete phrases with named placeholders and use `count` for plurals. The app bundles both catalogs and never fetches translations.
 
@@ -95,6 +121,8 @@ npm --prefix ievolve-app/ui exec -- tauri build
 ```
 
 The program is written to `target/release/ievolve-app.exe`, and an unsigned installer to `target/release/bundle/nsis/`.
+
+To test only the executable, use `npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked`. The [native verification report](../docs/experiments/native-desktop.md) lists the exact builds, offline provider tests, opt-in paid checks and packaged window coverage. For masked screenshots, point `IEVOLVE_TEST_NATIVE_SCREENSHOTS` at a new private directory before running the packaged check. Review the files before sharing them.
 
 Close any running iEvolve instance, including the tray, and run this local Windows check against the release executable.
 
