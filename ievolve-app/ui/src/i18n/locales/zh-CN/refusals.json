@@ -15,6 +15,7 @@
   "codes": {
     "unsupported_model": "此模型不可用，请选择其他模型。",
     "unsupported_effort": "请选择此模型支持的推理强度。",
+    "images_unsupported": "会话中有图片，请选择支持图片的模型。",
     "preview_port": "请输入 1 到 65535 之间的端口号。",
     "preview_unavailable": "预览无法连接，请检查本机服务或沙箱后重试。",
     "preview_changed": "预览已变化，请重新打开页面并点选元素。",

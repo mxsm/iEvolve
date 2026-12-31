@@ -11,7 +11,7 @@ A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The she
 
 Open **Settings → Native kernel** to connect the other provider, test or replace a key, set defaults and inspect the spending limit. Adding a connection here preserves the default model. **Revoke project access** affects this project only. **Remove key** affects all projects of this user that use the provider. A failed replacement keeps the old key.
 
-The model menu sets model and effort for one draft. Existing chats stay with their original provider. For a stopped chat, check the original permission and key before retrying. See [connection states](../docs/cli.md#connect-the-desktop-to-one-model-provider) and [migration, recovery and rollback](../docs/cli.md#upgrade-or-roll-back-native-setup).
+The new chat menu sets model and effort for one draft. In an existing native chat, select the model in the message box to adjust effort or choose another model from the same provider. Wait for the current task and its queue to finish. Your next message saves the choice for this chat. For a stopped chat, check the original permission and key before retrying. See [connection states](../docs/cli.md#connect-the-desktop-to-one-model-provider) and [migration, recovery and rollback](../docs/cli.md#upgrade-or-roll-back-native-setup).
 
 ## Work in a session
 

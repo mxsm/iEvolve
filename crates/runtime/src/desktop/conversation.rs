@@ -145,6 +145,14 @@ enum Turn {
     Proceed,
 }
 
+impl ModelChoice {
+    fn resolve(&self) -> Result<crate::Selection> {
+        let model = crate::select(&self.model, Some(&self.effort)).map_err(reason)?;
+        crate::desktop_profile(&model.model).map_err(reason)?;
+        Ok(model)
+    }
+}
+
 impl Desktop {
     // A draft can override the native model, never the cost cap or permissions.
     // Preview and launch both resolve the choice before reading project context.
@@ -154,9 +162,7 @@ impl Desktop {
             if who != ExecutorId::Native {
                 return Err(refused("operation_unavailable"));
             }
-            let model = crate::select(&choice.model, Some(&choice.effort)).map_err(reason)?;
-            crate::desktop_profile(&model.model).map_err(reason)?;
-            task.access = task.access.with_model(model);
+            task.access = task.access.with_model(choice.resolve()?);
         }
         Ok(task)
     }
@@ -477,22 +483,31 @@ impl Desktop {
     }
 
     fn resume(&self, key: &str) -> Result<Conversation> {
+        self.resume_at(key).map(|(task, _)| task)
+    }
+
+    fn resume_at(&self, key: &str) -> Result<(Conversation, Sequence)> {
         let (project, id) = route(key)?;
         let path = self.access.recent_project(project).map_err(reason)?;
         let (client, _) = self.access.claim(&path, Some(id)).map_err(reason)?;
         let pages = client.session_pages(&path, id).map_err(reason)?;
+        let sequence = pages.sequence();
+        if pages.transcript.agent.is_some() {
+            return Err(refused("read_only_session"));
+        }
         let scope = pages
             .transcript
             .scope
             .ok_or_else(|| refused("read_only_session"))?;
         let selection = crate::switching::restore(pages.transcript.selection).map_err(reason)?;
-        Ok(Conversation {
+        let task = Conversation {
             client: client.with_model(selection),
             path,
             id: id.into(),
             route: format!("{project}-"),
             scope: Arc::new(scope),
-        })
+        };
+        Ok((task, sequence))
     }
 
     fn launch(
@@ -552,16 +567,8 @@ impl Desktop {
     }
 
     pub(super) fn proceed(&self, id: &str, after: Sequence) -> Result<ActionResult> {
-        let task = self.resume(id)?;
-        if !task.scope.ask
-            || task
-                .client
-                .session_pages(&task.path, &task.id)
-                .map_err(reason)?
-                .sequence()
-                != after
-            || task.journal()?.pending_plan().is_none()
-        {
+        let (task, sequence) = self.resume_at(id)?;
+        if !task.scope.ask || sequence != after || task.journal()?.pending_plan().is_none() {
             return Ok(ActionResult::Stale);
         }
         // The kernel asks the user to approve the exact saved plan before
@@ -709,9 +716,14 @@ impl Desktop {
         id: &str,
         input: Submission,
         queued: bool,
+        model_choice: Option<ModelChoice>,
+        after: Option<Sequence>,
     ) -> Result<ActionResult> {
         if input.text.trim().is_empty() || input.text.len() > 128 * 1024 {
             return Err(refused("invalid_goal"));
+        }
+        if model_choice.is_some() != after.is_some() {
+            return Ok(ActionResult::Stale);
         }
         let (project, session) = route(id)?;
         let path = self.access.recent_project(project).map_err(reason)?;
@@ -722,7 +734,11 @@ impl Desktop {
                 .lock()
                 .map_err(|_| refused("session_failed"))?;
             if let Some(live) = tasks.get(id) {
-                if live.exclusive || live.control.cancelled() || self.tasks.prompts.waiting(id) {
+                if model_choice.is_some()
+                    || live.exclusive
+                    || live.control.cancelled()
+                    || self.tasks.prompts.waiting(id)
+                {
                     return Ok(ActionResult::Stale);
                 }
                 live.verify(&path)?;
@@ -741,7 +757,49 @@ impl Desktop {
         if queued {
             return Ok(ActionResult::Stale);
         }
-        let task = self.resume(id)?;
+        let (mut task, sequence) = self.resume_at(id)?;
+        if let Some(choice) = model_choice {
+            // Check the displayed turn and the FIFO while holding the controller lease.
+            // Queued inputs were prepared for the previous model.
+            if after != Some(sequence)
+                || !task
+                    .client
+                    .pending(&path, session)
+                    .map_err(reason)?
+                    .is_empty()
+            {
+                return Ok(ActionResult::Stale);
+            }
+            let next = choice.resolve()?;
+            let saved = task
+                .client
+                .selection
+                .as_ref()
+                .ok_or_else(|| refused("original_model_unknown"))?;
+            if saved.provider().map_err(reason)? != next.provider().map_err(reason)? {
+                return Err(refused("new_session_required"));
+            }
+            // Reject an incompatible switch before recording either the input or
+            // the new selection. A text-only profile rejects image references
+            // without opening files, and pasted text never attaches images.
+            if !crate::profile(&next.model).map_err(reason)?.images {
+                if !input.pasted {
+                    crate::pictures::attachments(&task.path, &input.text, None, &next)
+                        .map_err(reason)?;
+                }
+                if task
+                    .journal()?
+                    .history()
+                    .map_err(reason)?
+                    .is_some_and(|request| request.items.iter().any(crate::pictures::has_image))
+                {
+                    return Err(reason(crate::pictures::unsupported()));
+                }
+            }
+            // launch rechecks the project grant and credential before saving the
+            // input. The normal turn transition carries the history and scope.
+            task.client = task.client.with_model(next);
+        }
         self.launch(task, input, Turn::Continue)
     }
 

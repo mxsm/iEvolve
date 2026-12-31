@@ -151,6 +151,14 @@ impl Desktop {
             items,
             running,
             who: ExecutorId::saved(pages.transcript.agent.as_deref()),
+            model_choice: binding
+                .as_ref()
+                .ok()
+                .filter(|_| pages.transcript.agent.is_none())
+                .map(|s| super::ModelChoice {
+                    model: s.model.clone(),
+                    effort: s.effort.clone(),
+                }),
             mode: if pages.transcript.agent.is_some()
                 || pages.transcript.scope.as_ref().is_some_and(|s| s.ask)
             {
@@ -465,6 +473,8 @@ impl Desktop {
                 text,
                 queue,
                 pasted,
+                model_choice,
+                after,
             } => self
                 .message(
                     &id,
@@ -473,6 +483,8 @@ impl Desktop {
                         pasted: pasted.unwrap_or(false),
                     },
                     queue,
+                    model_choice,
+                    after,
                 )
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Comment {

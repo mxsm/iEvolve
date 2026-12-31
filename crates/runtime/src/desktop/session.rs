@@ -555,6 +555,9 @@ pub struct SessionData {
     #[cfg_attr(test, ts(optional))]
     pub note: Option<String>,
     pub who: ExecutorId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub model_choice: Option<super::ModelChoice>,
     pub mode: GrantMode,
     pub checks: SessionChecks,
     pub usage: String,

@@ -376,6 +376,8 @@ async fn desktop_intervention_reaches_the_next_request_before_the_fifo_and_survi
             text: text.into(),
             queue,
             pasted: Some(queue),
+            model_choice: None,
+            after: None,
         };
         assert!(matches!(desktop.act(action), ActionResult::Done { .. }));
     }
@@ -424,6 +426,8 @@ async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() ->
         text: "Queued input".into(),
         queue: true,
         pasted: Some(true),
+        model_choice: None,
+        after: None,
     };
     assert!(matches!(
         desktop.act(queue(&route)),
@@ -460,6 +464,24 @@ async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() ->
         }
     })
     .await?;
+    let change = |after, queue| Action::Message {
+        id: id.clone(),
+        text: "Should not be sent".into(),
+        queue,
+        pasted: None,
+        model_choice: Some(crate::desktop::ModelChoice {
+            model: "gpt-6.2-sol".into(),
+            effort: "high".into(),
+        }),
+        after: Some(after),
+    };
+    let running = desktop.session(&id)?;
+    for queue in [false, true] {
+        assert!(matches!(
+            desktop.act(change(running.seq, queue)),
+            ActionResult::Stale
+        ));
+    }
     assert!(matches!(desktop.act(queue(&id)), ActionResult::Done { .. }));
     let reader = Desktop::new(access.clone());
     let saved = reader.session(&id)?.data.data;
@@ -497,7 +519,12 @@ async fn desktop_controls_share_a_sealed_queue_and_refuse_a_locked_terminal() ->
     let (controller, _) = access.claim(&project, Some(sid))?;
     controller.replace_pending(&project, sid, &["Retain if refused".into(), "Later".into()])?;
     drop(controller);
-    let token = desktop.session(&id)?.data.data.queue_token;
+    let pending = desktop.session(&id)?;
+    assert!(matches!(
+        desktop.act(change(pending.seq, false)),
+        ActionResult::Stale
+    ));
+    let token = pending.data.data.queue_token;
     access.set(&project, false)?;
     assert!(matches!(
         desktop.act(Action::Queue {

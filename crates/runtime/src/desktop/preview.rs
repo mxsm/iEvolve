@@ -370,6 +370,6 @@ impl Desktop {
         else {
             return Ok(ActionResult::Stale);
         };
-        self.message(id, page.quote(&element, text)?, false)
+        self.message(id, page.quote(&element, text)?, false, None, None)
     }
 }

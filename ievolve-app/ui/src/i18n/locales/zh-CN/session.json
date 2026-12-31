@@ -1,4 +1,8 @@
 {
+  "nextModel": "下条消息起生效，仅用于当前会话",
+  "resetModel": "恢复当前会话的模型与强度",
+  "modelLocked": "当前任务结束且队列清空后可更改",
+  "modelUnavailable": "当前会话没有可切换的模型",
   "worker": {
     "read": "工具 {{value}} · 读取",
     "search": "工具 {{value}} · 搜索",

@@ -136,35 +136,202 @@ async fn composer_model_applies_to_the_reviewed_session_and_survives_resume() ->
     assert!(desktop.projects()?.data[0].sessions.is_empty());
     Mock::given(method("POST")).and(path("/v1/responses"))
         .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
-        .expect(2).mount(&server).await;
-    let ActionResult::Done { session: Some(id) } =
-        desktop.act(selected_start(&key, &revision, ExecutorId::Native, picked))
-    else {
+        .expect(4).mount(&server).await;
+    let ActionResult::Done { session: Some(id) } = desktop.act(selected_start(
+        &key,
+        &revision,
+        ExecutorId::Native,
+        picked.clone(),
+    )) else {
         return Err("start".into());
     };
     await_task(&desktop, &id).await?;
+    let stronger = choice("gpt-6.2-sol", "max");
+    let switched = choice("gpt-6.3-astra", "medium");
+    let mut view = desktop.session(&id)?;
+    assert_eq!(view.data.data.model_choice.as_ref(), Some(&picked));
+    for (text, next) in [("Think again", &stronger), ("Change model", &switched)] {
+        let action = Action::Message {
+            id: id.clone(),
+            text: text.into(),
+            queue: false,
+            pasted: None,
+            model_choice: Some(next.clone()),
+            after: Some(view.seq),
+        };
+        assert!(matches!(desktop.act(action), ActionResult::Done { .. }));
+        await_task(&desktop, &id).await?;
+        view = desktop.session(&id)?;
+        assert_eq!(view.data.data.model_choice.as_ref(), Some(next));
+        assert!(matches!(view.data.data.mode, GrantMode::Read));
+    }
+    drop(desktop);
     let reopened = Desktop::new(access).configured()?;
+    assert_eq!(
+        reopened.session(&id)?.data.data.model_choice.as_ref(),
+        Some(&switched)
+    );
     assert!(matches!(
         reopened.act(Action::Message {
             id: id.clone(),
             text: "Continue".into(),
             queue: false,
             pasted: None,
+            model_choice: None,
+            after: None,
         }),
         ActionResult::Done { .. }
     ));
     await_task(&reopened, &id).await?;
     let requests = server.received_requests().await.ok_or("requests")?;
-    assert_eq!(requests.len(), 2);
-    for request in requests {
+    assert_eq!(requests.len(), 4);
+    for (request, expected) in requests
+        .iter()
+        .zip([&picked, &stronger, &switched, &switched])
+    {
         let body: serde_json::Value = serde_json::from_slice(&request.body)?;
-        assert_eq!(body["model"], "gpt-6.2-sol");
-        assert_eq!(body["reasoning"]["effort"], "high");
+        assert_eq!(body["model"], expected.model);
+        assert_eq!(body["reasoning"]["effort"], expected.effort);
+        assert!(body["input"].to_string().contains(TASK));
     }
     let next = reopened.home(home(&key))?.data;
     assert_eq!(next.model, Some(saved.values.model));
     assert_eq!(next.effort, Some(saved.values.effort));
     assert_eq!(reopened.preferences()?.data.revision, saved.revision);
+    Ok(())
+}
+
+#[tokio::test]
+async fn follow_up_model_changes_require_a_current_turn_and_the_original_service() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    vault.save(NAME, &FAKE.into())?;
+    vault.save(NativeProvider::DeepSeek.id(), &"other-key".into())?;
+    let access = temporary(temp.path(), &server, vault.clone());
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let key = access.remember_project(&project)?;
+    access.set(&project, true)?;
+    access.set_provider(&project, NativeProvider::DeepSeek, true)?;
+    let desktop = Desktop::new(access.clone());
+    Mock::given(method("POST")).and(path("/v1/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .expect(1).mount(&server).await;
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let before = desktop.session(&id)?;
+    let send = |after, next| {
+        desktop.act(Action::Message {
+            id: id.clone(),
+            text: "Do not send".into(),
+            queue: false,
+            pasted: None,
+            model_choice: Some(next),
+            after,
+        })
+    };
+    let current = Some(before.seq);
+    let valid = || choice("gpt-6.2-sol", "high");
+    assert!(matches!(send(None, valid()), ActionResult::Stale));
+    assert!(matches!(
+        send(Some(0.try_into()?), valid()),
+        ActionResult::Stale
+    ));
+    for (next, error) in [
+        (choice("unknown", "high"), "unsupported_model"),
+        (choice("gpt-6.3-astra", "none"), "unsupported_effort"),
+        (choice("deepseek-v4-pro", "low"), "new_session_required"),
+    ] {
+        assert!(matches!(
+            send(current, next), ActionResult::Refused { reason } if reason.code == error
+        ));
+    }
+    access.set(&project, false)?;
+    assert!(matches!(
+        send(current, valid()), ActionResult::Refused { reason } if reason.code == "project_consent_required"
+    ));
+    access.set(&project, true)?;
+    vault.remove(NAME)?;
+    assert!(matches!(
+        send(current, valid()), ActionResult::Refused { reason } if reason.code == "credential_unavailable"
+    ));
+    let after = desktop.session(&id)?;
+    assert_eq!(after.seq, before.seq);
+    assert_eq!(after.data.data.model_choice, before.data.data.model_choice);
+    assert_eq!(after.data.data.items.len(), before.data.data.items.len());
+    assert_eq!(server.received_requests().await.ok_or("requests")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_only_switch_rejects_new_and_saved_images_before_saving_the_turn() -> Result {
+    let temp = tempfile::tempdir()?;
+    let server = MockServer::start().await;
+    let vault = Arc::new(FakeStore::default());
+    let provider = NativeProvider::DeepSeek;
+    vault.save(provider.id(), &FAKE.into())?;
+    let access = temporary(temp.path(), &server, vault)
+        .with_model(provider.select("deepseek-flash", Some("high"))?);
+    let project = temp.path().join("cart");
+    fs::create_dir(&project)?;
+    fs::write(
+        project.join("sample.png"),
+        include_bytes!("../../../../../../tests/fixtures/images/red.png"),
+    )?;
+    let key = access.remember_project(&project)?;
+    access.set_provider(&project, provider, true)?;
+    let desktop = Desktop::new(access);
+    Mock::given(method("POST")).and(path("/responses"))
+        .respond_with(answer_with_calls(serde_json::json!([{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Ready"}]}])))
+        .expect(2).mount(&server).await;
+    let revision = desktop.home(home(&key))?.data.revision.ok_or("revision")?;
+    let ActionResult::Done { session: Some(id) } = desktop.act(start(&key, &revision, vec![]))
+    else {
+        return Err("start".into());
+    };
+    await_task(&desktop, &id).await?;
+    let reject = |text: &str| -> Result {
+        let before = desktop.session(&id)?;
+        let result = desktop.act(Action::Message {
+            id: id.clone(),
+            text: text.into(),
+            queue: false,
+            pasted: None,
+            model_choice: Some(choice("deepseek-v4-pro", "low")),
+            after: Some(before.seq),
+        });
+        assert!(matches!(
+            result, ActionResult::Refused { reason } if reason.code == "images_unsupported"
+        ));
+        let after = desktop.session(&id)?;
+        assert_eq!(after.seq, before.seq);
+        assert_eq!(after.data.data.items.len(), before.data.data.items.len());
+        assert_eq!(
+            after.data.data.model_choice,
+            Some(choice("deepseek-flash", "high"))
+        );
+        Ok(())
+    };
+    reject("Describe @sample.png")?;
+    let result = desktop.act(Action::Message {
+        id: id.clone(),
+        text: "Describe @sample.png".into(),
+        queue: false,
+        pasted: None,
+        model_choice: None,
+        after: None,
+    });
+    assert!(matches!(result, ActionResult::Done { .. }));
+    await_task(&desktop, &id).await?;
+    reject("What color was it?")?;
+    let sent = server.received_requests().await.ok_or("requests")?;
+    assert_eq!(sent.len(), 2);
+    assert!(String::from_utf8_lossy(&sent[1].body).contains("input_image"));
     Ok(())
 }
 
@@ -417,6 +584,8 @@ async fn reopening_after_a_default_change_never_reroutes_a_deepseek_retry() -> R
         text: "Continue".into(),
         queue: false,
         pasted: None,
+        model_choice: None,
+        after: None,
     };
     assert_eq!(view.data.data.hint, "deepseek-v4-pro · low");
     assert_eq!(

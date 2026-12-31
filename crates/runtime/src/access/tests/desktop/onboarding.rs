@@ -315,6 +315,8 @@ async fn file_review_restricts_a_retry_of_a_previous_chat_and_later_messages() -
                 text: "Continue in this chat".into(),
                 queue: false,
                 pasted: None,
+                model_choice: None,
+                after: None,
             }
         };
         Mock::given(method("POST"))

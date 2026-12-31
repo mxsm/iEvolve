@@ -13,7 +13,7 @@ import type { ExecutorId, GrantMode, Preflight, Project } from '../../domain/typ
 import { refusalText, useT } from '../../i18n';
 import { nextStep, ProjectReview, useConnections } from '../native/Connections';
 import { HomeEmblem } from './HomeEmblem';
-import { ModelPicker } from './ModelPicker';
+import { ModelPicker } from '../../components/ModelPicker';
 import { DraftPermissions } from './DraftPermissions';
 import './home.css';
 

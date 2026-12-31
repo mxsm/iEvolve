@@ -116,6 +116,8 @@ async fn confirmed_exit_stops_only_owned_work_and_reopens_the_journal() -> Resul
             id: id.clone(),
             text: "Continue".into(),
             pasted: Some(false),
+            model_choice: None,
+            after: None,
             queue: false
         }),
         ActionResult::Done { .. }
