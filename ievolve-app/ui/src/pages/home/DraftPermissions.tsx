@@ -15,9 +15,9 @@ export function DraftPermissions({mode,disabled,locked,filesOnly,choose}:{
     {key:'each', name:t(filesOnly ? 'native.fileReview' : 'native.ask'), note:t(filesOnly ? 'native.fileReviewReason' : 'native.askNote'), icon:'shield'},
   ] as const;
   const selected = mode === 'each' ? entries[1] : entries[0];
-  return <Menu disabled={disabled} className="tool-btn draft-permission"
+  return <Menu align="right" disabled={disabled} className="tool-btn draft-permission"
     label={t('home.grant',{name:selected.name})}
-    trigger={<><Icon name={selected.icon} size={17}/><span className="home-grant">{selected.name}</span></>}>
+    trigger={<><Icon name={selected.icon} size={17}/><span className="home-grant">{selected.name}</span><Icon name="down" size={13}/></>}>
     {close => <>
       <p className="permission-title small mute">{t('native.permissionsTitle')}</p>
       {entries.map(({key,name,note,icon}) => <button key={key} type="button" role="menuitemradio" aria-checked={mode === key}

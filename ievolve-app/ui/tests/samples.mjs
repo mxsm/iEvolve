@@ -7,7 +7,7 @@ const hostile = '<script>alert(1)</script><form><button>测试按钮</button></f
 // Each route must display its own content. Hash changes alone do not prove the
 // page or its dynamically loaded modules and data reached the screen.
 const screens = [
-  ['/', '你想让我们在 shop-core 中构建什么？', 'What would you like to build in shop-core?'],
+  ['/', '今天想在 shop-core 里做什么？', 'What would you like to build in shop-core?'],
   ['/?scene=confirm', '发送前确认', 'Review before sending'],
   ['/session/order', /正在跑/, /Running/],
   ['/session/order?scene=long', /条消息，核对订单字段和兼容性测试/, /Check order fields and compatibility tests/],
@@ -45,7 +45,7 @@ const screens = [
   ['/setup', '设置本地工作区', 'Set up your workspace'],
   ['/?scene=failed', /加载失败/, /Couldn’t load projects/],
   ['/?scene=empty', '还没有项目', 'No projects yet'],
-  ['/?scene=slow', '你想让我们在 shop-core 中构建什么？', 'What would you like to build in shop-core?'],
+  ['/?scene=slow', '今天想在 shop-core 里做什么？', 'What would you like to build in shop-core?'],
 ];
 
 async function checkLiteral(page, selector, expected) {

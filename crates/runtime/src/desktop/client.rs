@@ -437,6 +437,7 @@ impl Desktop {
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::Start {
                 text,
+                pasted,
                 plan,
                 model_choice,
                 project,
@@ -448,7 +449,10 @@ impl Desktop {
                 .and_then(|task| {
                     task.start(
                         project,
-                        text,
+                        crate::Submission {
+                            text,
+                            pasted: pasted.unwrap_or(false),
+                        },
                         selection,
                         plan.unwrap_or(false),
                         matches!(mode, GrantMode::Each),

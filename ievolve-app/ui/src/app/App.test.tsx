@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../backend/context';
@@ -39,7 +39,7 @@ test('tracks the system until an explicit preference is saved, including across 
   await userEvent.click(await screen.findByRole('button', { name: '深色', pressed: false }));
   cleanup();
   open();
-  await screen.findByText('订单消息加上优惠明细');
+  await screen.findByText('继续上次的工作');
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(localStorage.getItem('theme')).toBe('dark');
 });
@@ -64,7 +64,7 @@ test('slow load resolves from a URL', async () => {
   open('#/?scene=slow');
   expect(screen.getByText('正在加载…')).toBeTruthy();
   await act(() => vi.advanceTimersByTimeAsync(1800));
-  expect(screen.getByText('订单消息加上优惠明细')).toBeTruthy();
+  expect(screen.getAllByText('订单消息加上优惠明细')).toHaveLength(2);
 });
 
 test('translates navigation without losing the active search or resetting its query', async () => {
@@ -112,7 +112,8 @@ test('translates route titles while preserving the path, scene, project and acti
 test('moves the current session link and translates its status when the toolbar mounts', async () => {
   open();
   const user = userEvent.setup();
-  const order = await screen.findByRole('link', { name: /订单消息加上优惠明细/ });
+  await screen.findByText('继续上次的工作');
+  const order = within(document.querySelector<HTMLElement>('.sidebar')!).getByRole('link', { name: /订单消息加上优惠明细/ });
   const tokio = screen.getByRole('link', { name: /升级 tokio/ });
   await user.click(order);
   await screen.findByRole('button', { name: '会话面板' });

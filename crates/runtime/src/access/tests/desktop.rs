@@ -30,6 +30,7 @@ fn home(id: &str) -> HomeArgs {
 
 fn start(id: &str, revision: &str, omit: Vec<String>) -> Action {
     Action::Start {
+        pasted: None,
         model_choice: None,
         plan: None,
         project: id.into(),

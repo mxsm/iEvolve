@@ -147,12 +147,16 @@ async function capture(page, origin, screen, variant, output, file) {
   await checkOverflow(page, file);
   if (screen[0] === 'home') {
     const input = await page.locator('.home-box').boundingBox();
-    assert.ok(input && Math.abs(input.y + input.height - height) <= 24, 'Composer is not at the bottom in ' + file);
+    const suggestions = await page.locator('.home-suggestions').boundingBox();
+    assert.ok(input && suggestions && input.y > height * .21 && input.y + input.height < suggestions.y &&
+      suggestions.y < height && input.width <= 889, 'Keep the composer above the quick actions in ' + file);
     const emblem = page.locator('.home-emblem');
     const logo = page.locator('.home-emblem img');
     const motion = () => emblem.evaluate(node => node.getAnimations({ subtree: true }).map(a => a.animationName));
     const names = await motion();
-    assert(names.includes('atom-orbit') && names.includes('wave-light') && names.includes('wave-particle'),
+    await page.locator('.home-nucleus img[src*="core-orbit"]').waitFor();
+    assert(await logo.evaluate(el => el.decode().then(() => el.naturalWidth >= 192)), 'Orbit must decode in ' + file);
+    assert(names.includes('wave-light') && names.includes('wave-particle'),
       'Expected motion on the atom and waves in ' + file);
     // The highlight reaches its rightmost position at the end of the first sweep.
     await emblem.evaluate(node => {
@@ -162,6 +166,7 @@ async function capture(page, origin, screen, variant, output, file) {
     });
     await checkOverflow(page, file + ' at the end of the wave sweep');
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator('.home-nucleus img:not([src*="core-orbit"])').waitFor();
     assert.deepEqual(await motion(), [], 'Reduced motion must stop all decorative animation in ' + file);
     assert(await logo.isVisible() && await emblem.evaluate(node => getComputedStyle(node).backgroundImage.includes('orbit-')),
       'Reduced motion must keep the full illustration in ' + file);

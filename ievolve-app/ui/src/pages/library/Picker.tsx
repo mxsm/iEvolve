@@ -16,22 +16,25 @@ export function StatusIcon({ status }: { status: Status }) {
 
 type Choice = {
   id: string; title: string; detail: string; side?: string; disabled?: boolean;
-  status?: Status; url: string;
+  status?: Status; url?: string; icon?: 'skill' | 'file' | 'image'; checked?: boolean;
 };
 type Props = {
   title: string; search: string; hint: string; label: string; submit: string; empty: string; noMatches: string;
   entries: Choice[]; match: (query: string, row: Choice) => boolean;
+  select?: { toggle: (id: string) => void; apply: () => void; limit: number; more: string };
   dismiss: () => void; footer: (query: string) => ReactNode; notice?: string; busy?: boolean;
 };
 
-function Picker({ title, search, hint, label, submit, empty, noMatches, entries, match, dismiss, footer, notice, busy }: Props) {
+export function Picker({ title, search, hint, label, submit, empty, noMatches, entries, match, dismiss,
+  footer, notice, busy, select }: Props) {
   const t = useT();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [choice, choose] = useState('');
-  const rows = entries.filter(row => match(query, row));
+  const filtered = entries.filter(row => match(query, row));
+  const rows = select ? filtered.slice(0, select.limit) : filtered;
   const available = rows.filter(row => !row.disabled);
   const selected = available.find(row => row.id === choice) ?? available[0];
   const active = selected ? id + '-item-' + rows.indexOf(selected) : undefined;
@@ -53,8 +56,11 @@ function Picker({ title, search, hint, label, submit, empty, noMatches, entries,
 
   function open(row?: Choice) {
     if (!row || row.disabled || busy) return;
-    dismiss();
-    location.hash = row.url;
+    if (select) { select.toggle(row.id); return; }
+    if (row.url) {
+      dismiss();
+      location.hash = row.url;
+    }
   }
 
   return createPortal(<dialog ref={dialog} className="library-picker" aria-labelledby={id + '-heading'}
@@ -87,22 +93,23 @@ function Picker({ title, search, hint, label, submit, empty, noMatches, entries,
           choose(available[(next + available.length) % available.length]!.id);
         }}/>
     </label>
-    <div className="library-options scroll" role="listbox" id={id} aria-label={label}>
+    <div className="library-options scroll" role="listbox" id={id} aria-multiselectable={select ? true : undefined} aria-label={label}>
       {rows.map((row, index) => <div className="library-option" key={row.id} id={id + '-item-' + index}
-        role="option" aria-selected={row === selected} aria-disabled={!!row.disabled || !!busy}
+        role="option" aria-selected={select ? !!row.checked : row === selected} data-current={select && row === selected || undefined} aria-disabled={!!row.disabled || !!busy}
         onMouseDown={e => e.preventDefault()} onClick={() => open(row)}>
         <span className="library-icon" data-status={row.status}>
-          {row.status ? <StatusIcon status={row.status}/> : <Icon name="folder" size={21}/>}
+          {row.status ? <StatusIcon status={row.status}/> : <Icon name={row.icon ?? "folder"} size={21}/>}
         </span>
         <span className="library-meta"><bdi className="clip" title={row.title}>{row.title}</bdi>
           <small className="clip" title={row.detail}>{row.detail}</small></span>
         {row.side && <span className="library-side">{row.side}</span>}
-        {!row.disabled && <Icon name="right" size={15}/>}
+        {!row.disabled && <Icon name={row.checked ? "check" : select ? "plus" : "right"} size={15}/>}
       </div>)}
     </div>
     {!rows.length && <p className="library-message" role="status">{query ? noMatches : empty}</p>}
+    {select && filtered.length > rows.length && <p className="library-note" role="status">{select.more}</p>}
     {notice && <p className="library-note" role="status">{notice}</p>}
-    <footer>{footer(query)}<Button variant="primary" disabled={busy || !selected} onClick={() => open(selected)}>{submit}</Button></footer>
+    <footer>{footer(query)}<Button variant="primary" disabled={busy || (!select && !selected)} onClick={select?.apply ?? (() => open(selected))}>{submit}</Button></footer>
   </dialog>, document.body);
 }
 

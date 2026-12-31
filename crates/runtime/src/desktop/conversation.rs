@@ -411,12 +411,13 @@ impl Desktop {
     pub(super) fn start(
         &self,
         project: String,
-        text: String,
+        message: Submission,
         selection: Selection,
         plan: bool,
         ask: bool,
         who: ExecutorId,
     ) -> Result<ActionResult> {
+        let Submission { text, pasted } = message;
         if text.trim().is_empty() || text.len() > 128 * 1024 {
             return Err(refused("invalid_goal"));
         }
@@ -471,14 +472,7 @@ impl Desktop {
                 .configure_checks(&required, &optional, &[])
                 .map_err(reason)?;
         }
-        self.launch(
-            task,
-            Submission {
-                text,
-                pasted: false,
-            },
-            Turn::Start { plan },
-        )
+        self.launch(task, Submission { text, pasted }, Turn::Start { plan })
     }
 
     fn resume(&self, key: &str) -> Result<Conversation> {

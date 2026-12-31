@@ -53,7 +53,7 @@ test('a follow-up uses the selected model and supported effort with the displaye
   fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
   await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(button);
-  expect(button.textContent).toContain('GPT-6.3 Astra最高');
+  expect(button.textContent).toContain('GPT-6.3 Astra 最高');
   expect(act).not.toHaveBeenCalled();
   act.mockResolvedValueOnce({ kind: 'stale' });
   await user.click(input);

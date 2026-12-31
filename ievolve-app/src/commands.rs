@@ -259,6 +259,7 @@ pub enum Request {
     Equipment(KnowledgeArgs),
     Knowledge(KnowledgeArgs),
     KnowledgeReview(KnowledgeArgs),
+    Composer(ievolve_runtime::desktop::ComposerArgs),
     Home(HomeArgs),
     Session(SessionArgs),
     Log(PageArgs),
@@ -284,6 +285,7 @@ pub enum View {
     ProjectAccess(Box<Snapshot<ProjectAccess>>),
     Equipment(Box<Snapshot<Equipment>>),
     Knowledge(Box<Snapshot<ProjectKnowledge>>),
+    Composer(Box<Snapshot<ievolve_runtime::desktop::ComposerInfo>>),
     Home(Snapshot<Preflight>),
     Session(Box<Snapshot<SessionView>>),
     Diff(Snapshot<Page<DiffLine>>),
@@ -372,6 +374,9 @@ pub async fn load_view<R: Runtime>(
                     .map(View::ProjectSettings)
             })
             .await
+        }
+        Request::Composer(args) => {
+            worker(move |desktop| desktop.composer(args).map(Box::new).map(View::Composer)).await
         }
         Request::Home(args) => {
             worker(move |desktop| desktop.configured()?.home(args).map(View::Home)).await

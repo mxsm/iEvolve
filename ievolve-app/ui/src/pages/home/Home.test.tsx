@@ -26,7 +26,7 @@ function setup(scene?: string) {
 test('the localized question opens the current project menu and the shortcut menu preserves the draft', async () => {
   const { user, input, act } = setup();
   const heading = screen.getByRole('heading', { level: 1 });
-  expect(heading.textContent).toBe('你想让我们在 shop-core 中构建什么？');
+  expect(heading.textContent).toBe('今天想在 shop-core 里做什么？');
   await user.click(screen.getByRole('button', { name: 'shop-core' }));
   expect(screen.getByRole('menuitemradio', { name: 'shop-core', checked: true })).toBeTruthy();
   await user.keyboard('{Escape}');
@@ -55,6 +55,7 @@ test('the context summary and the criteria button toggle the same review without
   await user.type(input, 'Review my changes');
   const criteria = screen.getByRole('button', { name: '查看完成标准' });
   const context = screen.getByRole('button', { name: /条记忆和/ });
+  await user.click(criteria);
   await screen.findByRole('heading', { name: '完成标准' });
   await user.click(context);
   expect(criteria.getAttribute('aria-expanded')).toBe('false');
@@ -115,7 +116,9 @@ test('the language changes around a draft without rewriting it or resetting perm
   expect(document.activeElement).toBe(input);
   expect((input as HTMLTextAreaElement).value).toBe(original);
   expect(screen.getByRole('button', { name: 'Permissions, Ask every time' })).toBeTruthy();
+  await user.click(screen.getByRole('button', {name:'View acceptance criteria'}));
   await screen.findByRole('heading', { name: 'Acceptance criteria' });
+  await user.click(input);
   act.mockResolvedValue({ kind: 'stale' });
   await user.keyboard('{Enter}');
   await screen.findByText('The task has changed. Review it again.');

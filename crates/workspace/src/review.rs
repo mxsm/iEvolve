@@ -2,6 +2,7 @@
 #[cfg(feature = "learning")]
 pub(crate) mod evaluation;
 mod history;
+pub use history::head_label;
 mod ignore;
 #[cfg(feature = "learning")]
 mod past;

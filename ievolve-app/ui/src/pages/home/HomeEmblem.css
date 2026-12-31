@@ -4,7 +4,7 @@
   isolation: isolate;
   display: grid;
   place-items: center;
-  width: min(846px, 100cqi - 32px, 100vh - 185px);
+  width: min(508px, 100%, max(320px, 47vh));
   aspect-ratio: 1056 / 258;
   background: var(--wave) center / 100% auto no-repeat;
   pointer-events: none;
@@ -58,39 +58,11 @@
 }
 .home-nucleus {
   position: relative;
-  width: 16.4%;
+  width: max(17%, 54px);
   aspect-ratio: 1;
   filter: drop-shadow(0 6px 12px color-mix(in srgb, var(--ws-sun) 14%, transparent));
 }
 .home-nucleus .atom { width: 100%; height: 100%; }
-.home-nucleus svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  color: var(--atom-glint);
-  filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 4px var(--ws-sun));
-}
-.home-nucleus g {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  animation: atom-orbit 4.8s linear infinite;
-}
-.home-nucleus g:nth-child(2) { animation-duration: 5.6s; animation-delay: -1.7s; }
-.home-nucleus g:nth-child(3) { animation-duration: 6.4s; animation-delay: -4.2s; }
-.home-nucleus circle { fill: currentColor; animation: atom-core 3.2s ease-in-out infinite; }
-@keyframes atom-orbit {
-  0% { stroke-dashoffset: 0; opacity: .9; }
-  25% { opacity: .46; }
-  75% { opacity: 1; }
-  100% { stroke-dashoffset: 100; opacity: .9; }
-}
-@keyframes atom-core {
-  0%, 100% { opacity: .03; }
-  50% { opacity: .24; }
-}
 :root[data-calm='true'] .home-emblem :is(.home-sheen, svg) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .home-emblem :is(.home-sheen, svg) { display: none; }

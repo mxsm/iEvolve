@@ -4,6 +4,9 @@ import type { Refused } from '../../backend/refusal';
 
 export interface Draft {
   text?: string;
+  files?: string[];
+  skill?: string;
+  pasted?: boolean;
   who: ExecutorId;
   mode: GrantMode;
   choice?: ModelChoice;

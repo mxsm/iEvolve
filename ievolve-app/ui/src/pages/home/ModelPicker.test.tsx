@@ -184,7 +184,7 @@ test('an external executor never receives the native model override', async () =
 test('Home, End and explicit activation navigate models without initiating a grant', async () => {
   const {user,submit,previews} = setup();
   const trigger = await picker();
-  expect(trigger.querySelector('svg')).toBeNull();
+  expect(trigger.querySelectorAll('svg[aria-hidden=true]')).toHaveLength(3);
   await user.click(trigger);
   expect(screen.getByRole('link',{name:'管理模型连接'}).getAttribute('href')).toBe('#/settings/model?project=shop');
   await user.keyboard('{End}{Home}{End}{ArrowUp}');

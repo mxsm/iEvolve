@@ -438,7 +438,10 @@ async function checkLocalChoice(page, project, locale) {
 
 async function checkCatalog(page, profile, locale, tray, pid) {
   const project = join(profile, 'recent-folder');
-  await mkdir(project, { recursive: true });
+  await mkdir(join(project, '.git'), { recursive: true });
+  await writeFile(join(project, '.git', 'HEAD'), 'ref: refs/heads/verify/home\n');
+  await writeFile(join(project, 'greeting.txt'), 'Hello');
+  await writeFile(join(project, '.env'), 'SYNTHETIC=sample');
   const path = toNamespacedPath(await realpath(project));
   const id = createHash('sha256').update(path, 'utf16le').digest('hex');
   const file = join(profile, 'home', '.ievolve', 'recent-projects.json');
@@ -453,6 +456,17 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   }), id);
   assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
+  await page.locator('.home-meta').getByText('verify/home', { exact: true }).waitFor();
+  await page.locator('.home-emblem img').evaluate(el => el.decode());
+  await draft.fill('Read @');
+  const files = page.locator('.context-suggestions');
+  await files.getByText('greeting.txt', { exact: true }).waitFor();
+  assert.doesNotMatch(await files.innerText(), /\.env|HEAD/);
+  await draft.press('Enter');
+  assert.equal(await draft.inputValue(), 'Read ');
+  await page.locator('.context-chips button').getByText('greeting.txt').waitFor();
+  await captureNative(page, locale, 'home-chip');
+  await page.locator('.context-chips button').click();
   await draft.fill('Read the greeting');
   assert.equal(await page.getByRole('button', { name: /^(Change theme|切换主题)$/ }).count(), 0);
   for (const mode of ['light', 'dark', 'system', locale === 'en' ? 'light' : 'dark']) {
@@ -473,7 +487,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   const defaults = await model.innerText();
   await model.click();
   const picker = page.locator('.model-popover');
-  assert.equal(await model.locator('svg').count(), 0);
+  assert.equal(await model.locator('svg[aria-hidden=true]').count(), 3);
   assert.equal(await picker.getByRole('radio').count(), 6);
   await page.keyboard.press('End');
   assert.ok(await picker.getByRole('radio', { name: 'DeepSeek V4 Pro' }).evaluate(el => el === document.activeElement));
@@ -633,6 +647,8 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await item.waitFor();
   console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');
   await checkPreview(page, id, tray, pid);
+  // The remove button is revealed on row hover or keyboard focus.
+  await page.locator('.side-project > button[aria-expanded]').focus();
   await page.getByRole('button', { name: locale === 'en' ? 'Remove recent-folder from recent projects' : '从最近项目中移除 recent-folder' }).click();
   await item.waitFor({ state: 'detached' });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);
