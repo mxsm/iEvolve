@@ -551,7 +551,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('a[href^="#/monitor"]').click();
   await page.locator('main.overview').waitFor();
   assert.equal(await page.locator('.monitor-task').count(), 0);
-  await page.locator('a[href^="#/monitor/compare"]').click();
+  await page.locator('.section-tabs a[href^="#/monitor/compare"]').click();
   await page.locator('main.comparison .comparison-setup').waitFor();
   assert.ok(await page.locator('.comparison-setup button').isDisabled());
   assert.equal(await page.locator('.comparison .candidate').count(), 0);
@@ -643,8 +643,8 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('.pref-back').click();
   await page.locator('a[href^="#/monitor"]').click();
   await page.locator('a[href^="#/monitor/delivery"]').click();
-  await page.locator('main.delivery [role=status]').waitFor();
-  assert.equal(await page.locator('main.delivery button').count(), 0);
+  await page.locator('main.evidence-page[role=status]').waitFor();
+  assert.equal(await page.locator('main.evidence-page button').count(), 0);
   await page.locator('.side-tabs a[aria-keyshortcuts="Control+N"]').click();
   await item.waitFor();
   console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');

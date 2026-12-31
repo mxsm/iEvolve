@@ -5,6 +5,7 @@ import type { Backend } from '../../backend/contract';
 import { BackendContext } from '../../backend/context';
 import type { Overview as Summary } from '../../domain/monitor';
 import { setLanguage } from '../../i18n';
+import { Subtasks } from './Subtasks';
 import { Overview } from './Overview';
 
 afterEach(() => { cleanup(); setLanguage('system'); });
@@ -68,6 +69,7 @@ test('running tasks interrupt through the backend, waiting tasks link to the own
   const { user, act } = await setup();
   expect(screen.getByRole('link', { name: '去看看' }).getAttribute('href')).toBe('#/session/wait');
   await user.click(screen.getByRole('button', { name: '停下' }));
+  await user.click(screen.getByRole('button', { name: '停止任务' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'interrupt', id: 'run' });
   expect(await screen.findByText('已停下「测试版本」')).toBeTruthy();
 });
@@ -75,6 +77,7 @@ test('running tasks interrupt through the backend, waiting tasks link to the own
 test('switching language retains the focused timeline point, task selection and live notice', async () => {
   const { user } = await setup();
   await user.click(screen.getByRole('button', { name: '停下' }));
+  await user.click(screen.getByRole('button', { name: '停止任务' }));
   await screen.findByText('已停下「测试版本」');
   const group = screen.getByRole('group', { name: '测试版本的验收时间线' });
   const points = within(group).getAllByRole('button');
@@ -103,4 +106,45 @@ test('filtering only changes the task list and the inspected timeline', async ()
   await user.click(screen.getByRole('menuitemradio', { name: '全部任务' }));
   expect(screen.getByRole('button', { name: '停下' })).toBeTruthy();
   expect(act).not.toHaveBeenCalled();
+});
+
+test('filters by summary counts and returns focus on cancelling an interrupt', async () => {
+  const { user, act } = await setup();
+  await user.click(screen.getByRole('button', { name: /等你决定\s*01/ }));
+  expect(screen.queryByRole('button', { name: '停下' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /等你决定\s*01/ }));
+  const trigger = screen.getByRole('button', { name: '停下' });
+  await user.click(trigger);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('opens reader records without merging totals or granting access to child transcripts', async () => {
+  const user = userEvent.setup();
+  const tasks = [...overview.tasks];
+  tasks[1] = { ...tasks[1]!, readers: [
+    { state: 'completed', requests: 2, input: '9007199254740992', output: '700', usdMicros: '910' },
+    { state: 'unconfirmed', requests: 1, input: '1', output: '50', usdMicros: '500' },
+  ] };
+  const data = { ...overview, tasks };
+  const backend: Backend = {
+    load: vi.fn().mockResolvedValue({ seq: 0, data }),
+    act: vi.fn(), follow: () => vi.fn(), onChanged: () => vi.fn(),
+  };
+  render(<BackendContext value={backend}><Subtasks initial="wait"/></BackendContext>);
+  const current = await screen.findByRole('button', { name: /下载依赖/, pressed: true });
+  expect(screen.getByText('这条会话还没有子任务记录。')).toBeTruthy();
+  current.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /测试版本/, pressed: true }));
+  expect(screen.getByText('9,007,199,254,740,993')).toBeTruthy();
+  expect(screen.getByText('0.00141')).toBeTruthy();
+  await user.click(screen.getByText('状态未确认'));
+  expect(document.querySelector('details[open]')?.textContent).toContain('0.0005');
+  expect(screen.getByRole('link', { name: '打开会话' }).getAttribute('href')).toBe('#/session/run');
+  await user.click(current);
+  expect(document.querySelector('.reader-usage')).toBeNull();
+  expect(backend.act).not.toHaveBeenCalled();
 });

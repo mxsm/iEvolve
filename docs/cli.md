@@ -1496,11 +1496,13 @@ Click an element, or focus it and press Enter. Back in the side panel, read the 
 
 ### Monitor tasks and inspect delivery
 
-Choose **Monitor** to follow sessions in recent projects, including work owned by a terminal. The timeline uses recorded check completion times in UTC. Select a row and use the arrow keys, Home or End to inspect a change in the pass count. Open the session to review the transcript and use its available checkpoint controls. Only a task controlled by this desktop can offer **Stop**.
+Choose **Monitor** to follow sessions in recent projects, including work owned by a terminal. The timeline uses recorded check completion times in UTC. Select a row and use the arrow keys, Home or End to inspect a change in the pass count. Open the session to review the transcript and use its available checkpoint controls. Only a task controlled by this desktop can offer **Stop**. Confirm the task name to interrupt it or press **Esc** to keep it running. Select a count to filter the list. Select it again to restore all tasks. Running includes terminal sessions that still own the project.
 
 Counts come from the latest attempt. A final summary supersedes provisional results. The overall verdict can differ from the check count, for example when a required pack check fails. A dash means no recorded value. Token totals include recorded input and output across the listed sessions. A session or project that could not be read contributes to the unavailable count.
 
-In **Delivery**, choose a session to see the commands, recorded output, duration and outcome for each criterion. A missing result stays unverified. The output preview is limited to 4 KiB per check and 64 KiB per report after masking. Open the session for the full record. The report separates suggested links, your own links and changes without a criterion. Review the saved diffs there before changing links. No file is applied or removed by reading this report.
+Open **Subtasks** to read the status and recorded usage of each read-only child. Use **Up**, **Down**, **Home** or **End** to select a parent and **Enter** to expand a row. A child without a final event is unconfirmed once its owner stops. The totals include only these children. A child completing its work cannot verify the parent task.
+
+In **Delivery**, choose a session to see the commands, recorded output, duration and outcome for each criterion. A missing result stays unverified. The output preview is limited to 4 KiB per check and 64 KiB per report after masking. Open the session for the full record. The report separates suggested links, your own links and changes without a criterion. Review the saved diffs there before changing links. No file is applied or removed by reading this report. Choose **Review changes** or **Inspect evidence** to open that session's corresponding panel, including in a narrow window.
 
 ### Manage project memory and packs
 
@@ -1532,7 +1534,7 @@ Open **Monitor → Compare results**. Select a recent project and at least two c
 
 Choose **Review comparison**. Inspect the task, checks, models and limits in the approval request. DSH and Pi use the local model. Codex may make up to four paid OpenAI requests at an unknown total price. Each worker gets up to 180 seconds. Approving the group still requires a separate launch decision for each worker. Each runs in turn on its own disposable copy. Optional recalled memories are omitted. Applicable pack restrictions and the normal provider and network rules still apply.
 
-Compare the proposed files, recorded usage and independent results side by side. Follow **Acceptance evidence** for individual checks. A missing run or mismatched check set leaves insufficient evidence and no selection. If the staged source changes, start again with the new project state. Choosing a passing result opens a separate approval for that proposal. Review the exact changes and any modified tests. Only the accepted result can enter the project. While the app writes the selected changes, it briefly hides the proposals. A conflict blocks publication.
+Compare the proposed files, recorded usage and independent results side by side. Follow **Acceptance evidence** for individual checks. A missing run or mismatched check set leaves insufficient evidence and no selection. If the staged source changes, start again with the new project state. Choose an eligible passing result and review the pending selection. Cancel to reconsider. **Confirm and apply** requests a separate approval for the proposal. Review the exact changes and any modified tests. Only the accepted result can enter the project. While the app writes the selected changes, it briefly hides the proposals. A conflict blocks publication.
 
 Keep the app open until you have made your choice. Dismissing the results or exiting drops the selectable proposals. Session logs and worker receipts remain available. Stop or dismiss the comparison before removing its recent project.
 

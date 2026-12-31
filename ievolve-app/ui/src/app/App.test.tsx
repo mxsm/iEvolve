@@ -98,8 +98,8 @@ test('translates navigation without losing the active search or resetting its qu
 test('translates route titles while preserving the path, scene, project and active link', async () => {
   const path = '#/monitor/compare?scene=example&project=shop-core';
   open(path);
-  const link = await screen.findByRole('link', { name: '几家对比', current: 'page' });
-  expect(parse(path).title).toBe('几家对比');
+  const link = await screen.findByRole('link', { name: '执行器对比', current: 'page' });
+  expect(parse(path).title).toBe('执行器对比');
   act(() => setLanguage('en'));
   expect(location.hash).toBe(path);
   expect(parse(path)).toEqual({

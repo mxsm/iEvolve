@@ -10,6 +10,7 @@ import { FirstRun } from '../pages/setup/FirstRun';
 import { Knowledge } from '../pages/manage/Knowledge';
 import { Equipment } from '../pages/manage/Equipment';
 import { Permissions } from '../pages/manage/Permissions';
+import { Subtasks } from '../pages/monitor/Subtasks';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
@@ -21,11 +22,12 @@ import { Shared } from '../pages/settings/Shared';
 import { href, parse, useRoute, type Route } from './routes';
 import { useTheme } from './theme';
 
-function History({ id, toolbar, readOnly }: { id: string; toolbar: HTMLElement | null; readOnly: boolean }) {
+function History({ id, toolbar, readOnly, panel }: { id: string; panel?: string; toolbar: HTMLElement | null; readOnly: boolean }) {
   const t = useT();
   const { snapshot, error } = useView('session', { id });
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
-  return <Workspace session={snapshot.data} toolbar={toolbar} sequence={snapshot.seq} readOnly={readOnly}
+  const initialPanel = panel === 'review' || panel === 'check' ? panel : undefined;
+  return <Workspace initialPanel={initialPanel} session={snapshot.data} toolbar={toolbar} sequence={snapshot.seq} readOnly={readOnly}
     notice={!snapshot.data.items.length && <p className="mute">{t('nav.noReplies')}</p>}/>;
 }
 
@@ -60,7 +62,8 @@ export function RuntimeApp() {
   const { snapshot, error } = useView('projects', {});
   const projects = snapshot?.data ?? [];
   const available = projects.filter(p => p.id && p.available);
-  const selected = available.find(p => p.id === requested.project) ?? available[0];
+  const selected = available.find(p => p.id === requested.project) ??
+    (monitor && available.find(p => p.sessions.some(s => s.id === requested.project)) || available[0]);
   const project = projects.find(p => p.sessions.some(s => s.id === route.id));
   const session = project?.sessions.find(s => s.id === route.id);
   async function forget(id: string) {
@@ -92,9 +95,10 @@ export function RuntimeApp() {
         equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
         knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
-        route.path === '/monitor/compare' ? <Workers projects={available}/> :
-        route.path === '/monitor/delivery' ? <Evidence projects={projects} initial={requested.project} error={error}/> :
-        session ? <History key={session.id} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
+        route.path === '/monitor/subtasks' ? <Subtasks key={requested.project} initial={route.project} revision={JSON.stringify(projects)}/> :
+        route.path === '/monitor/compare' ? <Workers projects={available} initial={selected?.id}/> :
+        route.path === '/monitor/delivery' ? <Evidence key={requested.project} projects={projects} initial={requested.project} error={error}/> :
+        session ? <History key={session.id} panel={route.scene} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
         selected?.id ? <Home live drafts={drafts} filesOnly={profile?.startup === 'fileReview'} readOnly={profile?.startup === 'readOnly'} key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>

@@ -115,6 +115,7 @@ async function walkthrough(browser, origin, locale) {
     await page.waitForURL('**/#/?project=shop-admin');
 
     await go('/session/order');
+    await page.locator('main.with-aside[data-ready]').waitFor();
     await press('Control+b');
     await page.locator('.sidebar-region').waitFor({ state: 'hidden' });
     await press('Control+b');
@@ -201,12 +202,18 @@ async function walkthrough(browser, origin, locale) {
       await press('ArrowRight');
       assert(await focused(points.nth(i)));
     }
-    await link(label('交付', 'Delivery'));
+    await link(label('子任务', 'Subtasks'));
+    const reader = page.locator('.reader-item summary').first();
+    await activate(reader);
+    await page.locator('.reader-item[open] .reader-usage').waitFor();
+    await press('Enter');
+    assert.equal(await page.locator('.reader-item[open]').count(), 0);
+    await link(label('交付记录', 'Delivery'));
     await activate(button(label('保留改动', 'Keep change')));
     await visible(label('已保留这项改动。', 'Change kept.'));
     await activate(button(label('移除改动', 'Remove change')));
     await visible(label('已移除这项改动。', 'Change removed.'));
-    await link(label('几家对比', 'Compare results'));
+    await link(label('执行器对比', 'Compare results'));
     await activate(button(label('选用 Codex', 'Choose Codex')));
     await visible(label(/已移出待决定列表/, /no longer awaiting a decision/));
 

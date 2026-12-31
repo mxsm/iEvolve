@@ -48,6 +48,12 @@ test('only a verified result is selectable and the action carries no file conten
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Choose DSH' }));
   expect(screen.queryByRole('button', { name: /apply automatically|choose pi/i })).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith('act', expect.anything());
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Confirm and apply DSH' })).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith('act', expect.anything());
+  await user.click(screen.getByRole('button', { name: 'Choose DSH' }));
+  await user.click(screen.getByRole('button', { name: 'Confirm and apply DSH' }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('act', { action: {
     type: 'selectResult', project: 'shop', run: 'live-run', who: 'dsh',
   } }));

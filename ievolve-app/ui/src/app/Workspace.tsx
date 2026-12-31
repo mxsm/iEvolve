@@ -14,20 +14,23 @@ type Props = {
   toolbar: HTMLElement | null;
   sequence?: number;
   scene?: string;
+  initialPanel?: 'review' | 'check';
   readOnly?: boolean;
   notice?: ReactNode;
   extra?: (item: SessionItem, open: (tab: string) => void) => ReactNode;
 };
 
-export function Workspace({ session, toolbar, sequence, scene, readOnly, notice, extra }: Props) {
+export function Workspace({ session, toolbar, sequence, scene, initialPanel, readOnly, notice, extra }: Props) {
   const t = useT();
   // A preview or a focused diff should open directly in its detail view.
-  const initial = session.preview ? 'preview' : scene === 'large' || scene === 'unsafe' ? 'diff'
+  const requested = initialPanel && session.tabs.includes(initialPanel === 'review' ? 'diff' : 'check') ? initialPanel : undefined;
+  const initial = requested ? requested : session.preview ? 'preview' : scene === 'large' || scene === 'unsafe' ? 'diff'
     : session.files.length && (session.canControl === undefined || session.tabs.includes('diff')) ? 'review' : 'summary';
   const [target, setTarget] = useState(initial);
   const lastPanel = useRef(initial);
   const [view, setView] = useState<'split' | 'chat' | 'details'>('split');
   const root = useRef<HTMLElement>(null);
+  const openDetails = useRef(!!requested);
   const panelFocus = useRef(false);
   const returnTo = useRef<string | null>(null);
   // The sidebar can change width without a window resize. Retain both drafts
@@ -39,12 +42,14 @@ export function Workspace({ session, toolbar, sequence, scene, readOnly, notice,
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const narrow = entry.contentRect.width < 760;
+      const explicit = openDetails.current;
+      openDetails.current = false;
       if (compact === narrow) return;
       compact = narrow;
       if (compact && workspace.querySelector('aside:focus-within')) {
         toolbar?.querySelector<HTMLButtonElement>('[data-panel-toggle]')?.focus();
       }
-      setView(compact ? 'chat' : 'split');
+      setView(compact ? explicit ? 'details' : 'chat' : 'split');
     });
     observer.observe(workspace);
     return () => observer.disconnect();

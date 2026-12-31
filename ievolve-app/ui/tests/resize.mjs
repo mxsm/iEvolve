@@ -86,6 +86,7 @@ export async function checkResizing(browser, origin) {
     await page.keyboard.press('Control+Enter');
     assert(await approval.isVisible(), 'A shortcut in the drawer must not approve a hidden request');
     await page.locator('.sidebar-region[data-drawer] .side-foot a').click();
+    await page.locator('.pref-window').waitFor();
     await expand.waitFor();
     await expand.focus();
     await page.keyboard.press('Control+k');
@@ -99,7 +100,20 @@ export async function checkResizing(browser, origin) {
     await page.keyboard.press('Escape');
     await expand.waitFor();
     assert(await expand.evaluate(el => document.activeElement === el));
-    console.log('Verified fixed sidebar steps, compact details, draft retention and saved width');
+    await page.goto(origin + '/#/monitor');
+    await page.locator('.monitor-task').first().waitFor();
+    for (const width of [880, 1024, 1320, 1750]) {
+      await resize(width, 800);
+      await page.waitForFunction(() => {
+        const columns = document.querySelectorAll('.overview-head > span');
+        return [...document.querySelector('.monitor-task').children].every((cell, index) => {
+          const heading = columns[index];
+          return !cell.clientWidth || !heading.clientWidth ||
+            Math.abs(heading.getBoundingClientRect().x - cell.getBoundingClientRect().x) < 1;
+        });
+      });
+    }
+    console.log('Verified fixed sidebar steps, compact details, draft retention, saved width and monitor columns');
   } finally {
     await page.close();
   }
