@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { href } from '../../app/routes';
 import type { Theme } from '../../app/theme';
 import { LanguageSelector } from '../../components/LanguageSelector';
@@ -27,7 +27,11 @@ export function MotionPreview({ reduced }: { reduced: boolean }) {
   const t = useT();
   const id = useId();
   const [show, toggle] = useState(false);
-  return <div className="motion-demo">
+  const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (show) preview.current?.scrollIntoView({ block: 'nearest' });
+  }, [show]);
+  return <div className="motion-demo" ref={preview}>
     <button type="button" className="library-link" aria-expanded={show} aria-controls={id} onClick={() => toggle(!show)}>
       {t(show ? 'settings.motionStop' : 'settings.motionPreview')}<Icon name={show ? 'up' : 'right'} size={16}/>
     </button>

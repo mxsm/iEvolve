@@ -49,6 +49,7 @@
   font-weight: 500;
 }
 .home-meta button { max-width: 30em; background: color-mix(in srgb, var(--ws-control) 72%, var(--ws-bg)); }
+.home-branch { font-family: var(--mono); font-weight: 400; }
 .home-suggestions {
   flex-wrap: wrap;
   margin-top: clamp(14px, 6.4vh - 32px, 58px);

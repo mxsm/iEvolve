@@ -36,6 +36,8 @@ npm ci --prefix ievolve-app/ui
 npm --prefix ievolve-app/ui run typecheck
 npm --prefix ievolve-app/ui test
 npm --prefix ievolve-app/ui run test:desktop
+npm --prefix ievolve-app/ui run test:4k              # optional Edge review at 100% and 200%
+npm --prefix ievolve-app/ui run test:session-switch  # optional, run without concurrent builds
 npm --prefix ievolve-app/ui test -- src/app/TitleBar.test.tsx -t "keyboard"   # single test
 
 npm --prefix ievolve-app/ui exec -- tauri dev
@@ -47,7 +49,7 @@ npm --prefix ievolve-app/ui run test:packaged
 - Run the platform-specific live tests after changing `commands`, `process` or `runtime`. Windows tests use Windows PowerShell and the process helper. The last Rust command needs GCC and Python 3 on Linux. Use trusted fixtures only. Temporary working directories do not restrict file or network access. Set `IEVOLVE_TEST_RUST_TOOLCHAIN` to the Linux path of an installed Rust toolchain. The skipped tests need Ollama, the npm registry or a Docker image.
 - Start the Tauri CLI with `exec` as shown. `npm run tauri` runs inside `ui/` and cannot find `tauri.conf.json` in the parent folder.
 - Install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`. Rustup reads the toolchain pin from `rust-toolchain.toml`.
-- CI (`.github/workflows/ci.yml`) runs these checks on Windows and Linux. The Windows job also builds the app without the installer, and the Linux job runs the local command tests. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.
+- CI (`.github/workflows/ci.yml`) runs the workspace checks on Windows and Linux. The 4K and first-switch reviews are local checks. The Windows job also builds the app without the installer, and the Linux job runs the local command tests. On Linux, pass `--exclude ievolve-app` after `--workspace` for tests and Clippy. Only Windows builds the desktop app.
 
 ## Desktop app architecture
 

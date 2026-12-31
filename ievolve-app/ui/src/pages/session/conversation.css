@@ -1,6 +1,5 @@
 .conversation {
   --thread: 944px;
-  --step-size: calc(var(--text-size, 14px) + 1px);
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -19,7 +18,6 @@
 .chat-entry {
   font-size: var(--ws-reading-size);
   line-height: 1.77;
-  letter-spacing: .01px;
   color: var(--ws-ink);
 }
 .chat-entry + .chat-entry, .chat-content > .error-card, .chat-content + .chat-content { margin-top: 16px; }
@@ -54,7 +52,7 @@
   max-width: 100%;
   min-height: 26px;
   color: var(--ws-muted);
-  font-size: var(--step-size);
+  font-size: var(--ws-reading-size);
   line-height: 1.6;
 }
 .step-line > .icon:last-child { margin-left: -4px; }
@@ -117,7 +115,7 @@ button.step-line:hover { color: var(--ws-text); }
 .chat-memory {
   border-left: 3px solid color-mix(in srgb, var(--ws-purple) 70%, transparent);
   padding: 3px 0 2px 15px;
-  font-size: var(--step-size);
+  font-size: var(--ws-reading-size);
   line-height: 1.6;
 }
 .chat-memory summary {
@@ -140,7 +138,7 @@ button.step-line:hover { color: var(--ws-text); }
   background: var(--ws-bg);
   border: 1px solid var(--ws-line);
   border-radius: 18px;
-  font-size: var(--step-size);
+  font-size: var(--ws-reading-size);
   line-height: 1.55;
 }
 .chat-plan > button { display: flex; align-items: center; width: 100%; gap: 10px; font-weight: var(--ws-emphasis-weight); }

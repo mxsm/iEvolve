@@ -56,6 +56,7 @@
 .pref-content .switch span { width: 18px; height: 18px; background: var(--ws-floating); box-shadow: var(--ws-lift); }
 .pref-content .switch[aria-checked='true'] { background: var(--ws-green-solid); }
 .pref-content .switch[aria-checked='true'] span { background: var(--ws-green-on); }
+.motion-demo { scroll-margin-block: 12px; }
 .motion-demo > div { margin-top: 14px; border-radius: 16px; padding: 12px; text-align: center; background: var(--ws-control); }
 .motion-demo .home-emblem { width: min(660px, 100%); margin: auto; }
 .motion-calm[data-reduced='false'] { display: none; }
