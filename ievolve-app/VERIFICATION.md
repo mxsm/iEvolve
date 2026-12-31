@@ -35,6 +35,33 @@ The Edge run uses both languages. It uses Tab, arrows, shortcuts and text entry 
 
 Axe runs its default rules without exclusions on 38 states per language, theme and size. These include the 22 pictured states, five other settings groups, eight contextual error cards and three stress cases. The approval and tray panels also run at their native logical sizes. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for results from all 456 scans, including lower-impact findings and incomplete checks requiring human judgment. Automated checks do not establish how a screen reader speaks the content.
 
+## First switch to the order conversation
+
+Run `npm --prefix ievolve-app/ui run test:session-switch` from the repository root with Edge installed. The check alternates Simplified Chinese and English for 20 rounds. Each visit opens a fresh browser context, waits for home controls and fonts, then runs the [desktop timer](ui/tests/performance.mjs). It changes the hash to `/session/order` and stops at the first animation frame where `.inspector-all` has a layout box.
+
+The focused check prints every sample. It fails if either language's nearest-rank p95 reaches 100 ms. Immediately after timing, it checks the active link, formatted reply, plan, toolbar, inspector, input and scroll position without retries. The full desktop suite still reports timings separately from functional checks.
+
+### Why the first visit was slow
+
+The [agent core check](../docs/experiments/agent-core.md#what-the-final-tree-reproduced) recorded 134.0 ms in Chinese and 38.4 ms on repeat. [Conversation](ui/src/pages/session/Conversation.tsx) reads `scrollHeight` to show the latest message. That read forces layout. The workspace overrode the app's locale fonts and used many similar sizes and weights. Edge mixed Segoe UI Variable Text and Noto Sans SC on the same lines and spent most of that layout time shaping text.
+
+The workspace now inherits the app's fonts and shares text styles between the title, messages, steps and inspector. At 1280×720 the Chinese page introduced 5 new computed font size and weight pairs relative to home, down from 24. In five separate Edge traces per version, median layout time fell from 91.3 to 29.3 ms. Within layout, median text shaping time fell from 66.5 to 21.6 ms.
+
+Attaching the session toolbar also rendered the sidebar again. Stable route and link props let React skip unchanged navigation. Status icons share their shapes and default numbers reuse a formatter per locale. The Markdown parser, pinning to the latest message and virtualization are unchanged.
+
+### Results for #588
+
+Windows and Edge 159.0.4402.78 ran the Vite sample with the same timer on both revisions. The control used the UI from [5adca96](https://github.com/mxsm/iEvolve/commit/5adca968d31b829e97e9f462a60023b8f6c42866) with the new test harness. Each side ran two batches of 20 fresh contexts per language. The table pools all 40 observations per row. All times are in milliseconds.
+
+| Language | Version | First p50 | First p95 | Maximum | Under 100 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Chinese | Control | 148.9 | 182.9 | 198.0 | 0/40 |
+| Chinese | Fixed | 74.6 | 90.1 | 101.6 | 39/40 |
+| English | Control | 108.5 | 134.7 | 137.3 | 0/40 |
+| English | Fixed | 63.4 | 85.6 | 120.5 | 38/40 |
+
+The focused check failed on the control and passed in both batches after the fix. Individual visits can still exceed 100 ms. The full `test:desktop` run measured 89.9 ms on the first Chinese switch and 27.3 ms on repeat. English took 62.6 and 29.7 ms. Home and fonts were ready after 387.8 ms in Chinese and 373.5 ms in English. The worst frame interval was 16.9 ms for both the 5,000-line diff and the 1,000-message conversation, with no long tasks. A separate first switch to `/monitor` in Chinese took 100.9 ms.
+
 ## Packaged release checklist
 
 After building, run `npm --prefix ievolve-app/ui run test:packaged`. The checks use a fresh WebView2 profile and temporary loopback debugging for the test processes. The released app has no test switch or additional permissions. For a running instance, use the separate verification build described in [the setup guide](README.md).

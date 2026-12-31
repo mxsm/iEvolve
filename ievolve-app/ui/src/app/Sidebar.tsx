@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChoiceMenu, Icon, IconButton, Logo, Mark, Menu } from '../components/ui';
 import type { Project, SessionSummary } from '../domain/types';
 import { formatNumber, useT } from '../i18n';
@@ -6,9 +6,9 @@ import { href, sections, titles, type Route } from './routes';
 import { SidebarLayout } from './SidebarLayout';
 import { setTheme, themes, type Theme } from './theme';
 
-function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
+const SessionLink = memo(function SessionLink({ item, current }: { item: SessionSummary; current: boolean }) {
   const t = useT();
-  return <a className="side-row sm" aria-current={item.id === route.id ? 'page' : undefined}
+  return <a className="side-row sm" aria-current={current ? 'page' : undefined}
     title={item.name} href={href(item.route ?? `/session/${item.id}`)}>
     <span className="clip grow">{item.name}</span>
     {item.when && <span className="count">{item.when}</span>}
@@ -17,7 +17,7 @@ function SessionLink({ item, route }: { item: SessionSummary; route: Route }) {
       : item.status === 'idle' ? <><Mark kind="idle"/><span className="sr">{t('common.statusStopped')}</span></>
         : item.status === 'done' ? <span className="sr">{t('nav.completed')}</span> : <Mark size={15} label kind={item.status}/>}
   </a>;
-}
+});
 
 type Forget = (id: string) => void;
 
@@ -36,7 +36,7 @@ function ProjectList({ project, route, current, forget }: { project: Project; ro
         onClick={() => { if (project.id) forget(project.id); }}/>}
     </div>
     {open && (project.sessions.length
-      ? project.sessions.map(item => <SessionLink key={item.id} item={item} route={route}/>)
+      ? project.sessions.map(item => <SessionLink key={item.id} item={item} current={item.id === route.id}/>)
       : <p className="mute small side-row">{t(project.available === false ? 'nav.unavailable' : 'nav.noSessions')}</p>)}
   </div>;
 }
@@ -52,7 +52,8 @@ type Props = {
   onThemeChange?: (value: Theme) => void;
 };
 
-export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, forget, onThemeChange }: Props) {
+// Attaching the session toolbar renders the shell again with the same navigation.
+export const Sidebar = memo(function Sidebar({ projects, route, theme, collapsed, collapse, drawer, forget, onThemeChange }: Props) {
   const t = useT();
   const [manage, setManage] = useState(false);
   const [search, setSearch] = useState(false);
@@ -132,7 +133,7 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, f
             onChange={e => setQuery(e.target.value)}/>
           <IconButton small label={t('nav.closeSearch')} icon="close" onClick={endSearch}/>
         </div>
-        {matches.map(item => <SessionLink key={item.id} item={item} route={route}/>)}
+        {matches.map(item => <SessionLink key={item.id} item={item} current={item.id === route.id}/>)}
         {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
       </> : section === 'develop' ? <>
         <div className="side-title">
@@ -170,4 +171,4 @@ export function Sidebar({ projects, route, theme, collapsed, collapse, drawer, f
           onChange={onThemeChange ?? setTheme} showValue={<span className="theme-symbol"><Icon name="moon"/><Icon name="sun"/></span>}/>}
     </div>
   </SidebarLayout>;
-}
+});

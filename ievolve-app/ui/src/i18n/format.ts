@@ -1,7 +1,11 @@
-import { getLocale } from './language';
+import { getLocale, type Locale } from './language';
+
+const numbers: Partial<Record<Locale, Intl.NumberFormat>> = {};
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions) {
-  return new Intl.NumberFormat(getLocale(), options).format(value);
+  const locale = getLocale();
+  const formatter = options ? new Intl.NumberFormat(locale, options) : (numbers[locale] ??= new Intl.NumberFormat(locale));
+  return formatter.format(value);
 }
 
 export function formatDate(value: Date, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) {

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { tr, useT } from '../i18n';
 
 export const sections = {
@@ -55,5 +55,6 @@ function listen(change: () => void) {
 
 export function useRoute() {
   const t = useT();
-  return parse(useSyncExternalStore(listen, () => location.hash), import.meta.env.DEV, t);
+  const hash = useSyncExternalStore(listen, () => location.hash);
+  return useMemo(() => parse(hash, import.meta.env.DEV, t), [hash, t]);
 }

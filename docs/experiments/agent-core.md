@@ -23,7 +23,7 @@ Clippy passed for all workspace targets with warnings denied, with and without l
 
 The Windows release executable built with `--no-bundle`. UI type checking, 286 unit tests and 10 packaging script tests passed. Two Edge runs each checked keyboard operation in two languages, captured 264 screenshots and ran 456 accessibility scans. There was no reviewed screenshot baseline. The slowest observed frame across the 5,000-row diff and 1,000-entry conversation was 18.7 ms.
 
-**First switch latency remains above target in Chinese.** The sample page `/session/order` was the first switch in each language. The [desktop test](../../ievolve-app/ui/tests/performance.mjs) reports the 100 ms target separately from its functional assertions. These timings use the development server. The second pass includes 80 ms between switches.
+**The original Chinese first switch exceeded the target.** See the [follow-up for #588](../../ievolve-app/VERIFICATION.md#first-switch-to-the-order-conversation) for the diagnosis, fix and fresh measurements. The sample page `/session/order` was the first switch in each language. The [desktop test](../../ievolve-app/ui/tests/performance.mjs) reports the 100 ms target separately from its functional assertions. These timings use the development server. The second pass includes 80 ms between switches.
 
 | Local run | Chinese first / repeat | English first / repeat |
 | --- | ---: | ---: |

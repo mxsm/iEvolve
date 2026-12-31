@@ -103,6 +103,21 @@ test('translates route titles while preserving the path, scene, project and acti
   expect(document.querySelector('.crumbs [aria-current]')?.textContent).toBe('Compare results');
 });
 
+test('moves the current session link and translates its status when the toolbar mounts', async () => {
+  open();
+  const user = userEvent.setup();
+  const order = await screen.findByRole('link', { name: /订单消息加上优惠明细/ });
+  const tokio = screen.getByRole('link', { name: /升级 tokio/ });
+  await user.click(order);
+  await screen.findByRole('button', { name: '会话面板' });
+  expect(order.getAttribute('aria-current')).toBe('page');
+  await user.click(tokio);
+  expect(await screen.findByRole('link', { name: /升级 tokio/, current: 'page' })).toBe(tokio);
+  expect(order.hasAttribute('aria-current')).toBe(false);
+  act(() => setLanguage('en'));
+  expect(await screen.findByRole('link', { name: /Waiting for you/, current: 'page' })).toBe(tokio);
+});
+
 test('reopens the sidebar for search and keeps the conversation draft when switching panels', async () => {
   open('#/session/order');
   const user = userEvent.setup();

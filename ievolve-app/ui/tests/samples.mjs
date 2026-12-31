@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { errors } from './scenes.mjs';
-import { measure } from './performance.mjs';
+import { measure, openSampleHome } from './performance.mjs';
 
 const hostile = '<script>alert(1)</script><form><button>测试按钮</button></form>';
 
@@ -111,9 +111,7 @@ export async function checkSamples(browser, origin) {
       context.on('dialog', async dialog => { failures.push(dialog.message()); await dialog.dismiss(); });
       page.setDefaultTimeout(8000);
       const start = performance.now();
-      await page.goto(origin + '/');
-      await page.locator('.home-shortcuts').waitFor();
-      await page.evaluate(() => document.fonts.ready);
+      await openSampleHome(page, origin);
       await measure(page, performance.now() - start);
       await checkPages(page, locale);
       const english = locale === 'en';

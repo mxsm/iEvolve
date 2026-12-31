@@ -8,9 +8,9 @@
   background: var(--ws-panel);
   border-left: 1px solid var(--ws-rule);
   color: var(--ws-ink);
-  font-size: calc(var(--text-size, 14px) + .25px);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-size, 14px);
 }
+.session-inspector :is(.stat, .inspector-meta, h2 button span) { font-variant-numeric: tabular-nums; }
 .session-inspector section { padding-block: 21px 19px; }
 .session-inspector section + section { border-top: 1px solid var(--ws-rule); }
 .session-inspector h2 button {
@@ -22,9 +22,9 @@
   padding-inline: 4px;
   color: var(--ws-text);
   font-size: calc(var(--text-size, 14px) + 1px);
-  font-weight: 610;
+  font-weight: var(--ws-emphasis-weight);
 }
-.session-inspector h2 button span { color: var(--ws-muted); font-size: .9em; font-weight: 475; }
+.session-inspector h2 button span { color: var(--ws-muted); font-size: var(--small-size, 13px); font-weight: 400; }
 .session-inspector h2 .icon { color: var(--ws-muted); margin-left: auto; }
 .inspector-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 11px; }
 .inspector-row, .inspector-file, .inspector-all, .inspector-checks {
@@ -51,12 +51,11 @@
   color: var(--ws-muted);
   font-size: var(--small-size, 13px);
   line-height: 18px;
-  font-weight: 440;
   max-width: 53%;
   text-align: right;
 }
 .inspector-meta + .icon { margin-left: -7px; }
-.inspector-ready { display: flex; align-items: center; gap: 4px; color: var(--ws-green); font-weight: 490; }
+.inspector-ready { display: flex; align-items: center; gap: 4px; color: var(--ws-green); }
 .inspector-failed { color: var(--ws-red); }
 .inspector-file {
   display: grid;
@@ -66,25 +65,23 @@
 }
 .inspector-file .clip:first-of-type {
   grid-column: 2 / 4;
-  font-weight: 490;
   letter-spacing: -.25px;
   line-height: 20px;
 }
 .inspector-file .clip + .clip {
   grid-column: 2;
   color: var(--ws-faint);
-  font-size: calc(var(--small-size, 13px) - .4px);
+  font-size: var(--small-size, 13px);
   line-height: 19px;
 }
-.inspector-file .stat { gap: 7px; font-size: var(--small-size, 13px); line-height: 19px; font-weight: 500; }
+.inspector-file .stat { gap: 7px; font-size: var(--small-size, 13px); line-height: 19px; }
 .inspector-all, .inspector-checks {
   justify-self: start;
   margin-top: 7px;
   min-height: 26px;
   gap: 4px;
   color: var(--ws-muted);
-  font-size: calc(var(--small-size, 13px) + .5px);
-  font-weight: 450;
+  font-size: var(--small-size, 13px);
 }
 @media (height < 950px) {
   .session-inspector section { padding-block: 13px; }

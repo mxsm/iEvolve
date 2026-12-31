@@ -5,6 +5,9 @@
   --sans: 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
   --disp: 'Outfit Variable', 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
   --mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, 'Noto Sans SC', monospace;
+  /* Share text styles so the first conversation can reuse shaped fonts from navigation. */
+  --ws-reading-size: calc(var(--text-size, 14px) + 2px);
+  --ws-emphasis-weight: 610;
   --close: #c42b1c;
   --closeink: #ffffff;
   --atom-glint: #fff3cc;

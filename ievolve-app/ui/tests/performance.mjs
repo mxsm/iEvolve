@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
+export const orderSession = ['/session/order', '.inspector-all'];
 const transitions = [
-  ['/session/order', '.inspector-all'],
+  orderSession,
   ['/session/tokio', '.approval-card'],
   ['/session/export', '.preview-sheet'],
   ['/session/pay', '.resolution.bad'],
@@ -21,8 +22,14 @@ const transitions = [
   ['/', '.home-shortcuts'],
 ];
 
+export async function openSampleHome(page, origin) {
+  await page.goto(origin + '/');
+  await page.locator('.home-shortcuts').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+}
+
 // Measure inside the webview so a slow automation round trip cannot inflate a switch.
-async function switchPage(page, [hash, marker]) {
+export async function switchPage(page, [hash, marker]) {
   return page.evaluate(async ({ hash, marker }) => {
     const gaps = [];
     const start = performance.now();
