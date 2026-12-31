@@ -161,7 +161,11 @@ mod tests {
         let main = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
         let other = WebviewWindowBuilder::new(&app, "other", Default::default()).build()?;
 
-        call(&main, "ui_ready", APP)?;
+        let name: Option<String> =
+            response(&main, "ui_ready", APP, InvokeBody::default())?.deserialize()?;
+        if let Some(name) = name {
+            assert!(std::env::var("USERNAME").is_ok_and(|value| value.trim() == name));
+        }
 
         for (window, cmd, page) in [
             (&other, "ui_ready", APP),

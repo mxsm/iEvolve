@@ -36,6 +36,7 @@ const grants = {
 const commands = [...new Set(Object.values(grants).flat()),
   'plugin:window|set_title', 'plugin:window|show', 'plugin:webview|create_webview_window'];
 const hostile = '<script>alert(1)</script><form><button>测试按钮</button></form>';
+const sidebarUser = 'Orbit 测试';
 
 function powershell(script, extra = {}) {
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -251,6 +252,17 @@ async function checkLocale(page, locale) {
   await page.getByRole('navigation', { name: english ? 'Sidebar' : '侧栏' }).waitFor();
   await page.locator('.titlebar').getByRole('button', { name: english ? 'Close' : '关闭', exact: true }).waitFor();
   assert.equal(await page.getByText(/^(Sample data|示例数据)$/).count(), 0);
+}
+
+async function checkSidebarUser(page) {
+  const user = page.locator('button.side-user').filter({ hasText: sidebarUser });
+  const menu = page.locator('.side-profile [role="menu"]');
+  await user.click();
+  await menu.filter({ hasText: sidebarUser }).waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.ok(await user.evaluate(button => document.activeElement === button), 'Profile did not restore focus');
+  console.log('Sidebar and profile showed the test user and Escape returned focus');
 }
 
 async function checkPreview(page, project, tray, pid) {
@@ -778,6 +790,7 @@ async function run(profile, locale) {
     windowsHide: true,
     env: {
       ...process.env,
+      USERNAME: sidebarUser,
       IEVOLVE_HOME: join(profile, 'home', '.ievolve'),
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
@@ -841,6 +854,7 @@ async function run(profile, locale) {
     await checkPanels(child.pid, approval, tray, locale, false);
     await checkPolicy(main);
     await maximize(main, locale);
+    await checkSidebarUser(main);
     await checkCatalog(main, profile, locale, tray, child.pid);
     await main.evaluate(() => { location.hash = '/session/order?scene=unsafe'; });
     await main.getByRole('heading', { name: relaunch ? 'No projects yet' : '还没有项目' }).waitFor();

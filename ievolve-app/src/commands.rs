@@ -19,13 +19,28 @@ use crate::{
     tray,
 };
 
+// The environment supplies a display label only. Never use it to authorize actions.
+fn sidebar_name(value: &str) -> Option<String> {
+    let name = value.trim();
+    if name.is_empty()
+        || name.chars().count() > 64
+        || name.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
+        return None;
+    }
+    Some(name.to_owned())
+}
+
 /// The first paint and later language changes share this main-only signal.
 #[tauri::command]
-pub fn ui_ready<R: Runtime>(app: AppHandle<R>, locale: Option<String>) {
+pub fn ui_ready<R: Runtime>(app: AppHandle<R>, locale: Option<String>) -> Option<String> {
     if let Some(locale) = locale {
         tray::set_language(&app, &locale);
     }
     startup::advance(&app, Step::UiReady);
+    sidebar_name(&std::env::var("USERNAME").ok()?)
 }
 
 // The general window show/close permissions also accept other window labels.
@@ -633,6 +648,16 @@ pub async fn approve<R: Runtime>(
 mod tests {
     use super::*;
     use tauri::test::mock_builder;
+
+    #[test]
+    fn sidebar_name_keeps_short_single_line_labels() {
+        assert_eq!(sidebar_name("  林 Chen  ").as_deref(), Some("林 Chen"));
+        assert!(sidebar_name(&"名".repeat(64)).is_some());
+        assert!(sidebar_name(&"名".repeat(65)).is_none());
+        for invalid in ["", " \r\n ", "a\nb", "a\0b", "a\u{202e}b", "a\u{2066}b"] {
+            assert!(sidebar_name(invalid).is_none());
+        }
+    }
 
     #[test]
     fn a_prompt_can_only_be_consumed_once_across_windows() -> Result<(), Box<dyn std::error::Error>>

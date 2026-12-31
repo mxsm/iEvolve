@@ -23,8 +23,8 @@ export function showSplash() { return command('show_splash'); }
 export function splashFinished() { return command('splash_finished'); }
 
 /** Only the main window can report first paint and the effective display language. */
-export async function uiReady(locale: Locale): Promise<void> {
-  if (isTauri()) await invoke('ui_ready', { locale });
+export async function uiReady(locale: Locale): Promise<string | null> {
+  return isTauri() ? invoke<string | null>('ui_ready', { locale }) : null;
 }
 
 export async function minimize(): Promise<void> {
