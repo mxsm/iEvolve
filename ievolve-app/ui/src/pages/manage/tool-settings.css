@@ -1,0 +1,134 @@
+
+.tool-settings {
+  --surface: var(--ws-control);
+  scroll-padding-top: 72px;
+  --pri: var(--ws-text);
+  --priink: var(--ws-bg);
+}
+.tool-settings .knowledge-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(22px, 4.4vh, 48px);
+}
+.tool-settings .pref-section h2, .tool-settings .knowledge-controls, .tool-settings bdi {
+  overflow-wrap: anywhere;
+}
+.tool-settings .knowledge-feedback {
+  position: sticky;
+  z-index: 2;
+  top: 8px;
+  margin-bottom: -12px;
+}
+.tool-settings .knowledge-feedback p {
+  background: var(--ws-floating);
+  border: 1px solid var(--ws-line);
+  box-shadow: var(--ws-lift);
+}
+.tool-scope { max-width: 100%; }
+.tool-scope .native-project { max-width: min(310px, 50cqi); flex-shrink: 1; }
+.tool-default {
+  font-weight: 480;
+  margin-inline-start: 9px;
+  font-size: var(--small-size, 13px);
+  color: var(--ws-muted);
+}
+.tool-settings .tool-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  border-radius: 99px;
+  padding: 5px 10px;
+  background: var(--surface);
+  line-height: 1.4;
+}
+.tool-settings .tool-state[data-state=ready] {
+  color: var(--ws-green);
+  background: color-mix(in srgb, var(--ws-green) 8%, transparent);
+}
+.tool-settings .tool-state[data-state=pending] {
+  color: var(--ws-selectink);
+  background: var(--ws-selected);
+}
+.tool-settings .tool-state .mark { flex-shrink: 0; }
+.program-facts, .program-budget { margin: 0; display: grid; gap: 12px 24px; }
+.program-facts { grid-template-columns: minmax(84px, 22%) 1fr; }
+.program-budget {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: 18px;
+  border-block: 1px solid var(--ws-rule);
+  margin-block: 7px;
+}
+.program-facts dt, .program-budget dt, .tool-hints > span { color: var(--ws-muted); }
+.program-facts dd, .program-budget dd { margin: 0; font-variant-numeric: tabular-nums; }
+.program-budget dd { margin-top: 5px; font-size: 1.08em; font-weight: 570; }
+.tool-callout, .tool-hints {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 4px;
+  color: var(--ws-sub);
+}
+.tool-callout .icon { flex: none; align-self: flex-start; margin-top: 2px; }
+.tool-settings .pref-expanded .btn, .tool-settings .pref-inset .btn { min-height: 36px; height: auto; }
+.tool-settings .tool-service { width: 100%; text-align: start; }
+.tool-service:hover, .tool-settings summary.pref-row:hover { color: var(--ws-accent); }
+.tool-service[aria-pressed=true] > span:first-of-type { font-weight: 625; }
+.tool-service[aria-pressed=true] > .icon:first-child {
+  background: var(--ws-selected);
+  color: var(--ws-selectink);
+}
+.tool-command {
+  display: block;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+  border-radius: 11px;
+  padding: 12px 15px;
+  background: var(--surface);
+  font: var(--small-size, 13px)/1.7 var(--mono);
+}
+.tool-hints { flex-wrap: wrap; gap: 6px 12px; }
+.tool-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.tool-fields label { display: grid; min-width: 0; gap: 7px; }
+.tool-fields :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--ws-edge);
+  padding: 8px 11px;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font: inherit;
+}
+.tool-fields label:nth-child(3) { grid-column: 1 / -1; }
+.tool-settings .tool-skill .pref-select { max-width: min(35cqi, 320px); }
+.tool-settings .tool-skill bdi { font-weight: 560; }
+.tool-settings .live-skills .skill-shelf { min-width: 0; }
+.tool-settings .live-skills .skill-books button { height: 100%; flex-shrink: 0; }
+
+@container (width < 770px) {
+  .program-budget { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-settings .tool-state { border-radius: 12px; font-size: var(--small-size, 13px); }
+  .tool-settings .pref-row:has(.tool-state) { gap: 10px; }
+}
+@container (width < 600px) {
+  .tool-fields { grid-template-columns: minmax(0, 1fr); }
+  .tool-settings .tool-skill, .tool-settings .tool-service, .tool-settings .pref-row:has(.tool-state) {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+  .tool-settings .pref-row:has(.tool-state) .pref-end, .tool-settings .tool-skill .pref-select {
+    grid-column: 2;
+    max-width: 100%;
+    justify-content: space-between;
+  }
+  .tool-settings .tool-skill .pref-select select { margin-left: 0; text-align: left; background: var(--ws-control); width: 100%; }
+  .tool-settings .tool-skill .pref-select .icon { right: 8px; }
+  .program-facts { gap: 6px 12px; }
+}

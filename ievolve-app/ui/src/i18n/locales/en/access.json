@@ -12,7 +12,7 @@
     "allow": "Review selected destinations",
     "any": "Review unrestricted mode",
     "unrestricted": "Reset the list and ask before each new public destination. Existing grants are cleared.",
-    "selected": "Replace the list, including any existing domains. Approved commands, page requests and remote MCP services can use listed domains.",
+    "selected": "Replace the list for built-in page requests and remote MCP services. This list cannot restrict network access by local programs.",
     "fetch": "Page requests enabled for listed domains",
     "direct": "Allowed",
     "ask": "Ask first",

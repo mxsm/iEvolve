@@ -24,13 +24,14 @@ export function ProjectPicker({ projects, project, choose, disabled, open }: {
   projects: Project[]; project?: string; choose: (id: string) => void; disabled: boolean; open: () => void;
 }) {
   const t = useT();
-  if (!project) return <Button disabled={disabled} variant="primary" onClick={open}>
+  if (!project && !projects.length) return <Button disabled={disabled} variant="primary" onClick={open}>
     <Icon name="folderplus"/>{t('setup.chooseFolder')}
   </Button>;
-  return <label className="native-project">
+  return <label className="native-project" title={projects.find(p => p.id === project)?.name}>
     <Icon name="folder" size={17}/>
-    <select disabled={disabled} aria-label={t('nav.project')} value={project} onChange={e =>
+    <select disabled={disabled} aria-label={t('nav.project')} value={project ?? '-'} onChange={e =>
       e.target.value ? choose(e.target.value) : open()}>
+      {!project && <option value="-" disabled>{t('native.pickProject')}</option>}
       {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       <option value="">{t('setup.chooseFolder')}…</option>
     </select>

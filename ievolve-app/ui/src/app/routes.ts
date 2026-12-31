@@ -26,7 +26,7 @@ export const isKnowledge = (path: string) => knowledgePages.some(([url]) => url 
 export const titles = { monitor: 'nav.monitor', manage: 'nav.manage', settings: 'nav.settings', develop: 'nav.develop' } as const;
 export type Section = keyof typeof titles;
 export type Path = '/' | '/history' | '/setup' | '/dev/states' | `/session/${string}` | (typeof sections)[keyof typeof sections][number][0];
-export type AccessSource = 'draft' | 'defaults' | 'advanced' | 'project';
+export type AccessSource = 'draft' | 'defaults' | 'advanced' | 'project' | 'permissions';
 export type Route = { path: Path; source?:AccessSource; section: Section; title: string; id?: string; scene?: string; project?: string };
 
 export function parse(hash: string, dev = import.meta.env.DEV, t = tr): Route {
@@ -45,7 +45,7 @@ export function parse(hash: string, dev = import.meta.env.DEV, t = tr): Route {
   if (path === '/setup') {
     const source = args.get('source');
     return { ...base, path, title: t('common.firstRun'),
-      ...(options.scene === 'access' && (source === 'draft' || source === 'defaults' || source === 'advanced' || source === 'project')
+      ...(options.scene === 'access' && (source === 'draft' || source === 'defaults' || source === 'advanced' || source === 'project' || source === 'permissions')
         ? {source} : {}) };
   }
   return { ...base, path: '/', title: t('nav.newSession') };

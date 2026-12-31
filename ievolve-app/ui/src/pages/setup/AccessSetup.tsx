@@ -27,7 +27,7 @@ export function AccessSetup({prefs, projects, route, enabled}: Props) {
   const setDefault = route.source === 'defaults';
   const checked = prefs.values.startup === 'local';
   const filesOnly = prefs.values.startup === 'fileReview';
-  const destination = route.source === 'project' ? '/settings/project' :
+  const destination = route.source === 'permissions' ? '/manage/access' : route.source === 'project' ? '/settings/project' :
     setDefault || route.source === 'advanced' ? '/settings/model' : '/';
   const back = href(destination, project ? {project} : {});
   const [reviewing, review] = useState(false);

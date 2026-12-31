@@ -11,6 +11,7 @@ import { Home } from './Home';
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('ievolve.skillSuggestions.a');
   setLanguage('system');
   history.replaceState(null, '', '/');
 });
@@ -150,4 +151,17 @@ test('Escape preserves literal paths, IME and email do not open suggestions or s
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(start).not.toHaveBeenCalled();
   expect(contextPrompt('', {skill:'review',files:['one.png']})).toBe('');
+});
+
+test('disabling slash suggestions affects only this project and leaves manual selection available', async () => {
+  localStorage.setItem('ievolve.skillSuggestions.a', 'off');
+  const { user, go } = setup();
+  await user.type(input(), '/rev');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  await user.click(button('Browse project skills'));
+  expect(await screen.findByRole('option', { name: /review/ })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  go('b');
+  await user.type(input(), '/rev');
+  expect(await screen.findByRole('option', { name: /review/ })).toBeTruthy();
 });

@@ -203,8 +203,7 @@ Changing the project policy, including revoking and restoring access, invalidate
 
 ### Manage native connections and defaults
 
-Open **Settings → Models and services**. Pick the project beside **Model connections**.
-Expand a provider to inspect the host and key status. These actions have different scopes.
+Open **Settings → Models and services**. Pick the project at the top. Defaults apply to new chats. Under **Model connections**, open a provider's details to inspect the target host, this project's grant and the saved credential status. **View sharing policy** opens the same project's permissions. **Done** or Escape closes the details without changing settings. When an approval is open above the details, Escape declines the pending request.
 
 | Action | Effect |
 | --- | --- |
@@ -240,12 +239,12 @@ Select your name at the bottom of the sidebar to open the user menu. **Profile**
 
 The gear button and **Ctrl+,** open **Settings** directly. Choose **Appearance & notifications** to change the theme or **Keyboard shortcuts** to search or reassign keys. The user menu also links to **Models and services**. **Close window** follows your tray preference.
 
-The settings rail has eight pages. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to workspace** reopens the previous conversation in this project if it is still available.
+The settings rail has eight settings pages and four pages under **Tools & permissions**. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to workspace** reopens the previous conversation in this project if it is still available.
 
 - **General** contains language, send and queue shortcuts, tray behavior and the default executor.
 - **Profile** previews the name and avatar together. Save to update the sidebar or cancel to restore the saved profile.
 - **Models and services** manages the two providers and new-chat defaults.
-- **Project settings** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
+- **Project settings** includes the same network controls as **Tools & permissions → Permissions & sharing**. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
 - **Learning & memory** controls recall and background learning per project. Learning starts off, needs approval and may be absent from the build. Retention and sharing are separate decisions.
 - **Appearance & notifications** previews the light, dark and system themes. Adjust text size, preview motion or reduce it, and choose approval, completion or failure notifications. The operating system can also reduce motion. Messages and replies use the same reading size. Notifications contain a project name and status, without task text.
 - **Keyboard shortcuts** opens with **F1**. Search for an action or key. By default **Ctrl+B** toggles the sidebar and <kbd>Ctrl</kbd> + <kbd>`</kbd> opens the terminal panel when the session has terminal output. To reassign a navigation shortcut, select its keys, press a supported combination and save. Conflicts leave the original binding intact. **Restore default shortcuts** resets navigation only. Send and queue preferences remain in **General**. Profile and navigation choices stay in this device's webview storage.
@@ -1518,17 +1517,19 @@ Open **Capability packs** to inspect versions, checks, trigger policy and the fu
 
 ### Manage skills and outbound access
 
-In **Manage → Skills**, choose a project and set how the native agent can use each skill. Automatic skills appear in the opening directory. On-request skills load only when you type `/name` at the start of your task. Disabled skills cannot be invoked. Changing a mode also restricts subsequent `load_skill` requests for scripts. An existing conversation retains text already supplied. Open a new session for an updated directory. Book width shows the full reference size in UTF-8 bytes.
+In **Tools & permissions → Skills**, choose a project and set how the native agent can use each skill. Skills are grouped by project, personal and built-in origin. Automatic skills appear in the opening directory. On-request skills load only when you type `/name` at the start of your task. Disabled skills cannot be invoked. Changing a mode also restricts subsequent `load_skill` requests for scripts. An existing conversation retains text already supplied. Open a new session for an updated directory. Under **Skill details**, book width shows the full reference size in UTF-8 bytes. Turn off **Suggest skills after /** to hide the popup for this project on this device. You can still choose an enabled skill from the add menu. This preference changes neither the startup directory nor skill permissions.
 
-In **Settings → Project settings**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
+In **Tools & permissions → Permissions & sharing**, **Open read-only** opens the current draft as a native read-only task and leaves the global defaults alone. The file and command links open the device-wide access review. An approved local command has your account's file and network access. A domain list cannot restrict a program you run locally.
+
+In the same view or in **Settings → Project settings**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
 
 The connection diagram groups the same rows as `ievolve egress log` by source, destination and outcome. Each row contributes one count. A recorded attempt does not establish that a request succeeded. Refresh to see new records. An unavailable history is labeled separately. Changing a grant preserves earlier activity.
 
 ### Try an executor and register an MCP server
 
-In **Manage → Executors**, select the project to see what each agent can read, where it can connect and which limits the host enforces. A missing installation or project grant appears beside the affected agent. **Run trial task** asks for confirmation, then starts a session that names one file in the project. The native session is read-only. An external agent works in a disposable copy with the [usual launch and publication decisions](#choose-a-desktop-executor). Optional memory, pack context and personal checks are omitted. The model can receive project data and paid requests can incur charges.
+In **Tools & permissions → Executors**, select the project and expand an executor to inspect its model, scope, exercise and limits. The host reports the native trial's model destination and effective budget, including any lower cost cap from settings. A change to the displayed budget invalidates a pending launch from the old view. A missing installation or project grant appears beside the affected agent. **Run trial task** asks for confirmation, then starts a session that names one file in the project. The native session is read-only. An external agent works in a disposable copy with the [usual launch and publication decisions](#choose-a-desktop-executor). Optional memory, pack context and personal checks are omitted. The model can receive project data and paid requests can incur charges.
 
-**Manage → MCP** reads the project's `.mcp.json`. Review the program and argument array or HTTPS address. Enter arguments one per line and use only public text. Specify environment variable names without values. Registration adds one entry after review, preserves existing entries and leaves the server unapproved. Existing configurations with fixed environment values require terminal review.
+**Tools & permissions → MCP services** reads the project's `.mcp.json`. Select a service to inspect its permissions and expand a tool to see its rule. Open **Register in .mcp.json** to add a service. Review the program and argument array or HTTPS address. Enter arguments one per line and use only public text. Specify environment variable names without values. Registration adds one entry after review, preserves existing entries and leaves the server unapproved. Existing configurations with fixed environment values require terminal review.
 
 Choose the variables to share and review the exact configuration and scope. **Discover tools** starts an approved service for discovery. The page separates advertised hints from your recorded effects and timeouts. A hint never grants access. Revoke a server to discard its grant and rules for this project. A separate network grant remains in effect until you revoke it.
 

@@ -9,17 +9,17 @@ import { actionProblem } from '../native/Connections';
 import './preferences.css';
 import './personal.css';
 
-export function PageHeading({ title, detail, badge, notice, platform }: {
-  title: string; detail?: string; badge?: string; notice?: ReactNode; platform?: string;
+export function PageHeading({ title, detail, badge, notice, platform, control }: {
+  title: string; detail?: string; badge?: string; notice?: ReactNode; platform?: string; control?: ReactNode;
 }) {
   const t = useT();
   return <header className="pref-heading">
     <div className="pref-title">
       <h1>{title}</h1>
       {notice}
-      <span className="pref-device"><Icon name={badge ? 'folder' : 'desk'} size={16}/>
+      {control ?? <span className="pref-device"><Icon name={badge ? 'folder' : 'desk'} size={16}/>
         <bdi className="clip">{badge || platform || t('settings.onDevice')}</bdi>
-      </span>
+      </span>}
     </div>
     {detail && <p>{detail}</p>}
   </header>;

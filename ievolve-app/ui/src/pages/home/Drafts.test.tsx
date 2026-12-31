@@ -229,3 +229,19 @@ test('a forgotten project cannot be restored by a late refusal', () => {
   expect(finish?.('failed')).toBe(false);
   expect(book.read('a')).toBeUndefined();
 });
+
+test('the permission page opens the same draft as a native read-only task without saving defaults', async () => {
+  const {actions} = mount();
+  await visit('a');
+  await userEvent.type(input(), 'Check the project');
+  await userEvent.click(document.querySelector('.draft-permission')!);
+  await userEvent.click(screen.getByRole('menuitemradio', {name:'Ask for approval'}));
+  location.hash = '#/manage/access?project=a';
+  await userEvent.click(await screen.findByRole('link',{name:/Read-only session/}));
+  await screen.findByRole('textbox', {name:'Task description'});
+  expect(input().value).toBe('Check the project');
+  await ready();
+  await userEvent.click(send());
+  expect(actions).toHaveLength(1);
+  expect(actions[0]).toMatchObject({type:'start',project:'a',text:'Check the project',mode:'read',who:'native'});
+});

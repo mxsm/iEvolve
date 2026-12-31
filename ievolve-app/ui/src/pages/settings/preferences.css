@@ -14,7 +14,8 @@
   gap: clamp(22px, 4.4vh, 48px);
   font-size: var(--text-size, 14px);
 }
-.pref-heading { display: grid; gap: clamp(12px, 2.4vh, 26px); }
+.pref-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(12px, 2.4vh, 26px); }
+.pref-title > .native-project { min-width: 0; max-width: min(50cqi, 310px); }
 .pref-title { display: flex; gap: 10px 20px; flex-wrap: wrap; align-items: center; }
 .pref-heading h1 { flex: 1 1 auto; font-size: 29px; font-weight: 680; line-height: 1.35; color: var(--ws-text); }
 .pref-heading p { color: var(--ws-muted); font-size: calc(var(--text-size, 14px) + 1px); }

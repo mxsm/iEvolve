@@ -1,22 +1,25 @@
-import { useReducer, useState } from 'react';
+import { useState } from 'react';
+import { href } from '../../app/routes';
+import { useSkillSuggestions } from '../../app/skillSuggestions';
 import { useView } from '../../backend/context';
-import { Button, Mark } from '../../components/ui';
+import { Button, Icon, Mark } from '../../components/ui';
 import type { AccessChange, Project, ProjectAccess, Traffic, Usage } from '../../domain/generated';
 import { formatNumber, useT } from '../../i18n';
-import { Decisions, Management } from './Management';
-import { Disclosure } from '../settings/Preferences';
+import { Management, type Act } from './Management';
+import { Disclosure, PreferencesSection, Toggle } from '../settings/Preferences';
 import './access.css';
+import './tool-settings.css';
 
 type Submit = (change: AccessChange) => void;
 type Panel = { data: ProjectAccess; submit: Submit };
 
-function Shelf({data, submit}: Panel) {
+function Shelf({data}: Pick<Panel, 'data'>) {
   const t = useT();
   const [name, choose] = useState('');
   const skills = data.skills;
   const current = skills.find(skill => skill.name === name) ?? skills[0];
-  if (!current) return <p role="status">{t('tools.skill.empty')}</p>;
-  return <section className="skill-page live-skills">
+  if (!current) return null;
+  return <div className="live-skills">
     <figure className="skill-shelf">
       <div className="skill-books">
         <div className="skill-directory"><span>{t('access.live.directory', {size: data.directoryBytes})}</span></div>
@@ -35,21 +38,51 @@ function Shelf({data, submit}: Panel) {
       <figcaption className="small mute">{t('access.live.bytes')}</figcaption>
     </figure>
     <div className="actions"><code>{current.path}</code><span className="chip">{t(`tools.skill.${current.usage}`)}</span></div>
-    <p className="small mute">{t('access.live.manual')}</p>
-    <table className="table" aria-label={t('tools.skill.table')}>
-      <thead><tr><th>{t('tools.skill.skill')}</th><th>{t('tools.skill.when')}</th><th>{t('tools.skill.caller')}</th></tr></thead>
-      <tbody>{skills.map(s => <tr key={s.name}>
-        <th scope="row"><button aria-pressed={s === current} onClick={() => choose(s.name)}>/{s.name}</button></th>
-        <td>{s.purpose}</td>
-        <td><select aria-label={s.name} data-usage={s.name} value={s.usage}
-          onChange={event => submit({op: 'skill', name: s.name, usage: event.target.value as Usage})}>
-          <option value="auto">{t('tools.skill.modeAuto')}</option>
-          <option value="manual">{t('tools.skill.modeManual')}</option>
-          <option value="off">{t('tools.skill.modeOff')}</option>
-        </select></td>
-      </tr>)}</tbody>
-    </table>
-  </section>;
+  </div>;
+}
+
+function Skills({ project, data, submit }: Panel & {project: string}) {
+  const t = useT();
+  const [suggestions, write] = useSkillSuggestions(project);
+  const [failed, report] = useState(false);
+  return <>
+    {!data.skills.length && <p role="status">{t('tools.skill.empty')}</p>}
+    {(['project', 'user', 'builtin'] as const).map(origin => {
+      const skills = data.skills.filter(skill => skill.origin === origin);
+      if (!skills.length) return null;
+      return <PreferencesSection heading={t(`tools.skill.${origin}`)} key={origin}>
+        {skills.map(row => <label className="pref-row tool-skill" key={row.name}>
+          <Icon name="skill"/>
+          <span><bdi>/{row.name}</bdi><small>{row.purpose}</small></span>
+          <span className="pref-select">
+            <select aria-label={row.name} data-usage={row.name} value={row.usage}
+              onChange={event => submit({op:'skill', name:row.name, usage:event.target.value as Usage})}>
+              <option value="auto">{t('tools.skill.modeAuto')}</option>
+              <option value="manual">{t('tools.skill.modeManual')}</option>
+              <option value="off">{t('tools.skill.modeOff')}</option>
+            </select>
+            <Icon name="down" size={15}/>
+          </span>
+        </label>)}
+      </PreferencesSection>;
+    })}
+    <PreferencesSection heading={t('tools.inChat')}>
+      <Toggle icon="edit" title={t('tools.suggest')} value={suggestions} note={t('tools.suggestNote')}
+        disabled={false} change={on => report(!write(on))}/>
+      {failed && <p className="pref-note" role="alert">{t('common.failed')}</p>}
+      {!!data.skills.length && <Disclosure title={t('tools.skill.details')} icon="book"
+        note={t('access.live.directory', {size:data.directoryBytes})}>
+        <Shelf data={data}/>
+      </Disclosure>}
+      <a className="pref-row" href={href('/manage/access', { project })}>
+        <Icon name="shield"/><span>{t('tools.skillAccess')}<small>{t('tools.skillNote')}</small></span>
+        <span className="pref-end">{t('tools.reviewPolicy')}<Icon name="right" size={16}/></span>
+      </a>
+    </PreferencesSection>
+    <a className="pref-related" href={href('/', { project })}>
+      <Icon name="edit"/>{t('tools.compose')}<Icon name="right" size={16}/>
+    </a>
+  </>;
 }
 
 function Flow({row}: {row: Traffic}) {
@@ -118,21 +151,18 @@ export function NetworkPermissions({data, submit, busy}: Panel & {busy:boolean})
   </>;
 }
 
-function Board({project}: {project: string}) {
+function Board({project, version, act}: {project: string; version: string; act: Act}) {
   const t = useT();
-  const [tick, refresh] = useReducer(n => n + 1, 0);
-  const {snapshot, error} = useView('projectAccess', {project}, String(tick));
-  return <Decisions project={project} refresh={refresh}>{act => {
-    if (!snapshot?.data) return <p role="status">{error ?? t('common.loading')}</p>;
-    const data = snapshot.data;
-    const submit: Submit = change => act({type: 'manageAccess', project, revision: data.revision, change});
-    return <Shelf data={data} submit={submit}/>;
-  }}</Decisions>;
+  const {snapshot, error} = useView('projectAccess', {project}, version);
+  const data = snapshot?.data;
+  if (!data) return <p role="status">{error ?? t('common.loading')}</p>;
+  const submit: Submit = change => act({type: 'manageAccess', project, revision: data.revision, change});
+  return <Skills data={data} project={project} submit={submit}/>;
 }
 
 export function Permissions({projects}: {projects: Project[]}) {
   const t = useT();
-  return <Management projects={projects} title={t('nav.skills')}>
-    {project => <Board key={project} project={project}/>}
+  return <Management projects={projects} title={t('nav.skills')} detail={t('access.live.manual')}>
+    {(project, version, act) => <Board project={project} version={version} act={act}/>}
   </Management>;
 }

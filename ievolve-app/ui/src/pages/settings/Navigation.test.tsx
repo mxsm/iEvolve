@@ -60,8 +60,15 @@ const select = async (id:string) => {
   await waitFor(() => expect(location.hash).toContain('project=' + id));
 };
 
-test('the old access route and settings and tool pages follow the same selected project', async () => {
+test('access, settings and tool pages keep their own routes and follow the selected project', async () => {
   const actions = start('#/manage/access?project=b');
+  const read = await screen.findByRole('link', { name: /Read-only session/ });
+  expect(read.getAttribute('href')).toBe('#/?project=b&scene=readonly');
+  expect(location.hash).toBe('#/manage/access?project=b');
+  expect(nav().getByRole('link',{name:'Permissions & sharing'}).getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('link',{name:/Run local commands/}).getAttribute('href')).toContain('source=permissions');
+  expect(screen.queryByText('b-check')).toBeNull();
+  await visit('Project settings');
   await screen.findByText('b-check');
   expect(location.hash).toBe('#/settings/project?project=b');
   expect(screen.queryByText('a-check')).toBeNull();

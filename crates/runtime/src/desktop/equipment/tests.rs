@@ -53,6 +53,43 @@ fn review(
 }
 
 #[test]
+fn a_trial_shows_the_selected_destination_and_invalidates_an_old_cap() -> Test {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("shop");
+    fs::create_dir(&path)?;
+    let provider = crate::NativeProvider::DeepSeek;
+    let access =
+        test_client(temp.path()).with_model(provider.select(provider.default_model(), None)?);
+    let project = access.remember_project(&path)?;
+    let mut desktop = Desktop::new(access);
+    desktop.tasks.max_micros = Some(120_000);
+    let before = desktop.equipment(&project)?.data;
+    let trial = before.trial.ok_or("missing trial")?;
+    assert_eq!(trial.host.as_deref(), Some("api.deepseek.com"));
+    assert_eq!(trial.max_micros, 120_000);
+    assert_eq!(u64::from(trial.tokens), crate::DEFAULT_LIMITS.tokens);
+    desktop.tasks.max_micros = Some(u32::MAX);
+    let after = desktop.equipment(&project)?.data;
+    assert_eq!(
+        u64::from(after.trial.ok_or("missing updated trial")?.max_micros),
+        crate::DEFAULT_LIMITS.usd_micros
+    );
+    assert_ne!(before.revision, after.revision);
+    assert!(matches!(
+        run(
+            &desktop,
+            &project,
+            &before.revision,
+            ToolChange::Trial {
+                who: ExecutorId::Native
+            }
+        ),
+        ActionResult::Stale
+    ));
+    Ok(())
+}
+
+#[test]
 fn registration_preserves_bytes_and_never_starts_or_approves_a_server() -> Test {
     let temp = tempfile::tempdir()?;
     let access = test_client(temp.path());

@@ -10,9 +10,23 @@ pub struct Equipment {
     pub executors: Vec<ExecutorChoice>,
     pub model: String,
     pub local: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub trial: Option<NativeTrial>,
     pub exercise: String,
     pub servers: Vec<ProjectService>,
     pub writable: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NativeTrial {
+    pub host: Option<String>,
+    pub seconds: u32,
+    pub turns: u32,
+    pub tokens: u32,
+    pub max_micros: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -125,7 +139,22 @@ impl Desktop {
             native.reason = self.native_ready(&path).err().map(|e| e.code);
         }
         let model = self.access.selection.clone().unwrap_or_default();
+        // Include the cap and the provider in the reviewed revision. A trial must
+        // not silently use a higher limit than the one shown on this device.
+        let budget = self.tasks.capped_limits(crate::DEFAULT_LIMITS);
+        let number = |n: u64| u32::try_from(n).map_err(|_| refused("invalid_preview"));
+        let trial = match model.provider() {
+            Ok(provider) => Some(NativeTrial {
+                host: provider.map(|p| p.host().to_owned()),
+                turns: budget.turns,
+                seconds: number(budget.seconds)?,
+                tokens: number(budget.tokens)?,
+                max_micros: number(budget.usd_micros)?,
+            }),
+            Err(_) => None,
+        };
         let mut data = Equipment {
+            trial,
             revision: String::new(),
             servers,
             writable,

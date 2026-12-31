@@ -326,7 +326,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `knowledgeReview` | Available | Main window only. Poll for the pending controller prompt for the selected project while a management action waits. Answer through `approve` with the fresh request ID and digest. |
 | `packs` | Sample | Production uses `knowledge`. A version exposes its stage and selection separately. Always display unproven benefit when `proven` is false. |
 | `memory` | Sample | Production uses `knowledge`. Local rank applies to an empty task. Sharing restrictions apply independently. |
-| `equipment` | Available | Main window only. Pass a recent project ID. Returns executor prerequisites, the fixed exercise, MCP servers and recorded rules without starting an MCP server. |
+| `equipment` | Available | Main window only. Pass a recent project ID. Returns executor prerequisites, the fixed exercise, MCP servers and recorded rules without starting a service. The optional native `trial` summary includes `host` (null for local), `seconds`, `turns`, `tokens` and the effective `maxMicros`. The equipment revision covers this summary. |
 | `tools` | Sample | Production reads `equipment`. |
 | `projectAccess` | Available | Main window only. Supply a recent project ID for current skill modes, grants and connection totals by source, domain and outcome. A failed log read sets `logAvailable` to false. |
 | `access` | Sample | Use `projectAccess` for registered projects. |
