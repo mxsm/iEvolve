@@ -52,6 +52,13 @@ pub(super) struct Tasks {
 }
 
 impl Tasks {
+    pub(super) fn capped_limits(&self, mut limits: crate::Limits) -> crate::Limits {
+        if let Some(cap) = self.max_micros {
+            limits.usd_micros = limits.usd_micros.min(cap.into());
+        }
+        limits
+    }
+
     pub(super) fn running(&self, id: &str) -> bool {
         self.live.lock().is_ok_and(|list| list.contains_key(id))
     }
@@ -979,10 +986,7 @@ impl Conversation {
         };
         #[cfg(not(test))]
         let limits = crate::DEFAULT_LIMITS;
-        let mut limits = limits;
-        if let Some(cap) = running.tasks.max_micros {
-            limits.usd_micros = limits.usd_micros.min(cap.into());
-        }
+        let limits = running.tasks.capped_limits(limits);
         #[cfg(test)]
         let limits = if running.tasks.short_turn {
             crate::Limits {

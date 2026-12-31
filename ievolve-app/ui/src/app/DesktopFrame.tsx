@@ -46,7 +46,8 @@ export function DesktopFrame({ route, projects, project, toolbar, readOnly, forg
     dismiss();
   }, [section, path, id, route.project]);
   const develop = section === 'develop';
-  const heading = session?.name ?? (section === 'settings' ? t('nav.settings') : route.title);
+  const heading = session?.name ?? (section === 'settings' ? t('nav.settings') :
+    section === 'manage' && !isKnowledge(path) ? t('nav.tools') : route.title);
   const preferences = section === 'settings' ||
     (section === 'manage' && !isKnowledge(path));
   const live = !!forget;

@@ -150,6 +150,7 @@ test('model profiles can be inspected in Chinese without changing the default', 
   expect(screen.getByText('api.openai.com')).toBeTruthy();
   expect(screen.getByRole('button',{name:'测试连接'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'更换密钥'})).toBeTruthy();
+  await userEvent.click(screen.getByRole('button',{name:'完成'}));
   await userEvent.click(screen.getByText('高级设置'));
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'模型详情'}),'deepseek-v4-pro');
   expect(screen.getByText(/DeepSeek 任务暂不/)).toBeTruthy();

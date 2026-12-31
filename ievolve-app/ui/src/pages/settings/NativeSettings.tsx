@@ -10,9 +10,9 @@ import { ProviderRows } from '../native/ProviderRows';
 import { Advanced } from './Advanced';
 import { PageHeading, PreferencesSection, SelectField, usePreferences } from './Preferences';
 
-type Props = { prefs: SharedPreferences; project?: string; picker: (busy:boolean) => ReactNode };
+type Props = { prefs: SharedPreferences; project?: string; projectName?: string; picker: (busy:boolean) => ReactNode };
 
-export function NativeSettings({ prefs, project, picker }: Props) {
+export function NativeSettings({ prefs, project, projectName, picker }: Props) {
   const t = useT();
   const connection = useConnections(project);
   const { data, pending, run } = connection;
@@ -43,14 +43,7 @@ export function NativeSettings({ prefs, project, picker }: Props) {
 
   return <main className="preferences scroll" data-ready>
     <div className="pref-content">
-      <PageHeading title={t('nav.model')} detail={t('native.subtitle')}/>
-      <PreferencesSection heading={t('native.connections')} scope={picker(busy)}>
-        {!project ? <p className="pref-note">{t('native.missingProject')}</p> :
-          data ? <ProviderRows key={project} disabled={busy} connection={connection}/> :
-          !connection.error && <p role="status" className="pref-note">{t('common.loading')}</p>}
-      </PreferencesSection>
-      {connection.notice}
-      {project && <ProjectReview key={project} project={project} busy={!!pending}/>}
+      <PageHeading title={t('nav.model')} detail={t('native.subtitle')} control={picker(busy)}/>
       <PreferencesSection heading={t('native.defaults')} scope={
         <span className="pref-scope">{notice}<span>{t('native.global')}</span></span>
       }>
@@ -77,7 +70,17 @@ export function NativeSettings({ prefs, project, picker }: Props) {
         </SelectField>
       </PreferencesSection>
       <p className="pref-help small"><Icon name="clock" size={15}/>{t(external ? 'native.externalNote' : 'native.defaultsNote')}</p>
+      <PreferencesSection heading={t('native.connections')}>
+        {!project ? <p className="pref-note">{t('native.missingProject')}</p> :
+          data ? <ProviderRows key={project} disabled={busy} connection={connection} projectName={projectName}/> :
+          !connection.error && <p role="status" className="pref-note">{t('common.loading')}</p>}
+      </PreferencesSection>
+      {connection.notice}
+      {project && <ProjectReview key={project} project={project} busy={!!pending}/>}
       <Advanced prefs={prefs} save={save} busy={busy} project={project} profiles={profiles}/>
+      {project && <a className="pref-related" href={href('/manage/access', {project})}>
+        <Icon name="shield"/>{t('tools.viewPolicy')}<Icon name="right" size={16}/>
+      </a>}
     </div>
   </main>;
 }

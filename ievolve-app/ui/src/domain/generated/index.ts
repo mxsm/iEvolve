@@ -90,7 +90,7 @@ export type DiffLine = { n?: number, sign: DiffSign, text: string, note?: string
 
 export type DiffSign = "" | "+" | "-";
 
-export type Equipment = { revision: string, executors: Array<ExecutorChoice>, model: string, local: boolean, exercise: string, servers: Array<ProjectService>, writable: boolean, };
+export type Equipment = { revision: string, executors: Array<ExecutorChoice>, model: string, local: boolean, trial?: NativeTrial, exercise: string, servers: Array<ProjectService>, writable: boolean, };
 
 export type ErrorChoice = { label: string, result: string, };
 
@@ -173,6 +173,8 @@ export type NativeConnections = { project: string, revision: string, providers: 
 export type NativeProvider = "openai" | "deepseek";
 
 export type NativeReview = { project: string, host: string, provider: NativeProvider, op: ConnectionOperation, };
+
+export type NativeTrial = { host: string | null, seconds: number, turns: number, tokens: number, maxMicros: number, };
 
 export type Overview = { recorded?: RecordedTotals, ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
 

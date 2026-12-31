@@ -1,3 +1,4 @@
+import { useSkillSuggestions } from '../../app/skillSuggestions';
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { href } from '../../app/routes';
 import { useView } from '../../backend/context';
@@ -107,6 +108,7 @@ export function useMentions(source: Source, draft: ComposerContents, insert: (pa
   const t = useT();
   const id = useId();
   const [token, set] = useState<Token>();
+  const [suggestSkills] = useSkillSuggestions(source.project);
   const { rows, empty } = useChoices(token?.kind, source);
   const choices = token ? rows.filter(row => matches(token.query, row.id, row.detail)).slice(0, 6) : [];
   const active = token ? choices[token.index] ?? choices[0] : undefined;
@@ -114,7 +116,7 @@ export function useMentions(source: Source, draft: ComposerContents, insert: (pa
 
   function change(value: string, to: number) {
     const match = /(?:^|\s)([@/])([^\s@]*)$/.exec(value.slice(0, to));
-    if (!match || (match[1] === '/' && !source.native) || /\S/.test(value.charAt(to))) { close(); return; }
+    if (!match || (match[1] === '/' && (!source.native || !suggestSkills)) || /\S/.test(value.charAt(to))) { close(); return; }
     const query = match[2] ?? '';
     set({ kind: match[1] === '@' ? 'files' : 'skills', from: to - 1 - query.length, to, query, index: 0 });
   }

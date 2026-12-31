@@ -19,7 +19,7 @@ import { DesktopFrame } from './DesktopFrame';
 import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
-import { href, parse, useRoute, type Route } from './routes';
+import { href, useRoute, type Route } from './routes';
 import { useTheme } from './theme';
 
 function History({ id, toolbar, readOnly, panel }: { id: string; panel?: string; toolbar: HTMLElement | null; readOnly: boolean }) {
@@ -35,13 +35,8 @@ function History({ id, toolbar, readOnly, panel }: { id: string; panel?: string;
 export function RuntimeApp() {
   const backend = useBackend();
   const t = useT();
-  const address = useRoute();
+  const requested = useRoute();
   const [drafts] = useState(() => new Drafts());
-  const alias = address.path === '/manage/access' ? href('/settings/project',address.project ? {project:address.project} : {}) : undefined;
-  const requested = alias ? parse(alias) : address;
-  useLayoutEffect(() => {
-    if (alias) history.replaceState(history.state, '', alias);
-  }, [alias]);
   const prefs = useView('preferences', {}, requested.path);
   const shared = prefs.snapshot?.data;
   const profile = shared?.values;
@@ -51,19 +46,22 @@ export function RuntimeApp() {
     root.dataset.size = profile?.size === 90 ? 'small' : profile?.size === 110 ? 'large' : profile?.size === 125 ? 'extra' : 'normal';
     root.dataset.calm = String(!!profile?.reduceMotion);
   }, [profile]);
-  const settings = requested.section === 'settings';
+  const readDraft = requested.path === '/' && requested.scene === 'readonly';
+  const settings = requested.section === 'settings' || requested.path === '/manage/access';
   const monitor = requested.section === 'monitor';
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
   const permissions = requested.path === '/manage/skills';
   const knowledge = requested.section === 'manage';
-  const route: Route = requested.id || requested.path === '/history' || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
+  const route: Route = requested.id || requested.path === '/history' || monitor || knowledge || settings ? requested :
+    { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
   const projects = snapshot?.data ?? [];
   const available = projects.filter(p => p.id && p.available);
-  const selected = available.find(p => p.id === requested.project) ??
-    (monitor && available.find(p => p.sessions.some(s => s.id === requested.project)) || available[0]);
+  const scoped = settings || requested.section === 'manage' || readDraft;
+  const selected = available.find(p => p.id === requested.project) ?? (scoped && requested.project ? undefined :
+    (monitor && available.find(p => p.sessions.some(s => s.id === requested.project)) || available[0]));
   const project = projects.find(p => p.sessions.some(s => s.id === route.id));
   const session = project?.sessions.find(s => s.id === route.id);
   async function forget(id: string) {
@@ -87,7 +85,7 @@ export function RuntimeApp() {
     toolbar={setToolbar} forget={forget} readOnly={profile?.startup === 'readOnly'}
     actions={route.section !== 'develop' && <>
       <a className="tool-btn small" href={href('/setup', selected?.id ? {project:selected.id} : {})}>{t('native.setup')}</a>
-      {!settings && selected && <LanguageSelector compact/>}
+      {!settings && !equipment && !permissions && selected && <LanguageSelector compact/>}
     </>}
     notice={failed && <p role="alert">{t('common.failed')}</p>}>
       {settings ? <Shared projects={available} route={route} prefs={shared} error={prefs.error}/> :
@@ -99,10 +97,10 @@ export function RuntimeApp() {
         route.path === '/monitor/compare' ? <Workers projects={available} initial={selected?.id}/> :
         route.path === '/monitor/delivery' ? <Evidence key={requested.project} projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} panel={route.scene} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
-        selected?.id ? <Home live drafts={drafts} filesOnly={profile?.startup === 'fileReview'} readOnly={profile?.startup === 'readOnly'} key={selected.id} project={selected.id} projects={available}/> :
+        selected?.id ? <Home live drafts={drafts} filesOnly={profile?.startup === 'fileReview'} readOnly={profile?.startup === 'readOnly' || readDraft} key={selected.id} project={selected.id} projects={available}/> :
         <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
           <Atom size={84}/>
-          <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>
+          <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : readDraft && route.project ? 'memory.noneSelected' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>
           {snapshot && <a className="tool-btn" href={href('/setup')}>{t('setup.chooseFolder')}</a>}
           <LanguageSelector compact/>
         </main>}

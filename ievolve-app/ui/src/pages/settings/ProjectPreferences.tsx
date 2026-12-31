@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { href } from '../../app/routes';
+import { useDefaults } from '../../app/shared';
 import { useBackend, useView } from '../../backend/context';
 import { Button, Icon, Mark } from '../../components/ui';
 import type { Action, ProjectSetting, ProjectSettings, UpdateStep } from '../../domain/generated';
@@ -17,6 +18,7 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
   const backend = useBackend();
   const [saving, setSaving] = useState(false);
   const [message, report] = useState('');
+  const access = page === '/manage/access';
   const data = page === '/settings/data';
   const learning = page === '/settings/learning';
   const mode = data ? 'data' : learning ? 'learning' : 'project';
@@ -35,11 +37,13 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
   const change = {busy,submit};
   return <main className="preferences scroll" data-ready>
     <div className="pref-content">
-      <PageHeading title={t(data ? 'nav.data' : learning ? 'nav.learning' : 'nav.projectSettings')}
-        detail={t(`native.${mode}Description`)} badge={data ? undefined : name}/>
+      <PageHeading title={t(access ? 'nav.access' : data ? 'nav.data' : learning ? 'nav.learning' : 'nav.projectSettings')}
+        detail={t(access ? 'tools.accessHint' : `native.${mode}Description`)}
+        badge={data ? undefined : name} control={access ? picker(busy) : undefined}/>
+      {access && project && <FileAccess project={project}/>}
       {data && <Storage/>}
       <PreferencesSection heading={t(data ? 'settings.updateHeading' : learning ? 'native.thisProject' : 'native.outgoing')}
-        scope={picker(busy)}>
+        scope={access ? undefined : picker(busy)}>
         {!project ? <p className="pref-note">{t('native.pickProject')}</p> :
           data ? <Updates project={project} {...change}/> :
           learning ? <ProjectOptions project={project} learning {...change}/> : <>
@@ -64,7 +68,10 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
       {connection.notice}
       {(saving || message) && <p role="status" className="small">{saving ? t('native.waiting') : message}</p>}
       {project && <ProjectReview project={project} busy={busy}/>}
-      {project && mode === 'project' && <ProjectOptions project={project} name={name} {...change}/>}
+      {access && project && <a className="pref-related" href={href('/settings/model', {project})}>
+        <Icon name="cloud"/>{t('tools.modelLink')}<Icon name="right" size={16}/>
+      </a>}
+      {project && mode === 'project' && !access && <ProjectOptions project={project} name={name} {...change}/>}
       {learning && <div className="pref-inset"><h2>{t('native.evidence')}</h2><p className="small mute">{t('settings.retention')}</p></div>}
       {data && <a className="pref-related" href={href('/history', project ? {project} : {})}>
         <Icon name="clock"/>{t('settings.relatedHistory')}<Icon name="right" size={16}/>
@@ -74,6 +81,27 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
       </a>}
     </div>
   </main>;
+}
+
+function FileAccess({ project }: { project: string }) {
+  const t = useT();
+  const startup = useDefaults()?.startup;
+  const setup = href('/setup', { project, scene: 'access', source: 'permissions' });
+  return <PreferencesSection heading={t('tools.filesAndCommands')} scope={<span className="small mute">{t('native.global')}</span>}>
+    <a className="pref-row" href={href('/', { project, scene: 'readonly' })}>
+      <Icon name="eye"/><span>{t('tools.readSession')}<small>{t('tools.readDescription')}</small></span>
+      <span className="pref-end">{t('tools.openRead')}<Icon name="right" size={16}/></span>
+    </a>
+    <a className="pref-row" href={setup}>
+      <Icon name="terminal"/><span>{t('tools.runCommand')}<small>{t('tools.commandNote')}</small></span>
+      <span className="pref-end">{t(startup === 'local' ? 'tools.onApproval' : 'tools.noCommand')}<Icon name="right" size={16}/></span>
+    </a>
+    <a className="pref-row" href={setup}>
+      <Icon name="edit"/><span>{t('tools.writeFiles')}<small>{t('tools.writeHint')}</small></span>
+      <span className="pref-end">{t(startup === 'local' || startup === 'fileReview' ? 'tools.onApproval' : 'tools.noCommand')}
+        <Icon name="right" size={16}/></span>
+    </a>
+  </PreferencesSection>;
 }
 
 function Network({ project, busy, submit }: {project:string} & Change) {

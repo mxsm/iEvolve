@@ -564,9 +564,9 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('.side-tabs a[href^="#/manage/executors"]').click();
   await page.locator(`a[href="#/manage/skills?project=${id}"]`).click();
   await page.locator('[data-usage="explain-code"]').waitFor();
-  assert.equal(await page.locator('main.knowledge form').count(), 0);
-  await page.locator('a[href^="#/manage/access"]').click();
-  await page.locator('.pref-nav [aria-current][href^="#/settings/project"]').waitFor();
+  assert.equal(await page.locator('main.tool-settings form').count(), 0);
+  await page.locator('.pref-nav a[href^="#/manage/access"]').click();
+  await page.locator('.pref-nav [aria-current][href^="#/manage/access"]').waitFor();
   await page.locator('main [data-policy="local"]').waitFor({state:'attached'});
   assert.equal(await page.locator('main [data-connection]').count(), 0);
   assert.equal(await page.locator('main [data-domain]').count(), 0);
