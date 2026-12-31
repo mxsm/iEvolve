@@ -34,7 +34,7 @@ test('terminal progress is visible without an active stop or takeover control', 
   expect(isInaccessible(await screen.findByText('Grand total', { exact: false, selector: 'p' }))).toBe(false);
   expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
   expect(screen.queryByRole('link', { name: /take over/i })).toBeNull();
-  expect(screen.getByRole('link', { name: /compare results/i }).getAttribute('href')).toBe('#/monitor/compare');
+  expect(screen.getByRole('link', { name: /compare results/i }).getAttribute('href')).toBe('#/monitor/compare?project=shop');
   expect(screen.getByRole('link', { name: 'View' }).getAttribute('href')).toBe('#/session/s');
 });
 

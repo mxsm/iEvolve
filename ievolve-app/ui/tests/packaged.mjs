@@ -454,16 +454,17 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(denied.reason.code, 'setup_read_only');
   const draft = page.locator('.home textarea');
   await draft.fill('Read the greeting');
-  const theme = page.getByRole('button', { name: /^(Change theme|切换主题)$/ });
-  const light = [/^(Light|浅色)$/, 'light'];
-  const dark = [/^(Dark|深色)$/, 'dark'];
-  for (const [name, mode] of [light, dark, [/^(Use system theme|跟随系统)$/, 'system'], locale === 'en' ? light : dark]) {
-    await theme.click();
-    await page.getByRole('menuitemradio', { name }).click();
+  assert.equal(await page.getByRole('button', { name: /^(Change theme|切换主题)$/ }).count(), 0);
+  for (const mode of ['light', 'dark', 'system', locale === 'en' ? 'light' : 'dark']) {
+    await page.locator('.side-foot a').click();
+    await page.locator('.pref-nav a[href^="#/settings/appearance"]').click();
+    const theme = page.getByRole('combobox', {name: /^(Theme|主题)$/});
+    await theme.selectOption(mode);
     await page.waitForFunction(async expected => {
       const result = await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } });
       return result.data.values.theme === expected && (expected === 'system' || document.documentElement.dataset.theme === expected);
     }, mode);
+    await page.locator('.pref-back').click();
     assert.equal(await draft.inputValue(), 'Read the greeting');
   }
   console.log('Switched light, dark and system themes without losing the new task');
@@ -531,10 +532,10 @@ async function checkCatalog(page, profile, locale, tray, pid) {
     window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
   assert.deepEqual(after.data, projects.data);
   console.log('An unapproved project kept its draft and created no session');
-  await page.locator('a[href="#/monitor"]').click();
+  await page.locator('a[href^="#/monitor"]').click();
   await page.locator('main.overview').waitFor();
   assert.equal(await page.locator('.monitor-task').count(), 0);
-  await page.locator('a[href="#/monitor/compare"]').click();
+  await page.locator('a[href^="#/monitor/compare"]').click();
   await page.locator('main.comparison .comparison-setup').waitFor();
   assert.ok(await page.locator('.comparison-setup button').isDisabled());
   assert.equal(await page.locator('.comparison .candidate').count(), 0);
@@ -544,6 +545,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator(`a[href="#/manage/packs?project=${id}"]`).click();
   await page.locator('main.knowledge [data-packs-empty]').waitFor();
   assert.equal(await page.locator('main.knowledge .pack-entry').count(), 0);
+  await page.locator('.side-tabs a[href^="#/manage/executors"]').click();
   await page.locator(`a[href="#/manage/skills?project=${id}"]`).click();
   await page.locator('[data-usage="explain-code"]').waitFor();
   assert.equal(await page.locator('main.knowledge form').count(), 0);
@@ -554,7 +556,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   assert.equal(await page.locator('main [data-domain]').count(), 0);
   await page.locator('.pref-back').click();
   await page.getByRole('link',{ name:/^(Project memory|项目记忆)$/ }).click();
-  await page.locator(`a[href="#/manage/executors?project=${id}"]`).click();
+  await page.locator(`.side-tabs a[href="#/manage/executors?project=${id}"]`).click();
   await page.locator('[data-executor="native"]').waitFor();
   assert.equal(await page.locator('[data-executor]').count(), 4);
   assert.equal(await page.locator('[data-executor="native"] [data-exercise]').count(), 0);
@@ -562,7 +564,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('[data-server-form]').waitFor();
   assert.equal(await page.locator('[data-mcp-service]').count(), 0);
   console.log('Management loaded an empty temporary project without example data or an unapproved trial');
-  await page.locator('a[href^="#/settings/general"]').click();
+  await page.locator('.side-foot a[href^="#/settings/general"]').click();
   const settings = page.locator('main [data-settings-form]');
   const choice = settings.locator('select').first();
   const previous = await choice.inputValue();
@@ -623,11 +625,11 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.waitForFunction(value => document.querySelector('main [data-settings-form] select')?.value === value, previous);
   console.log('All six settings pages loaded. File and UI edits used the same defaults.');
   await page.locator('.pref-back').click();
-  await page.locator('a[href="#/monitor"]').click();
-  await page.locator('a[href="#/monitor/delivery"]').click();
+  await page.locator('a[href^="#/monitor"]').click();
+  await page.locator('a[href^="#/monitor/delivery"]').click();
   await page.locator('main.delivery [role=status]').waitFor();
   assert.equal(await page.locator('main.delivery button').count(), 0);
-  await page.locator('.side-tabs a[href="#/"]').click();
+  await page.locator('.side-tabs a[aria-keyshortcuts="Control+N"]').click();
   await item.waitFor();
   console.log('Real monitor and delivery showed an empty history without sample tasks or file controls');
   await checkPreview(page, id, tray, pid);

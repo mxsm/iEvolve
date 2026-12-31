@@ -20,7 +20,7 @@ export async function checkView(page, locale, choice) {
   await title.getByRole('button', { name: text.close, exact: true }).waitFor();
   const sidebar = page.getByRole('navigation', { name: text.sidebar });
   await sidebar.getByRole('link', { name: text.settings, exact: true }).waitFor();
-  await sidebar.getByRole('link', { name: text.heading, exact: true }).waitFor();
+  await page.locator('.pref-nav').getByRole('link', { name: text.heading, exact: true }).waitFor();
   await sidebar.getByRole('button', { name: text.collapse }).waitFor();
   const group = page.getByRole('radiogroup', { name: text.group, exact: true });
   for (const [value, name] of [['system', text.system], ['zh-CN', '简体中文'], ['en', 'English']]) {

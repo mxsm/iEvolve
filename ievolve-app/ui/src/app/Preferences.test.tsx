@@ -38,7 +38,7 @@ test('read-only choice survives navigation and disallows simulated writes', asyn
   await userEvent.click(await screen.findByText('本地只读会话'));
   await screen.findByText('只读模式');
   await userEvent.click(screen.getByRole('link', { name: '设置' }));
-  await waitFor(() => expect(location.hash).toBe('#/settings/general'));
+  await waitFor(() => expect(location.hash).toBe('#/settings/general?project=shop-core'));
   expect(screen.getByText('只读模式')).toBeTruthy();
   expect((await backend.act({ type: 'resolve', id: 'pay', choice: 0 })).kind).toBe('refused');
 });

@@ -13,7 +13,8 @@ export const sections = {
   settings: [
     ['/settings/general', 'nav.general', 'settings'], ['/settings/model', 'nav.model', 'cpu'],
     ['/settings/project', 'nav.project', 'folder'], ['/settings/learning', 'nav.learning', 'memory'],
-    ['/settings/appearance', 'nav.appearance', 'bell'], ['/settings/data', 'nav.data', 'disk'],
+    ['/settings/appearance', 'nav.appearance', 'palette'], ['/settings/shortcuts', 'nav.profile.shortcuts', 'keyboard'],
+    ['/settings/data', 'nav.data', 'disk'],
   ],
 } as const;
 export const titles = { monitor: 'nav.monitor', manage: 'nav.manage', settings: 'nav.settings', develop: 'nav.develop' } as const;

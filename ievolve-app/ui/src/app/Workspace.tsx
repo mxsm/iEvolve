@@ -2,19 +2,11 @@ import { Activity, useLayoutEffect, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import type { SessionView } from '../backend/contract';
 import { IconButton } from '../components/ui';
-import { WorkspaceActions } from '../components/WorkspaceActions';
 import type { SessionItem } from '../domain/types';
 import { useT } from '../i18n';
 import { Inspector } from '../pages/panel/Inspector';
 import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
-
-export function WorkspaceTitle({ heading, readOnly, live }: { heading: string; readOnly?: boolean; live?: boolean }) {
-  return <div className="workspace-title" data-tauri-drag-region>
-    <span className="clip" data-tauri-drag-region aria-current="page" title={heading}>{heading}</span>
-    <WorkspaceActions live={live} readOnly={readOnly}/>
-  </div>;
-}
 
 type Props = {
   session: SessionView;

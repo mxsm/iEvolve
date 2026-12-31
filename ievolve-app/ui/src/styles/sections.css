@@ -25,6 +25,7 @@
        [data-screen="/settings/project"],
        [data-screen="/settings/learning"],
        [data-screen="/settings/appearance"],
+       [data-screen="/settings/shortcuts"],
        [data-screen="/settings/data"]) {
   --bg: var(--ws-bg);
   --panel: var(--ws-panel);
@@ -40,17 +41,8 @@
   --term: var(--ws-purple);
   --suntext: var(--ws-accent);
   background: var(--bg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", var(--sans);
   color: var(--ink);
 
-  .main > .titlebar {
-    height: 62px;
-    padding-left: 22px;
-    border-color: var(--ws-rule);
-    gap: 10px;
-  }
-  .crumbs { font-size: calc(var(--text-size, 14px) + 1px); }
-  .crumbs [aria-current] { font-weight: 590; color: var(--ws-text); }
   .main > .page {
     width: 100%;
     min-width: 0;
@@ -88,11 +80,7 @@
   }
   .page input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--sun); flex: none; }
   .page textarea { border-radius: 12px; }
-  .side-tabs .side-row[aria-current] { background: var(--ws-hover); color: var(--ws-text); }
-  .side-list > a[aria-current='page'] { color: var(--ws-selectink); background: var(--ws-selected); }
-  .side-list > a.side-row { font-size: var(--text-size, 14px); padding-left: 16px; min-height: 38px; }
   @media (max-width: 1160px), (max-height: 760px) {
-    .main > .titlebar { padding-left: 14px; height: 52px; }
     .main > .page { padding: 20px 20px 32px; }
   }
   @container main (width < 760px) {

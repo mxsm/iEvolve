@@ -60,13 +60,13 @@ const select = async (id:string) => {
   await waitFor(() => expect(location.hash).toContain('project=' + id));
 };
 
-test('the old access route and all six settings pages follow the same selected project', async () => {
+test('the old access route and settings and tool pages follow the same selected project', async () => {
   const actions = start('#/manage/access?project=b');
   await screen.findByText('b-check');
   expect(location.hash).toBe('#/settings/project?project=b');
   expect(screen.queryByText('a-check')).toBeNull();
   const items = nav().getAllByRole('link');
-  expect(items).toHaveLength(7);
+  expect(items).toHaveLength(12);
   for (const link of items) expect(link.getAttribute('href')).toContain('project=b');
   expect(screen.getAllByText('Not allowed')).toHaveLength(2);
   await select('a');
@@ -98,7 +98,7 @@ test('the old access route and all six settings pages follow the same selected p
   expect(document.documentElement.dataset.calm).toBe('true');
   await visit('Data & updates');
   expect((await screen.findByRole('link',{name:'Review project permissions'})).getAttribute('href')).toBe('#/settings/project?project=b');
-  expect(nav().getByRole('link',{name:'Back to chat'}).getAttribute('href')).toBe('#/?project=b');
+  expect(nav().getByRole('link',{name:'Back to workspace'}).getAttribute('href')).toBe('#/?project=b');
 });
 
 test('stale tool folders require review and submit Windows paths unchanged', async () => {
@@ -138,7 +138,7 @@ test('category navigation supports arrow keys, Home and End without saving', asy
   const first = await screen.findByRole('link',{name:'General'});
   first.focus();
   await userEvent.keyboard('{End}');
-  expect(document.activeElement).toBe(nav().getByRole('link',{name:'Data & updates'}));
+  expect(document.activeElement).toBe(nav().getByRole('link',{name:'Permissions & sharing'}));
   await userEvent.keyboard('{Home}{ArrowRight}{Enter}');
   await screen.findByRole('heading',{level:1,name:'Native kernel'});
   expect(actions).toEqual([]);

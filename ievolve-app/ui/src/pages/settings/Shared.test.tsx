@@ -70,15 +70,18 @@ test('installation requests carry no download address, version, signature or pat
   await waitFor(()=>expect(invoke).toHaveBeenCalledWith('act',{action:{type:'updates',project:'shop',op:'install'}}));
 });
 
-test('the workspace theme picker saves only the theme and preserves the new task', async () => {
+test('the appearance settings save only the theme and restore the new task', async () => {
   const invoke = start('#/', false);
   const user = userEvent.setup();
   const field = await screen.findByRole('textbox', { name: 'Task description' });
   await user.type(field, 'Keep this draft');
-  await user.click(screen.getByRole('button', { name: 'Change theme' }));
-  await user.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+  expect(screen.queryByRole('button', { name: 'Change theme' })).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'Appearance & notifications' }));
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Theme' }), 'dark');
   expect(invoke).toHaveBeenCalledWith('act', { action: {
     type: 'configure', revision: 'user', values: { ...values, theme: 'dark' },
   } });
-  expect(screen.getByDisplayValue('Keep this draft')).toBe(field);
+  await user.click(screen.getByRole('link', { name: 'Back to workspace' }));
+  expect(await screen.findByDisplayValue('Keep this draft')).toBeTruthy();
 });
