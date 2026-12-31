@@ -17,7 +17,7 @@ Keep the candidates separate from reviewed images. The first set still needs mai
 | Screens | Expected behavior and intentional differences |
 | --- | --- |
 | Home, preflight | The title bar identifies sample data. The plus menu inserts a sample task. Search example paths with `@` or skills with `/`. The branch is fixed to main in the sample. Native projects display their own HEAD when available. The three animated rings pause on a still image with reduced motion. |
-| Development, waiting for approval, preview | The left rail has a numeric waiting count. The transcript opens at the latest message and scrolls independently. A dedicated control can open approval in a separate window. The preview is a local table with selectable columns. |
+| Development, waiting for approval, preview | The left rail has a numeric waiting count. The transcript opens at the latest message and scrolls independently. Check counts follow the session. Esc on active work asks for confirmation. Cancelling preserves the queue and returns focus. A dedicated control can open approval in a separate window. The preview is a local table with selectable columns. |
 | Interrupted execution, crash recovery | Each choice changes the in-memory example. The compact view may require scrolling up for earlier context. The action controls and the message composer remain available. |
 | Session history | Search opens in a dialog, filters carry into the local history page and remain independent of sidebar visibility. |
 | Overview, delivery, comparison | Counts and times follow the sample sessions. Disconnected and recovered work is separate from running work. Timeline points have keyboard focus and descriptions. Unrelated changes move below the evidence on compact layouts. |

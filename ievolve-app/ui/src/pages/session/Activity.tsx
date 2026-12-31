@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SessionView } from '../../backend/contract';
 import { Icon, Mark } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
@@ -92,7 +92,7 @@ export function EditSummary({ edits, onOpen }: { edits: Event[] } & Open) {
   </div>;
 }
 
-export function TaskPlan({ session }: { session: SessionView }) {
+export function TaskPlan({ session, children }: { session: SessionView; children?: ReactNode }) {
   const t = useT();
   const [expanded, setExpanded] = useState(true);
   const { plan, criteria } = session;
@@ -110,5 +110,6 @@ export function TaskPlan({ session }: { session: SessionView }) {
       : <ul>{criteria.map(({ name, state }, i) => <li key={i} data-state={state}>
           <Mark kind={state} label size={18}/><span>{name}</span>
         </li>)}</ul>)}
+    {expanded && children}
   </section>;
 }

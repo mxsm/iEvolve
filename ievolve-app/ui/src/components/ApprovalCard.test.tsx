@@ -136,3 +136,11 @@ test('only the focused live request receives a shortcut when two workers ask', a
   await userEvent.keyboard('{Escape}');
   expect(act).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: 'second', allow: false }));
 });
+
+test('a covered conversation cannot answer from the narrow project drawer', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act');
+  render(<BackendContext value={backend}><main inert><ApprovalCard inline request={TOKIO_APPROVAL}/></main></BackendContext>);
+  await userEvent.keyboard('{Control>}{Enter}{/Control}{Escape}');
+  expect(act).not.toHaveBeenCalled();
+});

@@ -163,6 +163,12 @@ async function walkthrough(browser, origin, locale) {
     await press('Tab');
     await page.locator('.chat-queue').filter({ hasText: label('最后整理', 'Finish up') }).waitFor();
     await press('Escape');
+    const keepRunning = button(label('继续运行', 'Keep running'));
+    assert(await focused(keepRunning), 'Stopping should focus the non-destructive choice');
+    await press('Escape');
+    await page.locator('.chat-queue').filter({ hasText: label('最后整理', 'Finish up') }).waitFor();
+    await press('Escape');
+    await activate(button(label('停止任务', 'Stop task')));
     await visible(label('已中断，保留已有对话。', 'Interrupted. Conversation history kept.'));
 
     await go('/session/export');

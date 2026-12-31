@@ -150,6 +150,8 @@ test('worker updates stay advisory and keep exact token totals when switching la
 test('a working session distinguishes interjections, queued messages and interrupts', async () => {
   const { input, user, act } = setup();
   await user.type(input, '先看这里{Enter}然后检查{Tab}{Escape}');
+  expect(act).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole('button', { name:'停止任务' }));
   expect(act.mock.calls.map(([action]) => action)).toEqual([
     { type: 'message', id: 'a', text: '先看这里', queue: false },
     { type: 'message', id: 'a', text: '然后检查', queue: true },
@@ -386,7 +388,7 @@ test('context and execution controls preserve the draft and never interrupt on m
   expect(screen.getAllByRole('menuitem')).toHaveLength(1);
   await user.click(screen.getByRole('menuitem', { name: '验收' }));
   expect(onOpen).toHaveBeenCalledExactlyOnceWith('check');
-  await user.click(screen.getByRole('button', { name: '执行设置' }));
+  await user.click(screen.getByRole('button', { name: /^执行设置/ }));
   expect(screen.getByText('当前项目')).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.queryByText('当前项目')).toBeNull();
@@ -401,7 +403,7 @@ test('Escape closes execution settings before it can answer a pending approval',
     id: 'review', session: 'a', digest: 'original', who: 'Codex', task: '检查', title: '访问请求',
     short: '确认连接', facts: [], claim: '',
   } }] });
-  await user.click(screen.getByRole('button', { name: '执行设置' }));
+  await user.click(screen.getByRole('button', { name: /^执行设置/ }));
   await user.keyboard('{Escape}');
   expect(act).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
@@ -533,5 +535,69 @@ test('stopping while a question is open cancels the turn without sending an answ
     items: [{ kind: 'question', request: 'req-123', digest: 'digest', question: 'Choose', options: [] }] });
   expect(screen.getByText('req-123')).toBeTruthy();
   await user.click(screen.getByTitle(/停止本轮会取消/));
+  expect(act).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name:'停止任务' }));
   expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'interrupt', id: 'a' });
+});
+
+test('leaving the stop dialog preserves a pending answer and ignores approval shortcuts', async () => {
+  const { user, act } = setup({ items: [{ kind:'approval', request: {
+    id:'review', session:'a', digest:'q', who:'Codex', task:'task', title:'title', short:'', facts:[], claim:'',
+  } }] });
+  const trigger = screen.getByRole('button', { name:'中断' });
+  await user.click(trigger);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name:'继续运行' }));
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  expect(act).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('a completed run dismisses the stop question without interrupting a later turn', async () => {
+  const act = vi.fn();
+  const backend: Backend = { act, load:vi.fn(), follow:vi.fn(), onChanged:() => vi.fn() };
+  const view = (running: boolean) => <BackendContext value={backend}><Conversation session={{
+    id:'one', project:'demo', name:'Request', who:'native', mode:'read', running,
+    items:[], hint:'', usage:'', tabs:[], panelOpen:false, checks:{ passed:0, total:0, running:0 },
+    files:[], commands:[], criteria:[], carried:[], scope:[],
+  }}/></BackendContext>;
+  const { rerender } = render(view(true));
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  rerender(view(false));
+  rerender(view(true));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('native follow-ups keep a file reference out of a pasted command and a later message', async () => {
+  const { user, input, act, load } = setup({ ...idle, checkpoint:2 });
+  load.mockResolvedValue({seq:0, data:{files:['src/Cart.tsx'], limited:false, branch:'main'}});
+  await user.type(input, 'Review @cart');
+  await screen.findByRole('option', { name:/Cart.tsx/ });
+  await user.keyboard('{Enter}');
+  expect(load).toHaveBeenCalledExactlyOnceWith('composer', {project:'opaque',files:true});
+  expect(act).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', {name:'移除 src/Cart.tsx'})).toBeTruthy();
+  await user.keyboard('{Enter}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({type:'message', id:'a', text:'Review\n@src/Cart.tsx', queue:false});
+  expect(screen.queryByRole('button', {name:'移除 src/Cart.tsx'})).toBeNull();
+  await user.paste('/undo 1');
+  await user.keyboard('{Enter}');
+  expect(act).toHaveBeenLastCalledWith({type:'message', id:'a', text:'/undo 1', pasted:true, queue:false});
+});
+
+test('the verification summary reports real counts, and opening evidence does not retry work', async () => {
+  const { user, onOpen, act } = setup({ running:false, verdict:'failed',
+    checks:{passed:2,total:5,running:0}, tabs:['term','check','diff'] });
+  const progress = screen.getByRole<HTMLProgressElement>('progressbar');
+  expect([progress.value,progress.max]).toEqual([2,5]);
+  await user.click(screen.getByRole('button',{name:'查看输出'}));
+  expect(onOpen).toHaveBeenCalledWith('term');
+  await user.click(screen.getByRole('button',{name:'查看变更'}));
+  expect(onOpen).toHaveBeenCalledWith('diff');
+  expect(act).not.toHaveBeenCalled();
 });
