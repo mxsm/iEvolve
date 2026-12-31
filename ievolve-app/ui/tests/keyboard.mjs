@@ -148,9 +148,12 @@ async function walkthrough(browser, origin, locale) {
     await type(label('补充边界条件', 'Add an edge case'));
     await activate(page.locator('.line-comment').getByRole('button', { name: label('现在发给它', 'Send now'), exact: true }));
     await page.locator('.chat-user').filter({ hasText: label('补充边界条件', 'Add an edge case') }).waitFor();
-    await reach(page.getByRole('tab', { name: label('改动', 'Changes') }));
+    await reach(page.getByRole('tab', { name: label('变更', 'Changes') }));
     await press('ArrowRight');
     await page.locator('pre').and(page.getByLabel(label('终端输出', 'Terminal output'), { exact: true })).waitFor();
+    await press('ArrowRight');
+    assert(await focused(page.getByRole('tab', { name: label('文件', 'Files') })));
+    await page.locator('.source-line').first().waitFor();
     await press('ArrowRight');
     await visible(label('完成标准', 'Acceptance criteria'));
     await press('End');

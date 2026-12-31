@@ -195,14 +195,16 @@ async function checkReply(page) {
     assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
     await page.locator('.inspector-all').click();
     const panel = page.locator('.session-panel');
-    assert.equal(await panel.getByRole('tab').count(), 4);
+    assert.equal(await panel.getByRole('tab').count(), 5);
     await checkLiteral(page, '.session-panel .diff-line', hostile);
     assert.equal(await panel.locator('textarea,select,button.diff-line').count(), 0);
+    await panel.getByRole('tab', { name: /^(Files|文件)$/ }).click();
+    await checkLiteral(page, '.source-line', hostile);
     await panel.getByRole('tab', { name: /^(Terminal|终端)$/ }).click();
     await panel.getByText('echo sample').waitFor();
     await checkLiteral(page, '.terminal-output', hostile);
     assert.equal(await panel.locator('input,textarea,[contenteditable]').count(), 0);
-    await panel.getByRole('tab', { name: /^(Checks|验收)$/ }).click();
+    await panel.getByRole('tab', { name: /^(Checks|验证)$/ }).click();
     await panel.getByText(/^(Task not verified|任务未验证)$/).waitFor();
     await panel.getByText('Suite', { exact: true }).waitFor();
     await panel.getByRole('tab', { name: /^(Plan|计划)$/ }).click();
@@ -221,7 +223,7 @@ async function checkReply(page) {
     assert.equal(await modes.inputValue(), 'read');
     assert.deepEqual(await modes.locator('option').evaluateAll(options => options.map(o => o.value)), ['read', 'each']);
     console.log('Takeover appeared only after terminal release and defaulted to read-only');
-    console.log('Verified all four read-only tabs, a separate task verdict and inert untrusted content');
+    console.log('Verified all five read-only tabs, a separate task verdict and inert untrusted content');
   } finally {
     await page.evaluate(() => { window.restoreReader(); location.hash = '/'; });
   }

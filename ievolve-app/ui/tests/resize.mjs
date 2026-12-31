@@ -6,7 +6,7 @@ export async function checkResizing(browser, origin) {
   page.setDefaultTimeout(5000);
   const divider = page.getByRole('separator', { name: 'Resize sidebar' });
   const toggle = page.locator('[data-panel-toggle]');
-  const inspector = page.locator('.session-inspector');
+  const inspector = page.locator('.session-panel, .session-inspector');
   const resize = (width, height) => page.setViewportSize({ width, height });
   async function expectWidth(value) {
     await page.locator(`.sidebar-divider[aria-valuenow="${value}"]`).waitFor();

@@ -255,6 +255,7 @@ fn a_reordered_diff_does_not_retarget_a_page() -> Test {
     let id = format!("{key}-{}", writer.id());
     let token = desktop.session(&id)?.data.files[0].token.clone();
     let page = || DiffArgs {
+        source: None,
         page: PageArgs {
             id: id.clone(),
             offset: 3,
@@ -266,10 +267,25 @@ fn a_reordered_diff_does_not_retarget_a_page() -> Test {
     let row = desktop.diff(page())?.data.rows.remove(0);
     assert_eq!(row.n, Some(7));
     assert!(matches!(row.sign, DiffSign::Removed));
+    let source = |side, offset| {
+        let mut args = page();
+        args.source = Some(side);
+        args.page.offset = offset;
+        desktop.diff(args)
+    };
+    let first = source(FileVersion::After, 0)?.data;
+    assert_eq!((first.total, first.rows[0].n), (7, Some(1)));
+    assert_eq!(first.rows[0].text, "1");
+    assert!(matches!(first.rows[0].sign, DiffSign::Context));
+    fs::write(project.join("note"), "unsaved")?;
+    assert_eq!(source(FileVersion::Before, 6)?.data.rows[0].text, "7");
+    assert_eq!(source(FileVersion::After, 6)?.data.rows[0].text, "eight");
+    assert!(source(FileVersion::After, u32::MAX)?.data.rows.is_empty());
     fs::write(project.join("first"), "a\nb\nc\nd\n")?;
     writer.snapshot_taken(&workspace.snapshot()?.to_string())?;
     assert_eq!(desktop.session(&id)?.data.files.len(), 2);
     assert!(desktop.diff(page()).is_err());
+    assert!(source(FileVersion::After, 0).is_err());
     Ok(())
 }
 
@@ -330,6 +346,8 @@ fn a_saved_credential_or_new_holdout_cannot_be_read_from_an_open_page() -> Test 
     assert!(pages.files()?[0].is_none());
     assert!(pages.diff(0, 0, 1).is_err());
     assert!(pages.diff(1, 0, 1).is_err());
+    assert!(pages.file_page(0, 0, 1, Some(FileVersion::After)).is_err());
+    assert!(pages.file_page(1, 0, 1, Some(FileVersion::Before)).is_err());
     assert!(!pages.log(0, 1)?.rows[0].text.contains(sample));
     assert!(!pages.output(0, 1)?.rows[0].contains(sample));
     drop(writer);

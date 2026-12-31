@@ -146,12 +146,17 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     const el = list.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     // Keep the current step visible as a multiline draft grows, unless the reader scrolled up.
+    let width = el.clientWidth;
     const observer = new ResizeObserver(() => {
+      // Refresh estimates when pinned. While reading earlier messages, let
+      // rows remeasure in place so a width change preserves the scroll anchor.
+      if (long && pinned.current && width !== el.clientWidth) virtual.measure();
+      width = el.clientWidth;
       if (pinned.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [long, virtual]);
 
   const act = useCallback(async (action: Action) => {
     if (pending.current) return;

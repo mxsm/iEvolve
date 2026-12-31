@@ -24,7 +24,7 @@ pub struct PageNode {
 #[derive(Debug)]
 pub struct LocalPage {
     project: String,
-    port: u16,
+    port: Option<u16>,
     pub nodes: Vec<PageNode>,
     revision: String,
 }
@@ -106,7 +106,7 @@ fn index_html(path: &Path, key: &SecretString) -> Result<String, Refusal> {
 impl LocalPage {
     pub(crate) fn parse(
         project: &str,
-        port: u16,
+        port: Option<u16>,
         html: &str,
         key: &SecretString,
     ) -> Result<Self, Refusal> {
@@ -221,10 +221,13 @@ impl LocalPage {
         if text.trim().is_empty() || text.len() > 4096 {
             return Err(refused("comment_required"));
         }
-        let data = serde_json::to_string(
-            &serde_json::json!({"tag":element.tag,"text":element.text,"port":self.port}),
-        )
-        .map_err(blocked)?;
+        let mut data = serde_json::json!({"tag":element.tag,"text":element.text});
+        if let Some(port) = self.port {
+            data["port"] = port.into();
+        } else {
+            data["source"] = "index.html".into();
+        }
+        let data = serde_json::to_string(&data).map_err(blocked)?;
         Ok(crate::Submission {
             pasted: true,
             text: format!(
@@ -244,7 +247,7 @@ impl Desktop {
         port: u16,
         source_session: Option<&str>,
     ) -> Result<LocalPage, Refusal> {
-        if port == 0 {
+        if source_session.is_none() && port == 0 {
             return Err(refused("preview_port"));
         }
         let _review = self.acquire_review(project)?;
@@ -302,7 +305,12 @@ impl Desktop {
         } else {
             local_html(port)?
         };
-        LocalPage::parse(project, port, &html, &key)
+        LocalPage::parse(
+            project,
+            source_session.is_none().then_some(port),
+            &html,
+            &key,
+        )
     }
 
     pub fn preview_pick(

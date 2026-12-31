@@ -239,7 +239,7 @@ button.step-line:hover { color: var(--ws-text); }
 }
 .chat-tools { flex-wrap: wrap; }
 .chat-worker, .chat-box .model-control { min-width: 0; max-width: 48%; }
-.chat-worker { color: var(--ws-sub); font-weight: 510; padding-inline: 5px; }
+.chat-worker { color: var(--ws-sub); font-weight: 500; padding-inline: 5px; }
 .chat-box .menu { width: min(248px, 100cqw - 72px); max-height: 45vh; overflow: auto; }
 .chat-tools > .menu-wrap > .icon-btn {
   width: 34px;

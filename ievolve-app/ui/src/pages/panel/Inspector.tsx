@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { href } from '../../app/routes';
 import type { SessionView } from '../../backend/contract';
-import { Icon, Mark } from '../../components/ui';
+import { Icon, IconButton, Mark } from '../../components/ui';
 import { formatNumber, useT } from '../../i18n';
 import { FileStat } from './FileStat';
 import { sessionTabs } from './Panel';
@@ -84,11 +84,15 @@ export function Inspector({ session, readOnly, onOpen }: Props) {
   const tabs = sessionTabs(session);
   const { files, checks, criteria } = session;
   return <aside className="session-inspector scroll" aria-label={t('panel.details')}>
+    <div className="inspector-head">
+      <strong>{t('panel.details')}</strong>
+      <IconButton icon="close" label={t('panel.close')} size={17} onClick={() => onOpen('')}/>
+    </div>
     <Environment session={session} readOnly={readOnly}/>
     {tabs.includes('diff') && <Section label={t('panel.changedFiles')} count={formatNumber(files.length)}>
       {files.slice(0, previewLimit).map(file =>
         <button key={file.token ?? file.dir + file.name} className="inspector-file" data-inspect={'file:' + file.dir + file.name}
-          title={file.dir + file.name} onClick={() => onOpen('diff:' + file.dir + file.name)}>
+          title={file.dir + file.name} onClick={() => onOpen('review:' + file.dir + file.name)}>
           <Icon name={file.name.endsWith('.md') ? 'doc' : 'file'} size={17}/>
           <span className="clip">{file.name}</span>
           <span className="clip">{file.dir.replace(/[\\/]$/, '')}</span>

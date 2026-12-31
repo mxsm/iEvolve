@@ -105,9 +105,13 @@ test('Ctrl+B preserves the draft and a modal blocks terminal, navigation and F1'
   await user.keyboard('{F1}{Control>}b{/Control}');
   expect(location.hash).toBe('#/session/order');
   expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
-  expect(screen.queryByRole('tab', { name: 'Terminal' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Changes', selected: true })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Terminal', selected: true })).toBeNull();
   await user.keyboard('{Escape}');
   expect(screen.getByDisplayValue('Draft')).toBe(field);
   fireEvent.keyDown(field, { key: '`', code: 'Backquote', ctrlKey: true });
-  expect(await screen.findByRole('tab', { name: 'Terminal', selected: true })).toBeTruthy();
+  const selected = await screen.findByRole('tab', { name: 'Terminal', selected: true });
+  field.focus();
+  fireEvent.keyDown(field, { key: '`', code: 'Backquote', ctrlKey: true });
+  expect(document.activeElement).toBe(selected);
 });

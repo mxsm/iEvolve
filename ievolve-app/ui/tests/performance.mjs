@@ -60,7 +60,9 @@ async function scroll(page, scene, selector, count) {
     const extent = node.scrollHeight - node.clientHeight;
     let last = await frame();
     for (let i = 0; i <= 160; i++) {
-      node.scrollTop = extent * i / 160;
+      // Virtual rows replace estimates as they enter the viewport. Drag
+      // across the current track, including any extra height from wrapping.
+      node.scrollTop = (node.scrollHeight - node.clientHeight) * i / 160;
       const now = await frame();
       intervals.push(now - last);
       last = now;
@@ -77,7 +79,7 @@ async function scroll(page, scene, selector, count) {
       tail: lastRow?.innerText ?? '', rows: node.querySelectorAll('.diff-line,.chat-entry').length,
     };
   });
-  assert.ok(sample.extent > 0 && sample.remaining < 2 && sample.tail.includes(String(count)), scene + ' did not reach the end');
+  assert.ok(sample.extent > 0 && sample.remaining < 2 && sample.tail.includes(String(count)), scene + ' did not reach the end, remaining pixels ' + sample.remaining);
   assert.ok(sample.rows > 0 && sample.rows < 100, 'Expected a virtualized list');
   console.log(scene, count, 'rows, p95', sample.p95.toFixed(1), 'ms, long tasks', sample.tasks);
   report(scene + ' worst frame', sample.max, 50);
@@ -105,5 +107,19 @@ export async function measure(page, readyMs) {
   await scroll(page, 'large', '.big-diff', 5000);
   await switchPage(page, ['/', '.home-shortcuts']);
   await scroll(page, 'long', '.chat-log', 1000);
+  const log = page.locator('.chat-log');
+  const panel = page.locator('[data-panel-toggle]');
+  const anchor = () => log.evaluate(async node => {
+    for (let i = 0; i < 6; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+    const top = node.getBoundingClientRect().top;
+    const first = Array.from(node.querySelectorAll('.chat-entry')).find(row => row.getBoundingClientRect().bottom > top);
+    return Number(first?.dataset.index);
+  });
+  await log.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+  const current = await anchor();
+  for (let i = 0; i < 2; i++) {
+    await panel.click();
+    assert.ok(Math.abs(await anchor() - current) < 3, 'Panel toggle lost the message being read');
+  }
   await switchPage(page, ['/', '.home-shortcuts']);
 }

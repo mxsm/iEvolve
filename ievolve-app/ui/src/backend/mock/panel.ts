@@ -36,13 +36,18 @@ export class Changes {
     checkRange(args);
     const { id, file, scene, offset, limit } = args;
     if (!isLarge(id, file, scene)) {
-      const lines = session.files[file]?.lines ?? [];
+      const patch = session.files[file]?.lines ?? [];
+      const lines = args.source
+        ? patch.filter(row => row.sign !== (args.source === 'before' ? '+' : '-'))
+          .map(({ n, text }) => ({ n, text, sign: '' as const }))
+        : patch;
       const rows = lines.slice(offset, offset + limit);
       return { rows: getLocale() === 'en' ? rows.map(localizeLine) : rows, offset, total: lines.length };
     }
+    if (args.source === 'before') return { rows: [], offset, total: 0 };
     const rows: DiffLine[] = [];
     for (let i = offset; i < Math.min(offset + limit, largeCount); i++) {
-      rows.push({ n: i + 1, sign: '+', text: `    validate_discount(order, ${i + 1});`, note: this.notes.get(i) });
+      rows.push({ n: i + 1, sign: args.source ? '' : '+', text: `    validate_discount(order, ${i + 1});`, note: this.notes.get(i) });
     }
     return { rows, offset, total: largeCount };
   }

@@ -18,13 +18,13 @@
   gap: 8px;
 }
 .run-status header, .run-status footer { flex-wrap: wrap; }
-.run-status h2 { font-weight: 620; font-size: calc(var(--text-size, 14px) + 1px); margin-right: auto; }
+.run-status h2 { font-weight: var(--ws-emphasis-weight); font-size: calc(var(--text-size, 14px) + 1px); margin-right: auto; }
 .run-badge {
   padding: 3px 11px;
   color: var(--state-color);
   background: color-mix(in srgb, var(--state-color) 8%, transparent);
   font-size: var(--small-size, 13px);
-  font-weight: 520;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   border-radius: 999px;
 }

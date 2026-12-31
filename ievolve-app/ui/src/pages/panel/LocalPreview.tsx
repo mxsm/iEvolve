@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useBackend } from '../../backend/context';
-import { Button } from '../../components/ui';
+import { Button, Icon } from '../../components/ui';
 import type { PreviewElement, SessionView } from '../../domain/generated';
 import { useT } from '../../i18n';
 import { Decisions } from '../manage/Management';
@@ -21,23 +21,41 @@ export function LocalPreview({ project, session }: { project: string; session: S
   const load = async () => {
     read(true);
     reset();
-    try { select((await backend.load('previewPick', { project })).data); }
+    try {
+      const result = (await backend.load('previewPick', { project })).data;
+      if (pick?.revision !== result?.revision) comment('');
+      select(result);
+    }
     catch { fail(true); }
     finally { read(false); }
   };
   return <div className="panel-content knowledge scroll local-preview" tabIndex={0}>
-    <p className="mute small">{t('panel.previewHint')}</p>
+    <div className="review-head">
+      <h2>{t('panel.webTitle')}</h2>
+      <span className="mute small"><Icon name="lock" size={14}/>{t('panel.readOnly')}</span>
+    </div>
     <Decisions project={project} refresh={reset}>{act => <>
-      <label className="panel-line"><span>{t('panel.port')}</span><input value={number}
-        inputMode="numeric" placeholder="8080" onChange={e => { edit(e.target.value); reset(); }}/></label>
-      {canForward && <label className="panel-line"><input type="checkbox" checked={projectFile}
-        onChange={e => { enable(e.target.checked); reset(); }}/>{t('panel.projectFile')}</label>}
-      <Button variant="primary" disabled={!valid || reading || (projectFile && !canForward)} onClick={() => {
-        reset();
-        act({ type: 'openPreview', project, port: Number(number), ...(projectFile && { sourceSession: session.id }) });
-      }}>{t('panel.openPreview')}</Button>
-      <p className="mute small">{t('panel.pickHint')}</p>
-      <Button disabled={reading} onClick={load}>{t('panel.readPick')}</Button>
+      <section className="preview-access">
+        <h3><Icon name={projectFile ? 'file' : 'terminal'}/>{projectFile ? session.project : t('panel.webServer')}</h3>
+        <p className="mute">{t(projectFile ? 'panel.projectHint' : 'panel.previewHint')}</p>
+        {canForward && <label className="panel-line"><input type="checkbox" checked={projectFile} disabled={reading}
+          onChange={e => { enable(e.target.checked); reset(); }}/>{t('panel.projectFile')}</label>}
+        <div className="preview-source">
+          {!projectFile && <label className="panel-line"><span>{t('panel.port')}</span><input value={number}
+            disabled={reading} inputMode="numeric" placeholder="8080" aria-invalid={!!number && !valid}
+            onChange={e => { edit(e.target.value); reset(); }}/></label>}
+          <Button variant="primary" disabled={reading || (projectFile ? !canForward : !valid)} onClick={() => {
+            reset();
+            act({ type: 'openPreview', project, port: projectFile ? 0 : Number(number), ...(projectFile && { sourceSession: session.id }) });
+          }}><Icon name="eye" size={16}/>{t('panel.openPreview')}</Button>
+        </div>
+        {!projectFile && number && !valid && <p className="c-bad small" role="alert">{t('panel.portInvalid')}</p>}
+      </section>
+      <section className="preview-access">
+        <h3><Icon name="pick"/>{t('panel.pageElement')}</h3>
+        <p className="mute">{t('panel.pickHint')}</p>
+        <Button disabled={reading} onClick={load}>{t('panel.readPick')}</Button>
+      </section>
       {failed && <p role="alert">{t('panel.previewChanged')}</p>}
       {pick === null && <p role="status">{t('panel.noSelection')}</p>}
       {pick && <section className="card knowledge-record">

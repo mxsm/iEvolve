@@ -264,7 +264,7 @@ impl Desktop {
                 .ok_or_else(|| RunError {
                     code: "invalid_page".into(),
                 })?;
-            view.pages.diff(*file, start, size)
+            view.pages.file_page(*file, start, size, args.source)
         })
     }
 

@@ -84,7 +84,7 @@ export type DeliveryEvidence = { id: string, checks: SessionChecks, criteria: Ar
 
 export type DeliveryItem = { name: string, from: string, note: string, proof: Array<Proof>, files: Array<FileDiff>, };
 
-export type DiffArgs = { file: number, token?: string, id: string, offset: number, limit: number, };
+export type DiffArgs = { source?: FileVersion, file: number, token?: string, id: string, offset: number, limit: number, };
 
 export type DiffLine = { n?: number, sign: DiffSign, text: string, note?: string, };
 
@@ -119,6 +119,8 @@ export type ExecutorLevel = 1 | 2 | 3 | 4;
 export type FileDiff = { lines: Array<DiffLine>, dir: string, name: string, add: number, del: number, why: string, };
 
 export type FileSummary = { count: number, token?: string, criterion?: number, edited?: boolean, dir: string, name: string, add: number, del: number, why: string, };
+
+export type FileVersion = "before" | "after";
 
 export type GrantMode = "read" | "each" | "auto";
 
