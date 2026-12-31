@@ -166,7 +166,7 @@ export type MonitorEvent = { time: string, mark: EventMark, text: string, };
 
 export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
 
-export type MonitorTask = { caption?: string, canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+export type MonitorTask = { project?: string, when?: string, readers?: Array<ReaderSummary>, caption?: string, canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
 
 export type NativeConnections = { project: string, revision: string, providers: Array<ProviderStatus>, profiles: Array<ModelDetails>, };
 
@@ -229,6 +229,10 @@ export type ProviderStatus = { provider: NativeProvider, host: string, defaultMo
 export type PublicationDetails = { applied: Array<string>, pending: Array<string>, conflicts: Array<string>, revised: boolean, };
 
 export type QuoteIcon = "file";
+
+export type ReaderState = "running" | "completed" | "failed" | "cancelled" | "interrupted" | "stale" | "unconfirmed";
+
+export type ReaderSummary = { state: ReaderState, requests: number, input: string, output: string, usdMicros: string, };
 
 export type Receipt = { output: string, finished: string, durationMs: string, truncated: boolean, };
 

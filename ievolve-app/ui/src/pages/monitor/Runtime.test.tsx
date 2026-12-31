@@ -43,6 +43,8 @@ test('delivery keeps the overall verdict separate and provides no mock file cont
   expect(isInaccessible(await screen.findByText('Task not verified'))).toBe(false);
   expect(isInaccessible(screen.getByText('<button>Forged result</button>'))).toBe(false);
   expect(isInaccessible(screen.getByText('unrelated.txt'))).toBe(false);
+  expect(screen.getByRole('link', { name: 'Review changes' }).getAttribute('href')).toBe('#/session/s?scene=review');
+  expect(screen.getByRole('link', { name: 'Inspect evidence' }).getAttribute('href')).toBe('#/session/s?scene=check');
   expect(screen.queryByRole('button', { name: /forged|keep change|remove change/i })).toBeNull();
   expect(invoke).toHaveBeenCalledWith('load_view', { request: { view: 'evidence', args: { id: 's' } } });
 });
@@ -68,4 +70,11 @@ test('a new journal revision refreshes an unchanged terminal owner', async () =>
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(reads()).toBe(before + 1);
   } finally { cleanup(); vi.useRealTimers(); }
+});
+
+test('a missing candidate link never reads a different session', async () => {
+  const invoke = open('#/monitor/delivery?project=gone');
+  await screen.findByRole('button', { name: /Cart/ });
+  expect(screen.queryByText('Task not verified')).toBeNull();
+  expect(invoke.mock.calls.some(([, args]) => (args.request as { view: string }).view === 'evidence')).toBe(false);
 });

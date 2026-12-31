@@ -6,6 +6,7 @@ import { useT } from '../i18n';
 import { ProfileSettings } from '../pages/settings/ProfileSettings';
 import { Shortcuts } from '../pages/settings/Shortcuts';
 import { href, sections, type Route } from './routes';
+import { MonitorFrame } from '../pages/monitor/MonitorFrame';
 import { History, initialFilters } from '../pages/library/History';
 import { ProjectPicker, SessionSearch } from '../pages/library/Picker';
 import { Sidebar, type PickerMode } from './Sidebar';
@@ -133,7 +134,9 @@ export function DesktopFrame({ route, projects, project, toolbar, readOnly, forg
         {actions}
       </TitleBar>
       {notice}
-      {preferences ? <div className="pref-window">
+      {section === 'monitor'
+        ? <MonitorFrame route={route} navigation={navigation} project={project?.id}>{content}</MonitorFrame>
+        : preferences ? <div className="pref-window">
         {navigation}
         <div className="section-content">{content}</div>
       </div> : <>{navigation}{content}</>}

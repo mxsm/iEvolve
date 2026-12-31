@@ -105,7 +105,12 @@ function task(entry: SessionSummary, session?: Session): MonitorTask {
   const points = history[id] ?? [point('14:34', 0, 'you', '开始任务')];
   const kind = status === 'term' ? 'ask' : status === 'done' ? 'ok' : status;
   return {
-    id, name, status, doing, who: executors[session?.who ?? 'all'], used: usage[id] ?? '未统计',
+    id, name, status, doing, project: session?.project, when: entry.when,
+    readers: id === 'order' ? [
+      { state: 'completed', requests: 2, input: '4082', output: '498', usdMicros: '1200' },
+      { state: status === 'now' ? 'running' : 'interrupted', requests: 1, input: '2260', output: '192', usdMicros: '780' },
+    ] : undefined,
+    who: executors[session?.who ?? 'all'], used: usage[id] ?? '未统计',
     route: entry.route ?? `/session/${id}`, total,
     points: [...points, point('14:35', passed, kind, doing)],
   };

@@ -13,6 +13,7 @@ import { Defaults } from './shared';
 import { usePreferences } from './preferences';
 import { Setup } from '../pages/setup/Setup';
 import { Settings } from '../pages/settings/Settings';
+import { Subtasks } from '../pages/monitor/Subtasks';
 import { Overview } from '../pages/monitor/Overview';
 import { Compare } from '../pages/monitor/Compare';
 import { Delivery } from '../pages/monitor/Delivery';
@@ -67,6 +68,7 @@ export function App() {
         route.path === '/' && project ? <Home readOnly={readOnly} key={route.scene} project={project.name} projects={projects} scene={route.scene}/> :
         Management ? <Management scene={route.scene}/> :
         route.path === '/monitor' ? <Overview/> :
+        route.path === '/monitor/subtasks' ? <Subtasks initial={route.project}/> :
         route.path === '/monitor/compare' ? <Compare/> :
         route.path === '/monitor/delivery' ? <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/> :
         route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar} readOnly={readOnly}/> :

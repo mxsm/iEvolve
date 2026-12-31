@@ -166,3 +166,60 @@ fn evidence_keeps_unmapped_changes_separate_and_never_reads_working_tree_edits()
     assert!(desktop.overview()?.data.tasks.is_empty());
     Ok(())
 }
+
+#[test]
+fn reader_summary_uses_latest_state_and_keeps_private_identifiers_out_of_the_view() -> Test {
+    use super::ReaderState;
+    use ievolve_core::{ChildState, ChildTask};
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("shop");
+    fs::create_dir(&project)?;
+    let access = test_client(temp.path());
+    access.remember_project(&project)?;
+    let root = access.consent.state_root(&project, true)?;
+    let mut writer = Session::open(&root, &*access.credentials, None)?;
+    let first = ChildTask {
+        child: "private-reader-id".into(),
+        baseline: "private-baseline".into(),
+        state: ChildState::Running,
+        requests: 0,
+        tokens: Usage::default(),
+        usd_micros: 0,
+    };
+    writer.record_event(&AgentEvent::Child(first.clone()))?;
+    writer.record_event(&AgentEvent::Child(ChildTask {
+        child: "other-reader".into(),
+        ..first.clone()
+    }))?;
+    writer.record_event(&AgentEvent::Child(ChildTask {
+        state: ChildState::Completed,
+        requests: 3,
+        tokens: Usage {
+            input: 1200,
+            output: 500,
+            ..Usage::default()
+        },
+        usd_micros: 351,
+        ..first
+    }))?;
+    let desktop = Desktop::new(access);
+    let view = desktop.overview()?.data;
+    let task = view.tasks.first().ok_or("task")?;
+    assert_eq!(task.project.as_deref(), Some("shop"));
+    assert!(task.when.is_some());
+    let readers = task.readers.as_ref().ok_or("readers")?;
+    assert_eq!(readers.len(), 2);
+    assert!(matches!(readers[0].state, ReaderState::Completed));
+    assert_eq!(readers[0].requests, 3);
+    assert_eq!(readers[0].input, "1200");
+    assert_eq!(readers[0].output, "500");
+    assert_eq!(readers[0].usd_micros, "351");
+    assert!(matches!(readers[1].state, ReaderState::Running));
+    let serialized = serde_json::to_string(task)?;
+    assert!(!serialized.contains("private-reader") && !serialized.contains("private-baseline"));
+    drop(writer);
+    let view = desktop.overview()?.data;
+    let readers = view.tasks[0].readers.as_ref().ok_or("history")?;
+    assert!(matches!(readers[1].state, ReaderState::Unconfirmed));
+    Ok(())
+}

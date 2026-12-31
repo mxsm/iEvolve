@@ -1,27 +1,14 @@
 .delivery { container-type: inline-size; overflow-wrap: anywhere; }
-.delivery .page-head, .delivery-item header, .delivery h2, .delivery-meta, .delivery-meta p, .evidence-head p,
-.evidence-select, .evidence-withheld, .delivery-file button, .delivery-item li {
+.delivery .page-head, .delivery-item header, .delivery h2, .delivery-meta, .delivery-meta p,
+.evidence-withheld, .delivery-file button, .delivery-item li {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .delivery .delivery-head { flex-direction: column; align-items: flex-start; gap: 10px; }
-.delivery-meta, .delivery .evidence-head { flex-wrap: wrap; gap: 10px 18px; }
+.delivery-meta { flex-wrap: wrap; gap: 10px 18px; }
 .delivery-meta { color: var(--ws-muted); font-variant-numeric: tabular-nums; }
 .delivery-meta p + p { padding-left: 18px; border-left: 1px solid var(--ws-line); }
-.delivery .evidence-select { color: var(--ws-muted); gap: 10px; }
-.evidence-select select {
-  min-width: 0;
-  max-width: min(85%, 48em);
-  padding: 7px 12px;
-  border-radius: 11px;
-  border: 1px solid var(--ws-edge);
-  background: var(--ws-control);
-  color: var(--ws-ink);
-  font: inherit;
-  text-overflow: ellipsis;
-}
-.evidence-select select:hover { border-color: var(--ws-muted); }
 .delivery-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(336px, 31%, 424px);
@@ -127,6 +114,12 @@
 @container (width < 660px) {
   .delivery-columns { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .delivery-meta p + p { padding-left: 0; border: 0; }
-  .delivery .evidence-select { flex-wrap: wrap; }
-  .evidence-select select { max-width: 100%; }
 }
+
+.evidence-review summary > span > .mute { display: block; margin-top: 4px; font-weight: 400; }
+.evidence-page h4 { margin: 14px 0 9px; font-size: inherit; font-weight: 580; }
+.evidence-page .task-report > .mute { margin-top: 10px; }
+.evidence-page .evidence-file { background: var(--ws-bg); }
+.evidence-stats, .evidence-withheld { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.evidence-stats { font-variant-numeric: tabular-nums; color: var(--ws-sub); }
+.evidence-withheld { margin-top: 14px; }

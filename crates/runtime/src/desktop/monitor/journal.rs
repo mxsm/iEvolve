@@ -7,7 +7,7 @@ use crate::{
         client::{reason, refused, route},
     },
 };
-use ievolve_core::{AgentEvent, CheckResult, Verdict};
+use ievolve_core::{AgentEvent, CheckResult, ChildState, Verdict};
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
@@ -99,7 +99,35 @@ impl Progress {
             _ => "iEvolve",
         };
         let mut usage = None;
+        // Child IDs and snapshots stay in the journal. A reader's ordinal
+        // follows first appearance, even when several finish out of order.
+        let mut ordinals = BTreeMap::new();
+        let mut readers = Vec::new();
         for (_, event) in &transcript.events {
+            if let AgentEvent::Child(child) = event {
+                let state = match child.state {
+                    ChildState::Running if active(&status) => ReaderState::Running,
+                    ChildState::Running => ReaderState::Unconfirmed,
+                    ChildState::Completed => ReaderState::Completed,
+                    ChildState::Failed => ReaderState::Failed,
+                    ChildState::Cancelled => ReaderState::Cancelled,
+                    ChildState::Interrupted => ReaderState::Interrupted,
+                    ChildState::Stale => ReaderState::Stale,
+                };
+                let summary = ReaderSummary {
+                    state,
+                    requests: child.requests,
+                    input: child.tokens.input.to_string(),
+                    output: child.tokens.output.to_string(),
+                    usd_micros: child.usd_micros.to_string(),
+                };
+                let index = *ordinals.entry(&child.child).or_insert(readers.len());
+                if index == readers.len() {
+                    readers.push(summary);
+                } else {
+                    readers[index] = summary;
+                }
+            }
             if let AgentEvent::Usage { tokens, .. } = event {
                 let count = usage.get_or_insert(0u64);
                 *count = count
@@ -108,6 +136,9 @@ impl Progress {
             }
         }
         let mut task = MonitorTask {
+            project: Some(project.to_owned()),
+            when: row.when,
+            readers: (!readers.is_empty()).then_some(readers),
             caption: panel.caption,
             who: who.into(),
             name: format!("{project} · {}", row.name),

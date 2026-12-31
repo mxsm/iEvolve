@@ -3,7 +3,8 @@ import { tr, useT } from '../i18n';
 
 export const sections = {
   monitor: [
-    ['/monitor', 'nav.overview', 'pulse'], ['/monitor/delivery', 'nav.delivery', 'task'], ['/monitor/compare', 'nav.compare', 'fork'],
+    ['/monitor', 'nav.overview', 'pulse'], ['/monitor/subtasks', 'nav.subtasks', 'stack'],
+    ['/monitor/delivery', 'nav.delivery', 'task'], ['/monitor/compare', 'nav.compare', 'fork'],
   ],
   manage: [
     ['/manage/memory', 'nav.memory', 'memory'], ['/manage/packs', 'nav.packs', 'pack'],

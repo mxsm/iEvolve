@@ -40,8 +40,8 @@
     "saveFailed": "无法保存本机资料，请重试。"
   },
   "overview": "总览",
-  "delivery": "交付",
-  "compare": "几家对比",
+  "delivery": "交付记录",
+  "compare": "执行器对比",
   "memory": "记忆",
   "packs": "能力包",
   "executors": "执行器",
@@ -131,5 +131,6 @@
   "historyProject": "按项目筛选",
   "historyState": "按状态筛选",
   "unavailableSession": "该项目暂时不可用，无法打开会话。",
-  "noProjectMatches": "没有匹配的项目"
+  "noProjectMatches": "没有匹配的项目",
+  "subtasks": "子任务"
 }
