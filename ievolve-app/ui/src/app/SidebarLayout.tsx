@@ -21,9 +21,9 @@ function limit() {
 
 export function useSidebar(route: Route) {
   const narrow = useSyncExternalStore(subscribe, () => innerWidth < maximum + 480);
-  // Give the home composer enough room for the combined model and effort menu.
-  const compactHome = useSyncExternalStore(subscribe, () => innerWidth < maximum + 380);
-  const drawer = narrow && (route.section !== 'develop' || route.path === '/history') || compactHome && route.path === '/';
+  // Leave room for the model and effort controls in both composers.
+  const compact = useSyncExternalStore(subscribe, () => innerWidth < maximum + 380);
+  const drawer = narrow && (route.section !== 'develop' || route.path === '/history') || compact;
   const [hidden, hide] = useState(false);
   const [opened, open] = useState(false);
   useEffect(() => open(false), [route.path, route.project, drawer]);

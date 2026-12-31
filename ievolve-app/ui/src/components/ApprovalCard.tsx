@@ -11,7 +11,7 @@ import './approval.css';
 
 type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.expired' | 'approval.failed' | Refused;
 
-export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest; onAnswered?: () => void }) {
+export function ApprovalCard({ request, onAnswered, inline }: { request: ApprovalRequest; inline?: boolean; onAnswered?: () => void }) {
   const t = useT();
   const backend = useBackend();
   const [notice, setNotice] = useState<Notice>();
@@ -54,7 +54,7 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
       if (event.altKey || event.metaKey || event.shiftKey) return;
       const allow = event.key === 'Enter' && event.ctrlKey;
       if (!allow && (event.key !== 'Escape' || event.ctrlKey)) return;
-      if (document.hidden || !card.current) return;
+      if (document.hidden || !card.current || card.current.closest('[inert]')) return;
       const modal = document.querySelector('dialog[open]');
       if (modal && !modal.contains(card.current)) return;
       if (request.live) {
@@ -116,8 +116,16 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
 
   const heading = turn ? t(turn.plan ? 'approval.confirmPlan' : 'approval.operation')
     : request.live ? t('approval.review') : request.title;
+  const reject = <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>
+    {t('approval.deny')} <span className="small">Esc</span>
+  </Button>;
   return <section ref={card} data-live-approval={request.live || undefined} aria-labelledby={title} className="approval-card card gold">
-    <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {heading}</h2>
+    <header className="approval-heading">
+      <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {heading}</h2>
+      {inline && inShell() && <button className="tool-btn" onClick={showApproval}>
+        {t('approval.separate')}<Icon name="expand" size={15}/>
+      </button>}
+    </header>
     {request.live ? <>
       {!turn && <p className="small mute">{request.task}</p>}
       {turn?.plan && <p>{t('approval.planOnly')}</p>}
@@ -131,7 +139,7 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
       </dl>
     </> : <p className="mute">{request.short}</p>}
     {request.live && !turn?.plan && request.facts.some(fact => fact.label === 'command' || fact.label === 'unknown') &&
-      <p className="small">{t('approval.localWarning')}</p>}
+      <p className="small command-warning">{t('approval.localWarning')}</p>}
     <h3>{t('approval.facts')}</h3>
     <dl className="kv">
       {request.facts.map((fact, index) => <div key={index}>
@@ -141,12 +149,13 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
     </dl>
     {request.claim && <div className="claim"><h3>{t(turn?.plan ? 'approval.proposal' : 'approval.claim')}</h3><p>{request.claim}</p></div>}
     {request.live && <details className="mute small"><summary>SHA-256</summary><code>{request.digest}</code></details>}
-    <div className="actions">
+    <div className="actions approval-choices">
+      {inline && reject}
       <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
         onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) e.preventDefault(); }}
         onClick={() => void answer(true)}>{t(turn?.plan ? 'approval.confirmPlan' : request.live ? 'approval.approve' : 'approval.allow')} <span className="small">Ctrl + Enter</span></Button>
-      <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>{t('approval.deny')} <span className="small">Esc</span></Button>
-      {!onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
+      {!inline && reject}
+      {!inline && !onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
       <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>
     </div>
   </section>;

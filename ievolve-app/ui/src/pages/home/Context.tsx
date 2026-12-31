@@ -8,9 +8,10 @@ import { Picker } from '../library/Picker';
 import type { Draft } from './drafts';
 
 type Context = Pick<Draft, 'skill' | 'files'>;
+export type ComposerContents = Pick<Draft, 'skill' | 'files' | 'text' | 'pasted'>;
 type Source = { project: string; live?: boolean; native: boolean };
 type Row = { id: string; title: string; detail: string; icon: 'file' | 'skill' | 'image' };
-type Props = Source & { draft: Draft; apply: (context: Context) => void };
+type Props = Source & { draft: ComposerContents; apply: (context: Context) => void };
 type Kind = 'files' | 'skills';
 const image = (name: string) => /\.(jpe?g|png)$/i.test(name) && !/\s/.test(name);
 
@@ -102,7 +103,7 @@ export function ContextChips({ draft, apply, disabled, native }: Props & { disab
 
 type Token = { kind: Kind; from: number; to: number; query: string; index: number };
 
-export function useMentions(source: Source, draft: Draft, insert: (patch: Partial<Draft>, caret: number) => void) {
+export function useMentions(source: Source, draft: ComposerContents, insert: (patch: ComposerContents, caret: number) => void) {
   const t = useT();
   const id = useId();
   const [token, set] = useState<Token>();

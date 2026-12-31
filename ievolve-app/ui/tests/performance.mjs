@@ -68,12 +68,16 @@ async function scroll(page, scene, selector, count) {
     await frame();
     await frame();
     observer.disconnect();
+    // The verification card follows the transcript. Check the last virtual row
+    // itself, even if its translated footer exceeds the old text sample.
+    const lastRow = Array.from(node.querySelectorAll('.diff-line,.chat-entry')).at(-1);
     return {
       extent, max: Math.max(...intervals), p95: intervals.toSorted((a, b) => a - b)[152], tasks,
-      tail: node.innerText.slice(-80), rows: node.querySelectorAll('.diff-line,.chat-entry').length,
+      remaining: Math.abs(node.scrollHeight - node.clientHeight - node.scrollTop),
+      tail: lastRow?.innerText ?? '', rows: node.querySelectorAll('.diff-line,.chat-entry').length,
     };
   });
-  assert.ok(sample.extent > 0 && sample.tail.includes(String(count)), scene + ' did not reach the end');
+  assert.ok(sample.extent > 0 && sample.remaining < 2 && sample.tail.includes(String(count)), scene + ' did not reach the end');
   assert.ok(sample.rows > 0 && sample.rows < 100, 'Expected a virtualized list');
   console.log(scene, count, 'rows, p95', sample.p95.toFixed(1), 'ms, long tasks', sample.tasks);
   report(scene + ' worst frame', sample.max, 50);

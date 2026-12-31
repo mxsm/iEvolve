@@ -36,7 +36,9 @@ export async function checkResizing(browser, origin) {
     await inspector.waitFor();
     await expectWidth(384);
     await resize(480, 600);
-    await expectWidth(240);
+    await page.locator('[data-expand-sidebar]').waitFor();
+    await divider.waitFor({ state: 'hidden' });
+    assert((await draft.boundingBox()).width > 380, 'Keep a readable composer when the sidebar becomes a drawer');
     await inspector.waitFor({ state: 'hidden' });
     await toggle.click();
     await inspector.waitFor();
@@ -78,8 +80,12 @@ export async function checkResizing(browser, origin) {
     await page.locator('.library-picker input').waitFor({ state: 'hidden' });
     assert(await approval.isVisible(), 'Cancelling a resize or search must leave the approval pending');
     await resize(480, 600);
-    await page.locator('.side-foot a').click();
     const expand = page.locator('[data-expand-sidebar]');
+    await expand.click();
+    await page.locator('.sidebar-region[data-drawer]').waitFor();
+    await page.keyboard.press('Control+Enter');
+    assert(await approval.isVisible(), 'A shortcut in the drawer must not approve a hidden request');
+    await page.locator('.sidebar-region[data-drawer] .side-foot a').click();
     await expand.waitFor();
     await expand.focus();
     await page.keyboard.press('Control+k');
