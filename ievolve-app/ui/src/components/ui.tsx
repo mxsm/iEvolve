@@ -19,22 +19,23 @@ const MARK_LABEL = {
   bad: 'common.statusBad', now: 'common.statusNow', ask: 'common.statusAsk', idle: 'common.statusIdle',
 } as const satisfies Record<MarkKind, string>;
 
+const ring = (color: string) => <circle cx="8" cy="8" r="6.3" fill="var(--bg)" stroke={color} strokeWidth="1.6" />;
+const MARK_SHAPES = {
+  you: <circle cx="8" cy="8" r="4.6" fill="var(--ink)" />,
+  mem: <path d="M8 1.6L14 8l-6 6.4L2 8z" fill="var(--gold)" />,
+  write: <rect x="3" y="3" width="10" height="10" rx="2.4" fill="var(--bg)" stroke="var(--mute)" strokeWidth="1.7" />,
+  ok: <>{ring('var(--ok)')}<path d="M5.2 8.2l2 2 3.6-4" fill="none" stroke="var(--ok)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></>,
+  bad: <>{ring('var(--bad)')}<path d="M6 6l4 4M10 6l-4 4" fill="none" stroke="var(--bad)" strokeWidth="1.6" strokeLinecap="round" /></>,
+  now: <><circle cx="8" cy="8" r="6" fill="none" stroke="var(--line2)" strokeWidth="1.8" /><path d="M8 2a6 6 0 1 0 6 6" fill="none" stroke="var(--run)" strokeWidth="2" strokeLinecap="round" /></>,
+  ask: <>{ring('var(--sun)')}<path d="M8 4.9v3.6M8 11v.1" fill="none" stroke="var(--sun)" strokeWidth="1.8" strokeLinecap="round" /></>,
+  idle: <circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--line2)" strokeWidth="1.6" />,
+} as const satisfies Record<MarkKind, ReactNode>;
+
 export function Mark({ kind, size = 16, label }: { kind: MarkKind; size?: number; label?: boolean }) {
   const t = useT();
-  const ring = (color: string) => <circle cx="8" cy="8" r="6.3" fill="var(--bg)" stroke={color} strokeWidth="1.6" />;
-  const shape = {
-    you: <circle cx="8" cy="8" r="4.6" fill="var(--ink)" />,
-    mem: <path d="M8 1.6L14 8l-6 6.4L2 8z" fill="var(--gold)" />,
-    write: <rect x="3" y="3" width="10" height="10" rx="2.4" fill="var(--bg)" stroke="var(--mute)" strokeWidth="1.7" />,
-    ok: <>{ring('var(--ok)')}<path d="M5.2 8.2l2 2 3.6-4" fill="none" stroke="var(--ok)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></>,
-    bad: <>{ring('var(--bad)')}<path d="M6 6l4 4M10 6l-4 4" fill="none" stroke="var(--bad)" strokeWidth="1.6" strokeLinecap="round" /></>,
-    now: <><circle cx="8" cy="8" r="6" fill="none" stroke="var(--line2)" strokeWidth="1.8" /><path d="M8 2a6 6 0 1 0 6 6" fill="none" stroke="var(--run)" strokeWidth="2" strokeLinecap="round" /></>,
-    ask: <>{ring('var(--sun)')}<path d="M8 4.9v3.6M8 11v.1" fill="none" stroke="var(--sun)" strokeWidth="1.8" strokeLinecap="round" /></>,
-    idle: <circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--line2)" strokeWidth="1.6" />,
-  }[kind];
   return (
     <svg className="mark" width={size} height={size} viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': t(MARK_LABEL[kind]) } : { 'aria-hidden': true })}>
-      {shape}
+      {MARK_SHAPES[kind]}
     </svg>
   );
 }

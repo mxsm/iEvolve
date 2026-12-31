@@ -70,16 +70,13 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .label { margin-bottom: 8px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--faint); }
 
 .app[data-workspace] { background: var(--ws-bg); color: var(--ws-text); }
-.app[data-workspace], .sidebar {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", var(--sans);
-}
 .workspace-title {
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
-  font-size: calc(var(--text-size, 14px) + 2.5px);
-  font-weight: 590;
+  font-size: var(--ws-reading-size);
+  font-weight: var(--ws-emphasis-weight);
   letter-spacing: -.24px;
 }
 .workspace-title > .clip { min-width: 0; }
@@ -176,13 +173,13 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   padding: 0 12px 0 16px;
   gap: 9px;
   border-radius: 11px;
-  font-size: calc(var(--text-size, 14px) + .25px);
-  font-weight: 430;
+  font-size: var(--text-size, 14px);
+  font-weight: 400;
   color: var(--ws-ink);
 }
 .sidebar .badge { background: var(--ws-selected); color: var(--ws-accent); border-radius: 15px; }
 .side-row:is(a, button):hover, .side-project:hover { background: var(--ws-hover); }
-.side-row[aria-current] { background: var(--ws-selected); color: var(--ws-selectink); font-weight: 555; }
+.side-row[aria-current] { background: var(--ws-selected); color: var(--ws-selectink); font-weight: var(--ws-emphasis-weight); }
 .side-row[aria-current] .mark { --run: var(--ws-accent); }
 .side-row .count { flex: none; font-size: 12.5px; font-weight: 440; color: var(--ws-faint); font-variant-numeric: tabular-nums; }
 .side-tabs .count { font-size: 13px; letter-spacing: .24px; }
@@ -216,7 +213,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   height: 100%;
   font-weight: 535;
 }
-.side-project [aria-expanded='true'] { color: var(--ws-text); font-weight: 610; }
+.side-project [aria-expanded='true'] { color: var(--ws-text); font-weight: var(--ws-emphasis-weight); }
 .side-project .icon { color: var(--ws-muted); }
 .side-project > button:first-child .icon:last-child { margin-left: -5px; }
 .side-project [aria-expanded='true'] .icon:last-child { transform: rotate(90deg); }

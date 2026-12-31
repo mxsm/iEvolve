@@ -242,7 +242,7 @@ The settings rail has six pages. On a narrow window, scroll the categories horiz
 - **Native kernel** manages the two providers and new-chat defaults.
 - **Project & permissions** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
 - **Learning & memory** controls recall and background learning per project. Learning starts off, needs approval and may be absent from the build. Retention and sharing are separate decisions.
-- **Appearance & notifications** controls theme, text size, motion and approval, completion or failure notifications. Notifications contain a project name and status, without task text.
+- **Appearance & notifications** controls theme, text size, motion and approval, completion or failure notifications. Messages and replies use the same reading size. Notifications contain a project name and status, without task text.
 - **Data & updates** shows local storage and the selected project's update permissions.
 
 ### Control desktop updates

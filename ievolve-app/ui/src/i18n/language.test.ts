@@ -37,10 +37,13 @@ test('use active language for plurals, numbers and timestamps', () => {
   expect(tr('nav.sessions', { count: 1 })).toBe('1 session');
   expect(tr('nav.sessions', { count: 2000 })).toBe('All 2,000 sessions');
   expect(formatNumber(12345.6)).toBe('12,345.6');
+  expect(formatNumber(12345.6, { useGrouping: false })).toBe('12345.6');
+  expect(formatNumber(12345.6)).toBe('12,345.6');
   const when = new Date(2026, 6, 8, 15, 16);
   expect(formatDate(when)).toBe('Jul 8');
   expect(formatTime(when)).toBe('15:16');
   setLanguage('zh-CN');
+  expect(formatNumber(12345.6)).toBe('12,345.6');
   expect(formatDate(when)).toBe('7月8日');
   expect(tr('nav.sessions', { count: 1 })).toContain('会话');
 });

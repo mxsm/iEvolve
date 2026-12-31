@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:desktop": "node tests/desktop.mjs",
+    "test:session-switch": "node tests/session-switch.mjs",
     "test:packaged": "node tests/packaged.mjs",
     "test:installer": "node ../packaging/smoke.mjs",
     "tauri": "tauri"
