@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { SessionView } from '../../backend/contract';
 import { Icon, Mark } from '../../components/ui';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, useT } from '../../i18n';
+import type { Activity } from './history';
 
 type Event = Extract<SessionItem, { kind: 'step' }>;
 type Open = { onOpen?: (target: string) => void };
@@ -50,18 +51,30 @@ export function Step({ item, onOpen, command }: { item: Event; command?: string 
   </div>;
 }
 
-// A summary only replaces adjacent file links. Expanding it restores every original target.
-export function editsAt(items: SessionItem[], index: number) {
-  const edits: Event[] = [];
-  const files = new Set<string>();
-  for (let i = index; i < items.length; i++) {
-    const item = items[i]!;
-    if (item.kind !== 'step' || item.icon !== 'edit' || !item.open?.startsWith('diff:')
-      || item.detail || item.tail || files.has(item.open)) break;
-    edits.push(item);
-    files.add(item.open);
-  }
-  return edits;
+export function ActivitySummary({ activity, expanded, toggle, onOpen }: Open & {
+  activity: Activity; expanded: boolean; toggle: (button: HTMLButtonElement) => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const { counts, items } = activity;
+  const label = Array.from(counts, ([kind, count]) => t(`session.activity.${kind}`, { count })).join(' · ');
+  const total = Array.from(counts.values()).reduce((sum, count) => sum + count, 0);
+  const icon = counts.has('command') ? 'terminal' : counts.has('search') ? 'search'
+    : counts.has('edit') ? 'file' : 'eye';
+  return <div className="chat-activity">
+    <button type="button" className="step-line" aria-expanded={expanded} onClick={event => toggle(event.currentTarget)}
+      aria-controls={expanded ? id : undefined} aria-label={label} title={label}>
+      <Icon name={icon} size={17}/>
+      <span className="clip">{label}</span>
+      {counts.size > 1 && <span className="activity-total clip">{t('session.activity.total', { count: total })}</span>}
+      <Icon name={expanded ? 'down' : 'right'} size={14}/>
+    </button>
+    {expanded && <ol id={id} className="activity-details scroll" aria-label={label} tabIndex={0}>
+      {items.map((item, i) => <li key={item.kind === 'progress' ? item.seq : i}>
+        {item.kind === 'progress' ? <WorkerStep item={item}/> : <Step item={item} onOpen={onOpen}/>}
+      </li>)}
+    </ol>}
+  </div>;
 }
 
 export function EditSummary({ edits, onOpen }: { edits: Event[] } & Open) {

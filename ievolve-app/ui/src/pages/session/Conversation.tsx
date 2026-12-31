@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sendShortcut, useDefaults } from '../../app/shared';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Markdown from 'react-markdown';
@@ -13,7 +13,8 @@ import { Atom, Icon, IconButton, Menu } from '../../components/ui';
 import type { ModelChoice } from '../../domain/generated';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, refusalText, useT } from '../../i18n';
-import { editsAt, EditSummary, Step, TaskPlan, WorkerStep } from './Activity';
+import { ActivitySummary, EditSummary, Step, TaskPlan, WorkerStep } from './Activity';
+import { historyRows } from './history';
 import './conversation.css';
 
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
@@ -85,6 +86,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const revision = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const disclosure = useRef<HTMLElement | null>(null);
   const { id, items, running, queued } = session;
   const control = running && session.who === 'native' ? session.runControl : undefined;
   const token = session.queueToken ? { token: session.queueToken } : {};
@@ -96,14 +98,21 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const override = canSwitch && choice?.after === sequence ? choice : undefined;
   const last = items.at(-1);
   const current = last?.kind === 'step' && last.icon === 'now' ? last : undefined;
-  const count = current ? items.length - 1 : items.length;
-  const long = count > 100;
+  const rows = useMemo(() => historyRows(items, current ? items.length - 1 : items.length), [items, current]);
+  // Keep disclosures open when scrolling unmounts a virtual row.
+  const [expanded, setExpanded] = useState(() => new Set<string | number>());
+  const long = rows.length > 100;
   const virtual = useVirtualizer({
-    count, enabled: long,
+    count: rows.length, enabled: long,
     getScrollElement: () => list.current,
-    estimateSize: index => items[index]?.kind === 'user' ? 51 : items[index - 1]?.kind === 'user' ? 73 : 29,
+    getItemKey: useCallback((index: number) => rows[index]!.key, [rows]),
+    estimateSize: index => {
+      const start = rows[index]!.index;
+      return items[start]?.kind === 'user' ? 51 : items[start - 1]?.kind === 'user' ? 73 : 29;
+    },
     gap: 16, overscan: 8,
   });
+  const measuredHeight = long ? virtual.getTotalSize() : 0;
   const active = running && !awaiting && !readOnly;
   const defaults = useDefaults();
   const queueFirst = active && !!defaults?.queue;
@@ -115,10 +124,18 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     ? t(queueFirst ? 'settings.queueHelp' : active ? 'settings.runningHelp' : 'settings.sendHelp', { key })
     : t(active ? 'session.runningHelp' : 'session.help');
 
+  // Wait for virtual rows to be measured before scrolling to the new content.
+  const layout = long ? measuredHeight : expanded;
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items, queued, t]);
+    if (!el) return;
+    const group = disclosure.current;
+    disclosure.current = null;
+    if (group && el.contains(group)) {
+      group.scrollIntoView?.({ block: group.offsetHeight > el.clientHeight ? 'start' : 'nearest' });
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+    } else if (pinned.current) el.scrollTop = el.scrollHeight;
+  }, [items, queued, t, layout]);
 
   useLayoutEffect(() => {
     const el = list.current;
@@ -235,25 +252,35 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     </div>;
   }
 
+  function toggleActivity(key: string | number, button: HTMLButtonElement) {
+    // Growing a measured row must not pull its disclosure above the viewport.
+    disclosure.current = button.parentElement;
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
+
+  function renderRow({ index, key, activity, edits }: typeof rows[number]) {
+    return <>
+      {author(index)}
+      {activity ? <ActivitySummary activity={activity} onOpen={onOpen}
+        expanded={expanded.has(key)} toggle={button => toggleActivity(key, button)}/>
+        : edits ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(items[index]!, index)}
+    </>;
+  }
+
   function history() {
-    if (long) return <div style={{ position: 'relative', height: virtual.getTotalSize() }}>
+    if (long) return <div style={{ position: 'relative', height: measuredHeight }}>
       {virtual.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtual.measureElement}
         className="chat-entry" style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
-        {author(row.index)}
-        {renderItem(items[row.index]!, row.index)}
+        {renderRow(rows[row.index]!)}
       </div>)}
     </div>;
-    const rows = [];
-    for (let index = 0; index < count; index++) {
-      const item = items[index]!;
-      const edits = item.kind === 'step' && item.icon === 'edit' ? editsAt(items, index) : [];
-      rows.push(<div className={'chat-entry entry-' + item.kind} key={item.kind === 'progress' ? `progress-${item.seq}` : index}>
-        {author(index)}
-        {edits.length > 1 ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(item, index)}
-      </div>);
-      if (edits.length > 1) index += edits.length - 1;
-    }
-    return rows;
+    return rows.map(row => <div className={'chat-entry entry-' + items[row.index]!.kind} key={row.key}>
+      {renderRow(row)}
+    </div>);
   }
 
   const command = session.commands.find(row => row.state === 'now');

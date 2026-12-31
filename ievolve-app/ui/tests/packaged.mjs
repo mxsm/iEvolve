@@ -140,7 +140,13 @@ async function checkReply(page) {
         if (request.view === 'session' && request.args.id === id) {
           const held = session.status === 'term';
           return reply({
-            id, name, project: 'fixture', mode: 'read', usage: '', who: 'native', running: held, canControl: false, canTakeOver: !held, items: [{ kind: 'text', text }],
+            id, name, project: 'fixture', mode: 'read', usage: '', who: 'native', running: held, canControl: false, canTakeOver: !held,
+            items: [
+              ...Array.from({ length: 105 }, (_, i) => ({ kind: 'text', text: String(i) })),
+              { kind: 'step', icon: 'eye', text: 'shell', open: 'term' },
+              ...Array.from({ length: 19 }, () => ({ kind: 'step', icon: 'eye', text: 'search_scope' })),
+              { kind: 'text', text },
+            ],
             ...(held && { problem: { code: 'terminal', choices: [] } }),
             tabs: ['diff', 'term', 'check', 'plan'], plan: [text],
             files: [{ dir: '', name: 'note', token: 'saved', add: 1, del: 0, count: 1, why: '' }],
@@ -163,6 +169,27 @@ async function checkReply(page) {
   }, hostile);
   try {
     await checkLiteral(page, '.reply', hostile);
+    const activity = page.locator('.chat-activity > button');
+    const steps = page.locator('.activity-details .chat-step');
+    assert.equal(await activity.count(), 1);
+    assert.equal(await steps.count(), 0);
+    await activity.press('Enter');
+    await steps.last().waitFor();
+    assert.equal(await steps.count(), 20);
+    // Wait for the virtual row to include the newly disclosed list.
+    await page.waitForFunction(() => {
+      const row = document.querySelector('.activity-details')?.closest('[data-index]');
+      const next = row?.nextElementSibling;
+      return next && next.getBoundingClientRect().top >= row.getBoundingClientRect().bottom;
+    }, undefined, { timeout: 5000 });
+    assert.ok(await activity.evaluate(button => {
+      const log = button.closest('.chat-log').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return document.activeElement === button && rect.top >= log.top && rect.bottom <= log.bottom;
+    }), 'Opening activity moved the focused summary out of view');
+    await activity.press('Space');
+    await steps.first().waitFor({ state: 'detached' });
+    console.log('Collapsed 20 tool calls into one keyboard-accessible row in a virtual conversation');
     assert.equal(await page.locator('main form, main script, main .reply button').count(), 0);
     assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);
     await page.locator('.inspector-all').click();
