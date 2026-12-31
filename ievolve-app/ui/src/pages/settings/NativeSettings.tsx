@@ -5,11 +5,10 @@ import { Icon } from '../../components/ui';
 import type { SharedPreferences } from '../../domain/generated';
 import { displayName, knownEffort, providerName } from '../../domain/native';
 import { useT } from '../../i18n';
-import { HomeEmblem } from '../home/HomeEmblem';
 import { ProjectReview, useConnections } from '../native/Connections';
 import { ProviderRows } from '../native/ProviderRows';
 import { Advanced } from './Advanced';
-import { PreferencesSection, SelectField, usePreferences } from './Preferences';
+import { PageHeading, PreferencesSection, SelectField, usePreferences } from './Preferences';
 
 type Props = { prefs: SharedPreferences; project?: string; picker: (busy:boolean) => ReactNode };
 
@@ -44,10 +43,7 @@ export function NativeSettings({ prefs, project, picker }: Props) {
 
   return <main className="preferences scroll" data-ready>
     <div className="pref-content">
-      <header className="pref-heading">
-        <div><h1>{t('native.heading')}</h1><p>{t('native.subtitle')}</p></div>
-        <HomeEmblem/>
-      </header>
+      <PageHeading title={t('nav.model')} detail={t('native.subtitle')}/>
       <PreferencesSection heading={t('native.connections')} scope={picker(busy)}>
         {!project ? <p className="pref-note">{t('native.missingProject')}</p> :
           data ? <ProviderRows key={project} disabled={busy} connection={connection}/> :

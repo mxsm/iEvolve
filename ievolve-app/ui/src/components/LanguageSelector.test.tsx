@@ -25,11 +25,17 @@ test('the display language is first in General and keyboard selection preserves 
   await user.tab();
   expect(document.activeElement).toBe(chinese);
   await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: '发送快捷键' }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: '任务运行时' }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: /默认模型/ }));
+  await user.tab();
   const hints = screen.getByRole('switch', { name: '显示快捷键提示' });
   expect(document.activeElement).toBe(hints);
   await user.keyboard(' ');
   const state = hints.getAttribute('aria-checked');
-  await user.tab({ shift: true });
+  for (let i = 0; i < 4; i++) await user.tab({ shift: true });
   await user.keyboard('{ArrowRight}');
   expect(document.activeElement).toBe(english);
   expect(screen.getByRole('radio', { name: 'English', checked: true })).toBe(english);

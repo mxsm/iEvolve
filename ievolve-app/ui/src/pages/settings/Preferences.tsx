@@ -7,6 +7,23 @@ import type { SharedPreferences, UserPreferences } from '../../domain/generated'
 import { useT } from '../../i18n';
 import { actionProblem } from '../native/Connections';
 import './preferences.css';
+import './personal.css';
+
+export function PageHeading({ title, detail, badge, notice, platform }: {
+  title: string; detail?: string; badge?: string; notice?: ReactNode; platform?: string;
+}) {
+  const t = useT();
+  return <header className="pref-heading">
+    <div className="pref-title">
+      <h1>{title}</h1>
+      {notice}
+      <span className="pref-device"><Icon name={badge ? 'folder' : 'desk'} size={16}/>
+        <bdi className="clip">{badge || platform || t('settings.onDevice')}</bdi>
+      </span>
+    </div>
+    {detail && <p>{detail}</p>}
+  </header>;
+}
 
 export function PreferencesSection({ heading, scope, children }: {
   heading: string; scope?: ReactNode; children: ReactNode;
@@ -17,11 +34,11 @@ export function PreferencesSection({ heading, scope, children }: {
   </section>;
 }
 
-export function SelectField({ title, icon, disabled, value, change, children }: {
-  title: string; icon: IconName; disabled?: boolean; value: string; change: (value:string) => void; children: ReactNode;
+export function SelectField({ title, icon, disabled, value, change, children, note }: {
+  title: string; icon: IconName; note?: string; disabled?: boolean; value: string; change: (value:string) => void; children: ReactNode;
 }) {
   return <label className="pref-row">
-    <Icon name={icon}/><span>{title}</span>
+    <Icon name={icon}/><span>{title}{note && <small>{note}</small>}</span>
     <span className="pref-select">
       <select aria-label={title} disabled={disabled} value={value} onChange={event => change(event.target.value)}>
         {children}
@@ -31,12 +48,12 @@ export function SelectField({ title, icon, disabled, value, change, children }: 
   </label>;
 }
 
-export function Toggle({ title, icon, value, disabled, change }: {
-  title: string; icon: IconName; value: boolean; disabled: boolean; change: (value:boolean) => void;
+export function Toggle({ title, icon, value, disabled, change, note }: {
+  title: string; icon: IconName; note?: string; value: boolean; disabled: boolean; change: (value:boolean) => void;
 }) {
   return <label className="pref-row">
-    <Icon name={icon}/><span>{title}</span>
-    <input type="checkbox" className="pref-toggle" checked={value} disabled={disabled}
+    <Icon name={icon}/><span>{title}{note && <small>{note}</small>}</span>
+    <input type="checkbox" aria-label={title} className="pref-toggle" checked={value} disabled={disabled}
       onChange={event => change(event.target.checked)}/>
   </label>;
 }

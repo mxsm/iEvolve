@@ -66,7 +66,7 @@ test('the old access route and settings and tool pages follow the same selected 
   expect(location.hash).toBe('#/settings/project?project=b');
   expect(screen.queryByText('a-check')).toBeNull();
   const items = nav().getAllByRole('link');
-  expect(items).toHaveLength(12);
+  expect(items).toHaveLength(13);
   for (const link of items) expect(link.getAttribute('href')).toContain('project=b');
   expect(screen.getAllByText('Not allowed')).toHaveLength(2);
   await select('a');
@@ -77,7 +77,7 @@ test('the old access route and settings and tool pages follow the same selected 
   await userEvent.click(disclosure);
   await userEvent.click(within(disclosure.closest('details')!).getByRole('button',{name:'Revoke project access'}));
   expect(actions).toEqual([{type:'nativeConnection',provider:'deepseek',op:'revoke',revision:'connections',project:'a'}]);
-  await visit('Native kernel');
+  await visit('Models and services');
   expect(await screen.findByText('Permission needed')).toBeTruthy();
   expect(screen.getByText('Configured')).toBeTruthy();
   await visit('Learning & memory');
@@ -92,7 +92,7 @@ test('the old access route and settings and tool pages follow the same selected 
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'Send with'}),'modified');
   expect(actions.at(-1)).toMatchObject({type:'configure',values:{modifiedEnter:true,mode:'read'}});
   await visit('Appearance & notifications');
-  await userEvent.selectOptions(screen.getByRole('combobox',{name:'Theme'}),'light');
+  await userEvent.click(screen.getByRole('button', { name: 'Light' }));
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   await userEvent.click(screen.getByRole('checkbox',{name:'Reduce motion'}));
   expect(document.documentElement.dataset.calm).toBe('true');
@@ -139,7 +139,7 @@ test('category navigation supports arrow keys, Home and End without saving', asy
   first.focus();
   await userEvent.keyboard('{End}');
   expect(document.activeElement).toBe(nav().getByRole('link',{name:'Permissions & sharing'}));
-  await userEvent.keyboard('{Home}{ArrowRight}{Enter}');
-  await screen.findByRole('heading',{level:1,name:'Native kernel'});
+  await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}{Enter}');
+  await screen.findByRole('heading',{level:1,name:'Models and services'});
   expect(actions).toEqual([]);
 });

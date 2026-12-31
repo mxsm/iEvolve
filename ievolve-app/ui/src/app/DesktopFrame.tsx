@@ -3,6 +3,7 @@ import { Icon, IconButton } from '../components/ui';
 import { WorkspaceActions } from '../components/WorkspaceActions';
 import type { Project } from '../domain/types';
 import { useT } from '../i18n';
+import { ProfileSettings } from '../pages/settings/ProfileSettings';
 import { Shortcuts } from '../pages/settings/Shortcuts';
 import { href, sections, type Route } from './routes';
 import { History, initialFilters } from '../pages/library/History';
@@ -38,12 +39,7 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   links[(next + links.length) % links.length]?.focus();
 }
 
-const deviceTitles = {
-  'nav.general': 'native.general', 'nav.model': 'native.heading', 'nav.project': 'native.projectAccess',
-  'nav.appearance': 'native.appearance', 'nav.learning': 'native.learning', 'nav.data': 'native.data',
-} as const;
-
-function SectionNav({ route, project, previous, live }: { live: boolean; route: Route; project?: Project; previous?: string }) {
+function SectionNav({ route, project, previous }: { route: Route; project?: Project; previous?: string }) {
   const t = useT();
   const nav = useRef<HTMLElement>(null);
   const { section, path } = route;
@@ -53,11 +49,10 @@ function SectionNav({ route, project, previous, live }: { live: boolean; route: 
   const options: Record<string, string> = project?.id ? { project: project.id } : route.project ? { project: route.project } : {};
   const current = project?.sessions.find(s => s.id === previous);
   type Entry = (typeof sections)[keyof typeof sections][number];
-  const label = (key: Entry[1]) => t(live && key in deviceTitles ? deviceTitles[key as keyof typeof deviceTitles] : key);
   const categories = [...sections.settings, ...sections.manage.slice(2)];
   function link([to, key, icon]: Entry) {
     return <a key={to} href={href(to, options)} aria-current={path === to ? 'page' : undefined}>
-      <Icon name={icon} size={18}/>{label(key)}
+      <Icon name={icon} size={18}/>{t(key)}
     </a>;
   }
   const memory = path === '/manage/memory' || path === '/manage/packs';
@@ -75,7 +70,7 @@ function SectionNav({ route, project, previous, live }: { live: boolean; route: 
         const next = categories.find(([url]) => url === event.target.value);
         if (next) location.hash = href(next[0], options);
       }}>
-        {categories.map(([url, key]) => <option key={url} value={url}>{label(key)}</option>)}
+        {categories.map(([url, key]) => <option key={url} value={url}>{t(key)}</option>)}
       </select>
     </label>
     <div className="pref-categories scroll" onKeyDown={moveFocus}>
@@ -114,8 +109,9 @@ export function DesktopFrame({ route, projects, project, toolbar, readOnly, forg
     (section === 'manage' && path !== '/manage/memory' && path !== '/manage/packs');
   const live = !!forget;
   const content = path === '/history' ? <History projects={projects} filters={filters} onChange={setFilters} search={() => setPicker('search')}/> :
-    path === '/settings/shortcuts' ? <Shortcuts/> : children;
-  const navigation = !develop && <SectionNav live={live} route={route} project={project} previous={previous.current}/>;
+    path === '/settings/shortcuts' ? <Shortcuts project={project?.id ?? route.project}/> :
+    path === '/settings/profile' ? <ProfileSettings/> : children;
+  const navigation = !develop && <SectionNav route={route} project={project} previous={previous.current}/>;
   return <div className="app" data-screen={path} data-workspace={develop || undefined}>
     <Sidebar openPicker={setPicker} projects={projects} route={route} forget={forget} {...sidebar}/>
     <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>

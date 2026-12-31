@@ -24,6 +24,13 @@ export const screens = [
   ['mcp', 'MCP 服务', '/#/manage/mcp', 'main h1:has-text("仓库带了")'],
   ['skills', '技能', '/#/manage/skills', '.skill-page h1'],
   ['access', '授权和外发', '/#/manage/access', '.access-page h1'],
+  ['general', '常用', '/#/settings/general', '.pref-language'],
+  ['profile', '个人资料', '/#/settings/profile', '.identity-name input'],
+  ['project', '项目设置', '/#/settings/project', '.pref-content h1'],
+  ['learning', '学习和记忆', '/#/settings/learning', '.pref-content h1'],
+  ['appearance', '外观和通知', '/#/settings/appearance', '.theme-gallery'],
+  ['shortcuts', '键盘快捷键', '/#/settings/shortcuts', '.key-line'],
+  ['data', '数据和更新', '/#/settings/data', '.pref-content h1'],
   ['settings', '模型设置', '/#/settings/model', '.settings-page h1:has-text("现在用")'],
   ['setup', '首次启动', '/#/setup', '.setup h1:has-text("设置本地工作区")'],
   ['readOnly', '只读会话', '/#/setup', '.home-shortcuts'],
@@ -33,8 +40,6 @@ export const screens = [
 ];
 
 const additionalChecks = [
-  ...['general', 'project', 'learning', 'appearance', 'data'].map(tab =>
-    [tab, '', '/#/settings/' + tab, '.settings-page h1']),
   ...Object.entries(errorScenes).map(([scene, path]) =>
     [scene, '', '/#' + path + '?scene=' + scene, '[data-error="' + scene + '"]']),
   ['unsafe', '', '/#/session/order?scene=unsafe', '.file-head code'],
@@ -48,6 +53,8 @@ const englishTitles = {
   monitor: 'Overview', delivery: 'Delivery', compare: 'Compare results', memory: 'Memory',
   packs: 'Capability packs', executors: 'Executors', mcp: 'MCP services', skills: 'Skills',
   access: 'Permissions and sharing', settings: 'Model settings', setup: 'First run', readOnly: 'Read-only chat',
+  general: 'General', profile: 'Profile', project: 'Project settings', learning: 'Learning & memory',
+  appearance: 'Appearance & notifications', shortcuts: 'Keyboard shortcuts', data: 'Data & updates',
   errors: 'Error cards', approval: 'Approval window', tray: 'Tray panel',
 };
 const englishMarkers = {
@@ -198,9 +205,9 @@ export async function screenshots(browser, origin) {
   const differences = [];
   const errors = [];
   const reports = {};
-  assert.equal(new Set(screens.map(([name]) => name)).size, 22);
-  assert.equal(screens.length * variants.length, 264);
-  assert.equal((screens.length + additionalChecks.length) * variants.length, 456);
+  assert.equal(new Set(screens.map(([name]) => name)).size, 30);
+  assert.equal(screens.length * variants.length, 360);
+  assert.equal((screens.length + additionalChecks.length) * variants.length, 492);
   await mkdir(output, { recursive: true });
   async function run(variant) {
     const { theme, language, width, height, key } = variant;
@@ -233,14 +240,14 @@ export async function screenshots(browser, origin) {
   const failures = workers.filter(result => result.status === 'rejected').map(result => result.reason);
   if (failures.length) throw new AggregateError(failures, 'Desktop review failed');
   const labels = Object.keys(reports).sort();
-  assert.equal(labels.filter(label => label.endsWith('.png')).length, 264);
-  assert.equal(labels.length, 456);
+  assert.equal(labels.filter(label => label.endsWith('.png')).length, 360);
+  assert.equal(labels.length, 492);
   const ordered = Object.fromEntries(labels.map(label => [label, reports[label]]));
   await writeFile('test-results/accessibility.json', JSON.stringify(ordered, null, 2));
   await writeFile(join(output, 'index.html'), gallery());
   assert.deepEqual(errors, [], 'Uncaught page errors');
   assert.deepEqual(differences, [], 'Changed screenshots. Check test-results/screens before updating reviewed files.');
-  console.log('264 screenshots,', labels.length, 'axe scans.',
+  console.log('360 screenshots,', labels.length, 'axe scans.',
     compare ? 'Reviewed screenshots matched.' : 'First set pending maintainer review. No baseline comparison.');
 }
 
@@ -285,8 +292,8 @@ function gallery() {
       @media(max-width:720px){section{grid-template-columns:minmax(0,1fr)}label:first-child{flex-basis:100%}}
     </style></head><body>
     <header><h1>iEvolve · 截图审阅 <span lang="en">/ Screenshot review</span></h1>
-      <p>22 个画面，264 张候选截图。点击图片在新标签页查看原图。<br>
-      <span lang="en">22 screens, 264 candidates. Open an image in a new tab to review it at full size.</span></p></header>
+      <p>30 个画面，360 张候选截图。点击图片在新标签页查看原图。<br>
+      <span lang="en">30 screens, 360 candidates. Open an image in a new tab to review it at full size.</span></p></header>
     <form>
       <label>画面 · Screen<select name="screen"><option value="">全部画面 · All screens</option>${titles}</select></label>
       <label>语言 · Language<select name="language"><option value="">全部 · Both</option>
@@ -294,7 +301,7 @@ function gallery() {
       <label>主题 · Theme<select name="theme"><option value="">全部 · Both</option>
         <option value="dark">深色 · Dark</option><option value="light">浅色 · Light</option></select></label>
       <label>尺寸 · Size<select name="width"><option value="">全部 · All</option>${dimensions}</select></label>
-      <button type="reset">重置 · Reset</button><output aria-label="显示数量 · Images shown">264 / 264</output>
+      <button type="reset">重置 · Reset</button><output aria-label="显示数量 · Images shown">360 / 360</output>
     </form>
     <main>${rows}</main>
     <script>

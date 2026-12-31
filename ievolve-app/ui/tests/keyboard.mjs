@@ -115,6 +115,33 @@ async function walkthrough(browser, origin, locale) {
     await page.waitForURL('**/#/?project=shop-admin');
 
     await go('/session/order');
+    await press('Control+b');
+    await page.locator('.sidebar-region').waitFor({ state: 'hidden' });
+    await press('Control+b');
+    await page.locator('.sidebar-region').waitFor();
+    await press('Control+Backquote');
+    await page.getByRole('tab', { name: label('终端', 'Terminal'), selected: true }).waitFor();
+    await press('F1');
+    await page.locator('.shortcut-page').waitFor();
+    const searchBinding = page.locator('.key-line button').nth(1);
+    await activate(searchBinding);
+    const dialog = page.locator('.key-dialog');
+    await dialog.waitFor();
+    await press('Control+n');
+    assert(await dialog.locator('button.primary').isDisabled(), 'A conflict cannot replace another action');
+    await press('Control+Shift+j');
+    await press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(await focused(searchBinding));
+    await press('Control+Shift+j');
+    await search.waitFor();
+    await press('Escape');
+    await activate(button(label('恢复默认快捷键', 'Restore default shortcuts')));
+    await press('Control+k');
+    await search.waitFor();
+    await press('Escape');
+    await go('/session/order');
+
     await activate(page.locator('.inspector-all'));
     await activate(page.locator('button.diff-line').first());
     await reach(field(label('行内意见', 'Inline comment')));
@@ -225,10 +252,10 @@ async function walkthrough(browser, origin, locale) {
     await cycleLanguages();
     for (const [tab, name] of [
       [label('常用', 'General'), label('显示快捷键提示', 'Show keyboard shortcuts')],
-      [label('这个项目', 'Project'), label('核对原有测试', 'Verify existing tests')],
+      [label('项目设置', 'Project settings'), label('核对原有测试', 'Verify existing tests')],
       [label('学习和记忆', 'Learning & memory'), label('新记忆先让我看', 'Review new memories first')],
       [label('数据和更新', 'Data & updates'), label('有新版本时提醒', 'Notify me about new versions')],
-      [label('外观和通知', 'Appearance & alerts'), label('减少动画', 'Reduce motion')],
+      [label('外观和通知', 'Appearance & notifications'), label('减少动画', 'Reduce motion')],
     ]) {
       await link(tab);
       const toggle = page.getByRole('switch', { name, exact: true });
@@ -240,7 +267,7 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label('浅色', 'Light')));
     await activate(button(label('大', 'Large')));
     await page.locator('html[data-theme="light"][data-size="large"][data-calm="true"]').waitFor();
-    await link(label('模型', 'Models'));
+    await link(label('模型与服务', 'Models and services'));
     await reach(page.getByRole('radio', { checked: true }));
     await press('ArrowDown');
     await visible(label('10 个小任务，做成了 5 个', 'Passed 5 of 10 tasks'));

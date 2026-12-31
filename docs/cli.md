@@ -191,7 +191,7 @@ Choose **Ask for approval** next to **+** to review two ways to make changes. Th
 - **Review edits only** requires separate confirmation. Review the exact text each time. Commands, background jobs, command checks, MCP and delegation stay disabled. Required checks remain unverified. You can undo approved edits with `/undo N`. Chats started or continued with this limit keep it after reopening, forking or enabling local commands. Start a new chat to use commands.
 - **Review and enable** asks separately about local commands across projects. Check each proposed edit or command. Programs have your account’s file and network access. A working copy stages changes for review, but a program can modify other files directly.
 
-Declining a prompt leaves the previous permissions in place. The confirmed access is available across projects. Accepting from the composer selects it for this draft and preserves the default for new chats. Choosing it under **Settings → Native kernel → Permissions** also changes the default for new native chats. You can review access again in **Advanced settings** or **Project & permissions**. Model connections and other network grants remain independent. Terminal defaults are separate.
+Declining a prompt leaves the previous permissions in place. The confirmed access is available across projects. Accepting from the composer selects it for this draft and preserves the default for new chats. Choosing it under **Settings → Models and services → Permissions** also changes the default for new native chats. You can review access again in **Advanced settings** or **Project settings**. Model connections and other network grants remain independent. Terminal defaults are separate.
 
 ### Review a live request or retry a turn
 
@@ -203,7 +203,7 @@ Changing the project policy, including revoking and restoring access, invalidate
 
 ### Manage native connections and defaults
 
-Open **Settings → Native kernel**. Pick the project beside **Model connections**.
+Open **Settings → Models and services**. Pick the project beside **Model connections**.
 Expand a provider to inspect the host and key status. These actions have different scopes.
 
 | Action | Effect |
@@ -238,15 +238,17 @@ See the [verification report](experiments/native-desktop.md) for the two-provide
 
 Select your name at the bottom of the sidebar to open the user menu. **Profile** lets you choose an avatar and a display name for this device. Leave the name blank to show your Windows username, or **Local user** when it is unavailable. These preferences stay in the local desktop profile and do not change account credentials or project permissions.
 
-The gear button and **Ctrl+,** open **Settings** directly. Choose **Appearance & notifications** to change the theme or **Keyboard shortcuts** to review keys. The user menu also links to **Models and services**. **Close window** follows your tray preference.
+The gear button and **Ctrl+,** open **Settings** directly. Choose **Appearance & notifications** to change the theme or **Keyboard shortcuts** to search or reassign keys. The user menu also links to **Models and services**. **Close window** follows your tray preference.
 
-The settings rail has six pages. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to chat** returns to the selected project.
+The settings rail has eight pages. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to workspace** reopens the previous conversation in this project if it is still available.
 
 - **General** contains language, send and queue shortcuts, tray behavior and the default executor.
-- **Native kernel** manages the two providers and new-chat defaults.
-- **Project & permissions** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
+- **Profile** previews the name and avatar together. Save to update the sidebar or cancel to restore the saved profile.
+- **Models and services** manages the two providers and new-chat defaults.
+- **Project settings** replaces the old access page. Review provider grants separately from OpenAI searches and domains. Expanding a provider here changes only project consent. The connection log retains past records. Project instructions and required checks follow the selected folder. Read-only tool installation folders are shared across projects and require explicit review.
 - **Learning & memory** controls recall and background learning per project. Learning starts off, needs approval and may be absent from the build. Retention and sharing are separate decisions.
-- **Appearance & notifications** controls theme, text size, motion and approval, completion or failure notifications. Messages and replies use the same reading size. Notifications contain a project name and status, without task text.
+- **Appearance & notifications** previews the light, dark and system themes. Adjust text size, preview motion or reduce it, and choose approval, completion or failure notifications. The operating system can also reduce motion. Messages and replies use the same reading size. Notifications contain a project name and status, without task text.
+- **Keyboard shortcuts** opens with **F1**. Search for an action or key. By default **Ctrl+B** toggles the sidebar and <kbd>Ctrl</kbd> + <kbd>`</kbd> opens the terminal panel when the session has terminal output. To reassign a navigation shortcut, select its keys, press a supported combination and save. Conflicts leave the original binding intact. **Restore default shortcuts** resets navigation only. Send and queue preferences remain in **General**. Profile and navigation choices stay in this device's webview storage.
 - **Data & updates** shows local storage and the selected project's update permissions.
 
 ### Control desktop updates
@@ -1456,17 +1458,17 @@ Open **Settings** in the desktop sidebar or edit `~/.ievolve/preferences.json` (
 Reopen a page after an external edit. A stale save reloads the current settings. Omit a field for its default. Use a supported model and effort pair, including `qwen3:1.7b` with `none` for local inference. Invalid settings block new tasks. This file accepts no credentials, provider addresses, commands or permission grants.
 
 - **General** sets the desktop executor (`executor` defaults to `native`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task.
-- **Native kernel** sets the model, effort and permission defaults for new native desktop, terminal UI and command-line tasks. `mode` is `read` or `each`. Workers require `each`. The terminal UI uses that default unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
-- **Project & permissions** shows provider grants, required checks and the presence of `AGENTS.md`. Changes to local tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
+- **Models and services** sets the model, effort and permission defaults for new native desktop, terminal UI and command-line tasks. `mode` is `read` or `each`. Workers require `each`. The terminal UI uses that default unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
+- **Project settings** shows provider grants, required checks and the presence of `AGENTS.md`. Changes to local tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
 - **Appearance & notifications** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
 
-Use [Native kernel → Model connections](#manage-native-connections-and-defaults) to manage either provider's key. Import, replacement and testing require permission for that project. A saved credential can predate import-time tracking.
+Use [Models and services → Model connections](#manage-native-connections-and-defaults) to manage either provider's key. Import, replacement and testing require permission for that project. A saved credential can predate import-time tracking.
 
 ### Follow tasks in the tray
 
 Closing the main window hides it while a desktop task is running. The task keeps working even with no conversation open. With `closeToTray` turned off, closing an idle window also quits the app.
 
-Click the tray icon for active tasks and pending decisions. Open the associated conversation or comparison from the list. Review approval details in the approval window. Both windows follow the theme selected in the main window. To change alerts, open **Settings → Appearance & alerts**. The switches `notifyApproval`, `notifyCompletion` and `notifyFailure` start on. Windows receives only a project label and a status. A finished turn can still have unmet requirements. Check the verification panel for the result. Windows may suppress alerts.
+Click the tray icon for active tasks and pending decisions. Open the associated conversation or comparison from the list. Review approval details in the approval window. Both windows follow the theme selected in the main window. To change alerts, open **Settings → Appearance & notifications**. The switches `notifyApproval`, `notifyCompletion` and `notifyFailure` start on. Windows receives only a project label and a status. A finished turn can still have unmet requirements. Check the verification panel for the result. Windows may suppress alerts.
 
 Choose **Quit** in the panel or the tray menu to stop the desktop app. If tasks are active, a native dialog lists them. Declining keeps them running. Confirming requests cancellation and waits for the controllers to stop. Resume a saved session from the sidebar. An interrupted command never restarts on its own. Terminal sessions keep their own controller. If a settings change or review is still in progress, finish it before quitting.
 
@@ -1500,7 +1502,7 @@ With `learning` compiled in, review pending suggestions individually. Save, edit
 
 In **Manage → Skills**, choose a project and set how the native agent can use each skill. Automatic skills appear in the opening directory. On-request skills load only when you type `/name` at the start of your task. Disabled skills cannot be invoked. Changing a mode also restricts subsequent `load_skill` requests for scripts. An existing conversation retains text already supplied. Open a new session for an updated directory. Book width shows the full reference size in UTF-8 bytes.
 
-In **Settings → Project & permissions**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
+In **Settings → Project settings**, review the current project permissions, revoke a provider or domain, or switch to **This device only** to withdraw all external grants. Selecting providers replaces the current list after confirmation. Unrestricted mode clears the list and asks on first use. A separate prompt covers older eligible memory. Local-only entries stay local.
 
 The connection diagram groups the same rows as `ievolve egress log` by source, destination and outcome. Each row contributes one count. A recorded attempt does not establish that a request succeeded. Refresh to see new records. An unavailable history is labeled separately. Changing a grant preserves earlier activity.
 
@@ -1548,7 +1550,7 @@ Review the launch, selected references, checks and each requested operation. Wor
 
 After a turn stops, its session can remain busy briefly while the runtime saves the reason. Waiting for the journal lock does not send the task again.
 
-The card in the conversation explains the current state. A rate limit calls for a pause. For exhausted quota, check the selected provider's billing and usage limits. For an invalid key, use **Replace key** under **Settings → Native kernel**. Check access before retrying. The desktop keeps provider messages out of the card. Retrying a native turn keeps its original model and provider.
+The card in the conversation explains the current state. A rate limit calls for a pause. For exhausted quota, check the selected provider's billing and usage limits. For an invalid key, use **Replace key** under **Settings → Models and services**. Check access before retrying. The desktop keeps provider messages out of the card. Retrying a native turn keeps its original model and provider.
 
 **Retry this turn** sends the last visible instruction again as a new turn with the saved model, context restrictions and permissions. It can use more tokens. Check earlier edits and command results first. A timeout leaves the last results available for review. A command whose outcome is uncertain needs separate recovery.
 

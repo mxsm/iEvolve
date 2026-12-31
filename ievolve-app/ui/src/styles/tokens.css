@@ -10,6 +10,12 @@
   --ws-emphasis-weight: 610;
   --close: #c42b1c;
   --closeink: #ffffff;
+  --theme-paper: #ffffff;
+  --theme-rail: #f0f0f2;
+  --theme-copy: #cbcbd3;
+  --theme-ink: #242429;
+  --theme-night-rail: #4b4c54;
+  --theme-night-copy: #70717c;
   --atom-glint: #fff3cc;
   --effort-start: #789fff;
   --effort-mid: #935afe;

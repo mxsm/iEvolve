@@ -2,14 +2,16 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { setLanguage } from '../i18n';
+import { ProfileSettings } from '../pages/settings/ProfileSettings';
 import { Sidebar } from './Sidebar';
 import { parse } from './routes';
 import { LocalUser } from './shared';
 
-function show(name: string | null = 'Lin') {
+function show(name: string | null = 'Lin', editing = false) {
   render(<LocalUser value={name}>
     <Sidebar route={parse('#/')} projects={[{ id: 'work', name: 'Work', available: true, sessions: [] }]}
       openPicker={() => {}} collapsed={false} drawer={false} collapse={() => {}} forget={() => {}}/>
+    {editing && <ProfileSettings/>}
   </LocalUser>);
 }
 
@@ -27,6 +29,7 @@ test('the user menu preserves the selected project, keyboard focus and direct se
   await user.click(button);
   const menu = within(screen.getByRole('menu'));
   expect(menu.getByRole('menuitem', { name: '模型与服务' }).getAttribute('href')).toBe('#/settings/model?project=work');
+  expect(menu.getByRole('menuitem', { name: '个人资料' }).getAttribute('href')).toBe('#/settings/profile?project=work');
   expect(menu.queryByRole('menuitem', { name: '个性化' })).toBeNull();
   expect(menu.queryByRole('menuitem', { name: '帮助' })).toBeNull();
   const settings = screen.getByRole('link', { name: '设置' });
@@ -40,26 +43,22 @@ test('the user menu preserves the selected project, keyboard focus and direct se
 
 test('profile edits stay local, can be cancelled and can be reset to the current system user', async () => {
   const user = userEvent.setup();
-  async function edit(label: string) {
-    await user.click(screen.getByRole('button', { name: label + ' 本地账户 的用户菜单' }));
-    await user.click(screen.getByRole('menuitem', { name: '个人资料' }));
-    return screen.getByRole('textbox', { name: '显示名称' });
-  }
-  show();
-  await user.type(await edit('Lin'), '  星河  ');
+  const field = () => screen.getByRole('textbox', { name: '显示名称' }) as HTMLInputElement;
+  show('Lin', true);
+  await user.type(field(), '  星河  ');
   await user.click(screen.getByRole('radio', { name: '小虎' }));
-  await user.click(screen.getByRole('button', { name: '保存' }));
+  await user.click(screen.getByRole('button', { name: '保存资料' }));
   cleanup();
-  show('Mei');
+  show('Mei', true);
   const button = screen.getByRole('button', { name: '星河 本地账户 的用户菜单' });
   expect(button.querySelector('.side-avatar')?.getAttribute('data-symbol')).toBe('🐯');
   expect(button.textContent).toBe('星河 本地账户');
-  await user.clear(await edit('星河'));
-  await user.keyboard('{Control>}k{/Control}{Escape}');
-  expect(screen.queryByRole('textbox')).toBeNull();
-  await user.clear(await edit('星河'));
+  await user.clear(field());
+  await user.click(screen.getByRole('button', { name: '取消' }));
+  expect(field().value).toBe('星河');
+  await user.clear(field());
   await user.click(screen.getByRole('radio', { name: '首字母' }));
-  await user.click(screen.getByRole('button', { name: '保存' }));
+  await user.click(screen.getByRole('button', { name: '保存资料' }));
   expect(screen.getByRole('button', { name: 'Mei 本地账户 的用户菜单' })).toBeTruthy();
   expect(localStorage.getItem('sidebarProfile')).toBeNull();
 });
