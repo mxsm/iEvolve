@@ -160,7 +160,7 @@ export type MonitorEvent = { time: string, mark: EventMark, text: string, };
 
 export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
 
-export type MonitorTask = { canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+export type MonitorTask = { caption?: string, canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
 
 export type NativeConnections = { project: string, revision: string, providers: Array<ProviderStatus>, profiles: Array<ModelDetails>, };
 

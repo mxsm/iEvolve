@@ -29,6 +29,24 @@ pub struct CatalogSession {
 }
 
 impl CatalogSession {
+    /// Absolute UTC for sorting across projects. The webview localizes it at display time.
+    pub(super) fn last_activity(&self) -> Option<String> {
+        let elapsed = self
+            .journal_modified
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?;
+        let at = time::OffsetDateTime::from_unix_timestamp(i64::try_from(elapsed.as_secs()).ok()?)
+            .ok()?;
+        Some(format!(
+            "{}T{:02}:{:02}:{:02}.{:03}Z",
+            at.date(),
+            at.hour(),
+            at.minute(),
+            at.second(),
+            elapsed.subsec_millis()
+        ))
+    }
+
     pub(super) fn revision(&self) -> String {
         let time = self
             .journal_modified

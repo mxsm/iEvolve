@@ -316,7 +316,7 @@ impl Desktop {
                             Activity::Waiting => Status::Ask,
                             Activity::Stopped => Status::Idle,
                         },
-                        when: None,
+                        when: session.last_activity(),
                         route: None,
                     })
                     .collect(),

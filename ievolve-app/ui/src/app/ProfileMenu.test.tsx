@@ -9,7 +9,7 @@ import { LocalUser } from './shared';
 function show(name: string | null = 'Lin') {
   render(<LocalUser value={name}>
     <Sidebar route={parse('#/')} projects={[{ id: 'work', name: 'Work', available: true, sessions: [] }]}
-      collapsed={false} drawer={false} collapse={() => {}} forget={() => {}}/>
+      openPicker={() => {}} collapsed={false} drawer={false} collapse={() => {}} forget={() => {}}/>
   </LocalUser>);
 }
 

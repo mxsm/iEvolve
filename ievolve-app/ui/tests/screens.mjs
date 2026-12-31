@@ -9,6 +9,7 @@ import { errors as errorScenes } from './scenes.mjs';
 export const screens = [
   ['home', '首页', '/#/', '.home-shortcuts'],
   ['confirm', '发送前确认', '/#/?scene=confirm', '.home-summary'],
+  ['history', '会话历史', '/#/history', '.history-list tbody tr'],
   ['develop', '开发', '/#/session/order', '.reply strong'],
   ['waiting', '等待审批', '/#/session/tokio', '.conversation .approval-card'],
   ['preview', '网页预览', '/#/session/export', '.preview-sheet'],
@@ -42,7 +43,7 @@ const additionalChecks = [
 ];
 
 const englishTitles = {
-  home: 'Home', confirm: 'Review before sending', develop: 'Development', waiting: 'Awaiting approval',
+  home: 'Home', history: 'Session history', confirm: 'Review before sending', develop: 'Development', waiting: 'Awaiting approval',
   preview: 'Web preview', interrupted: 'Agent disconnected', recovery: 'Crash recovery',
   monitor: 'Overview', delivery: 'Delivery', compare: 'Compare results', memory: 'Memory',
   packs: 'Capability packs', executors: 'Executors', mcp: 'MCP services', skills: 'Skills',

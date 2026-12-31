@@ -108,6 +108,7 @@ impl Progress {
             }
         }
         let mut task = MonitorTask {
+            caption: panel.caption,
             who: who.into(),
             name: format!("{project} · {}", row.name),
             route: MonitorRoute::try_from(format!("/session/{}", row.id)).map_err(refused)?,

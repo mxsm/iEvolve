@@ -72,13 +72,13 @@ test('translates navigation without losing the active search or resetting its qu
   const user = userEvent.setup();
   await screen.findByText('升级 tokio 到新版本');
   await user.keyboard('{Control>}k{/Control}tokio');
-  const search = screen.getByRole('textbox', { name: '关键词' });
+  const search = screen.getByRole('combobox', { name: '关键词' });
   expect(document.activeElement).toBe(search);
   act(() => setLanguage('en'));
-  expect(screen.getByRole('textbox', { name: 'Keywords' })).toBe(search);
+  expect(screen.getByRole('combobox', { name: 'Keywords' })).toBe(search);
   expect(document.activeElement).toBe(search);
   expect(screen.getByDisplayValue('tokio')).toBe(search);
-  expect(screen.getByRole('link', { name: /升级 tokio/ }).getAttribute('href')).toBe('#/session/tokio');
+  expect(await screen.findByRole('option', { name: /Upgrade tokio/, selected: true })).toBeTruthy();
   expect(screen.getByRole('link', { name: /Monitor.*2 tasks need your decision/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Minimize' })).toBeTruthy();
   expect(screen.getByText('Sample data')).toBeTruthy();
@@ -124,15 +124,16 @@ test('moves the current session link and translates its status when the toolbar 
   expect(await screen.findByRole('link', { name: /Waiting for you/, current: 'page' })).toBe(tokio);
 });
 
-test('reopens the sidebar for search and keeps the conversation draft when switching panels', async () => {
+test('preserves sidebar collapse through search and keeps the conversation draft when switching panels', async () => {
   open('#/session/order');
   const user = userEvent.setup();
   const field = await screen.findByRole('textbox', { name: '追加消息' });
   await user.type(field, '保留草稿');
   await user.click(screen.getByRole('button', { name: '收起侧栏' }));
   await user.keyboard('{Control>}k{/Control}');
-  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '关键词' }));
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: '关键词' }));
   await user.keyboard('{Escape}');
+  expect(screen.getByRole('button', { name: '展开侧栏' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '会话面板' }));
   expect(document.querySelector('.session-inspector')).toBeNull();
   await user.click(screen.getByRole('button', { name: '终端' }));

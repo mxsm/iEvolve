@@ -23,7 +23,7 @@ export function useSidebar(route: Route) {
   const narrow = useSyncExternalStore(subscribe, () => innerWidth < maximum + 480);
   // Give the home composer enough room for the combined model and effort menu.
   const compactHome = useSyncExternalStore(subscribe, () => innerWidth < maximum + 380);
-  const drawer = narrow && route.section !== 'develop' || compactHome && route.path === '/';
+  const drawer = narrow && (route.section !== 'develop' || route.path === '/history') || compactHome && route.path === '/';
   const [hidden, hide] = useState(false);
   const [opened, open] = useState(false);
   useEffect(() => open(false), [route.path, route.project, drawer]);
@@ -39,9 +39,9 @@ function savedWidth() {
   return undefined;
 }
 
-type Props = { drawer: boolean; close: () => void; dismissSearch?: () => void; children: ReactNode };
+type Props = { drawer: boolean; close: () => void; children: ReactNode };
 
-export function SidebarLayout({ drawer, close, dismissSearch, children }: Props) {
+export function SidebarLayout({ drawer, close, children }: Props) {
   const t = useT();
   const nav = useRef<HTMLElement>(null);
   const [preferred, setPreferred] = useState(savedWidth);
@@ -76,7 +76,6 @@ export function SidebarLayout({ drawer, close, dismissSearch, children }: Props)
         event.preventDefault();
         event.stopPropagation();
         if (drag) setDrag(undefined);
-        else if (dismissSearch) dismissSearch();
         else if (drawer) close();
       }}>
       <div id="sidebar" className="sidebar" style={{ width }}>{children}</div>

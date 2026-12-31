@@ -54,7 +54,7 @@ export function RuntimeApp() {
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
   const permissions = requested.path === '/manage/skills';
   const knowledge = requested.section === 'manage';
-  const route: Route = requested.id || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
+  const route: Route = requested.id || requested.path === '/history' || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
