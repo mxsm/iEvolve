@@ -4,6 +4,7 @@ import type { Refused } from '../../backend/refusal';
 import { Button, ChoiceMenu, Icon, Mark } from '../../components/ui';
 import type { MemoryAction, MemoryData, MemoryDraft, MemoryRecord } from '../../domain/memory';
 import { refusalText, useT } from '../../i18n';
+import { useRoute } from '../../app/routes';
 import { Waterline } from './Waterline';
 import './memory.css';
 
@@ -95,6 +96,9 @@ function Detail({ item, project, change }: { item: MemoryRecord; project: string
 
 function ProjectMemories({ data }: { data: MemoryData }) {
   const { project, projects, drafts, records } = data;
+  const { path } = useRoute();
+  const pendingOnly = path === '/manage/suggestions';
+  const showDrafts = path !== '/manage/memory';
   const t = useT();
   const backend = useBackend();
   const [id, select] = useState<string>();
@@ -124,25 +128,26 @@ function ProjectMemories({ data }: { data: MemoryData }) {
   return <main className="with-aside memory-page" aria-busy={pending}>
     <div className="page scroll">
       <header className="page-head">
-        <h1>{drafts.length ? t('memory.drafts', { count: drafts.length }) : t('memory.title')}</h1>
+        <h1>{pendingOnly ? t('nav.suggestions') : drafts.length ? t('memory.drafts', { count: drafts.length }) : t('memory.title')}</h1>
         {drafts.length > 0 && <p className="small">{t('memory.expiry')}</p>}
         <ChoiceMenu label={t('memory.project', { project })} options={projects.map(key => ({ key, name: key }))} value={project} placement="down" align="right"
           onChange={name => change({ type: 'memory', op: 'project', project: name })}/>
-        {drafts.length > 0 && <Button onClick={() => confirm(!dismiss)}><Icon name="undo" size={16}/>{t('memory.discardAll')}</Button>}
+        {showDrafts && drafts.length > 0 && <Button onClick={() => confirm(!dismiss)}><Icon name="undo" size={16}/>{t('memory.discardAll')}</Button>}
       </header>
       {dismiss && drafts.length > 0 && <div className="actions">{t('memory.discardAllEffect')}
         <Button onClick={() => confirm(false)}>{t('memory.cancel')}</Button>
         <Button variant="danger" onClick={() => change({ type: 'memory', project, op: 'dismiss' }, 'memory.allDiscarded')}>{t('memory.confirmAll')}</Button>
       </div>}
-      {drafts.length > 0 && <div className="memory-proposals">{drafts.map(draft =>
+      {showDrafts && drafts.length > 0 && <div className="memory-proposals">{drafts.map(draft =>
         <Proposal key={draft.id} draft={draft} project={project} change={change}/>)}</div>}
       {notice && <p role="status" className="small">{typeof notice === 'string' ? t(notice) : refusalText(t, notice.reason)}</p>}
-      {item ? <>
+      {pendingOnly && !drafts.length && <p role="status">{t('memory.noSuggestions')}</p>}
+      {pendingOnly ? null : item ? <>
         <div className="actions"><h2 className="h2">{t('memory.waterline')}</h2><span className="small mute">{t('memory.ranking')}</span></div>
         <Waterline records={records} item={item} select={select}/>
       </> : <div className="state-page"><Icon name="memory" size={30}/><h2 className="h2">{t('memory.empty')}</h2><p>{t('memory.emptyHint')}</p></div>}
     </div>
-    {item && <Detail key={item.id} item={item} project={project} change={change}/>}
+    {!pendingOnly && item && <Detail key={item.id} item={item} project={project} change={change}/>}
   </main>;
 }
 

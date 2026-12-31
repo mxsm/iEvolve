@@ -1,0 +1,184 @@
+.record-tools, .project-limit, .record-options, .assessment-result, .pack-checks, .resume-review {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.record-tools, .record-options { flex-wrap: wrap; max-width: 100%; }
+.record-tools select {
+  font: inherit;
+  background: var(--ws-control);
+  border: 1px solid var(--ws-line);
+  border-radius: 10px;
+  color: var(--ws-text);
+  padding: 8px 12px;
+  max-width: min(220px, 100%);
+  text-overflow: ellipsis;
+}
+.project-limit { color: var(--ws-sub); text-decoration: none; margin-right: 6px; }
+.project-limit:hover { text-decoration: underline; }
+.section-links:has(.section-link) { flex-wrap: wrap; }
+.section-links .section-link { color: var(--ws-sub); }
+.review-badge { color: var(--ws-accent); font-weight: 630; font-variant-numeric: tabular-nums; }
+.knowledge-feedback:not(:has(p:not(:empty))) { display: none; }
+.knowledge-feedback p { padding: 11px 16px; border-radius: 11px; background: var(--surface); }
+.project-records .knowledge-controls { gap: 26px; }
+.knowledge-list { min-width: 0; }
+.knowledge-list .record-list button {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-height: 86px;
+  border: none;
+}
+.knowledge-list .record-list button > span { min-width: 0; }
+.knowledge-list .clip { display: block; }
+.knowledge-list .record-list bdi { color: var(--ws-text); font-size: calc(var(--text-size, 14px) + 1px); font-weight: 560; }
+.knowledge-list .record-list .small { margin-top: 6px; color: var(--ws-muted); }
+.knowledge-list .record-list button[aria-pressed=true] :is(bdi, .small, .icon) { color: inherit; }
+.knowledge-list > p, .knowledge-list > .section-link { margin-top: 20px; line-height: 1.65; }
+.record-details .record-title {
+  margin: 28px 0 0;
+  font-size: calc(var(--text-size, 14px) + 9px);
+  font-weight: 635;
+  color: var(--ws-text);
+  line-height: 1.55;
+  letter-spacing: -.012em;
+  white-space: pre-wrap;
+}
+.project-records .record-origin { line-height: 1.7; }
+.record-evidence, .pack-checks {
+  padding: 20px 23px;
+  line-height: 1.7;
+  background: var(--surface);
+  border-radius: 14px;
+}
+.record-evidence { position: relative; display: grid; gap: 13px; }
+.record-evidence::before {
+  content: '';
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ws-edge);
+}
+.record-evidence .section-link { justify-self: start; }
+.record-meta {
+  margin: 30px 0 0;
+  display: grid;
+  grid-template-columns: minmax(80px, 21%) minmax(0, 1fr);
+  gap: 16px;
+  color: var(--ws-sub);
+}
+.record-meta dd { margin: 0; line-height: 1.6; }
+.record-meta dt { color: var(--ws-muted); }
+.knowledge-more { color: var(--ws-sub); margin-top: 18px; }
+.knowledge-more > summary { cursor: pointer; padding: 5px 0; width: fit-content; }
+.knowledge-more > summary:hover { color: var(--ws-text); }
+.knowledge-more > summary::marker { color: var(--ws-muted); }
+.knowledge-more h4 { margin: 12px 0; }
+.project-records .knowledge-more pre {
+  margin: 8px 0;
+  padding: 15px;
+  border-radius: 14px;
+  font: var(--small-size, 13px)/1.65 var(--mono);
+  background: var(--surface);
+}
+.project-records .record-details .section-actions { padding-top: 26px; }
+.project-records .record-details .section-actions::before {
+  content: '';
+  width: 100%;
+  border-top: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+.section-window .project-records .section-actions .btn { min-height: 40px; padding: 8px 17px; }
+.record-editor { display: grid; gap: 12px; margin-top: 20px; }
+.record-editor :is(textarea,input) { display: block; margin-top: 8px; width: 100%; }
+.knowledge .record-editor textarea { resize: vertical; min-height: 115px; line-height: 1.65; padding: 12px; background-color: var(--ws-bg); }
+.project-records .record-empty { padding-block: 56px; justify-content: center; align-items: center; gap: 14px; color: var(--ws-sub); text-align: center; }
+.project-records .record-empty h2 { font-size: calc(var(--text-size, 14px) + 5px); font-weight: 600; }
+.recall-details { margin-top: 0; }
+.recall-details > summary { color: var(--ws-blue); }
+.recall-details > p { margin-top: 12px; }
+.recall-details .memory-water { height: 370px; margin: 18px 0; }
+.recall-details select { width: 100%; text-overflow: ellipsis; }
+.pack-review .record-origin { padding-bottom: 22px; margin-top: 9px; }
+.pack-review .record-heading:has(h3) { margin: 26px 0 19px; }
+.pack-review .record-heading h3 { margin: 0; }
+.benefit-unproven { color: var(--ws-sub); }
+.knowledge-list [aria-pressed=true] .benefit-unproven { color: inherit; }
+.pack-progress {
+  display: grid;
+  grid-template-columns: minmax(110px, 21%) 1fr minmax(64px, 12%);
+  gap: 16px;
+  align-items: center;
+  color: var(--ws-sub);
+  --meter: var(--ws-blue);
+}
+.pack-progress b { text-align: end; font-weight: 550; font-variant-numeric: tabular-nums; }
+.pack-progress progress { width: 100%; min-width: 0; appearance: none; border: 0; height: 10px; border-radius: 6px; }
+.pack-progress progress::-webkit-progress-bar { background: var(--ws-rule); border-radius: inherit; }
+.pack-progress progress::-webkit-progress-value { background: var(--meter); border-radius: inherit; transition: width .25s ease; }
+.pack-pairs { display: grid; gap: 24px; margin: 6px 0 26px; }
+.pack-pairs .pack-progress:first-child { --meter: var(--ws-low); }
+.pack-pairs .pack-progress:last-child { --meter: var(--ws-green); }
+.pack-trial { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+.pack-trial .pack-progress { margin-bottom: 21px; }
+.pack-trial p + p { margin-top: 7px; }
+.pack-checks { margin-top: 25px; padding-block: 17px; }
+.pack-checks code { white-space: pre-wrap; min-width: 0; unicode-bidi: isolate; font-size: var(--small-size, 13px); }
+.pack-guidance { margin-top: 24px; line-height: 1.65; }
+.project-review {
+  width: min(calc(100vw - 40px), 746px);
+  max-height: min(calc(100vh - 48px), 880px);
+  margin: auto;
+  color: var(--ws-ink);
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-line);
+  border-radius: 24px;
+  box-shadow: var(--ws-drop);
+  padding: clamp(18px, 3vw, 32px);
+  --pri: var(--ws-text);
+  --priink: var(--ws-bg);
+}
+.project-review[open] { animation: open-review .18s ease-out; }
+.project-review::backdrop { background: color-mix(in srgb, var(--ws-text) 19%, transparent); }
+@keyframes open-review { from { transform: translateY(8px) scale(.985); opacity: .5; } }
+.project-review > button { float: right; position: sticky; top: 0; background: var(--ws-control); }
+.project-review .approval-card { background: none; border: none; padding: 0; }
+.project-review .approval-heading { margin: 0 42px 14px 0; }
+.project-review .approval-heading h2 { font-weight: 645; font-size: calc(var(--text-size, 14px) + 8px); }
+.project-review .approval-identifiers { font-size: var(--small-size, 13px); color: var(--ws-sub); }
+.project-review .approval-card .kv { margin: 12px 0; overflow-wrap: anywhere; }
+.project-review .approval-card .kv:not(.approval-identifiers) { background: var(--ws-control); border-radius: 14px; padding: 18px; }
+.project-review .approval-choices { margin-top: 22px; align-items: center; justify-content: end; flex-wrap: wrap; gap: 12px; }
+.project-review .approval-choices .btn { height: auto; min-height: 44px; white-space: normal; }
+.project-review .approval-choices .btn.primary { order: 1; }
+.project-review .approval-choices [role=status] { order: -1; margin-right: auto; }
+@container section (width < 920px) {
+  .section-links:has(.section-link) { gap: 8px; }
+  .record-title { margin-top: 18px; }
+  .knowledge-list .record-list button { min-height: 74px; }
+  .project-records .record-layout { gap: 18px; }
+  .record-meta { gap: 10px; margin-top: 20px; }
+  .knowledge-list > p { margin-top: 10px; }
+}
+@container section (width < 620px) {
+  .record-meta { grid-template-columns: minmax(0, 1fr); }
+  .record-meta dt:not(:first-child) { margin-top: 8px; }
+  .record-tools { gap: 8px; }
+  .record-tools select { max-width: min(185px, 55cqi); }
+  .record-evidence { padding: 15px; }
+  .pack-progress { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .pack-progress progress { grid-area: 2 / 1 / 3 / 3; }
+}
+@media (max-width: 650px) {
+  .project-review .approval-heading h2 { font-size: calc(var(--text-size, 14px) + 4px); }
+  .project-review .approval-choices { margin-top: 12px; }
+  .project-review .approval-card .kv { grid-template-columns: minmax(0, 1fr); }
+  .project-review .approval-card .kv:not(.approval-identifiers) { padding: 12px; }
+  .project-review .approval-identifiers > div { display: flex; gap: 8px; }
+  .project-review .approval-identifiers dt { flex: none; }
+  .project-review .approval-card dd { margin-bottom: 6px; }
+}

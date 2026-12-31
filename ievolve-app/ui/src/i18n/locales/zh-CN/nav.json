@@ -132,5 +132,7 @@
   "historyState": "按状态筛选",
   "unavailableSession": "该项目暂时不可用，无法打开会话。",
   "noProjectMatches": "没有匹配的项目",
-  "subtasks": "子任务"
+  "subtasks": "子任务",
+  "confirmed": "已确认",
+  "suggestions": "待审阅"
 }

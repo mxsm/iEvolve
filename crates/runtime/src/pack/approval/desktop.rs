@@ -3,14 +3,51 @@
 use super::{catalog, preview_in, terminal};
 use crate::{
     CloudAccess,
-    desktop::{Dialog, PackStep, ProjectPack},
-    eval::{Behavior, Benefit, Report},
+    desktop::{Dialog, PackBehavior, PackComparison, PackProgress, PackStep, ProjectPack},
+    eval::{Arm, Behavior, Benefit, Outcome, Report},
 };
 use ievolve_store::{Store, redact::redact};
 use secrecy::SecretString;
 use std::path::Path;
 
 const UNAVAILABLE: &str = "pack_unavailable";
+
+// Compare only paired observations. A missing arm cannot count as a failure.
+fn comparison(report: &Report) -> Result<PackComparison, &'static str> {
+    let mut pairs = std::collections::BTreeMap::new();
+    for receipt in &report.receipts {
+        let passed = match receipt.outcome {
+            Outcome::Passed => true,
+            Outcome::Failed => false,
+            Outcome::Missing(_) => continue,
+        };
+        let pair = pairs.entry(receipt.task).or_insert((None, None));
+        match receipt.arm {
+            Arm::B => pair.0 = Some(passed),
+            Arm::D => pair.1 = Some(passed),
+            _ => {}
+        }
+    }
+    let mut summary = PackComparison {
+        observed: 0,
+        planned: u32::try_from(report.pairs.planned).map_err(|_| UNAVAILABLE)?,
+        baseline: 0,
+        candidate: 0,
+        behavior: match report.decision.behavior {
+            Behavior::Verified => PackBehavior::Verified,
+            Behavior::Failed => PackBehavior::Failed,
+            Behavior::InsufficientEvidence => PackBehavior::Insufficient,
+        },
+    };
+    for (baseline, candidate) in pairs.into_values() {
+        if let (Some(b), Some(d)) = (baseline, candidate) {
+            summary.observed += 1;
+            summary.baseline += u32::from(b);
+            summary.candidate += u32::from(d);
+        }
+    }
+    Ok(summary)
+}
 
 impl CloudAccess {
     pub(crate) fn desktop_packs(
@@ -54,7 +91,23 @@ impl CloudAccess {
                     }
                 });
             let rejectable = !selected && matches!(version.state.as_str(), "draft" | "practiced");
+            let trial = if activate {
+                store
+                    .approval_target(&version.id, version.version)
+                    .ok()
+                    .filter(|target| {
+                        target.decision.is_some() && target.active == Some(version.version)
+                    })
+                    .map(|target| PackProgress {
+                        triggered: target.uses,
+                        required: ievolve_store::packs::TRIAL_USES,
+                    })
+            } else {
+                None
+            };
             rows.push(ProjectPack {
+                comparison: report.as_ref().map(comparison).transpose()?,
+                trial,
                 id: version.id,
                 version: version.version,
                 title: redact(&version.title, key),

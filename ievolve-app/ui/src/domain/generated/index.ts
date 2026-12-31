@@ -150,7 +150,7 @@ export type MemoryMark = "you" | "ok" | "now" | "write";
 
 export type MemoryOperation = { "op": "project", project: string, } | { "op": "edit", project: string, id: string, text: string, } | { "op": "remember", project: string, id: string, text: string, asSuggested?: boolean, } | { "op": "pin", project: string, id: string, pinned: boolean, } | { "op": "delete", project: string, id: string, confirmed: DeletionConfirmation, } | { "op": "dismiss", project: string, id?: string, };
 
-export type MemoryProposal = { id: string, summary: string, text: string, evidence: Array<string>, editable: boolean, };
+export type MemoryProposal = { id: string, summary: string, text: string, evidence: Array<string>, sessions?: Array<string>, editable: boolean, };
 
 export type MemoryRecord = { id: string, topic: string, text: string, source: string, pinned: boolean, history: Array<MemoryHistoryItem>, except: string, cues: Array<string>, verify: string, external: boolean, x: number, y: number, depth: number, label?: string, };
 
@@ -177,6 +177,12 @@ export type NativeReview = { project: string, host: string, provider: NativeProv
 export type Overview = { recorded?: RecordedTotals, ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
 
 export type Pack = { id: string, name: string, version: number, description: string, when: string, limits: string, sources: Array<string>, used: number, overhead: number, trials: Array<[string, boolean, boolean]>, enabled: boolean, };
+
+export type PackBehavior = "verified" | "failed" | "insufficient";
+
+export type PackComparison = { observed: number, planned: number, baseline: number, candidate: number, behavior: PackBehavior, };
+
+export type PackProgress = { triggered: number, required: number, };
 
 export type PackStep = "trial" | "activate";
 
@@ -208,9 +214,9 @@ export type ProjectAccess = { revision: string, policy: Policy, openai: boolean,
 
 export type ProjectKnowledge = { revision: string, memories: Array<ProjectMemory>, proposals: Array<MemoryProposal>, packs: Array<ProjectPack>, learning: boolean, };
 
-export type ProjectMemory = { id: string, topic: string, scope: string, text: string, cues: Array<string>, status: string, pinned: boolean, local: boolean, rank: number | null, source: string, details: string, evidence: Array<string>, };
+export type ProjectMemory = { id: string, topic: string, scope: string, text: string, cues: Array<string>, status: string, pinned: boolean, local: boolean, rank: number | null, source: string, details: string, evidence: Array<string>, sessions?: Array<string>, };
 
-export type ProjectPack = { id: string, title: string, version: number, stage: string, selected: boolean, proven: boolean, skill: string, policy: string, checks: string, origin: string, evaluation: string, review: PackStep | null, rejectable: boolean, };
+export type ProjectPack = { comparison?: PackComparison, trial?: PackProgress, id: string, title: string, version: number, stage: string, selected: boolean, proven: boolean, skill: string, policy: string, checks: string, origin: string, evaluation: string, review: PackStep | null, rejectable: boolean, };
 
 export type ProjectService = { name: string, command: string, requested: Array<string>, selected: Array<string>, status: McpState, granted: boolean, discovered: boolean, tools: Array<McpEntry>, };
 

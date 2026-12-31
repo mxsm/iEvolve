@@ -54,6 +54,67 @@ fn a_rendered_memory_never_contains_the_current_credential_or_admits_an_extra_ap
 }
 
 #[test]
+fn memory_sources_link_only_to_listed_sessions_in_the_current_project() -> Test {
+    use ievolve_store::{evidence::Kind, memory::Draft};
+    use ievolve_supervisor::Session;
+    let temp = tempfile::tempdir()?;
+    let access = test_client(temp.path());
+    let desktop = Desktop::new(access.clone());
+    let first = temp.path().join("one");
+    let second = temp.path().join("two");
+    fs::create_dir(&first)?;
+    fs::create_dir(&second)?;
+    let first_key = access.remember_project(&first)?;
+    let second_key = access.remember_project(&second)?;
+    let mut sessions = Vec::new();
+    let secret = SecretString::from("");
+    for path in [&first, &second] {
+        let root = access.consent.state_root(path, true)?;
+        let session = {
+            let mut live = Session::open(&root, &*access.credentials, None)?;
+            live.display_input("Keep the product code".into())?;
+            live.id().to_string()
+        };
+        sessions.push(session.clone());
+        let store = access.project_store(path)?;
+        store.set_collection(true)?;
+        let evidence = store
+            .collect(
+                &session,
+                1,
+                Kind::Requirement,
+                "Keep the product code",
+                &secret,
+            )?
+            .ok_or("evidence")?;
+        store.from_evidence(
+            evidence,
+            Draft {
+                topic: "Order".into(),
+                scope: "cart".into(),
+                cues: vec![],
+                text: "Keep the product code".into(),
+            },
+            &secret,
+        )?;
+    }
+    let one = desktop.knowledge(&first_key)?.data;
+    assert_eq!(
+        one.memories[0].sessions.as_deref(),
+        Some([format!("{first_key}-{}", sessions[0])].as_slice())
+    );
+    let other = desktop.knowledge(&second_key)?.data;
+    assert_eq!(other.memories[0].text, one.memories[0].text);
+    assert_eq!(
+        other.memories[0].sessions.as_deref(),
+        Some([format!("{second_key}-{}", sessions[1])].as_slice())
+    );
+    assert!(!serde_json::to_string(&other)?.contains(&sessions[0]));
+    assert!(!serde_json::to_string(&one)?.contains(&sessions[1]));
+    Ok(())
+}
+
+#[test]
 fn memory_operations_are_scoped_and_deletion_requires_the_current_review() -> Test {
     let temp = tempfile::tempdir()?;
     let access = test_client(temp.path());
@@ -224,6 +285,36 @@ fn desktop_review_uses_the_terminal_evidence_and_each_interactive_decision() -> 
     assert_eq!(current.packs[0].stage, "canary");
     assert!(current.packs[0].review.is_none());
     assert_eq!(access.project_store(&path)?.active_packs()?.len(), 1);
+    let pack = &current.packs[0];
+    let summary = pack.comparison.as_ref().ok_or("comparison")?;
+    assert!(matches!(summary.behavior, PackBehavior::Verified));
+    assert!(summary.observed > 0 && summary.observed == summary.planned);
+    assert_eq!(
+        (summary.baseline, summary.candidate),
+        (summary.observed, summary.observed)
+    );
+    let progress = pack.trial.as_ref().ok_or("trial")?;
+    assert_eq!(progress.triggered, 0);
+    assert_eq!(progress.required, ievolve_store::packs::TRIAL_USES);
+    for task in ["test_one", "test_one", "test_two"] {
+        access.project_store(&path)?.record_pack_trial(
+            &version.id,
+            version.version,
+            &version.content_sha,
+            task,
+        )?;
+    }
+    let current = Desktop::new(access.clone()).knowledge(&project)?.data;
+    assert_eq!(current.packs[0].trial.as_ref().ok_or("trial")?.triggered, 2);
+    assert!(current.packs[0].review.is_none());
+    access.project_store(&path)?.record_pack_trial(
+        &version.id,
+        version.version,
+        &version.content_sha,
+        "test_three",
+    )?;
+    let current = desktop.knowledge(&project)?.data;
+    assert_eq!(current.packs[0].review, Some(PackStep::Activate));
     assert!(matches!(
         desktop.act(Action::ManageKnowledge {
             project,

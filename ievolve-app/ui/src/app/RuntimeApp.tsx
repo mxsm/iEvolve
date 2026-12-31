@@ -93,7 +93,7 @@ export function RuntimeApp() {
       {settings ? <Shared projects={available} route={route} prefs={shared} error={prefs.error}/> :
         permissions ? <Permissions projects={available}/> :
         equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
-        knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
+        knowledge ? <Knowledge projects={available} route={route}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/subtasks' ? <Subtasks key={requested.project} initial={route.project} revision={JSON.stringify(projects)}/> :
         route.path === '/monitor/compare' ? <Workers projects={available} initial={selected?.id}/> :

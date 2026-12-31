@@ -27,6 +27,7 @@ import { Access } from '../pages/manage/Access';
 // Keep local pages ready for the first navigation without a Suspense fallback.
 const management = {
   '/manage/memory': Memory,
+  '/manage/suggestions': Memory,
   '/manage/packs': Packs,
   '/manage/executors': Executors,
   '/manage/mcp': Mcp,

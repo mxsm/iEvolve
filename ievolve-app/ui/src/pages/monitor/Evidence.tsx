@@ -27,14 +27,14 @@ function Report({ session, project }: { session: SessionSummary; project: string
   const extra = files.filter(f => f.criterion == null || !criteria[f.criterion]);
   const route = `/session/${id}` as const;
   const mark = verdict === 'passed' ? 'ok' : verdict === 'failed' ? 'bad' : 'idle';
-  return <section className="task-report">
-    <div className="task-heading">
+  return <section className="record-details">
+    <div className="record-heading">
       <h2>{session.name}</h2>
       <span className="task-pill" data-state={mark === 'ok' ? 'done' : mark}>
         <Mark kind={mark} size={16}/>{verdict ? t(`panel.task.${verdict}`) : t('monitor.provisional')}
       </span>
     </div>
-    <p className="task-origin">{project} · {t('monitor.passed', checks)}</p>
+    <p className="record-origin">{project} · {t('monitor.passed', checks)}</p>
     <Publication status={snapshot.data.publication}/>
     <h3>{t('panel.criteria')}</h3>
     {!criteria.length && <p className="mute">{t('panel.emptyCriteria')}</p>}
@@ -69,8 +69,8 @@ function Report({ session, project }: { session: SessionSummary; project: string
     {files.length > 0 && !extra.length && <p className="small mute">{t('monitor.none')}</p>}
     {withheld > 0 && <p className="evidence-withheld small" role="status"><Icon name="lock" size={16}/>{t('monitor.withheld', { count: withheld })}</p>}
     <p className="small mute">{t('monitor.review')}</p>
-    <div className="monitor-actions">
-      <a className="monitor-link" href={href(route, files.length ? { scene: 'review' } : {})}>
+    <div className="section-actions">
+      <a className="section-link" href={href(route, files.length ? { scene: 'review' } : {})}>
         {t(files.length ? 'monitor.viewDiff' : 'monitor.back')}<Icon name="right" size={16}/>
       </a>
       <a className="btn primary" href={href(route, { scene: 'check' })}>{t('monitor.openEvidence')}</a>
@@ -90,7 +90,7 @@ export function Evidence({ projects, initial, error }: { projects: Project[]; in
   const current = selected ? sessions.find(row => row.session.id === selected) ??
     sessions.find(row => row.project === selected) : sessions[0];
   return <main className="page evidence-page">
-    <div className="task-layout">
+    <div className="record-layout">
       <TaskRail title={t('monitor.recentDelivery')} selected={current?.session.id ?? ''} select={select}
         entries={sessions.map(({ name, session }) => ({ ...session, task: session.name, project: name }))}/>
       {current ? <Report key={current.session.id} session={current.session} project={current.name}/> :

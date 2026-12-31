@@ -218,6 +218,9 @@ async function walkthrough(browser, origin, locale) {
     await visible(label(/已移出待决定列表/, /no longer awaiting a decision/));
 
     await link(label('项目记忆', 'Project memory'));
+    await link(label('待审阅', 'To review'));
+    await page.locator('.memory-proposals article').first().waitFor();
+    await link(label('已确认', 'Confirmed'));
     const memories = page.locator('.memory-plot').getByRole('radio');
     const selected = page.getByRole('radio', { checked: true });
     await reach(selected);

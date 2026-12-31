@@ -54,8 +54,8 @@ function Setup({ view, project, busy, submit }: Controls & { view: ComparisonVie
       {!enough && <p className="c-bad">{t('monitor.notReady')}</p>}
       <p className="small mute">{t('monitor.resources')}</p>
     </div>
-    <div className="monitor-actions">
-      <a className="monitor-link" href={settings}>{t('monitor.manageWorkers')}<Icon name="right" size={16}/></a>
+    <div className="section-actions">
+      <a className="section-link" href={settings}>{t('monitor.manageWorkers')}<Icon name="right" size={16}/></a>
       <Button variant="primary" disabled={busy || !enough || !text.trim() || executors.length < 2 || checks.length === 0}
         onClick={() => void submit({ type: 'compare', project, executors, text, selection: { revision: view.revision, omit } })}>
         {t('monitor.reviewRun')}

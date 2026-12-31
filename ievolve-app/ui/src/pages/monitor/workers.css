@@ -1,4 +1,4 @@
-.monitor-window .workers:has(.comparison-run) { gap: 16px; }
+.section-window .workers:has(.comparison-run) { gap: 16px; }
 .worker-heading, .worker-heading > div, .worker-steps, .worker-steps li, .worker-identity, .worker-availability,
 .worker-note p:first-child, .worker-decision p:first-child, .decision-buttons, .comparison-run, .pending-worker p {
   display: flex;
@@ -77,7 +77,7 @@
 .worker-note, .workers .worker-decision { background: var(--surface); padding: 24px; border-radius: 16px; }
 .worker-note p:first-child, .worker-decision p:first-child { font-weight: 560; gap: 9px; }
 .worker-note p + p, .worker-decision p + p { line-height: 1.7; margin: 10px 0 0 28px; }
-.comparison-setup .monitor-actions { padding-top: 0; }
+.comparison-setup .section-actions { padding-top: 0; }
 .comparison-run { padding: 0 0 13px; border-bottom: 1px solid var(--line); }
 .comparison-run > div { flex: 1 1 260px; min-width: 0; }
 .comparison-run p { margin-top: 6px; }
@@ -91,7 +91,7 @@
 .workers .candidate-score b { font-size: 30px; color: var(--meter); letter-spacing: -.03em; font-weight: 620; }
 .candidate-meter { height: 6px; border-radius: 3px; background: var(--ws-rule); }
 .candidate-meter span { display: block; height: 100%; background: var(--meter); border-radius: inherit; }
-.workers .candidate .monitor-link { align-self: flex-start; }
+.workers .candidate .section-link { align-self: flex-start; }
 .workers .candidate-change pre { background: var(--surface); border: none; margin-block: 0; line-height: 1.52; padding-block: 9px; }
 .workers .candidate[data-chosen=true] { border-color: var(--ws-sun); }
 .workers .candidate [aria-pressed=true] { color: var(--ws-accent); background: var(--ws-selected); border-color: transparent; }
