@@ -236,6 +236,10 @@ See the [verification report](experiments/native-desktop.md) for the two-provide
 
 ### Find desktop settings
 
+Select your name at the bottom of the sidebar to open the user menu. **Profile** lets you choose an avatar and a display name for this device. Leave the name blank to show your Windows username, or **Local user** when it is unavailable. These preferences stay in the local desktop profile and do not change account credentials or project permissions.
+
+Use **Personalization** to change the appearance, **Models and services** to manage providers, or **Help** to see keyboard shortcuts. The gear button and **Ctrl+,** open **Settings** directly. **Close window** follows your tray preference.
+
 The settings rail has six pages. On a narrow window, scroll the categories horizontally or use the category picker. Use the arrow keys, Home or End to focus a category and Enter to open it. **Back to chat** returns to the selected project.
 
 - **General** contains language, send and queue shortcuts, tray behavior and the default executor.

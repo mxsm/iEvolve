@@ -4,6 +4,7 @@ import type { Project, SessionSummary } from '../domain/types';
 import { formatNumber, useT } from '../i18n';
 import { href, sections, titles, type Route } from './routes';
 import { SidebarLayout } from './SidebarLayout';
+import { ProfileMenu } from './ProfileMenu';
 import { setTheme, themes, type Theme } from './theme';
 
 const SessionLink = memo(function SessionLink({ item, current }: { item: SessionSummary; current: boolean }) {
@@ -72,10 +73,12 @@ export const Sidebar = memo(function Sidebar({ projects, route, theme, collapsed
   const project = active ?? projects.find(p => p.available !== false);
   const newSession = forget && !projects.some(p => p.available) ? href('/setup') : href('/');
   const memory = href('/manage/memory', project?.id ? { project: project.id } : {});
+  const profileProject = forget ? project?.id : undefined;
+  const settings = href('/settings/general', profileProject ? { project: profileProject } : {});
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (!e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || document.querySelector('dialog[open]')) return;
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         collapse(false);
@@ -85,11 +88,14 @@ export const Sidebar = memo(function Sidebar({ projects, route, theme, collapsed
         e.preventDefault();
         location.hash = newSession;
         setSearch(false);
+      } else if (e.key === ',' || e.code === 'Comma') {
+        e.preventDefault();
+        location.hash = settings;
       }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [collapse, newSession]);
+  }, [collapse, newSession, settings]);
   useEffect(() => { setSearch(false); setQuery(''); setManage(false); }, [path]);
   if (collapsed) return null;
   const matches = search ? sessions.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
@@ -165,7 +171,9 @@ export const Sidebar = memo(function Sidebar({ projects, route, theme, collapsed
       </>}
     </div>
     <div className="side-foot">
-      <a className="side-row grow" href={href('/settings/general', forget && project?.id ? {project:project.id} : {})} aria-current={section === 'settings' || undefined}><Icon name="gear" size={20}/>{t('nav.settings')}</a>
+      <ProfileMenu project={profileProject} settings={settings}/>
+      <a className="icon-btn" href={settings} title={t('nav.settings')} aria-label={t('nav.settings')}
+        aria-keyshortcuts="Control+," aria-current={section === 'settings' || undefined}><Icon name="gear" size={19}/></a>
       {forget && !onThemeChange ? <a className="icon-btn" aria-label={t('nav.switchTheme')} href={href('/settings/appearance', project?.id ? {project:project.id} : {})}><Icon name={theme === 'light' ? 'moon' : 'sun'}/></a> :
         <ChoiceMenu className="icon-btn" align="right" label={t('nav.switchTheme')} value={theme} options={themes.map(({ key, name }) => ({ key, name: t(name) }))}
           onChange={onThemeChange ?? setTheme} showValue={<span className="theme-symbol"><Icon name="moon"/><Icon name="sun"/></span>}/>}

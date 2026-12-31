@@ -1,0 +1,110 @@
+.side-user, .profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding-inline: 9px;
+  color: var(--ws-text);
+  font-size: var(--text-size, 14px);
+  font-weight: 530;
+}
+.side-user {
+  min-height: 40px;
+  color: var(--ws-ink);
+  border-radius: 11px;
+}
+.side-user:is(:hover, [aria-expanded="true"]) { background: var(--ws-hover); color: var(--ws-text); }
+.side-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--ws-rule);
+  background: var(--ws-ghost);
+  font: 17px/1 "Segoe UI Emoji", var(--sans);
+  overflow: hidden;
+}
+.side-avatar::before { content: attr(data-symbol); }
+.side-avatar[data-avatar="initial"] {
+  background: linear-gradient(135deg, var(--ws-blue), var(--ws-purple));
+  color: var(--ws-bg);
+  font-family: var(--sans);
+  font-weight: 650;
+  font-size: 13px;
+}
+.sidebar .side-profile .menu {
+  left: 0;
+  width: calc(100cqi - 24px);
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  padding: 6px;
+  font-size: var(--text-size, 14px);
+  color: var(--ws-text);
+  border: 1px solid var(--ws-line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ws-floating) 94%, transparent);
+  backdrop-filter: blur(22px) saturate(120%);
+  box-shadow: var(--ws-drop), 0 8px 28px var(--shadow);
+}
+.profile-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 10px;
+  padding-block: 8px 6px;
+  line-height: 1.35;
+}
+.profile-heading .side-avatar { grid-row: span 2; width: 32px; font-size: 22px; }
+.profile-heading .side-avatar[data-avatar="initial"] { font-size: 16px; }
+.profile-heading > span:last-child { font-size: var(--small-size, 13px); color: var(--ws-muted); font-weight: 400; }
+.side-profile [role="separator"] { margin: 5px 9px; border-top: 1px solid var(--ws-line); }
+.side-profile .menu [role="menuitem"] { min-height: 36px; line-height: 1.4; padding: 7px 9px; }
+.side-profile .menu [role="menuitem"]:hover { background: var(--ws-hover); }
+.side-profile .menu .icon { flex: none; color: var(--ws-sub); }
+.side-profile kbd, .side-profile .menu .icon + .icon {
+  margin-left: auto;
+  font: 400 var(--small-size, 13px)/1.5 var(--sans);
+  color: var(--ws-muted);
+}
+.profile-dialog {
+  width: min(380px, 92vw);
+  max-height: 90dvh;
+  padding: 18px 22px 22px;
+  color: var(--ws-text);
+  background: var(--ws-floating);
+  border: 1px solid var(--ws-line);
+  border-radius: 21px;
+  box-shadow: var(--ws-drop);
+  font-size: var(--text-size, 14px);
+}
+.profile-dialog::backdrop { background: var(--shadow); }
+.profile-dialog :is(header, footer, dl > div) { display: flex; align-items: center; gap: 9px; }
+.profile-dialog header { margin-bottom: 14px; }
+.profile-dialog h2 { font-size: 1.24em; font-weight: 600; }
+.profile-dialog dl > div { justify-content: space-between; border-top: 1px solid var(--ws-line); padding-block: 10px; }
+.profile-dialog fieldset { display: flex; flex-wrap: wrap; gap: 14px; border: 0; padding: 0; margin: 0 0 20px; }
+.profile-dialog legend { padding: 0; margin-bottom: 12px; }
+.profile-dialog .side-avatar { width: 40px; font-size: 26px; cursor: pointer; }
+.profile-dialog .side-avatar[data-avatar="initial"] { font-size: 20px; }
+.profile-dialog input:checked + .side-avatar { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+.profile-dialog input:focus-visible + .side-avatar { outline: 2px dashed var(--ws-blue); outline-offset: 4px; }
+.profile-dialog input[type="text"] {
+  display: block;
+  margin-block: 7px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--ws-edge);
+  background: var(--ws-bg);
+  border-radius: 10px;
+}
+.profile-dialog p { color: var(--ws-muted); font-size: var(--small-size, 13px); line-height: 1.5; }
+.profile-dialog [role="alert"] { color: var(--ws-red); }
+.profile-dialog footer { justify-content: flex-end; margin-top: 22px; }
+@container sidebar (width < 240px) {
+  .side-user { padding-inline: 6px; gap: 7px; }
+  .sidebar .side-profile .menu { width: calc(100cqi - 18px); }
+}
+@media (max-height: 760px) {
+  .sidebar .side-profile .menu { width: calc(100cqi - 18px); }
+}

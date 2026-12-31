@@ -220,10 +220,11 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .side-project:not(:hover, :focus-within) :is(button.icon-btn, [aria-expanded='false'] + a) { opacity: 0; }
 .side-box { margin-top: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--ws-line); border-radius: 11px; background: var(--ws-bg); }
 .side-box input { border: 0; background: transparent; width: 100%; }
-.side-foot { flex: none; display: flex; align-items: center; margin: 0 17px; height: 66px; border-top: 1px solid var(--ws-rule); }
-.side-foot .side-row { padding: 0 11px 0 8px; gap: 11px; font-size: calc(var(--text-size, 14px) + 1px); font-weight: 470; }
+.side-foot { flex: none; display: flex; align-items: center; gap: 3px; margin: 0 12px; height: 62px; border-top: 1px solid var(--ws-rule); }
+.side-foot .icon-btn[aria-current] { background: var(--ws-selected); color: var(--ws-selectink); }
 @container sidebar (width < 240px) {
   .brand { padding-inline: 14px 8px; }
+  .side-foot { margin-inline: 9px; }
   .side-list { padding-inline: 7px; }
   .side-row, .side-row.sm { gap: 7px; padding-inline: 8px; }
 }
