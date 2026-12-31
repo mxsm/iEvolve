@@ -77,9 +77,9 @@ impl CloudAccess {
                 problems.push(format!("{}: {reason}", label(name)));
                 continue;
             }
-            if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(server, Ok(Server::Local { .. })) {
+            if !ievolve_commands::HAS_LINUX_BRIDGE && matches!(server, Ok(Server::Local { .. })) {
                 problems.push(format!(
-                    "{}: local stdio servers require the Linux sandbox",
+                    "{}: local stdio servers require the Linux command bridge",
                     label(name)
                 ));
                 continue;
@@ -249,7 +249,7 @@ impl Calls {
             if remote {
                 "The remote server receives these arguments."
             } else {
-                "The server runs inside the read-only sandbox."
+                "The server runs locally with your file and network access."
             }
         );
         if let Some(refusal) =

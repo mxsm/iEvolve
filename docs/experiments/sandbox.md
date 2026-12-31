@@ -1,5 +1,7 @@
 # Windows command isolation
 
+> Historical experiment. The current clients [run commands locally](../cli.md#run-commands-locally) with the current user’s file and network access. The probes and installation steps below describe retired versions.
+
 ## Native process container trial on Windows 11 build 26300
 
 The Windows-only backend in `crates/sandbox/src/windows` uses MXC SDK 1.3.0. The original startup failure below reproduced with all Win32k calls disabled. Using container-level UI isolation with Win32k available let PowerShell, Git, Node and Cargo run in the same policy. Clipboard access, input injection, system settings and desktop control remain disabled. The shell checks that its provider and native working directories agree. Denying the entire profile containing the private copy made PowerShell select the volume root.

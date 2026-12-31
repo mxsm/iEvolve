@@ -3,9 +3,9 @@ use std::{io::Read, path::Path};
 
 // A Linux installation path must never become an implicit Windows grant.
 #[cfg(windows)]
-const NAME: &str = "sandbox-tools.windows.json";
+const NAME: &str = "command-tools.windows.json";
 #[cfg(not(windows))]
-const NAME: &str = "sandbox-tools.json";
+const NAME: &str = "command-tools.json";
 const MAX_BYTES: u64 = 64 * 1024;
 
 /// Linux keeps the original path list. On Windows a nonempty bare list
@@ -34,7 +34,7 @@ impl ToolRecord {
 }
 
 impl ConsentStore {
-    /// Platform-specific folders the user lets sandboxed commands read. The list applies
+    /// Platform-specific folders the user lets local commands read. The list applies
     /// to every project. The project only locates and checks user storage.
     pub fn tool_record(&self, project: &Path) -> Result<ToolRecord, ConsentError> {
         self.location(project, false)?;
@@ -61,21 +61,26 @@ impl ConsentStore {
     }
 }
 
-#[cfg(windows)]
 #[test]
-fn windows_ignores_and_preserves_legacy_tool_grants() -> Result<(), Box<dyn std::error::Error>> {
+fn local_execution_ignores_and_preserves_legacy_tool_grants()
+-> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("home");
     let project = temp.path().join("repo");
     std::fs::create_dir(&home)?;
     std::fs::create_dir(&project)?;
     let old = home.join("sandbox-tools.json");
+    let windows = home.join("sandbox-tools.windows.json");
     let previous = br#"["/opt/git","/mnt/c/Tools"]"#;
     std::fs::write(&old, previous)?;
+    std::fs::write(&windows, previous)?;
     let store = ConsentStore::new(home);
     assert!(store.tool_record(&project)?.folders().is_empty());
+    #[cfg(not(windows))]
+    let selected = ToolRecord::Paths(vec!["/opt/tools".into()]);
+    #[cfg(windows)]
     let selected = ToolRecord::Bound {
-        backend: "windows-mxc/v1".into(),
+        backend: "windows-local/v1".into(),
         architecture: "x86_64".into(),
         folders: vec![r"C:\Program Files\Git".to_owned()],
         identities: vec!["volume-index".into()],
@@ -85,6 +90,7 @@ fn windows_ignores_and_preserves_legacy_tool_grants() -> Result<(), Box<dyn std:
     store.set_tool_record(&project, &ToolRecord::Paths(vec![]))?;
     assert!(store.tool_record(&project)?.folders().is_empty());
     assert_eq!(std::fs::read(old)?, previous);
+    assert_eq!(std::fs::read(windows)?, previous);
     Ok(())
 }
 

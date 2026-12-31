@@ -482,7 +482,7 @@ test.each([
   ['original_model_unknown', '此会话仅供查看'],
   ['local_model_required', '本机模型不可用'],
   ['disk_low', '磁盘空间不足'],
-  ['sandbox_unavailable', '沙箱无法启动'],
+  ['command_unavailable', '本机命令未启动'],
   ['time_limit', '本轮时间已用完'],
   ['publish_conflict', '提案未能写回'],
   ['recovery_required', '需要核对中断的操作'],

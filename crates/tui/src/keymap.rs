@@ -153,8 +153,8 @@ pub(crate) const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("/  @", "Commands and files", "命令和文件"),
     (
         "!",
-        "Run a command in the sandbox yourself",
-        "自己在沙箱里运行一条命令",
+        "Run a local command yourself",
+        "自己在本机运行一条命令",
     ),
 ];
 

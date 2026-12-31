@@ -29,7 +29,7 @@ function open(options: {
   const profiles = [cloudProfile(terra),cloudProfile(flash,'deepseek'),{...cloudProfile('deepseek-v4-pro','deepseek'),images:false}];
   let second = options.second ?? status('deepseek',false,false);
   let revision = 1;
-  let values = {model:options.model ?? terra,effort:'medium',startup:options.checked?'checked':'readOnly',
+  let values = {model:options.model ?? terra,effort:'medium',startup:options.checked?'local':'readOnly',
     maxMicros:options.limit ?? null,executor:'native',mode:'read',notifyApproval:false,theme:'dark'};
   const actions: Action[] = [];
   const invoke = vi.fn(async (command:string, params:Record<string,unknown>) => {

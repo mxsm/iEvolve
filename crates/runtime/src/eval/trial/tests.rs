@@ -191,7 +191,7 @@ fn missing_transport_or_budget_is_not_a_failed_test() {
 }
 
 #[test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 fn only_original_hidden_tests_can_decide_the_result() {
     let problem = Problem {
         description: Description {

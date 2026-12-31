@@ -222,19 +222,16 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label(/重测/, /Retest/)));
     await visible(label('刚刚重测（示例）', 'Retested just now (demo)'));
     await link(label('常用', 'General'));
-    await link(label('查看首次启动检查', 'View startup checks'));
-    await visible(label('该拦的都拦住了', 'All sandbox checks passed'));
+    await link(label('查看工作区设置', 'View workspace setup'));
+    await visible(label('设置本地工作区', 'Set up your workspace'));
     await cycleLanguages();
     await activate(button(label('开始', 'Start')));
     await field(label('任务描述', 'Task description')).waitFor();
-    await go('/setup?scene=sandbox');
+    await go('/setup');
     await cycleLanguages();
-    await activate(button(label('再检查一次', 'Check again')));
-    await visible(label(/复查仍未通过/, /Check \d+ failed/));
-    await activate(button(label('先这样用', 'Use read-only mode')));
+    await activate(button(label('本地只读会话', 'Use read-only mode')));
     await visible(label('只读模式', 'Read-only mode'));
-    await go('/setup?scene=sandbox');
-    await activate(button(label('模拟更新后复查', 'Simulate an update and recheck')));
+    await go('/setup');
     await activate(button(label('退出只读并开始', 'Leave read-only mode and start')));
     await field(label('任务描述', 'Task description')).waitFor();
 

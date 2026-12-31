@@ -114,9 +114,9 @@ function ProjectOptions({ project, name, learning, busy, submit }: {
         <p className="small mute">{t('settings.copyHint')}</p>
       </Disclosure>
     </PreferencesSection>
-    <PreferencesSection heading={t('nav.sandbox')} scope={<span className="small mute">{t('native.global')}</span>}>
-      <a className="pref-row" href={href('/setup',{scene:'sandbox',project,source:'project'})}>
-        <Icon name="shieldok"/><span>{t('native.sandbox')}</span><Icon name="right" size={16}/>
+    <PreferencesSection heading={t('nav.localAccess')} scope={<span className="small mute">{t('native.global')}</span>}>
+      <a className="pref-row" href={href('/setup',{scene:'access',project,source:'project'})}>
+        <Icon name="shieldok"/><span>{t('native.access')}</span><Icon name="right" size={16}/>
       </a>
       <Folders settings={state} busy={busy} apply={apply}/>
     </PreferencesSection>
@@ -125,7 +125,7 @@ function ProjectOptions({ project, name, learning, busy, submit }: {
 
 function Folders({ settings, busy, apply }: { settings:ProjectSettings; busy:boolean; apply:(change:ProjectSetting) => void }) {
   const t = useT();
-  return <Disclosure icon="folder" title={t('native.dependency')} note={t('native.sandboxScope')}
+  return <Disclosure icon="folder" title={t('native.dependency')} note={t('native.accessScope')}
     status={<span>{settings.foldersNeedReview ? t('settings.reviewRequired') : settings.folders.length}</span>}>
     {settings.foldersNeedReview && <p role="alert">{t('settings.reviewFolders')}</p>}
     <form key={settings.revision} onSubmit={event => {

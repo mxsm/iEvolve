@@ -1,14 +1,69 @@
 //! Read-only diagnostics for a fresh set of project checks. No session,
 //! approval, attestation or check result is created by this module.
 mod commands;
-use crate::{CloudAccess, SandboxBackend, SandboxStatus, terminal, verification};
+use crate::{AccessError, CloudAccess, terminal, verification};
+use ievolve_commands::SnapshotStats;
 use ievolve_core::Check;
-use ievolve_sandbox::SnapshotStats;
 use ievolve_store::credentials::CredentialError;
 use ievolve_tools::{Project, ScanStats};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "kebab-case")]
+pub enum CommandBackend {
+    PowerShell,
+    PosixShell,
+    Unsupported,
+}
+
+impl CommandBackend {
+    pub const fn current() -> Self {
+        if cfg!(windows) {
+            Self::PowerShell
+        } else if cfg!(target_os = "linux") {
+            Self::PosixShell
+        } else {
+            Self::Unsupported
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PowerShell => "Windows PowerShell",
+            Self::PosixShell => "Linux /bin/sh",
+            Self::Unsupported => "Unsupported",
+        }
+    }
+
+    pub fn shell(self) -> Option<&'static str> {
+        match self {
+            Self::PowerShell => Some("Windows PowerShell"),
+            Self::PosixShell => Some("/bin/sh"),
+            Self::Unsupported => None,
+        }
+    }
+}
+
+fn command_reason(client: Option<&CloudAccess>, project: &Path) -> Option<&'static str> {
+    if CommandBackend::current() == CommandBackend::Unsupported {
+        return Some("unsupported_platform");
+    }
+    let Some(client) = client else {
+        return Some("command_tools_unavailable");
+    };
+    let grant = match client.command_tools(project) {
+        Ok(grant) => grant,
+        Err(AccessError::ToolsChanged) => return Some("command_tools_changed"),
+        Err(_) => return Some("command_tools_unavailable"),
+    };
+    ievolve_commands::ProjectCommands::new(project, &grant)
+        .check_paths()
+        .err()
+        .map(|_| "project_path_conflict")
+}
 
 type Files = Vec<(String, String)>;
 
@@ -45,8 +100,8 @@ impl From<SnapshotStats> for SnapshotInput {
 pub struct VerificationPreflight {
     pub scope: &'static str,
     pub verified: bool,
-    pub backend: SandboxBackend,
-    pub sandbox_reason: Option<&'static str>,
+    pub backend: CommandBackend,
+    pub command_reason: Option<&'static str>,
     pub redaction_available: bool,
     pub available_tools: Option<Vec<&'static str>>,
     pub scan_limits: Value,
@@ -60,26 +115,26 @@ pub struct VerificationPreflight {
 
 impl VerificationPreflight {
     pub fn inspect(client: Option<&CloudAccess>, project: &Path, extra: &[Check]) -> Self {
-        let status = SandboxStatus::inspect(client, project);
+        let reason = command_reason(client, project);
         let programs = client
-            .filter(|_| status.ready())
+            .filter(|_| reason.is_none())
             .and_then(|client| commands::programs(client, project));
-        Self::measure(client, project, extra, status.reason(), programs)
+        Self::measure(client, project, extra, reason, programs)
     }
 
     fn measure(
         client: Option<&CloudAccess>,
         project: &Path,
         extra: &[Check],
-        sandbox_reason: Option<&'static str>,
+        command_reason: Option<&'static str>,
         available_tools: Option<Vec<&'static str>>,
     ) -> Self {
         let mut report = Self {
             scope: "permitted_project_text",
             verified: false,
             redaction_available: false,
-            backend: SandboxBackend::current(),
-            sandbox_reason,
+            backend: CommandBackend::current(),
+            command_reason,
             available_tools,
             scan_limits: ScanStats::limits(),
             scan: None,
@@ -131,7 +186,7 @@ impl VerificationPreflight {
                 )
             })
             .collect();
-        if report.sandbox_reason.is_some()
+        if report.command_reason.is_some()
             || report
                 .snapshot
                 .as_ref()

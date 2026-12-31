@@ -22,6 +22,31 @@ async fn unexpected(
 }
 
 #[tokio::test]
+async fn old_learning_settings_do_not_schedule_local_practice() -> Result {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("project");
+    fs::create_dir(&project)?;
+    let server = MockServer::start().await;
+    let access = temporary(temp.path(), &server, Arc::new(FakeStore::default()));
+    let queue = access.background(&project)?;
+    queue.control(Enable)?;
+    let db = access.consent.state_root(&project, false)?.join("state.db");
+    rusqlite::Connection::open(db)?.execute("UPDATE queue_settings SET local_practice=0", [])?;
+    assert!(queue.status()?.settings.enabled);
+    assert_eq!(access.practice(&project, None).await?, Off);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .ok_or("requests")?
+            .is_empty()
+    );
+    queue.control(Enable)?;
+    assert!(queue.status()?.settings.local_practice);
+    Ok(())
+}
+
+#[tokio::test]
 async fn foreground_preempts_at_a_checkpoint_and_restart_resumes_once() -> Result {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("project");

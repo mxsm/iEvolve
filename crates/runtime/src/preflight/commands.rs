@@ -1,4 +1,4 @@
-//! Only fixed names enter a fixed, empty sandbox. Project text is data,
+//! Check only fixed program names in an empty working copy. Project text is data,
 //! never a probe or a dynamically generated command.
 use super::{CheckInput, Files};
 use crate::CloudAccess;
@@ -13,8 +13,8 @@ const PROGRAMS: &[&str] = &[
 
 pub(super) fn programs(client: &CloudAccess, root: &Path) -> Option<Vec<&'static str>> {
     let grant = client.command_tools(root).ok()?;
-    let sandbox = ievolve_sandbox::ProjectSandbox::new(root, &grant);
-    sandbox.check_paths().ok()?;
+    let commands = ievolve_commands::ProjectCommands::new(root, &grant);
+    commands.check_paths().ok()?;
     #[cfg(windows)]
     let probe = format!(
         "$PSModuleAutoLoadingPreference = 'None'; foreach ($p in '{}') {{ \
@@ -27,7 +27,7 @@ pub(super) fn programs(client: &CloudAccess, root: &Path) -> Option<Vec<&'static
         "for p in {}; do if command -v \"$p\" >/dev/null 2>&1; then printf '%s\\n' \"$p\"; fi; done; echo done",
         PROGRAMS.join(" ")
     );
-    let (result, _) = sandbox
+    let (result, _) = commands
         .run(Vec::new(), &probe, false, Duration::from_secs(10), || false)
         .ok()?;
     if result.status != Some(0) || result.unsupported {

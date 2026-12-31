@@ -81,12 +81,13 @@ fn a_streamed_reply_names_every_file_or_none() {
 
 // A small ACP agent that asks the host for each model reply and then runs the
 // calls without asking for permission, like the pinned DSH release.
-const AGENT: &str = r#"import http.client, json, pathlib
+const AGENT: &str = r#"import http.client, json, pathlib, os, urllib.parse
 def emit(**m): print(json.dumps(dict(jsonrpc='2.0', **m)), flush=True)
 def update(**u): emit(method='session/update', params=dict(sessionId='s', update=u))
 def model(messages):
-    link = http.client.HTTPConnection('127.0.0.1', 8080, timeout=30)
-    link.request('POST', '/v1/chat/completions', json.dumps(dict(messages=messages)),
+    url = urllib.parse.urlsplit(os.environ['IEVOLVE_MODEL_URL'])
+    link = http.client.HTTPConnection(url.netloc, timeout=30)
+    link.request('POST', url.path + '/chat/completions', json.dumps(dict(messages=messages)),
                  {'Content-Type': 'application/json'})
     reply = link.getresponse()
     data = reply.read().decode()
@@ -108,7 +109,8 @@ while True:
     for c in calls:
         name, args = c['function']['name'], json.loads(c['function']['arguments'])
         update(sessionUpdate='tool_call', title=name, toolCallId=c['id'], rawInput=args)
-        file = pathlib.Path('/workspace', args['file_path'])
+        file = pathlib.Path(args['file_path'].removeprefix('/workspace/'))
+        assert not file.is_absolute() and '..' not in file.parts
         status = 'completed'
         if not file.is_file(): status, result = 'failed', 'missing'
         elif name == 'read': result = file.read_text()
@@ -209,7 +211,7 @@ fn run(
     fs::create_dir_all(temp.path().join("state"))?;
     fs::write(
         temp.path().join("state/hooks.json"),
-        json!({"sandbox":true,"hooks":hooks,"checks":{"lint":"grep -qx 'retries=5' client.ini"}})
+        json!({"local":true,"hooks":hooks,"checks":{"lint":"grep -qx 'retries=5' client.ini"}})
             .to_string(),
     )?;
     let original = review::snapshot(&project)?;
@@ -258,7 +260,7 @@ fn run(
     let copy = Attempt {
         stop: attempt.stop.clone(),
         trace: vec![],
-        status: ievolve_sandbox::Update {
+        status: ievolve_commands::Update {
             output: String::new(),
             ..attempt.status
         },
@@ -368,14 +370,14 @@ fn dsh_hooks_hold(launch: Launch<'_>) -> Test {
 }
 
 #[test]
-#[ignore = "runs a scripted agent and personal hooks in the real sandbox"]
+#[ignore = "runs a scripted agent and personal hooks in the local command runner"]
 fn hooks_hold_for_an_agent_that_asks_no_permission() -> Test {
     dsh_hooks_hold(&stub)
 }
 
 #[cfg(feature = "live")]
 #[test]
-#[ignore = "needs the pinned DSH installation and the real sandbox"]
+#[ignore = "needs the pinned DSH installation and the local command runner"]
 fn cancelled_dsh_context_never_reaches_the_next_project() -> Test {
     struct Reader {
         calls: usize,

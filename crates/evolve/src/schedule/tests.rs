@@ -164,7 +164,7 @@ fn new_work_has_priority_and_retry_tasks_count_once_per_batch() -> Test {
     );
     for (slot, reason) in batch.iter().zip([
         Missing::Scope,
-        Missing::Sandbox,
+        Missing::Commands,
         Missing::Provider,
         Missing::Scope,
     ]) {
@@ -242,7 +242,7 @@ fn an_unsettled_call_keeps_the_full_ceiling_even_with_a_definitive_result() -> T
         Passed,
         Failed,
         Outcome::Missing(Missing::Scope),
-        Outcome::Missing(Missing::Sandbox),
+        Outcome::Missing(Missing::Commands),
     ] {
         let mut schedule = Schedule::new(&[(7, Positive)], &[B, D], 100)?;
         let slot = schedule.pending()[0];
@@ -265,14 +265,14 @@ fn uncertain_attempts_use_full_caps_and_only_definite_missing_results_retry() ->
         Missing::Interrupted,
         Missing::Unavailable,
         Missing::Limit,
-        Missing::Sandbox,
+        Missing::Commands,
     ] {
         let mut schedule = Schedule::new(&[(1, Positive)], &[B, D], 600_000)?;
         let slots = schedule.pending();
         schedule.start(slots[0])?;
         let mut missing = report(slots[0], Outcome::Missing(reason), 0);
         // A timeout may precede the first usage event.
-        missing.input_tokens = u64::from(reason == Missing::Sandbox);
+        missing.input_tokens = u64::from(reason == Missing::Commands);
         schedule.finish(missing)?;
         assert_eq!(schedule.remaining(), 350_000);
         assert_eq!(schedule.pending(), [slots[1]]);
@@ -280,7 +280,7 @@ fn uncertain_attempts_use_full_caps_and_only_definite_missing_results_retry() ->
         schedule.finish(report(slots[1], Failed, 10))?;
         let retryable = matches!(
             reason,
-            Missing::Provider | Missing::Limit | Missing::Sandbox
+            Missing::Provider | Missing::Limit | Missing::Commands
         );
         assert_eq!(schedule.retry_tasks().len(), usize::from(retryable));
         if retryable {

@@ -21,7 +21,7 @@ for line in sys.stdin:
     print(json.dumps(dict(jsonrpc='2.0',id=msg['id'],result=data)),flush=True)
 "#;
 #[tokio::test]
-#[ignore = "calls a real Python MCP server under Bubblewrap"]
+#[ignore = "calls a real Python MCP server under local runner"]
 async fn real_stdio_initializes_lists_calls_and_shuts_down()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let run = |op| async move {

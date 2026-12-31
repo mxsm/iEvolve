@@ -278,13 +278,13 @@ impl CloudAccess {
         if fingerprint(&base)? != draft.base {
             return Err(invalid());
         }
-        let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
+        let tools = self.tool_folders(&project).map_err(io::Error::other)?;
         let hook_settings = self.personal_hooks(&project, &"".into())?;
         let resume = mode == Recovery::Continue;
         let goal = draft.native_goal(resume)?;
         let disclosure = serde_json::json!({
             "action":if resume {"Continue the saved changes with local iEvolve"}else{"Start over on the original files with local iEvolve"},
-            "scope":"Automatic edits and offline sandbox commands on a disposable copy. Review before applying.",
+            "scope":"Automatic edits and local commands with your file and network access on a disposable copy. Review before applying.",
             "model":crate::LOCAL_MODEL,"seconds":limits.seconds,"turns":limits.turns,"tokens":limits.tokens,
             "goal":draft.goal,"native_prompt":goal,"checks":draft.checks,"check_tool_folders":tools,
             "saved_changes":if resume {Some(&draft.changes)} else {None},
@@ -293,7 +293,6 @@ impl CloudAccess {
         if !owner.approve(&disclosure) || owner.cancelled() {
             return Err(io::Error::other("Recovery denied"));
         }
-        ievolve_sandbox::self_check()?;
         if !ievolve_netproxy::model::local_ready(|host| {
             super::super::authorize(&self.consent, &project, host, !owner.cancelled())
         }) {
@@ -326,7 +325,7 @@ impl CloudAccess {
         if resume && !draft.changes.is_empty() && !draft.checks.is_empty() {
             let mut recheck = Attempt {
                 stop: "end_turn".into(),
-                status: ievolve_sandbox::Update {
+                status: ievolve_commands::Update {
                     status: Some(0),
                     unsupported: false,
                     output: String::new(),
@@ -446,7 +445,7 @@ impl CloudAccess {
                 Err(e) => e.code,
             },
             trace: vec![],
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(if succeeded { 0 } else { 1 }),
                 unsupported: false,
                 output: String::new(),

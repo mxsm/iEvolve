@@ -9,7 +9,7 @@ impl AccessError {
     pub fn connection_refusal(&self, provider: NativeProvider) -> crate::Refusal {
         let code = match self {
             Self::Consent => "project_consent_required",
-            Self::ToolsChanged => "sandbox_tools_changed",
+            Self::ToolsChanged => "command_tools_changed",
             Self::Timeout => "connection_timeout",
             Self::Key(CredentialError::Invalid | CredentialError::Read) => {
                 "credential_file_invalid"

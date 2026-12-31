@@ -66,6 +66,7 @@ async fn server_grants_are_scoped_and_change_with_settings() -> Result {
     }
     let grant = access.mcp_plan(&p, "cart", &["CART_FLAG".into()])?;
     assert!(grant.notice().contains("server.py"));
+    assert!(grant.notice().contains("file and network access"));
     assert!(access.mcp_plan(&p, "cart", &["PATH".into()]).is_err());
     assert!(
         access
@@ -74,6 +75,29 @@ async fn server_grants_are_scoped_and_change_with_settings() -> Result {
             .contains("approval required")
     );
     access.mcp_approve(&p, &grant)?;
+    // Restore the previous fingerprint on exactly the same program and
+    // directories. Merely discovering a server must not launch it on upgrade.
+    {
+        use sha2::{Digest, Sha256};
+        let settings = grant
+            .notice()
+            .lines()
+            .find_map(|line| line.strip_prefix("Settings and tool folders "))
+            .ok_or("settings")?;
+        let current = access.consent.mcp_grants(&p)?;
+        let mut previous: serde_json::Value = serde_json::from_slice(&current)?;
+        previous["cart"]["fingerprint"] = hex::encode(Sha256::digest(settings.as_bytes())).into();
+        access
+            .consent
+            .replace_mcp_grants(&p, &current, &serde_json::to_vec(&previous)?)?;
+        assert!(
+            access
+                .mcp_status(&p)?
+                .join("")
+                .contains("approval required")
+        );
+        access.mcp_approve(&p, &grant)?;
+    }
     access.mcp_rule(&p, "cart", "total", "read", 12)?;
     assert!(access.mcp_status(&p)?.join("").contains("total"));
     assert!(
@@ -146,7 +170,7 @@ async fn local_only_blocks_remote_mcp_before_resolution() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real MCP sandbox"]
+#[ignore = "requires the real MCP local runner"]
 async fn unknown_effect_prompts_on_every_call_and_adds_schemas_lazily() -> Result {
     let temp = tempfile::tempdir()?;
     let p = temp.path().join("repo");
@@ -201,7 +225,7 @@ async fn unknown_effect_prompts_on_every_call_and_adds_schemas_lazily() -> Resul
 }
 
 #[tokio::test]
-#[ignore = "replays a model conversation with a real sandboxed MCP server"]
+#[ignore = "replays a model conversation with a local command runnered MCP server"]
 async fn replay_approved_cart_call_and_check_all_requests() -> Result {
     use ievolve_model::{Recording, openai::response_body};
     let recording = Recording::load(
@@ -287,7 +311,7 @@ async fn changed_launch_settings_require_a_supported_transport_and_a_fresh_answe
     }
     if !cfg!(target_os = "linux") {
         assert_eq!(log.len(), 4);
-        assert!(log.iter().all(|event| matches!(event, AgentEvent::Notice(t) if t.contains("local stdio servers require the Linux sandbox"))));
+        assert!(log.iter().all(|event| matches!(event, AgentEvent::Notice(t) if t.contains("local stdio servers require the Linux command bridge"))));
         return Ok(());
     }
     assert_eq!(log.len(), 2);
@@ -300,7 +324,7 @@ async fn changed_launch_settings_require_a_supported_transport_and_a_fresh_answe
 }
 
 #[tokio::test]
-#[ignore = "exercises an MCP deadline inside the sandbox"]
+#[ignore = "exercises an MCP deadline inside the working copy"]
 async fn per_tool_timeout_stops_a_stalled_call() -> Result {
     let temp = tempfile::tempdir()?;
     let p = temp.path().join("cart");
@@ -467,7 +491,7 @@ async fn values_in_the_file_are_shown_and_changes_need_approval() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real MCP sandbox"]
+#[ignore = "requires the real MCP local runner"]
 async fn a_server_gets_fixed_text_and_selected_variables() -> Result {
     let temp = tempfile::tempdir()?;
     let p = temp.path().join("repo");
@@ -687,7 +711,7 @@ async fn a_plan_from_another_approved_project_never_enters_the_directory() -> Re
 }
 
 #[tokio::test]
-#[ignore = "runs concurrent Python fixtures under Bubblewrap"]
+#[ignore = "runs concurrent Python fixtures under local runner"]
 async fn slow_invalid_and_large_peers_leave_the_responsive_tool_and_private_paging_intact() -> Result
 {
     let temp = tempfile::tempdir()?;

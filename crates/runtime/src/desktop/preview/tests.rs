@@ -4,6 +4,7 @@ use std::{
     io::{Read, Write},
     net::TcpListener,
     thread,
+    time::Instant,
 };
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -87,16 +88,11 @@ fn unregistered_projects_and_unauthorized_sessions_cannot_forward() -> Test {
 }
 
 #[test]
-#[ignore = "runs the loopback relay inside the real sandbox"]
-fn sandbox_forwards_the_static_copy_without_a_host_listener() -> Test {
-    let host = TcpListener::bind(("127.0.0.1", 0))?;
-    host.set_nonblocking(true)?;
-    let html = "<h1>Example cart</h1>";
-    assert_eq!(forward(html.into(), host.local_addr()?.port())?, html);
-    assert_eq!(
-        host.accept().err().map(|e| e.kind()),
-        Some(std::io::ErrorKind::WouldBlock)
-    );
+fn static_preview_needs_no_server_or_process() -> Test {
+    let temp = tempfile::tempdir()?;
+    fs::write(temp.path().join("index.html"), "<h1>Local preview</h1>")?;
+    let text = index_html(temp.path(), &"".into())?;
+    assert_eq!(text, "<h1>Local preview</h1>");
     Ok(())
 }
 

@@ -28,7 +28,7 @@ fn the_comparison_window_cannot_be_extended_or_moved_backwards() {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn declining_or_losing_project_consent_cannot_reserve_or_dispatch() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -57,7 +57,7 @@ async fn declining_or_losing_project_consent_cannot_reserve_or_dispatch() -> Tes
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn a_definitive_failure_is_not_repeated_or_exposed_to_the_next_arm() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -108,7 +108,7 @@ async fn a_definitive_failure_is_not_repeated_or_exposed_to_the_next_arm() -> Te
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn recovery_skips_a_paid_slot_and_rejects_two_resumers() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -166,7 +166,7 @@ async fn recovery_skips_a_paid_slot_and_rejects_two_resumers() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn a_capped_retry_cannot_block_an_already_reserved_arm() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;

@@ -1,6 +1,6 @@
 # Install the iEvolve CLI on Windows x64
 
-Use PowerShell in a folder containing the ZIP and its matching `.sha256` file. The CLI needs Windows Credential Manager. Sandboxed commands require Windows 11 with MXC process containers, deny-path support, Windows PowerShell and a local NTFS profile. Update Windows and retry the live check if it fails. No Linux distribution, Docker or Python installation is required. Running the CLI needs no source checkout, Rust installation or desktop installer.
+Use PowerShell in a folder containing the ZIP and its matching `.sha256` file. The CLI needs Windows Credential Manager. Use Windows PowerShell and a local NTFS profile. Commands run with your account’s file and network access. No Linux distribution, Docker or Python installation is required. Running the CLI needs no source checkout, Rust installation or desktop installer.
 
 ## Verify and extract
 
@@ -44,15 +44,15 @@ Continue only if verification succeeded. Check the CLI version in the same Power
 & $cli --version
 ```
 
-Keep `ievolve-host.exe` beside `ievolve.exe`. The native sandbox is included in the client. Do not copy helper scripts from older releases.
+Keep `ievolve-host.exe` beside `ievolve.exe`. Do not copy helper scripts from older releases.
 
 ## Run a read-only task
 
-Change to your project directory in the same PowerShell window. Use a disposable project with a short, non-sensitive README for the first check. Confirm that `sandbox status --json` reports `windows-mxc` and `ready` is true before running commands. `sandbox check` tests isolation independently of project and tool folder readiness. A new project's `settings.enabled` is false even though the build includes learning.
+Change to a disposable project containing a short, non-sensitive README. Inspect verification inputs and configured program paths before enabling local commands. Background learning starts off.
 
 ```powershell
-& $cli sandbox status --json
-& $cli sandbox check
+& $cli preflight --json
+& $cli tools status
 & $cli queue status
 & $cli egress status
 ```
@@ -73,6 +73,6 @@ try {
 
 Close any clients working on the project. Keep your existing state directory, Windows user and credential store. Back up the state directory before upgrading. Extract the new version separately and run it in the **same project directory** with the same `IEVOLVE_HOME` if you previously set it. Opening a project may migrate its database. Do not downgrade a migrated database in place.
 
-Use `& $cli sandbox tools status` to review tool access. To renew a grant, supply the full list of trusted installation directories again, for example `& $cli sandbox tools set 'C:\Program Files\Git'`. The Windows sandbox does not import Linux paths.
+Use `& $cli tools status` to review the command PATH. Supply the full list of trusted installation directories when changing it, for example `& $cli tools set 'C:\Program Files\Git'`. Old tool selections are ignored. This list does not limit what a local process can read.
 
 Compare `& $cli memory list`, `& $cli pack list` and `& $cli watch --json SESSION_ID` before and after the upgrade. Replace `SESSION_ID` with a recent saved session. Existing project settings persist. A draft still needs independent evaluation and interactive approval. Its benefit remains unproven.

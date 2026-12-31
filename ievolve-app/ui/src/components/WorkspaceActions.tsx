@@ -24,8 +24,8 @@ export function WorkspaceActions({ home, live, readOnly }: { home?: boolean; liv
   return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
     className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>
     {close => <>
-      <a role="menuitem" href={href('/setup', live ? {...options,scene:'sandbox'} : {})} onClick={close}>
-        <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.sandbox')}
+      <a role="menuitem" href={href('/setup', live ? {...options,scene:'access'} : {})} onClick={close}>
+        <Icon name="shieldok" size={16}/>{live ? t('common.startupChecks') : t('nav.localAccess')}
         {!live && <span className={readOnly ? 'c-sun' : 'c-ok'}>{t(readOnly ? 'nav.viewOnly' : 'nav.enabled')}</span>}
       </a>
       <a role="menuitem" href={href(live ? '/settings/model' : '/settings/general', options)} onClick={close}><Icon name="gear" size={16}/>{t('nav.settings')}</a>

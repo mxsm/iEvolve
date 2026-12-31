@@ -47,20 +47,20 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn sandbox(
+    fn run_hook(
         &self,
         command: &str,
         input: &str,
         collect: bool,
         timeout: Duration,
-    ) -> Result<(ievolve_sandbox::Update, Files), RunError> {
+    ) -> Result<(ievolve_commands::Update, Files), RunError> {
         let start = Instant::now();
         let limit = self.deadline.saturating_duration_since(start).min(timeout);
         let stopped = || self.user.cancelled() || Instant::now() >= self.deadline;
         if limit.is_zero() || stopped() {
             return Err(error("time_limit"));
         }
-        let result = ievolve_sandbox::run_hook(
+        let result = ievolve_commands::run_hook(
             self.files.clone(),
             command,
             input,
@@ -85,7 +85,7 @@ impl Run<'_> {
 impl Host for Run<'_> {
     fn run(&mut self, hook: &Hook, input: &str) -> Result<Decision, RunError> {
         let timeout = Duration::from_secs(hook.timeout_seconds);
-        let (update, changes) = self.sandbox(&hook.command, input, true, timeout)?;
+        let (update, changes) = self.run_hook(&hook.command, input, true, timeout)?;
         let decision = hook_decision(update, !changes.is_empty(), self.key)?;
         if !changes.is_empty() && decision == Decision::Allow {
             if !self.publish {
@@ -240,7 +240,7 @@ impl Hooks {
             publish: false,
         };
         for (name, command) in self.settings.requested(&self.state) {
-            let passed = match run.sandbox(command, "{}", false, Duration::from_secs(600)) {
+            let passed = match run.run_hook(command, "{}", false, Duration::from_secs(600)) {
                 Ok((update, _)) => update.status == Some(0) && !update.unsupported,
                 Err(e) => return Some(format!("Hook check {name} stopped ({})", e.code)),
             };

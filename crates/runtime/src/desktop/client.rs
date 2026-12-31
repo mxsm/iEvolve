@@ -355,9 +355,6 @@ impl Desktop {
             Action::CompleteNativeSetup(request) => self
                 .complete_native_setup(request)
                 .unwrap_or_else(|reason| ActionResult::Refused { reason }),
-            Action::InspectSandbox { project } => self
-                .inspect_sandbox(project.as_deref())
-                .unwrap_or_else(|reason| ActionResult::Refused { reason }),
             Action::ReviewFiles {
                 revision,
                 project,
@@ -382,7 +379,7 @@ impl Desktop {
                     if read_only {
                         super::StartupMode::ReadOnly
                     } else {
-                        super::StartupMode::Checked
+                        super::StartupMode::Local
                     },
                     set_default == Some(true),
                 )

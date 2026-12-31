@@ -4,7 +4,7 @@ use ievolve_core::Verdict;
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
-const UNVERIFIED: &str = "Insufficient evidence. The offline evaluation check could not complete.";
+const UNVERIFIED: &str = "Insufficient evidence. The local evaluation check could not complete.";
 const CONFLICT: &str =
     "Cannot save this evaluation. Check the source, earlier use and split assignment.";
 
@@ -49,7 +49,7 @@ pub(super) fn change_key(initial: &Files, changes: &Files) -> String {
 }
 
 /// Each check receives one fresh private tree. Output may contain the hidden
-/// tests themselves. Only the observed status can leave the sandbox boundary.
+/// tests themselves. Only the observed status is returned by the runner.
 pub(super) fn check(
     files: Files,
     description: &Description,
@@ -62,7 +62,7 @@ pub(super) fn check(
     let end = Instant::now() + Duration::from_secs(60);
     let end = deadline.map_or(end, |limit| limit.min(end));
     let expired = || Instant::now() >= end;
-    let result = ievolve_sandbox::spawn_cancellable(
+    let result = ievolve_commands::spawn_cancellable(
         files.into_iter().collect(),
         &description.command,
         false,

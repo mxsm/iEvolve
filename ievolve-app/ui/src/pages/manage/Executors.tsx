@@ -15,9 +15,9 @@ function Boundaries({ executor }: { executor: Executor }) {
     <section className="executor-map" aria-label={t('tools.executor.boundaries')}>
       <div><h3>{t('tools.executor.project')}</h3><p className="mute">{executor.work}</p></div>
       <Icon name="arrow"/>
-      <div className="executor-sandbox">
+      <div className="executor-environment">
         <h3><span className="c-ok"><Icon name="shieldok" size={15}/></span>{t('tools.executor.inside')}</h3>
-        <ul className="actions">{executor.sandbox.map(item => <li className="chip" key={item}>{item}</li>)}</ul>
+        <ul className="actions">{executor.environment.map(item => <li className="chip" key={item}>{item}</li>)}</ul>
       </div>
       <Icon name="arrow"/>
       <div><h3>{t('tools.executor.outside')}</h3><p className="mute">{executor.permitted}</p></div>

@@ -27,8 +27,8 @@ pub(crate) fn tool_fixture() -> std::io::Result<tempfile::TempDir> {
 pub enum ToolsError {
     #[error(transparent)]
     Access(#[from] AccessError),
-    #[error("The command sandbox is unavailable. Run ievolve sandbox check first.")]
-    Sandbox,
+    #[error("Could not check local tool folders.")]
+    Unavailable,
     #[error("These folders cannot be used: {0}")]
     Refused(String),
 }
@@ -37,14 +37,14 @@ pub enum ToolsError {
 /// the durable identity, never an open handle, is part of check evidence.
 #[derive(serde::Serialize)]
 #[serde(transparent)]
-pub struct SandboxToolGrant {
+pub struct ToolGrant {
     pub(crate) record: ToolRecord,
     #[cfg(windows)]
     #[serde(skip)]
-    _pins: ievolve_sandbox::ToolPins,
+    _pins: ievolve_commands::ToolPins,
 }
 
-impl Default for SandboxToolGrant {
+impl Default for ToolGrant {
     fn default() -> Self {
         Self {
             record: ToolRecord::Paths(Vec::new()),
@@ -54,7 +54,7 @@ impl Default for SandboxToolGrant {
     }
 }
 
-impl Deref for SandboxToolGrant {
+impl Deref for ToolGrant {
     type Target = [String];
 
     fn deref(&self) -> &Self::Target {
@@ -62,9 +62,9 @@ impl Deref for SandboxToolGrant {
     }
 }
 
-impl SandboxToolGrant {
+impl ToolGrant {
     #[cfg(windows)]
-    const BACKEND: &str = "windows-mxc/v1";
+    const BACKEND: &str = "windows-local/v1";
 
     #[cfg(windows)]
     fn bind(folders: &[String]) -> Result<Self, AccessError> {
@@ -72,7 +72,7 @@ impl SandboxToolGrant {
             return Ok(Self::default());
         }
         let pins =
-            ievolve_sandbox::ToolPins::open(folders).map_err(|_| AccessError::ToolsChanged)?;
+            ievolve_commands::ToolPins::open(folders).map_err(|_| AccessError::ToolsChanged)?;
         Ok(Self {
             record: ToolRecord::Bound {
                 backend: Self::BACKEND.into(),
@@ -88,7 +88,7 @@ impl SandboxToolGrant {
     pub fn prepare(folders: &[String]) -> Result<Self, ToolsError> {
         if !folders.is_empty() {
             let refused =
-                ievolve_sandbox::unusable_tools(folders).map_err(|_| ToolsError::Sandbox)?;
+                ievolve_commands::unusable_tools(folders).map_err(|_| ToolsError::Unavailable)?;
             if !refused.is_empty() {
                 return Err(ToolsError::Refused(format!("{refused:?}")));
             }
@@ -151,26 +151,26 @@ impl SandboxToolGrant {
 
 impl CloudAccess {
     /// Display only the active folders. Execution must keep the grant alive.
-    pub fn sandbox_tools(&self, project: &Path) -> Result<Vec<String>, AccessError> {
+    pub fn tool_folders(&self, project: &Path) -> Result<Vec<String>, AccessError> {
         Ok(self.command_tools(project)?.to_vec())
     }
 
-    pub(crate) fn command_tools(&self, project: &Path) -> Result<SandboxToolGrant, AccessError> {
-        SandboxToolGrant::load(&self.consent, project)
+    pub(crate) fn command_tools(&self, project: &Path) -> Result<ToolGrant, AccessError> {
+        ToolGrant::load(&self.consent, project)
     }
 
     /// Only a trusted client may call this for an explicit user request.
-    pub fn approve_sandbox_tools(
+    pub fn approve_tool_folders(
         &self,
         project: &Path,
-        grant: &SandboxToolGrant,
+        grant: &ToolGrant,
     ) -> Result<(), ToolsError> {
         self.consent
             .set_tool_record(project, &grant.record)
             .map_err(|_| AccessError::Consent.into())
     }
 
-    pub fn set_sandbox_tools(&self, project: &Path, folders: &[String]) -> Result<(), ToolsError> {
-        self.approve_sandbox_tools(project, &SandboxToolGrant::prepare(folders)?)
+    pub fn set_tool_folders(&self, project: &Path, folders: &[String]) -> Result<(), ToolsError> {
+        self.approve_tool_folders(project, &ToolGrant::prepare(folders)?)
     }
 }

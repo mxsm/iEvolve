@@ -81,33 +81,30 @@ pub(super) async fn mount(server: &MockServer, dir: &Path, names: &[String]) -> 
     Ok(())
 }
 
-// A short review excerpt contains the complete serialized CheckResult. Borrow
-// only the replay's clock readings and regenerate the expected request.
-fn matches_request(name: &str, expected: &ModelRequest, actual: &[u8]) -> Test<bool> {
-    if response_body(expected)? == actual {
-        return Ok(true);
+// Rebuild the old review from the independent host receipt. Snapshot IDs and
+// timestamps depend on the temporary project. Never trust a request to supply them.
+fn matches_request(
+    name: &str,
+    expected: &ModelRequest,
+    actual: &[u8],
+    failure: Option<&CheckResult>,
+) -> Test<bool> {
+    if name != "review.json" {
+        return Ok(response_body(expected)? == actual);
     }
-    if name != "review.json" || !expected.tools.is_empty() || expected.items.len() != 1 {
+    if !expected.tools.is_empty() || expected.items.len() != 1 {
         return Ok(false);
     }
     const MARKER: &str = "\nEvidence [id,kind,excerpt]: ";
     type Rows = Vec<(i64, String, String)>;
     let original: serde_json::Value = serde_json::from_str(expected.items[0].raw.get())?;
-    let replay: serde_json::Value = serde_json::from_slice(actual)?;
     let Some((header, rows)) = original["content"]
         .as_str()
         .and_then(|s| s.split_once(MARKER))
     else {
         return Ok(false);
     };
-    let Some((_, observed)) = replay["input"][0]["content"]
-        .as_str()
-        .and_then(|s| s.split_once(MARKER))
-    else {
-        return Ok(false);
-    };
     let mut rows: Rows = serde_json::from_str(rows)?;
-    let observed: Rows = serde_json::from_str(observed)?;
     let encode = |rows: &Rows| -> Test<ievolve_core::Item> {
         let content = format!("{header}{MARKER}{}", serde_json::to_string(rows)?);
         Ok(ievolve_model::encode(NewInput::User(content))?)
@@ -117,27 +114,39 @@ fn matches_request(name: &str, expected: &ModelRequest, actual: &[u8]) -> Test<b
     {
         return Ok(false);
     }
-    for ((_, kind, text), (_, _, current)) in rows.iter_mut().zip(observed) {
-        if kind != "check" {
-            continue;
-        }
-        let Ok(mut saved) = serde_json::from_str::<CheckResult>(text) else {
-            continue;
-        };
-        if serde_json::to_string(&saved)? != *text {
-            return Ok(false);
-        }
-        let now: CheckResult = serde_json::from_str(&current)?;
-        saved.started_ms = now.started_ms;
-        saved.duration_ms = now.duration_ms;
-        *text = serde_json::to_string(&saved)?;
+    let receipt = failure.ok_or("missing independent failure")?;
+    let evidence = receipt.evidence.as_ref().ok_or("missing dual check")?;
+    let original = evidence.original.as_ref().ok_or("missing original check")?;
+    let [(_, kind, text), _] = rows.as_mut_slice() else {
+        return Ok(false);
+    };
+    let saved: CheckResult = serde_json::from_str(text)?;
+    if kind != "check"
+        || receipt.check != saved.check
+        || receipt.verdict != saved.verdict
+        || original.verdict != saved.verdict
+        || evidence.candidate.verdict != saved.verdict
+        || receipt.output
+            != format!(
+                "Original tests (Failed)\n{0}\nProposed tests (Failed)\n{0}",
+                saved.output
+            )
+    {
+        return Ok(false);
     }
+    *text = serde_json::to_string(receipt)?;
     let mut adjusted = expected.clone();
     adjusted.items[0] = encode(&rows)?;
     Ok(response_body(&adjusted)? == actual)
 }
 
-pub(super) async fn check(server: &MockServer, dir: &Path, names: &[String], live: bool) -> Test {
+pub(super) async fn check(
+    server: &MockServer,
+    dir: &Path,
+    names: &[String],
+    live: bool,
+    failure: Option<&CheckResult>,
+) -> Test {
     if names.is_empty() {
         return Err("no order recordings to check".into());
     }
@@ -162,7 +171,7 @@ pub(super) async fn check(server: &MockServer, dir: &Path, names: &[String], liv
                 let request = log
                     .get(cursor)
                     .ok_or_else(|| format!("{name} missing request {index}"))?;
-                if !matches_request(name, &turn.request, &request.body).unwrap_or(false) {
+                if !matches_request(name, &turn.request, &request.body, failure)? {
                     let expected = response_body(&turn.request)?;
                     let offset = expected
                         .iter()
@@ -268,21 +277,43 @@ fn the_trial_cites_the_actual_archived_refund_input() -> Test {
 }
 
 #[test]
-fn order_replay_only_ignores_verifier_times_inside_review_evidence() -> Test {
-    let review = |start: u64, duration: u64, result: &str| -> Test<ModelRequest> {
-        let check = CheckResult {
-            evidence: None,
-            check: ievolve_core::Check {
-                shell: ievolve_core::CheckShell::PosixSh,
-                requirement: "Keep older orders readable".into(),
-                command: "python3 -B reader_check.py".into(),
-            },
-            started_ms: start,
-            duration_ms: duration,
-            verdict: ievolve_core::Verdict::Failed,
-            output: result.into(),
-        };
-        let rows = serde_json::to_string(&[(2, "check", serde_json::to_string(&check)?)])?;
+fn order_review_requires_the_exact_host_receipt_including_clocks_and_snapshots() -> Test {
+    use ievolve_core::{Check, CheckEvidence, CheckObservation, CheckShell, Verdict};
+    let saved = CheckResult {
+        evidence: None,
+        check: Check {
+            shell: CheckShell::PosixSh,
+            requirement: "Keep older orders readable".into(),
+            command: "python3 -B reader_check.py".into(),
+        },
+        started_ms: 12,
+        duration_ms: 5,
+        verdict: Verdict::Failed,
+        output: "failed at 123".into(),
+    };
+    let observation = CheckObservation {
+        started_ms: 13,
+        duration_ms: 10,
+        verdict: Verdict::Failed,
+    };
+    let receipt = crate::verification::receipt(
+        saved.check.clone(),
+        CheckEvidence {
+            baseline: "before".into(),
+            snapshot: "after".into(),
+            inputs_sha256: "inputs".into(),
+            original: Some(observation.clone()),
+            candidate: observation,
+            files: None,
+        },
+        saved.output.clone(),
+        Some(saved.output.clone()),
+    );
+    let review = |check: &CheckResult| -> Test<ModelRequest> {
+        let rows = serde_json::to_string(&[
+            (2, "check", serde_json::to_string(check)?),
+            (3, "correction", "restore compatibility".into()),
+        ])?;
         Ok(ModelRequest {
             model: "sample".into(),
             effort: "none".into(),
@@ -293,19 +324,32 @@ fn order_replay_only_ignores_verifier_times_inside_review_evidence() -> Test {
             max_output_tokens: 4096,
         })
     };
-    let expected = review(12, 5, "failed at 123")?;
-    let actual = response_body(&review(13, 10, "failed at 123")?)?;
-    assert!(matches_request("review.json", &expected, &actual)?);
-    assert!(!matches_request("repair.json", &expected, &actual)?);
-    let changed = response_body(&review(13, 10, "failed at 124")?)?;
-    assert!(!matches_request("review.json", &expected, &changed)?);
-    let mut unrelated = review(13, 10, "failed at 123")?;
-    unrelated.max_output_tokens -= 1;
+    let expected = review(&saved)?;
+    let actual = response_body(&review(&receipt)?)?;
+    let accepts = |body: &[u8]| matches_request("review.json", &expected, body, Some(&receipt));
+    assert!(accepts(&actual)?);
     assert!(!matches_request(
-        "review.json",
+        "repair.json",
         &expected,
-        &response_body(&unrelated)?
+        &actual,
+        Some(&receipt)
     )?);
+    let mut changed = receipt.clone();
+    changed.duration_ms += 1;
+    assert!(!accepts(&response_body(&review(&changed)?)?)?);
+    let mut changed = receipt.clone();
+    changed
+        .evidence
+        .as_mut()
+        .ok_or("missing evidence")?
+        .snapshot = "different".into();
+    assert!(!accepts(&response_body(&review(&changed)?)?)?);
+    let mut changed = receipt.clone();
+    changed.output = "failed at 124".into();
+    assert!(!accepts(&response_body(&review(&changed)?)?)?);
+    let mut unrelated = review(&receipt)?;
+    unrelated.max_output_tokens -= 1;
+    assert!(!accepts(&response_body(&unrelated)?)?);
     Ok(())
 }
 

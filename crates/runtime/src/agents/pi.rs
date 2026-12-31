@@ -1,4 +1,4 @@
-//! Run the pinned RPC adapter only inside the shared sandbox.
+//! Run the pinned RPC adapter only inside the local working copy.
 use super::Agent;
 use std::{collections::BTreeMap, io, time::Duration};
 

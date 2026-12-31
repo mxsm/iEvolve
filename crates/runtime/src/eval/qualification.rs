@@ -25,7 +25,7 @@ fn fingerprint_uses_the_change_and_ignores_context_and_line_endings() {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox, process helper and Python 3"]
+#[ignore = "requires the local command runner, process helper and Python 3"]
 async fn admission_requires_the_expected_pair_and_never_writes_the_project() -> Test {
     let dir = tempfile::tempdir()?;
     let project = dir.path().join("project");

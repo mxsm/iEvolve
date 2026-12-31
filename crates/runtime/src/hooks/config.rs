@@ -65,7 +65,7 @@ const LIMIT: usize = 16;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    sandbox: bool,
+    local: bool,
     hooks: Vec<Box<RawValue>>,
     #[serde(default, deserialize_with = "checks")]
     checks: BTreeMap<String, String>,
@@ -138,7 +138,7 @@ pub(crate) fn load(home: &Path, project: &Path, key: &SecretString) -> Result<Se
         return Err(invalid());
     }
     let file: File = serde_json::from_str(&text).map_err(|_| invalid())?;
-    if !file.sandbox
+    if !file.local
         || file.hooks.len() > LIMIT
         || file.checks.iter().any(|(name, command)| {
             !valid_name(name) || redact(name, key) != *name || !valid_command(command, key)
@@ -193,7 +193,7 @@ mod tests {
     const HOOK: &str = r#"{"name":"guard","at":"before_tool","tool":"edit","path":"src/","command":"true","timeout_seconds":2,"on_error":"block"}"#;
 
     fn settings(hooks: &str) -> String {
-        format!(r#"{{"sandbox":true,"hooks":[{hooks}],"checks":{{"lint":"true"}}}}"#)
+        format!(r#"{{"local":true,"hooks":[{hooks}],"checks":{{"lint":"true"}}}}"#)
     }
 
     #[test]
@@ -240,9 +240,10 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         for invalid in [
-            valid.replace(r#""sandbox":true,"#, ""),
-            valid.replace("sandbox\":true", "sandbox\":false"),
-            valid.replace("sandbox\":true", "sandbox\":true,\"host\":true"),
+            valid.replace(r#""local":true,"#, ""),
+            valid.replace(r#""local":true"#, r#""sandbox":true"#),
+            valid.replace("local\":true", "local\":false"),
+            valid.replace("local\":true", "local\":true,\"host\":true"),
             valid.replace("before_tool", "oops"),
             valid.replace("before_tool", "run_start"),
             valid.replace("before_tool", "before_finish"),

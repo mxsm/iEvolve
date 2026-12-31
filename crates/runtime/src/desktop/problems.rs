@@ -11,7 +11,9 @@ pub(super) fn public_code(code: &str) -> &'static str {
         "ollama_unavailable" | "model_unavailable" | "local_model_required" => {
             "local_model_required"
         }
-        "sandbox_tools_unavailable" | "sandbox_unavailable" | "no_sandbox" => "sandbox_unavailable",
+        "command_tools_unavailable" | "command_unavailable" | "no_commands" => {
+            "command_unavailable"
+        }
         "interrupted" => "interrupted",
         "project_consent_required" => "project_consent_required",
         "original_model_unknown" | "new_session_required" => "original_model_unknown",
@@ -70,7 +72,7 @@ impl Desktop {
                     | "rate_limit"
                     | "provider_busy"
                     | "local_model_required"
-                    | "sandbox_unavailable"
+                    | "command_unavailable"
                     | "disk_low"
                     | "time_limit"
                     | "project_consent_required"
@@ -100,10 +102,10 @@ impl super::conversation::Tasks {
             }
         }
         if ask {
-            let denied = || super::client::refused("sandbox_unavailable");
-            let tools = access.sandbox_tools(path).map_err(|_| denied())?;
+            let denied = || super::client::refused("command_unavailable");
+            let tools = access.tool_folders(path).map_err(|_| denied())?;
             if !tools.is_empty()
-                && !ievolve_sandbox::unusable_tools(&tools)
+                && !ievolve_commands::unusable_tools(&tools)
                     .map_err(|_| denied())?
                     .is_empty()
             {

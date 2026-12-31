@@ -58,7 +58,7 @@ test('main-window updates reach the tray and read-only mode cannot be bypassed b
   const client = panel();
   await vi.waitFor(() => expect(client.getSnapshot()?.request).toBeTruthy());
   const prompt = client.getSnapshot()!.request!;
-  await backend.act({ type: 'setup', op: 'readonly', scene: 'sandbox' });
+  await backend.act({ type: 'setup', op: 'readonly', scene: 'access' });
   await vi.waitFor(() => expect(client.getSnapshot()?.readOnly).toBe(true));
   expect(await client.backend.act(answer(prompt))).toEqual({
     kind: 'refused', reason: { code: 'read_only', details: {} },

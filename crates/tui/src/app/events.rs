@@ -58,7 +58,7 @@ impl App {
                 dirty = true;
             }
             dirty |= self.drain(size.width);
-            dirty |= self.sandbox_checked() | self.key_checked();
+            dirty |= self.key_checked();
             if let Some(Page::Changes(changes)) = &mut self.page {
                 dirty |= changes.poll();
             }
@@ -209,7 +209,6 @@ impl App {
                 }
             }
             let delay = if self.worker.is_some()
-                || self.sandbox.pending()
                 || matches!(self.picker, Some(Picker::Checking(_)))
                 || matches!(&self.page, Some(Page::Changes(c)) if c.loading())
                 || self.files.loading()

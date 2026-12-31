@@ -91,12 +91,12 @@ pub(crate) fn identity(
 impl Changes {
     pub(super) fn validate_tools(&self) -> Result<()> {
         if let Some(store) = &self.egress
-            && crate::SandboxToolGrant::load(store, &self.project)
-                .map_err(|_| error("sandbox_tools_unavailable"))?
+            && crate::ToolGrant::load(store, &self.project)
+                .map_err(|_| error("command_tools_unavailable"))?
                 .record
                 != self.gate.commands.tools.record
         {
-            return Err(error("sandbox_tools_changed"));
+            return Err(error("command_tools_changed"));
         }
         Ok(())
     }

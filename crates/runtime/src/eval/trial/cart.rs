@@ -216,7 +216,7 @@ fn inspect(body: &[u8], arm: Arm) -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn independent_arms_compare_the_same_edit_without_touching_the_owner() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -320,7 +320,7 @@ async fn record_trial_cart() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn replay_trial_cart() -> Test {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/trial-cart.json");
     example(&path, None).await

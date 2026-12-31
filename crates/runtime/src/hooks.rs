@@ -1,4 +1,4 @@
-//! User hooks use the existing task's sandbox, approvals, deadline and undo boundary.
+//! User hooks use the existing task's working copy, approvals, deadline and undo boundary.
 mod config;
 use crate::{changes::Changes, terminal::failure};
 pub(crate) use config::{Hook, Settings, load};
@@ -320,7 +320,7 @@ impl Hooks {
         tokio::task::spawn_blocking(move || {
             if at == Moment::RunStart && this.settings.repository_hooks {
                 this.notice(
-                    "Ignored repository hooks. Only user settings can enable sandbox hooks.".into(),
+                    "Ignored repository hooks. Only user settings can enable local hooks.".into(),
                 )?;
             }
             if this.evaluate(at, &Context::default())?.is_some() {

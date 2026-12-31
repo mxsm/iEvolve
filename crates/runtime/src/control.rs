@@ -67,7 +67,7 @@ pub struct Control {
     pub(crate) approvals: crate::SessionApprovals,
     /// Test the normal controller with an unavailable command backend.
     #[cfg(test)]
-    pub(crate) no_command_sandbox: bool,
+    pub(crate) disable_commands: bool,
     /// Run this command instead of asking the model.
     pub(crate) typed: Option<String>,
     #[cfg(feature = "learning")]
@@ -128,7 +128,7 @@ impl Control {
             // A subagent never inherits what the user allowed for the task.
             approvals: Default::default(),
             #[cfg(test)]
-            no_command_sandbox: self.no_command_sandbox,
+            disable_commands: self.disable_commands,
             typed: None,
             #[cfg(feature = "learning")]
             intervention: self.intervention.clone(),

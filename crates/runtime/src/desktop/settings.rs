@@ -81,35 +81,7 @@ pub enum SettingsOperation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub enum SandboxExpectation {
-    Block,
-    Allow,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum SandboxOutcome {
-    Blocked,
-    Allowed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct SandboxCheck {
-    pub operation: String,
-    pub target: String,
-    pub expected: SandboxExpectation,
-    pub outcome: SandboxOutcome,
-    pub detail: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
 pub struct SetupData {
-    pub checks: Vec<SandboxCheck>,
-    pub reason: String,
     pub read_only: bool,
     pub model: String,
     pub server: String,
@@ -118,7 +90,6 @@ pub struct SetupData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub learning: Option<bool>,
-    pub notice: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,9 +99,6 @@ pub enum SetupStep {
     #[serde(rename = "readonly")]
     ReadOnly,
     Start,
-    Windows,
-    Retry,
-    Update,
     Model,
     Project,
     Learn,
@@ -152,7 +120,7 @@ pub struct SetupOperation {
 pub enum ErrorId {
     Model,
     Timeout,
-    Isolation,
+    Commands,
     Terminal,
     Conflict,
     Preview,

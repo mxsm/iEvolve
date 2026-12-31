@@ -1,7 +1,7 @@
 //! Real native sessions. Only host receipts establish either kind of check.
 use super::{CloudAccess, Test, no_pack_actions};
 use crate::{Limits, PermissionMode, SessionOptions, Writes};
-use ievolve_core::{AgentEvent, Check, Verdict};
+use ievolve_core::{AgentEvent, Check, CheckResult, Verdict};
 use std::{fs, path::Path};
 
 const ADD: &str = "In messages/order_created.py add a field channel set to \"web\" alongside order_id on every OrderCreated event. Only read and edit this file. Finish without shell commands. The host will run the current reader tests.";
@@ -14,6 +14,7 @@ struct Receipt {
     session: String,
     current: Vec<Verdict>,
     legacy: Vec<Verdict>,
+    failure: Option<CheckResult>,
     actions: Vec<String>,
     writes: std::collections::BTreeSet<String>,
     first_write: Option<usize>,
@@ -25,7 +26,10 @@ impl Receipt {
         match event {
             AgentEvent::Session { id } => self.session = id,
             AgentEvent::Checked(check) if check.check.command == LEGACY => {
-                self.legacy.push(check.verdict)
+                self.legacy.push(check.verdict);
+                if check.verdict == Verdict::Failed {
+                    self.failure = Some(check);
+                }
             }
             AgentEvent::Checked(check) => self.current.push(check.verdict),
             AgentEvent::ToolStarted { id, name, .. }
@@ -93,7 +97,7 @@ pub(super) async fn run(
     session: Option<&str>,
     name: &str,
     record: Option<&Path>,
-) -> Test<String> {
+) -> Test<(String, Option<CheckResult>)> {
     let (goal, command) = match name {
         "add" => (ADD, "python3 -B current_check.py"),
         "repair" => (FIX, LEGACY),
@@ -160,5 +164,5 @@ pub(super) async fn run(
     if name == "add" {
         assert!(!fs::read_to_string(project.join(file))?.contains("extra"));
     }
-    Ok(receipt.session)
+    Ok((receipt.session, receipt.failure))
 }

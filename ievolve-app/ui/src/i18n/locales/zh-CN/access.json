@@ -19,13 +19,13 @@
     "blocked": "阻止",
     "allowedRule": "按任务模式读取允许访问的项目资料，并按项目标准验收提案。",
     "askRule": "扩大外发范围、启动未批准的 MCP 服务和应用外部提案都需先确认。",
-    "denyRule": "网页获取密钥、沙箱直接联网、连接未授权的目的地。",
+    "denyRule": "网页中的密钥，以及未获授权的应用内请求。本机程序仍可自行联网。",
     "total": "共 {{size, number}} 条记录"
   },
   "local": "仅本机",
-  "localEffect": "代码不出这台电脑，要联网的执行器和服务停用",
+  "localEffect": "禁止 iEvolve 代发网络请求。本机程序仍可自行联网。",
   "listed": "指定厂商",
-  "listedEffect": "只发给下面列出的几家",
+  "listedEffect": "iEvolve 只向列出的服务发起请求。此设置不限制本机程序。",
   "any": "不限",
   "anyEffect": "可以发给其他厂商，没见过的网址第一次先问你",
   "granted": "已允许",
@@ -44,10 +44,10 @@
   "revokeEffect": "{{agent}} 将不能再访问 {{host}}。历史记录保留。",
   "confirmAllow": "确认允许",
   "confirmRevoke": "确认收回",
-  "localTitle": "代码留在本机",
+  "localTitle": "只连接本机服务",
   "anyTitle": "不限代码外发厂商",
   "vendors_other": "代码会发给 {{count, number}} 家厂商",
-  "native": "原生内核用的是本机模型，不往外发",
+  "native": "原生内核使用本机模型。本机命令仍可自行联网。",
   "policy": "外发范围",
   "changeEffect": "改为“{{policy}}”后，{{effect}}。",
   "confirmChange": "确认切换",
@@ -66,5 +66,6 @@
   "show": "看是哪些",
   "legend": "线越粗，次数越多。点选连线可查看内容。历史记录包含此前的授权，.env 这类被忽略的文件不在外发内容里。",
   "project": "在这个项目里能做什么",
-  "everyone": "不管交给谁做，都是这一份"
+  "everyone": "不管交给谁做，都是这一份",
+  "denyRule": "网页中的私人凭据、未经批准的服务地址。此策略仅适用于内置工具。"
 }

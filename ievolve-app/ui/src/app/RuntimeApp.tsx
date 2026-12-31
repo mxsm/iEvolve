@@ -5,7 +5,7 @@ import { Atom, Icon, IconButton } from '../components/ui';
 import { useT } from '../i18n';
 import { Drafts } from '../pages/home/drafts';
 import { Home } from '../pages/home/Home';
-import { SandboxSetup } from '../pages/setup/SandboxSetup';
+import { AccessSetup } from '../pages/setup/AccessSetup';
 import { FirstRun } from '../pages/setup/FirstRun';
 import { Knowledge } from '../pages/manage/Knowledge';
 import { Equipment } from '../pages/manage/Equipment';
@@ -83,8 +83,8 @@ export function RuntimeApp() {
   if (shared && (profile?.startup === 'initial' || requested.path === '/setup')) {
     return <div className="app setup-window"><div className="main">
       <TitleBar live/>
-      {profile?.startup !== 'initial' && requested.scene === 'sandbox'
-        ? <SandboxSetup key={requested.project} projects={available} prefs={shared} route={requested}
+      {profile?.startup !== 'initial' && requested.scene === 'access'
+        ? <AccessSetup key={requested.project} projects={available} prefs={shared} route={requested}
           enabled={id => drafts.enableEditing(id)}/>
         : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;

@@ -89,7 +89,7 @@ for (const provider of ['openai','deepseek'] as NativeProvider[]) {
     });
 }
 
-test('skip before choosing a project and reopen the picker without running sandbox probes', async () => {
+test('skip before choosing a project and reopen the picker without running command probes', async () => {
   const {actions} = open(status('openai'), {empty:true});
   await userEvent.click(await screen.findByRole('button',{name:/Set up later/}));
   expect(actions).toEqual([{type:'finishSetup',readOnly:true,project:null,revision:'prefs'}]);
@@ -129,7 +129,7 @@ test('render the host destination, deny without side effects and retry each appr
 });
 
 test('an enrolled user never silently loses write access or changes defaults on return', async () => {
-  const {actions, choose} = open(status('openai'), {startup:'checked'});
+  const {actions, choose} = open(status('openai'), {startup:'local'});
   await userEvent.click(await choose());
   expect(actions).toEqual([]);
   expect(location.hash).toBe('#/settings/model?project=cart');

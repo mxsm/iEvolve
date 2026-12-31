@@ -84,7 +84,7 @@ async fn native_turn(access: &CloudAccess, project: &Path, server: &MockServer) 
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox, process helper and Python 3"]
+#[ignore = "requires the local command runner, process helper and Python 3"]
 async fn native_task_import_requires_collected_evidence() -> Result {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -154,7 +154,7 @@ async fn native_task_import_requires_collected_evidence() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox, process helper and Python 3"]
+#[ignore = "requires the local command runner, process helper and Python 3"]
 async fn reserved_native_task_cannot_resume_fork_or_seed_learning() -> Result {
     use crate::background::Round;
     use ievolve_evolve::{Control, Progress};

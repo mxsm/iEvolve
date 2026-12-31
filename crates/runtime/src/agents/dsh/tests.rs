@@ -4,7 +4,7 @@ mod cancellation;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-#[ignore = "exercises Pi RPC and the shared verifier in the real sandbox"]
+#[ignore = "exercises Pi RPC and the shared verifier in the local command runner"]
 fn pi_proposals_use_frozen_checks_and_explicit_publication() -> Test {
     use super::super::pi::{
         tests::{Owner, simulate},
@@ -154,7 +154,7 @@ pub(super) fn isolated(root: &Path) -> Result<CloudAccess, Box<dyn std::error::E
     Ok(access)
 }
 #[test]
-fn sandbox_fixture_keys_are_private_to_each_test() -> Test {
+fn agent_fixture_keys_are_private_to_each_test() -> Test {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("project");
     fs::create_dir(&project)?;
@@ -169,7 +169,7 @@ fn sandbox_fixture_keys_are_private_to_each_test() -> Test {
 }
 
 #[test]
-#[ignore = "requires a live sandbox"]
+#[ignore = "requires a live command runner"]
 fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
@@ -193,7 +193,7 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
         let a = Attempt {
             stop: "end_turn".into(),
             trace: vec![],
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(0),
                 unsupported: false,
                 output: String::new(),
@@ -249,7 +249,7 @@ fn checks_get_new_copies_and_publication_rechecks_the_original() -> Test {
 }
 
 #[test]
-#[ignore = "requires a live sandbox"]
+#[ignore = "requires a live command runner"]
 fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
@@ -273,7 +273,7 @@ fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
         let attempt = Attempt {
             stop: "end_turn".into(),
             trace: vec![],
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(0),
                 unsupported: false,
                 output: String::new(),
@@ -364,7 +364,7 @@ fn an_agent_cannot_pass_by_changing_the_tests() -> Test {
 }
 
 #[test]
-#[ignore = "replays the recorded turn and checks it in a real sandbox"]
+#[ignore = "replays the recorded turn and checks it in a local command runner"]
 fn replay_local_dsh_and_independently_check_the_edit() -> Test {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/dsh-local.json"
@@ -373,7 +373,7 @@ fn replay_local_dsh_and_independently_check_the_edit() -> Test {
 }
 
 #[test]
-#[ignore = "replays the recorded project brief and edit in a real sandbox"]
+#[ignore = "replays the recorded project brief and edit in a local command runner"]
 fn replay_dsh_with_project_instructions_and_frozen_checks() -> Test {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/dsh-brief.json"
@@ -421,6 +421,7 @@ for frame in json.loads(sys.argv[1]):
         got=json.loads(input())
         if got.get('method')=='initialize':
             got['params']['clientInfo']['version']=msg['params']['clientInfo']['version']
+        if got.get('method')=='session/new': msg['params']['cwd']=str(pathlib.Path.cwd())
         assert got==msg
         continue
     u=msg.get('params',{}).get('update',{})
@@ -429,6 +430,7 @@ for frame in json.loads(sys.argv[1]):
         edit=pending.pop(u['toolCallId'])
         file=pathlib.Path(edit['file_path'])
         assert str(file)=='/workspace/client.ini'
+        file=pathlib.Path(file.name)
         text=file.read_text()
         count=text.count(edit['old_string'])
         assert count and (count == 1 or edit.get('replace_all') is True)
@@ -481,11 +483,12 @@ assert not pending
 }
 
 #[test]
-#[ignore = "launches the adapter bootstrap in the real sandbox"]
+#[ignore = "launches the adapter bootstrap in the local command runner"]
 fn mismatched_version_or_upload_profile_never_starts_a_session() -> Test {
-    // A stub that tries to leave proof of launch. Never mount host programs.
-    let fake = r#"import pathlib,sys,json
-p=pathlib.Path('/tmp/stub')
+    // A stub that tries to leave proof of launch. Keep generated scripts inside the temporary directory.
+    let fake = r#"import pathlib,sys,json,os
+p=pathlib.Path(os.environ['TMPDIR'])/'stub'
+sys.argv[1]=str(p)
 folder=p/'node_modules/@deepseek-ai/dsh'
 folder.mkdir(parents=True)
 (folder/'package.json').write_text(json.dumps({'version':sys.argv.pop()}))
@@ -494,7 +497,7 @@ node.write_text('''#!/bin/sh
 case "$*" in
   --version) echo v24.24.0 ;;
   *--dump-config) echo 'session-log-deepseek enabled' ;;
-  *) touch /workspace/unsafe ;;
+  *) touch unsafe ;;
 esac
 ''')
 node.chmod(0o700)
@@ -506,18 +509,15 @@ node.chmod(0o700)
             "-I",
             "-c",
             &script,
-            "/tmp/stub",
+            "private",
             DSH_VERSION,
             NODE_VERSION,
             include_str!("patch.json"),
             version,
         ]
         .map(String::from);
-        let env = BTreeMap::from([
-            ("DSH_HOME".into(), "/home/user/dsh".into()),
-            ("DSH_TELEMETRY_DISABLED".into(), "1".into()),
-        ]);
-        let agent = Agent::open(vec![], &args, &env, &[], Duration::from_secs(10))?;
+        let env = BTreeMap::from([("DSH_TELEMETRY_DISABLED".into(), "1".into())]);
+        let agent = Agent::open_proxied(vec![], &args, &env, &[], Duration::from_secs(10))?;
         let (state, changes) = agent.finish(false)?;
         assert_eq!(state.status, Some(code));
         assert!(changes.is_empty());
@@ -529,7 +529,7 @@ node.chmod(0o700)
 #[test]
 #[ignore = "requires the pinned DSH installation and local Ollama"]
 fn kill_live_dsh_after_edit_and_before_completion() -> Test {
-    use ievolve_sandbox::Frame;
+    use ievolve_commands::Frame;
     let folder = std::env::var("IEVOLVE_TEST_DSH")?;
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/dsh-local.json"
@@ -548,7 +548,6 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
     let project = tmp.path().join("project");
     fs::create_dir(&project)?;
     fs::write(project.join("client.ini"), before)?;
-    ievolve_sandbox::self_check()?;
     assert!(ievolve_netproxy::model::local_ready(|host| {
         super::super::authorize(&access.consent, &project, host, true)
     }));
@@ -615,7 +614,7 @@ fn kill_live_dsh_after_edit_and_before_completion() -> Test {
     Ok(())
 }
 #[test]
-#[ignore = "replays signed DSH with the independent check in the sandbox"]
+#[ignore = "replays signed DSH with the independent check in the local runner"]
 fn signed_example_is_replayable_without_an_account() -> Test {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/dsh-account.json"
@@ -703,9 +702,25 @@ fn codex_reports_usage_from_completed_responses_only() {
 #[test]
 #[ignore = "replays the signed Codex exchange with the real verifier"]
 fn codex_replay_checks_the_copy_before_publication() -> Test {
-    let record: Value = serde_json::from_str(include_str!(
+    let mut record: Value = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/acp/codex-brief.json"
     ))?;
+    // Adapt only the two obsolete client fields. Every recorded response
+    // and every other client field must match the original exchange.
+    for row in record.as_array_mut().ok_or("exchange")? {
+        if row["client"]["method"] == "thread/start" {
+            let instructions = row["client"]["params"]["baseInstructions"]
+                .as_str()
+                .ok_or("instructions")?
+                .replace("in /workspace", "using relative paths");
+            row["client"]["params"]["baseInstructions"] = instructions.into();
+        } else if row["client"]["method"] == "turn/start" {
+            row["client"]["params"]
+                .as_object_mut()
+                .ok_or("turn")?
+                .remove("sandboxPolicy");
+        }
+    }
     let tmp = tempfile::tempdir()?;
     let project = tmp.path().join("sample");
     fs::create_dir(&project)?;
@@ -737,6 +752,9 @@ for row in json.load(open('exchange.json')):
         msg=json.loads(input())
         if msg.get('method')=='initialize':
             msg['params']['clientInfo']['version']=row['client']['params']['clientInfo']['version']
+        if msg.get('method')=='thread/start':
+            params=row['client']['params']
+            params['cwd']=str(pathlib.Path.cwd())
         assert msg==row['client']
     else:
         m=row['server']
@@ -745,6 +763,7 @@ for row in json.load(open('exchange.json')):
             change,=item['changes']
             f=pathlib.Path(change['path'])
             assert str(f)=='/workspace/client.ini'
+            f=pathlib.Path(f.name)
             old,new=[s for s in change['diff'].splitlines() if s.startswith(('-','+'))]
             text=f.read_text()
             assert text.count(old[1:])==1

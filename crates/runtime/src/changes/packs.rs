@@ -1,4 +1,4 @@
-//! Supplementary checks run offline and never publish edits.
+//! Supplementary checks run locally and discard staged edits.
 use super::*;
 use ievolve_core::{Check, CheckResult, Verdict};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -78,13 +78,13 @@ impl Changes {
         {
             return missing("Sensitive pack check withheld.");
         }
-        let available = self.gate.sandbox();
+        let available = self.gate.commands_enabled();
         if !in_budget()? {
             return timeout();
         }
         let rules = commands.policy.evaluate(&[Effect::Unknown]);
         if decide(self.gate.mode, self.gate.plan, available, &rules) != Decision::Allow {
-            return missing("The sandbox is unavailable or its policy blocks this pack check.");
+            return missing("Local execution is unavailable or its policy blocks this pack check.");
         }
 
         let before = self.snapshot(&[])?;
@@ -93,11 +93,13 @@ impl Changes {
             return timeout();
         }
         let Ok(mut files) = staged else {
-            return missing("The sandbox copy could not be prepared.");
+            return missing("The working copy could not be prepared.");
         };
         // Staging applies the command policy. Intersect it with any narrower
         // read scope recorded by the session, including across resume.
-        let limits = evaluation.sandbox.ok_or_else(|| error("sandbox_denied"))?;
+        let limits = evaluation
+            .command_policy
+            .ok_or_else(|| error("command_denied"))?;
         if limits
             .refusals()
             .iter()
@@ -117,7 +119,7 @@ impl Changes {
         }
         self.session()?.command_started(&call)?;
         // Even a project with approved downloads gets no broker here.
-        let run = ievolve_sandbox::ProjectSandbox::new(&self.project, &commands.tools).run(
+        let run = ievolve_commands::ProjectCommands::new(&self.project, &commands.tools).run(
             files,
             command,
             false,
@@ -132,7 +134,7 @@ impl Changes {
                 return timeout();
             }
             let Ok((update, discarded)) = run else {
-                return missing("The sandbox could not run the pack check.");
+                return missing("The local process could not run the pack check.");
             };
             let Some(code) = update
                 .status
@@ -272,7 +274,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn untagged_pack_commands_do_not_reach_the_windows_sandbox() -> Test {
+    fn untagged_pack_commands_do_not_reach_the_windows_runner() -> Test {
         let dir = tempfile::tempdir()?;
         let mut changes = setup(dir.path())?;
         changes.gate.available = Default::default();
@@ -308,8 +310,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires Bubblewrap and the local process helper"]
-    fn pack_checks_are_offline_and_discard_every_write() -> Test {
+    #[ignore = "requires the local process helper"]
+    fn pack_checks_receive_no_broker_and_discard_staged_writes() -> Test {
         let dir = tempfile::tempdir()?;
         let changes = setup(dir.path())?;
         let project = &changes.project;
@@ -332,7 +334,7 @@ mod tests {
             "set -e; test \"$(cat source)\" = original; test ! -e scratch; ",
             "test ! -e ignored; test ! -e .env; test ! -e blocked; test ! -e refused; ",
             "test -z \"$HTTP_PROXY$http_proxy$HTTPS_PROXY$https_proxy$OPENAI_API_KEY\"; ",
-            "python3 -I -c 'import socket; assert all(n == \"lo\" for _,n in socket.if_nameindex())'; ",
+            "test -d \"$TMPDIR\" && test -d \"$HOME\" && test \"$HOME\" != \"$PWD\"; ",
             "echo edited > source; echo forged > ievolve-checks.json; touch scratch"
         );
         for _ in 0..2 {
@@ -365,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires Bubblewrap and the local process helper"]
+    #[ignore = "requires the local process helper"]
     fn a_concurrent_edit_invalidates_the_result_and_settles_the_intent() -> Test {
         let dir = tempfile::tempdir()?;
         let changes = setup(dir.path())?;
@@ -391,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires Bubblewrap and the local process helper"]
+    #[ignore = "requires the local process helper"]
     fn only_an_actual_pack_check_failure_requests_a_repair() -> Test {
         let dir = tempfile::tempdir()?;
         let changes = setup(dir.path())?;

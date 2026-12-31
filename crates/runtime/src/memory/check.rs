@@ -129,12 +129,12 @@ impl CloudAccess {
         let key = self.memory_key(&store)?;
         let files = terminal::stage(&Project::open(p)?, &terminal::policy(p)?, &key)?;
         let tools = self.command_tools(p).map_err(|_| RunError {
-            code: "sandbox_tools_unavailable".into(),
+            code: "command_tools_unavailable".into(),
         })?;
-        let (result, _) = ievolve_sandbox::ProjectSandbox::new(p, &tools)
+        let (result, _) = ievolve_commands::ProjectCommands::new(p, &tools)
             .run(files, &check.command, false, TIME_LIMIT, || false)
             .map_err(|_| RunError {
-                code: "sandbox_unavailable".into(),
+                code: "command_unavailable".into(),
             })?;
         let status = result.status.map(i64::from);
         let verdict = check_verdict(status, status == Some(0));

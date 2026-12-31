@@ -134,7 +134,7 @@ fn finish(detail: &Value) -> Value {
     json!({"type":"tool_execution_end","toolName":detail["tool"],"toolCallId":detail["id"],"isError":false})
 }
 #[test]
-fn only_the_approved_literal_edit_can_leave_the_sandbox() -> Test {
+fn only_the_approved_literal_edit_can_leave_the_working_copy() -> Test {
     let files = vec![("code".into(), "one\r\n".into())];
     let mut s = Session {
         goal: "Fix",
@@ -316,7 +316,7 @@ fn cart_changes() -> Result<(String, ievolve_core::Check), Box<dyn std::error::E
 }
 
 #[test]
-#[ignore = "replay the approved Pi edit and run the frozen test in a real sandbox"]
+#[ignore = "replay the approved Pi edit and run the frozen test in a local command runner"]
 fn verify_local_pi_cart_before_and_after_the_edit() -> Result<(), Box<dyn std::error::Error>> {
     let (after, check) = cart_changes()?;
     assert_eq!(check.command, "python3 test_cart.py");
@@ -325,7 +325,7 @@ fn verify_local_pi_cart_before_and_after_the_edit() -> Result<(), Box<dyn std::e
             ("cart.py".into(), code.into()),
             ("test_cart.py".into(), CASE.into()),
         ];
-        let (result, changes) = ievolve_sandbox::run_cancellable(
+        let (result, changes) = ievolve_commands::run_cancellable(
             files,
             &check.command,
             false,

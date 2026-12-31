@@ -16,7 +16,7 @@ function start(page: string, logAvailable = true) {
     if (command === 'act') return {kind: 'done'};
     const {view} = args.request as {view: string};
     return {seq: 0, data: view === 'projects' ? [{id: 'shop', name: 'Shop', available: true, sessions: []}] :
-      view === 'preferences' ? {revision:'pref',values:{startup:'checked'}} :
+      view === 'preferences' ? {revision:'pref',values:{startup:'local'}} :
       view === 'nativeConnections' ? connections('shop') :
       view === 'projectSettings' ? {revision:'p',checks:[],instructions:false,folders:[],recall:true,learning:false} :
       view === 'projectAccess' ? {revision: 'seen', policy: 'listed', openai: true, search: false, fetch: false,

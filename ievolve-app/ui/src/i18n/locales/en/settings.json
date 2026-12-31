@@ -32,7 +32,7 @@
   "importTime": "Import date unknown",
   "importKey": "Import OpenAI key",
   "blocked": "Import requires a project with OpenAI access.",
-  "folders": "Read-only tool folders for all projects, one per line",
+  "folders": "Local tool folders for all projects, one per line",
   "replace": "Review folders",
   "reviewRequired": "Review required",
   "reviewFolders": "The saved tool folders could not be verified. Commands are disabled. Review and approve the folders again or clear the list and confirm.",

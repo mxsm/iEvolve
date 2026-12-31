@@ -45,13 +45,13 @@ fn writable_shell_describes_the_policy_without_changing_legacy_definitions() -> 
         assert_eq!(old.spec().name, new.spec().name);
         assert_eq!(new.spec().retry, RetrySafety::CheckFirst);
     }
-    assert!(legacy[0].spec().description.contains("read-only snapshot"));
+    assert!(legacy[0].spec().description.contains("disposable snapshot"));
     let description = current[0].spec().description.to_lowercase();
     for term in [
-        "isolated",
+        "working copy",
         "policy",
         "background",
-        "read-only",
+        "network access",
         "plan",
         "discard",
     ] {

@@ -5,7 +5,7 @@ fn attempt() -> Attempt {
     Attempt {
         stop: "end_turn".into(),
         trace: vec![],
-        status: ievolve_sandbox::Update {
+        status: ievolve_commands::Update {
             status: Some(0),
             unsupported: false,
             output: String::new(),
@@ -97,7 +97,7 @@ fn cancellation_or_expiry_before_the_first_check_requires_no_backend() -> Test {
 }
 
 #[test]
-#[ignore = "uses the real sandbox and its interruptible wait"]
+#[ignore = "uses the local command runner and its interruptible wait"]
 fn cancellation_aborts_a_slow_check_without_dispatching_another_view() -> Test {
     let tmp = tempfile::tempdir()?;
     let project = tmp.path().join("project");
@@ -217,7 +217,7 @@ fn cancelling_a_revised_specification_check_keeps_the_original_project() -> Test
 }
 
 #[test]
-#[ignore = "deadline expires in the running sandbox"]
+#[ignore = "deadline expires in the running local runner"]
 fn external_check_deadline_stops_before_the_next_check() -> Test {
     let tmp = tempfile::tempdir()?;
     let project = tmp.path().join("project");

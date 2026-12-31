@@ -97,8 +97,8 @@ function exercise() {
   const cli = join(folder,'ievolve.exe');
   const command = { cwd: test, env, windowsHide: true, encoding: 'utf8' };
   assert.equal(execFileSync(cli, ['--version'],command).trim(), 'ievolve ' + base.version);
-  execFileSync(cli, ['sandbox','check'],command);
-  console.log('Verified installed binaries, license and native sandbox. The installed CLI passed the sandbox check.');
+  execFileSync(cli, ['preflight','--json'],command);
+  console.log('Verified installed binaries, license and local command runner. The installed CLI completed preflight.');
   execFileSync(node,[npm, '--prefix', ui, 'run', 'test:packaged'],{cwd:test,env,stdio:'inherit',windowsHide:true});
   if (signed) {
     // Build a second version under this same test identity. Neither artifact is distributable.

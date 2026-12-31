@@ -34,7 +34,7 @@ fn withheld_file_citation_never_commits_before_the_after_hook() -> Test {
     let root = tmp.path().join("sample");
     fs::create_dir(&root)?;
     fs::create_dir_all(tmp.path().join("state"))?;
-    let settings = json!({"sandbox":true,"hooks":[{
+    let settings = json!({"local":true,"hooks":[{
         "name":"withhold","at":"after_tool","tool":"record_evidence","path":"clients.txt",
         "command":"true","timeout_seconds":1,"on_error":"block"
     }]});

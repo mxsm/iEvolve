@@ -1,4 +1,4 @@
-"""Private app-server profile. Executed only after entering the outer sandbox."""
+"""Per-run app-server profile for the local worker."""
 import hashlib
 import os
 import pathlib
@@ -13,7 +13,7 @@ with binary.open("rb") as f:
         digest.update(block)
     if digest.hexdigest() != "3ac5e313f8700d02b43b3ed9cc29c5f3d57029f10d3d01b660b23584ba40392e":
         sys.exit(78)
-home = pathlib.Path("/home/user/codex")
+home = pathlib.Path.home() / "codex"
 home.mkdir(mode=0o700)
 os.environ["CODEX_HOME"] = str(home)
 (home / "config.toml").write_text("""
@@ -35,18 +35,19 @@ shell_tool = false
 unified_exec = false
 [model_providers.bridge]
 name = "bridge"
-base_url = "http://127.0.0.1:8080/v1"
+base_url = "{url}"
 wire_api = "responses"
 request_max_retries = 0
 stream_max_retries = 0
 supports_websockets = false
-""")
-if pathlib.Path('/tmp/ievolve-mcp.py').is_file():
+""".format(url=os.environ["IEVOLVE_MODEL_URL"]))
+bridge = pathlib.Path(os.environ["TMPDIR"]) / "ievolve-mcp.py"
+if bridge.is_file():
     with (home / "config.toml").open("a") as config:
         config.write("""
 [mcp_servers.ievolve]
 command = "/usr/bin/python3"
-args = ["-I","-S","-B","/tmp/ievolve-mcp.py"]
+args = ["-I","-S","-B","{bridge}"]
 required = true
-""")
+""".format(bridge=bridge))
 os.execv(binary, [str(binary), "app-server", "--listen", "stdio://"])

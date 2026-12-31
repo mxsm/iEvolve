@@ -19,7 +19,7 @@ fn observation(receipt: &Receipt) -> String {
         Outcome::Missing(Missing::Provider) => "missing (provider unavailable)",
         Outcome::Missing(Missing::Limit) => "missing (limit reached)",
         Outcome::Missing(Missing::Interrupted) => "missing (interrupted)",
-        Outcome::Missing(Missing::Sandbox) => "missing (sandbox unavailable)",
+        Outcome::Missing(Missing::Commands) => "missing (local commands unavailable)",
         Outcome::Missing(Missing::Scope) => "missing (access unavailable)",
         Outcome::Missing(Missing::Unavailable) => "missing (unavailable)",
     };
@@ -240,7 +240,7 @@ mod tests {
         );
         assert!(failed.contains("Benefit unproven.") && !failed.contains('\x1b'));
 
-        report.receipts[1].outcome = Outcome::Missing(Missing::Sandbox);
+        report.receipts[1].outcome = Outcome::Missing(Missing::Commands);
         report.receipts[1].charge_uncertain = true;
         report.decision.behavior = Behavior::InsufficientEvidence;
         report.decision.wins = 0;
@@ -251,7 +251,7 @@ mod tests {
         report.decision.p_value = None;
         let text = display(&report, false)?;
         assert!(text.contains("Insufficient evidence. Benefit unproven."));
-        assert!(text.contains("D missing (sandbox unavailable)"));
+        assert!(text.contains("D missing (local commands unavailable)"));
         assert!(text.contains("Missing or pending pairs 1"));
         assert!(text.contains("charge uncertain"));
         assert!(!text.contains("Behavior failed") && !text.contains("p ="));

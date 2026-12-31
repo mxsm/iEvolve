@@ -84,7 +84,7 @@ impl crate::User for Written {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn terminal_and_editor_obey_the_same_refusal_and_undo_the_same_message() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -193,7 +193,7 @@ async fn terminal_and_editor_obey_the_same_refusal_and_undo_the_same_message() -
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn stale_edit_must_read_again_after_a_same_size_change() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -251,7 +251,7 @@ async fn stale_edit_must_read_again_after_a_same_size_change() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn edits_copied_from_the_read_output_keep_crlf() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -308,7 +308,7 @@ async fn edits_copied_from_the_read_output_keep_crlf() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn output_survives_when_file_changes_cannot_be_saved() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -355,7 +355,7 @@ async fn output_survives_when_file_changes_cannot_be_saved() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn folders_chosen_by_the_user_reach_commands_and_checks() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -367,12 +367,12 @@ async fn folders_chosen_by_the_user_reach_commands_and_checks() -> Result {
     access.set(&root, true)?;
     for unsafe_folder in ["/etc/ssl", "/mnt/c/Users", "/opt/a b"] {
         assert!(matches!(
-            access.set_sandbox_tools(&root, &[unsafe_folder.into()]),
+            access.set_tool_folders(&root, &[unsafe_folder.into()]),
             Err(crate::ToolsError::Refused(_))
         ));
     }
-    assert!(access.sandbox_tools(&root)?.is_empty());
-    access.set_sandbox_tools(&root, &["/usr/share/dpkg".into()])?;
+    assert!(access.tool_folders(&root)?.is_empty());
+    access.set_tool_folders(&root, &["/usr/share/dpkg".into()])?;
     mock(
         &server,
         json!([call(
@@ -399,7 +399,7 @@ async fn folders_chosen_by_the_user_reach_commands_and_checks() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn plan_test_can_write_only_in_the_disposable_copy() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

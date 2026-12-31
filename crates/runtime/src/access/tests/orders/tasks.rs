@@ -267,7 +267,7 @@ fn log_helper(
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox, process helper and Python 3"]
+#[ignore = "requires the local command runner, process helper and Python 3"]
 async fn catalog_separates_practice_and_four_distinct_holdouts_outside_the_project() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -308,7 +308,7 @@ async fn catalog_separates_practice_and_four_distinct_holdouts_outside_the_proje
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox, process helper and Python 3"]
+#[ignore = "requires the local command runner, process helper and Python 3"]
 async fn catalog_keeps_the_original_and_replacement_holdouts_distinct_and_sealed() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;

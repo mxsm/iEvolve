@@ -1,14 +1,14 @@
 # iEvolve CLI 0.1.0 for Windows x64
 
-This local build includes the native execution kernel, terminal interface, project memory, process companion and the native offline Windows sandbox. See [installation and verification](INSTALL.md) before running it. Use `ievolve exec` for a scripted task and `ievolve exec resume` for a follow-up.
+This local build includes the native execution kernel, terminal interface, project memory, local command runner and process companion. See [installation and verification](INSTALL.md) before running it. Use `ievolve exec` for a scripted task and `ievolve exec resume` for a follow-up.
 
 Learning is compiled in and disabled by default. A saved pack draft cannot run in ordinary tasks. Only the user can approve an eligible version interactively. Unproven benefit remains marked as such.
 
 ## Windows command support
 
-Use `ievolve sandbox status --json` to inspect Windows MXC readiness. Commands run in Windows PowerShell with direct networking blocked. Review Windows tool folders after upgrading. For project checks, specify `powershell` or provide per-platform commands. Untagged project checks still mean POSIX shell.
+Commands run locally in Windows PowerShell with your file and network access. Use `ievolve tools status` to inspect PATH additions. Review Windows tool folders after upgrading. For project checks, specify `powershell` or provide per-platform commands. Untagged project checks still mean POSIX shell.
 
-This build has no Linux helpers or host fallback. The Linux command network broker, local stdio MCP servers, process hooks and DSH, Codex and Pi runners are unavailable on Windows. The [CLI guide](https://github.com/mxsm/iEvolve/blob/main/docs/cli.md#run-commands-in-a-read-only-sandbox) lists the prerequisites and supported features.
+This build has no Linux helpers. The Linux command network broker, local stdio MCP servers, process hooks and DSH, Codex and Pi runners are unavailable on Windows. The [CLI guide](https://github.com/mxsm/iEvolve/blob/main/docs/cli.md#run-commands-locally) lists the prerequisites and supported features.
 
 ## Verification limits
 

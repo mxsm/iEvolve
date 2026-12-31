@@ -1,4 +1,4 @@
-"""Runs only inside the agent namespace, before handing stdin to DSH."""
+"""Verify the local DSH profile before handing it stdin."""
 import hashlib
 import json
 import os
@@ -9,7 +9,10 @@ import sys
 program, version, node_version, overlay = sys.argv[1:]
 node = program + '/node'
 package = pathlib.Path(program, 'node_modules', '@deepseek-ai', 'dsh')
-patch = pathlib.Path('/tmp/patch.yaml')
+patch = pathlib.Path(os.environ["TMPDIR"]) / "patch.yaml"
+home = str(pathlib.Path.home() / "dsh")
+os.environ["DSH_HOME"] = home
+url = os.environ["IEVOLVE_MODEL_URL"]
 args = [node, str(package / 'lib/bin.js'), '--profile', 'acp', '--patch', str(patch)]
 
 
@@ -42,7 +45,7 @@ try:
     if cloud:
         overlay = overlay.replace('qwen3:1.7b', 'deepseek-flash')
     evidence = os.environ.pop('IEVOLVE_DSH_RECORD_EVIDENCE', None) == '1'
-    if pathlib.Path('/tmp/ievolve-mcp.py').is_file():
+    if patch.with_name('ievolve-mcp.py').is_file():
         rows = json.loads(overlay)
         registry = next(row for row in rows if row['id'] == 'tool-registry-native')
         registry['config']['allow'].extend([
@@ -57,14 +60,15 @@ try:
                     if cloud else 'c56e381a43c3e48b812b9eec072604808010284f839bd14b43d4400ee14d4dc9')
     elif evidence:
         sys.exit(79)
-    patch.write_text(overlay)
+    patch.write_text(overlay.replace("http://127.0.0.1:8080/v1", url))
     dump = capture(args + ['--dump-config'])
+    dump = dump.replace(url.encode(), b'http://127.0.0.1:8080/v1').replace(home.encode(), b'/home/user/dsh')
     if evidence:
         dump = without_record_evidence(dump)
     # Pin the whole composed ACP profile, including every upload setting.
     # Changes to nested or duplicate rows must also fail closed.
     if (os.environ.get('DSH_TELEMETRY_DISABLED') != '1'
-            or os.environ.get('DSH_HOME') != '/home/user/dsh'
+            or os.environ.get('DSH_HOME') != home
             or hashlib.sha256(dump).hexdigest() != expected):
         sys.exit(79)
     os.execv(node, args)

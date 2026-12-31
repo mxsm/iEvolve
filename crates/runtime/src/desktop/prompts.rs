@@ -29,7 +29,7 @@ struct Pending {
 
 pub(super) enum ReviewScope {
     Connection(super::NativeReview),
-    Sandbox(super::SandboxReview),
+    Access(super::AccessReview),
 }
 
 pub struct Dialog {
@@ -287,7 +287,7 @@ impl Dialog {
                             Box::new(turn)
                         }),
                         native: None,
-                        sandbox: None,
+                        access: None,
                         id,
                         digest: String::new(),
                         session: self.session.clone(),
@@ -345,15 +345,15 @@ impl Dialog {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| invalid())?;
         let id = hex::encode(nonce);
-        let (native, sandbox) = match scope {
+        let (native, access) = match scope {
             Some(ReviewScope::Connection(review)) => (Some(review), None),
-            Some(ReviewScope::Sandbox(review)) => (None, Some(review)),
+            Some(ReviewScope::Access(review)) => (None, Some(review)),
             None => (None, None),
         };
         let mut request = ApprovalRequest {
             turn: self.turn.clone().map(Box::new),
             native,
-            sandbox,
+            access,
             id: id.clone(),
             digest: String::new(),
             session: self.session.clone(),

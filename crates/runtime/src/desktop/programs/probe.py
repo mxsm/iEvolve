@@ -1,4 +1,4 @@
-"""Check the read-only program mount without starting any installed code."""
+"""Check a dedicated local program folder without starting any installed code."""
 import hashlib
 import json
 import os
@@ -7,7 +7,7 @@ import sys
 
 folder, agent, version = json.loads(pathlib.Path("spec.json").read_text())
 root = pathlib.Path(folder)
-if not root.is_absolute() or root.resolve() != root or not os.statvfs(root).f_flag & os.ST_RDONLY:
+if not root.is_absolute() or root.resolve() != root or not root.is_dir():
     sys.exit(78)
 
 

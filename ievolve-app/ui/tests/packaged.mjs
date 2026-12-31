@@ -376,10 +376,10 @@ async function declineProvider(page, tray, id, provider, locale) {
   console.log('Declined', provider, 'and rejected a second decision from the tray', locale);
 }
 
-async function checkSandboxChoice(page, project, locale) {
+async function checkLocalChoice(page, project, locale) {
   const permission = page.locator('button.draft-permission');
   const editor = page.locator('.home textarea');
-  const inspect = page.locator('[data-setup] .setup-checks[data-ready="true"]');
+  const inspect = page.locator('main.access-setup');
   const preferences = () => page.evaluate(async () =>
     (await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } })).data.values);
   await permission.click();
@@ -388,17 +388,17 @@ async function checkSandboxChoice(page, project, locale) {
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await inspect.waitFor({timeout:45000});
-  assert.equal(await inspect.locator('[data-passed=true]').count(), 4);
+  assert.match(await inspect.innerText(), /outside the project|项目外的文件/);
   assert.equal((await preferences()).startup, 'readOnly');
-  await captureNative(page, locale, 'sandbox');
-  await page.locator('[data-enable-sandbox]').click();
+  await captureNative(page, locale, 'access');
+  await page.locator('[data-enable-access]').click();
   const prompt = page.locator('dialog.connection-review');
   await prompt.waitFor();
   assert.match(await prompt.innerText(), /recent-folder/);
   await page.keyboard.press('Enter');
   assert.ok(await prompt.isVisible());
   await page.keyboard.press('Escape');
-  await page.locator('main.sandbox-setup [role=alert]').waitFor();
+  await page.locator('main.access-setup [role=alert]').waitFor();
   assert.equal((await preferences()).startup, 'readOnly');
   const files = page.locator('[data-review-files]');
   await files.click();
@@ -416,24 +416,24 @@ async function checkSandboxChoice(page, project, locale) {
   assert.equal(restricted.startup, 'fileReview');
   assert.equal(restricted.mode, 'read');
   assert.equal(await editor.inputValue(), 'Read the greeting');
-  await page.evaluate(id => { location.hash = '/setup?scene=sandbox&project=' + id; }, project);
+  await page.evaluate(id => { location.hash = '/setup?scene=access&project=' + id; }, project);
   await inspect.waitFor({timeout:45000});
   if (locale === 'en') {
-    await page.locator('[data-enable-sandbox]').click();
-    await prompt.getByRole('button', { name: 'Enable sandbox' }).click();
+    await page.locator('[data-enable-access]').click();
+    await prompt.getByRole('button', { name: 'Enable command requests' }).click();
     await page.getByRole('button', { name: 'Permissions, Ask for approval' }).waitFor();
     const after = await preferences();
-    assert.equal(after.startup, 'checked');
+    assert.equal(after.startup, 'local');
     assert.equal(after.mode, 'read');
     assert.equal(await editor.inputValue(), 'Read the greeting');
-    await page.evaluate(id => { location.hash = '/setup?scene=sandbox&project=' + id; }, project);
+    await page.evaluate(id => { location.hash = '/setup?scene=access&project=' + id; }, project);
     await inspect.waitFor({timeout:45000});
   }
   await page.locator('[data-setup-read]').click();
   await page.getByRole('button',{ name: /Permissions, Read only|授权方式.*只读/ }).waitFor();
   assert.equal((await preferences()).startup, 'readOnly');
   assert.equal(await editor.inputValue(), 'Read the greeting');
-  console.log('Verified four checks, separate file review and sandbox decisions, and retained draft', locale);
+  console.log('Verified separate file review and local command decisions, and retained draft', locale);
 }
 
 async function checkCatalog(page, profile, locale, tray, pid) {
@@ -467,7 +467,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
     assert.equal(await draft.inputValue(), 'Read the greeting');
   }
   console.log('Switched light, dark and system themes without losing the new task');
-  await checkSandboxChoice(page, id, locale);
+  await checkLocalChoice(page, id, locale);
   const model = page.locator('button.home-model');
   const defaults = await model.innerText();
   await model.click();
@@ -830,16 +830,13 @@ async function run(profile, locale) {
     if (!splash.isClosed()) await splash.waitForEvent('close');
     if (!relaunch) {
       await main.locator('[data-setup-read]').waitFor();
-      const setup = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view:'onboarding' } }));
-      assert.equal(setup.data.checks, null);
       await captureNative(main, 'initial', 'setup');
       await main.locator('[data-setup-read]').click();
       await main.waitForFunction(() => location.hash.startsWith('#/settings/model'));
-      await main.evaluate(() => { location.hash = '/setup?scene=sandbox'; });
-      await main.locator('[data-setup] .setup-checks[data-ready="true"]').waitFor({timeout:45000});
-      assert.equal(await main.locator('[data-setup] li[data-passed="true"]').count(), 4);
+      await main.evaluate(() => { location.hash = '/setup?scene=access'; });
+      await main.locator('main.access-setup').waitFor({timeout:45000});
       await main.locator('[data-setup-read]').click();
-      console.log('Setup skipped probes, four on-demand checks passed and the user stayed read-only');
+      console.log('Setup preserved read-only access until the user explicitly requests a change');
     }
     await main.locator('[data-setup]').waitFor({state:'detached'});
     const prefs = await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } }));

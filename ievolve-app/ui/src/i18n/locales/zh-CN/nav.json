@@ -69,7 +69,6 @@
   "status": "任务状态",
   "bad": "已中断",
   "done": "做完了",
-  "sandbox": "本地沙箱",
   "viewOnly": "仅查看",
   "enabled": "已启用",
   "switchTheme": "切换主题",
@@ -85,5 +84,6 @@
   "minimize": "最小化",
   "maximize": "最大化",
   "restore": "还原",
-  "close": "关闭"
+  "close": "关闭",
+  "localAccess": "本机权限"
 }

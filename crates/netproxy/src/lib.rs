@@ -1,4 +1,4 @@
-//! A single, host-controlled HTTPS download for a sandbox request.
+//! A single, host-controlled HTTPS download for a brokered request.
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::{
     Request, StatusCode, Uri,

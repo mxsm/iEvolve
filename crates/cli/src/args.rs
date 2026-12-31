@@ -99,7 +99,7 @@ pub(super) enum Command {
     Login(Login),
     /// Remove the saved OpenAI key
     Logout,
-    /// Check the key, project access, sandbox and terminal
+    /// Check the key, project access and terminal
     Doctor,
     /// Print a completion script for a shell
     Completion(Completion),
@@ -113,10 +113,19 @@ pub(super) enum Command {
     /// Manage tools from MCP servers
     #[command(subcommand)]
     Mcp(Mcp),
-    /// Check the sandbox and choose which folders its commands can read
+    /// Inspect permitted verification inputs without running project commands
+    Preflight {
+        /// Include a native check in the analysis
+        #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
+        check: Vec<Check>,
+        /// Write a single machine-readable report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Manage the program folders added to the local command PATH
     #[command(subcommand)]
-    Sandbox(Sandbox),
-    /// Hand a task to DSH, Codex or Pi on an isolated copy
+    Tools(Tools),
+    /// Hand a task to DSH, Codex or Pi on a local copy
     #[command(subcommand)]
     Agent(Agent),
     /// Control the evidence kept for learning
@@ -147,9 +156,9 @@ pub(super) enum Mode {
     ReadOnly,
     /// Ask before each edit and command
     Ask,
-    /// Edit files and run sandboxed commands without asking
+    /// Edit files and run local commands with your file and network access without asking
     Auto,
-    /// Propose a plan without changing files
+    /// Plan without publishing staged edits
     Plan,
 }
 
@@ -171,9 +180,6 @@ pub(super) struct Launch {
     /// Set what the agent may do without asking [default: ask in a new session of the interface, otherwise read-only]
     #[arg(long, visible_alias = "mode", value_name = "MODE", value_enum)]
     pub permission_mode: Option<Mode>,
-    /// Require isolated commands regardless of approval mode (the only supported policy)
-    #[arg(long, value_name = "MODE", value_parser = [ievolve_runtime::SANDBOX_MODE])]
-    pub sandbox_mode: Option<String>,
     /// Plan first. Add --permission-mode ask to confirm each command as well
     #[arg(long)]
     pub plan: bool,
@@ -481,9 +487,9 @@ pub(super) struct Task {
     pub no_stdin: bool,
     #[command(flatten)]
     pub launch: Launch,
-    /// Allow sandboxed commands without file changes
-    #[arg(long, hide = true, conflicts_with = "permission_mode")]
-    pub sandbox: bool,
+    /// Run local commands automatically and discard staged changes. Programs can access host files and the network
+    #[arg(long, conflicts_with = "permission_mode")]
+    pub local_commands: bool,
 }
 
 #[derive(Debug, Args)]
@@ -784,30 +790,6 @@ pub(super) enum Mcp {
 }
 
 #[derive(Debug, Subcommand)]
-pub(super) enum Sandbox {
-    /// Show the native command backend, local probes and tool grant status
-    Status {
-        /// Write a single machine-readable report
-        #[arg(long)]
-        json: bool,
-    },
-    /// Inspect permitted verification inputs without running project commands
-    Preflight {
-        /// Include a native check in the analysis
-        #[arg(long, value_name = "NAME=COMMAND", value_parser = check, allow_hyphen_values = true)]
-        check: Vec<Check>,
-        /// Write a single machine-readable report
-        #[arg(long)]
-        json: bool,
-    },
-    /// Test that the sandbox blocks writes, private reads and network access
-    Check,
-    /// Manage extra folders that sandboxed commands can read
-    #[command(subcommand)]
-    Tools(Tools),
-}
-
-#[derive(Debug, Subcommand)]
 pub(super) enum Tools {
     /// Print the folders as JSON
     Status,
@@ -1053,7 +1035,7 @@ pub(super) enum Eval {
         #[arg(long)]
         json: bool,
     },
-    /// Add a task to the catalog
+    /// Validate a task with local commands using your file and network access, then add it to the catalog
     Add {
         #[arg(value_name = "SPLIT", value_enum)]
         split: SplitArg,

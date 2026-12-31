@@ -1,8 +1,8 @@
 //! Runs a command that the user typed.
 //!
 //! It takes the place of the model for one message and asks for exactly this
-//! command. Permissions, the sandbox, hooks and the journal treat it like any
-//! other command, and nothing leaves the machine.
+//! command. Permissions, the runner, hooks and the journal treat it like any
+//! other command. The shell can access the network without a model call.
 use crate::capture::RunLog;
 use ievolve_core::{
     BoxFut, Item, ModelError, ModelEvent, ModelProvider, ModelRequest, ModelStream, NewInput, Stop,
@@ -34,7 +34,7 @@ fn arguments(command: &str) -> String {
     json!({"background": false, "command": command}).to_string()
 }
 
-/// The request for a typed command if nothing beyond the sandbox is involved.
+/// The request for a typed command if no extra broker authorization is involved.
 /// A client whose user has just typed the command can recognize it.
 pub fn command_request(command: &str) -> String {
     format!("shell {}", arguments(command))

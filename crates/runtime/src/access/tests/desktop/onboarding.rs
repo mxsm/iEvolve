@@ -125,7 +125,7 @@ async fn enable_file_review(
     };
     let setup = tokio::task::spawn_blocking(move || client.act(change));
     let review = next_request(prompts).await?;
-    assert!(review.sandbox.as_ref().is_some_and(|s| s.files_only));
+    assert!(review.access.as_ref().is_some_and(|s| s.files_only));
     assert!(matches!(
         prompts.approve(&review.session, &review.id, &review.digest, true),
         ActionResult::Done { .. }

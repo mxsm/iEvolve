@@ -21,7 +21,7 @@ export function FirstRun({ prefs, projects, initial }: Props) {
   const [saving, save] = useState(false);
   const [problem, report] = useState('');
   const busy = saving || !!pending;
-  const checked = prefs.values.startup === 'checked' || prefs.values.startup === 'fileReview';
+  const checked = prefs.values.startup === 'local' || prefs.values.startup === 'fileReview';
   const options: Record<string, string> = project ? {project} : {};
 
   async function chooseOrSkip(open: boolean) {

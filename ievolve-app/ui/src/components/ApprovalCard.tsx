@@ -6,7 +6,7 @@ import { refusalText, useT } from '../i18n';
 import { inShell, showApproval } from '../platform/shell';
 import { providerName } from '../domain/native';
 import { NativeReviewBody } from './NativeReviewBody';
-import { Button, Mark } from './ui';
+import { Button, Icon, Mark } from './ui';
 import './approval.css';
 
 type Notice = 'session.working' | 'approval.allowed' | 'approval.denied' | 'approval.stale' | 'approval.expired' | 'approval.failed' | Refused;
@@ -76,21 +76,23 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
 
   const turn = request.live ? request.turn : undefined;
   const review = request.live ? request.native : undefined;
-  const sandbox = request.live ? request.sandbox : undefined;
+  const access = request.live ? request.access : undefined;
   const op = review?.op;
-  if (sandbox || (op && op !== 'revoke' && op !== 'test')) {
+  if (access || (op && op !== 'revoke' && op !== 'test')) {
     const provider = review ? providerName[review.provider] : '';
-    const button = sandbox
-      ? (sandbox.filesOnly ? 'native.fileReviewEnable' : 'native.enableSandbox')
+    const button = access
+      ? (access.filesOnly ? 'native.fileReviewEnable' : 'native.enableAccess')
       : op === 'grant' ? 'native.allow' : op === 'remove' ? 'native.remove' : 'native.pick';
     return <section ref={card} data-live-approval aria-labelledby={title} className="approval-card native-approval">
-      {sandbox ? <>
-        <p className="small mute">{t(sandbox.filesOnly ? 'native.fileReviewLabel' : 'native.sandboxReviewLabel')}</p>
-        <h2 className="h2" id={title}>{t(sandbox.filesOnly ? 'native.fileReviewTitle' : 'native.sandboxTitle')}</h2>
-        <code>{sandbox.project}</code>
-        <p>{t(sandbox.filesOnly ? 'native.fileReviewBody' : 'native.sandboxOnly')}</p>
-        <p>{t(sandbox.setDefault ? 'native.sandboxDefaults' : 'native.sandboxUnchanged')}</p>
-        <p>{t(sandbox.filesOnly ? 'native.fileReviewSticky' : 'native.askNote')}</p>
+      {access ? <>
+        <p className="small mute">{t(access.filesOnly ? 'native.fileReviewLabel' : 'native.accessReviewLabel')}</p>
+        <h2 className="h2" id={title}>{t(access.filesOnly ? 'native.fileReviewTitle' : 'native.accessTitle')}</h2>
+        <dl>
+          <div><dt><Icon name="folder" size={17}/>{t('nav.project')}</dt><dd><bdi>{access.project}</bdi></dd></div>
+        </dl>
+        <p>{t(access.filesOnly ? 'native.fileReviewBody' : 'native.accessOnly')}</p>
+        <p>{t(access.setDefault ? 'native.accessDefaults' : 'native.accessUnchanged')}</p>
+        <p>{t(access.filesOnly ? 'native.fileReviewSticky' : 'native.askNote')}</p>
       </> : review && op && op !== 'revoke' && op !== 'test' && <>
         <p className="small mute">{t(op === 'grant' ? 'native.reviewScope' : 'native.keyScope', {provider})}</p>
         <h2 className="h2" id={title}>{t(`native.${op}Title`, {provider})}</h2>
@@ -128,6 +130,8 @@ export function ApprovalCard({ request, onAnswered }: { request: ApprovalRequest
         <div><dt>{t('approval.requestId')}</dt><dd><code>{request.id}</code></dd></div>
       </dl>
     </> : <p className="mute">{request.short}</p>}
+    {request.live && !turn?.plan && request.facts.some(fact => fact.label === 'command' || fact.label === 'unknown') &&
+      <p className="small">{t('approval.localWarning')}</p>}
     <h3>{t('approval.facts')}</h3>
     <dl className="kv">
       {request.facts.map((fact, index) => <div key={index}>

@@ -1,6 +1,5 @@
 {
   "port": "本机端口",
-  "sandbox": "在沙箱内运行 index.html 的副本",
   "openPreview": "打开预览窗口",
   "readPick": "读取选中元素",
   "pickHint": "在预览窗口中点选元素，再回到这里读取。",
@@ -18,7 +17,12 @@
   "viewChanges": "查看全部改动",
   "completed_other": "{{count, number}} 条已结束",
   "failed_other": "{{count, number}} 条失败",
-  "result": { "ok": "已通过", "now": "运行中", "bad": "未通过", "idle": "待开始" },
+  "result": {
+    "ok": "已通过",
+    "now": "运行中",
+    "bad": "未通过",
+    "idle": "待开始"
+  },
   "tabs": "详情类别",
   "diff": "改动",
   "term": "终端",
@@ -52,7 +56,11 @@
     "conflicts": "存在冲突 · {{total, number}} 个文件",
     "revised": "新规格已重新验收通过，原要求仍未通过。"
   },
-  "task": { "passed": "任务通过", "failed": "任务未通过", "notVerified": "任务未验证" },
+  "task": {
+    "passed": "任务通过",
+    "failed": "任务未通过",
+    "notVerified": "任务未验证"
+  },
   "preview": "预览",
   "log": "原始记录",
   "restore": "还原面板",
@@ -98,5 +106,6 @@
   "none": "不关联",
   "unmatched": "未关联验收标准",
   "files_other": "{{count, number}} 个文件",
-  "emptyDiff": "还没有改动"
+  "emptyDiff": "还没有改动",
+  "projectFile": "读取项目内的 index.html"
 }

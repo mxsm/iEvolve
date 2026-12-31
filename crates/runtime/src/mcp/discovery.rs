@@ -36,7 +36,7 @@ pub(super) fn permitted(access: &CloudAccess, changes: &Changes, plan: &Plan) ->
     if commands.root.root() != plan.project
         || commands.files_only
         || commands.policy.evaluate(&[Effect::Unknown]).decision == ievolve_authz::Decision::Deny
-        || !gate.sandbox()
+        || !gate.commands_enabled()
         || !access.current_mcp(plan)
     {
         return Ok(false);

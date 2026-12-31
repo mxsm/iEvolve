@@ -23,7 +23,7 @@ def recv(): return json.loads(input())
 def send(**fields): print(json.dumps(dict(jsonrpc='2.0',**fields)),flush=True)
 assert recv()['method']=='initialize'
 send(id=1,result=dict(protocolVersion=1))
-assert recv()['params']==dict(cwd='/workspace',mcpServers=[])
+assert recv()['params']==dict(cwd=str(pathlib.Path.cwd()),mcpServers=[])
 send(id=2,result=dict(sessionId='cart'))
 assert recv()['method']=='session/prompt'
 send(id=30,method='session/request_permission',params=dict(sessionId='cart',toolCall={'title':'change'},options=[dict(kind='allow_once',optionId='once')]))
@@ -36,7 +36,7 @@ if sys.argv[1]=='cancel':
 else: send(id=3,result=dict(stopReason='end_turn'))
 "#;
 #[test]
-#[ignore = "launches an ACP agent in the real sandbox"]
+#[ignore = "launches an ACP agent in the local command runner"]
 fn controller_runs_one_turn_and_collects_on_cancellation() -> io::Result<()> {
     for (mode, expected) in [("normal", "end_turn"), ("cancel", "cancelled")] {
         let agent = Agent::open(

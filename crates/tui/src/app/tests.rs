@@ -113,29 +113,18 @@ fn a_mode_change_waits_for_the_next_message() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn auto_mode_needs_a_working_sandbox() -> Result<(), Box<dyn std::error::Error>> {
-    let checked = |app: &mut App, result| -> Result<(), Box<dyn std::error::Error>> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.sandbox = Sandbox::Checking(rx, modes::Next::Command);
-        assert!(!app.sandbox_checked());
-        tx.send(result)?;
-        assert!(app.sandbox_checked());
-        Ok(())
-    };
+fn auto_mode_describes_the_local_access_change() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = app()?;
-    app.handle(Intent::Mode(Some(SessionMode::Ask)))?;
-    let shown = app.chat.lines.len();
-    checked(&mut app, Some(Fault::Bubblewrap))?;
-    assert_eq!(app.mode_label(), "ask");
-    assert_eq!(app.chat.lines.len(), shown + 1);
-    checked(&mut app, None)?;
+    app.handle(Intent::Mode(Some(SessionMode::Auto)))?;
     assert_eq!(app.mode_label(), "auto");
-    // Another choice replaces one that still waits.
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.sandbox = Sandbox::Checking(rx, modes::Next::Command);
+    assert!(
+        app.chat
+            .lines
+            .iter()
+            .filter_map(Entry::as_line)
+            .any(|line| line.contains("files and network"))
+    );
     app.handle(Intent::Mode(Some(SessionMode::Plan)))?;
-    let _ = tx.send(None);
-    assert!(!app.sandbox_checked());
     assert_eq!(app.mode_label(), "plan");
     Ok(())
 }
@@ -462,53 +451,18 @@ fn a_finished_plan_offers_three_ways_on() -> Result<(), Box<dyn std::error::Erro
     assert!(app.list_key(Esc.into()) && app.picker.is_none());
     assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
     assert_eq!(app.input.text, "later");
-    // Without a sandbox, the plan waits for another choice.
-    app.sandbox = Sandbox::Checking(
-        {
-            let (tx, rx) = std::sync::mpsc::channel();
-            tx.send(Some(Fault::Python))?;
-            rx
-        },
-        modes::Next::Plan,
-    );
-    assert!(app.sandbox_checked() && app.worker.is_none());
-    assert_eq!(app.list().map(|list| list.selected), Some(1));
-    assert_eq!(app.options.launch.session_mode(), SessionMode::Plan);
     Ok(())
 }
 
 #[test]
-fn going_through_the_modes_skips_auto_without_a_sandbox() -> Result<(), Box<dyn std::error::Error>>
-{
+fn mode_switching_is_immediate() -> Result<(), Box<dyn std::error::Error>> {
     use SessionMode::*;
     let mut app = app()?;
     app.options.launch.choose(Ask);
-    app.sandbox = Sandbox::Ready;
     for expected in [Auto, Plan, ReadOnly, Ask] {
         app.handle(Intent::NextMode)?;
         assert_eq!(app.options.launch.session_mode(), expected);
     }
-    let checking = |fault: Option<Fault>| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = tx.send(fault);
-        Sandbox::Checking(rx, modes::Next::Mode)
-    };
-    app.sandbox = checking(None);
-    assert!(app.hint().is_some());
-    // The next press does not wait for the check.
-    app.handle(Intent::NextMode)?;
-    assert_eq!(app.options.launch.session_mode(), Plan);
-    assert!(app.hint().is_none() && app.chat.lines.is_empty());
-    app.options.launch.choose(Ask);
-    app.sandbox = checking(Some(Fault::Windows));
-    assert!(app.sandbox_checked());
-    assert_eq!(app.options.launch.session_mode(), Plan);
-    assert_eq!(app.chat.lines.len(), 1);
-    // The reason is given once.
-    app.options.launch.choose(Ask);
-    app.handle(Intent::NextMode)?;
-    assert_eq!(app.options.launch.session_mode(), Plan);
-    assert_eq!(app.chat.lines.len(), 1);
     Ok(())
 }
 
@@ -1006,71 +960,11 @@ fn help_and_status_answer_during_a_task() -> Result<(), Box<dyn std::error::Erro
     for part in [
         "Session: not started",
         "Permissions: read-only",
-        "Sandbox: required",
+        "Commands: Local user access",
         "Checks: none",
     ] {
         assert!(status.contains(part), "{status}");
     }
     assert_eq!(app.handle(Intent::Busy), Err("task_running".to_owned()));
-    Ok(())
-}
-
-#[test]
-fn sandbox_inspection_is_localized_and_cannot_change_permissions()
--> Result<(), Box<dyn std::error::Error>> {
-    use ievolve_runtime::{Assessment, SandboxStatus, ToolReadiness};
-    let mut app = app()?;
-    let launch = app.options.launch.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.sandbox = Sandbox::Inspecting(rx);
-    app.handle(Intent::Sandbox)?;
-    assert!(!app.sandbox_checked());
-    assert_eq!(app.hint(), Some("Checking the sandbox…"));
-    tx.send(SandboxStatus {
-        assessment: Ok(Assessment {
-            desktop_blocked: true,
-            ssh_blocked: true,
-            network_blocked: true,
-            edit_allowed: true,
-        }),
-        tools: ToolReadiness::NeedsReview,
-    })?;
-    assert!(app.sandbox_checked());
-    assert!(matches!(app.sandbox, Sandbox::Broken));
-    let Some(Entry::Label { text, .. }) = app.chat.lines.last() else {
-        return Err("missing report".into());
-    };
-    assert!(
-        text.render(Language::English)
-            .contains("Network blocked · passed")
-    );
-    assert!(text.render(Language::Chinese).contains("重新确认工具目录"));
-    assert_eq!(app.options.launch, launch);
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.sandbox = Sandbox::Inspecting(rx);
-    drop(tx);
-    assert!(app.sandbox_checked());
-    assert!(matches!(app.sandbox, Sandbox::Broken));
-    let Some(Entry::Label { text, .. }) = app.chat.lines.last() else {
-        return Err("missing failure".into());
-    };
-    assert!(
-        text.render(Language::Chinese)
-            .contains("没有可确认的探测结果")
-    );
-    assert!(
-        !text
-            .render(Language::English)
-            .contains("Network blocked · passed")
-    );
-    assert_eq!(app.options.launch, launch);
-
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.sandbox = Sandbox::Checking(rx, modes::Next::Mode);
-    app.handle(Intent::Sandbox)?;
-    tx.send(None)?;
-    assert!(app.sandbox_checked());
-    assert_eq!(app.mode_label(), "auto");
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! A single, non-resumable MCP connection to one sandbox task.
+//! A single, non-resumable MCP connection to one local task.
 use serde::Deserialize;
 use serde_json::{Value, json};
 

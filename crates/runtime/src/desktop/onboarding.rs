@@ -1,6 +1,6 @@
-//! Only a real host probe can unlock the interactive sandbox setup.
+//! Changing local execution access requires a separate user review.
 use super::{
-    Action, ActionResult, Desktop, ExecutorId, GrantMode, Sequence, Snapshot,
+    Action, ActionResult, Desktop, ExecutorId, GrantMode,
     client::{reason, refused},
 };
 use crate::Refusal;
@@ -13,45 +13,17 @@ pub enum StartupMode {
     Initial,
     ReadOnly,
     FileReview,
-    Checked,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum Missing {
-    Windows,
-    Unsupported,
-    Python,
-    Bubblewrap,
-    Inconclusive,
-}
-
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct Onboarding {
-    pub backend: Option<crate::SandboxBackend>,
-    pub project: Option<String>,
-    pub tools: Option<crate::ToolReadiness>,
-    pub missing: Option<Missing>,
-    pub checks: Option<[bool; 4]>,
+    Local,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct SandboxReview {
+pub struct AccessReview {
     pub project: String,
     pub set_default: bool,
     #[serde(default)]
     pub files_only: bool,
-}
-
-impl Onboarding {
-    fn passed(&self) -> bool {
-        self.missing.is_none() && self.checks == Some([true; 4])
-    }
 }
 
 impl Desktop {
@@ -61,70 +33,6 @@ impl Desktop {
     ) -> Result<ActionResult, Refusal> {
         let path = pick().ok_or_else(|| refused("approval_declined"))?;
         self.access.remember_project(&path).map_err(reason)?;
-        Ok(ActionResult::Done { session: None })
-    }
-
-    pub fn onboarding(&self) -> Result<Snapshot<Onboarding>, Refusal> {
-        let state = self
-            .tasks
-            .readiness
-            .lock()
-            .map_err(|_| refused("session_busy"))?;
-        Ok(Snapshot {
-            seq: Sequence::try_from(0).map_err(refused)?,
-            data: state.clone(),
-        })
-    }
-
-    fn can_enable_commands(&self, project: &str, path: &std::path::Path) -> Result<bool, Refusal> {
-        let report = self.onboarding()?.data;
-        Ok(report.passed()
-            && report.project.as_deref() == Some(project)
-            && matches!(report.tools, Some(crate::ToolReadiness::Checked { .. }))
-            && report.tools == Some(crate::SandboxStatus::check_tools(&self.access, path)))
-    }
-
-    pub(super) fn inspect_sandbox(&self, project: Option<&str>) -> Result<ActionResult, Refusal> {
-        use ievolve_sandbox::Fault;
-        let mut state = self
-            .tasks
-            .readiness
-            .try_lock()
-            .map_err(|_| refused("session_busy"))?;
-        *state = Onboarding {
-            backend: Some(crate::SandboxBackend::current()),
-            missing: Some(Missing::Inconclusive),
-            ..Default::default()
-        };
-        let assessment = if let Some(id) = project {
-            let path = self.access.recent_project(id).map_err(reason)?;
-            let status = crate::SandboxStatus::inspect(Some(&self.access), &path);
-            state.project = Some(id.to_owned());
-            state.tools = Some(status.tools);
-            status.assessment
-        } else {
-            ievolve_sandbox::assess()
-        };
-        match assessment {
-            Ok(result) => {
-                state.missing = None;
-                state.checks = Some([
-                    result.desktop_blocked,
-                    result.ssh_blocked,
-                    result.network_blocked,
-                    result.edit_allowed,
-                ])
-            }
-            Err(fault) => {
-                state.missing = Some(match fault {
-                    Fault::Windows => Missing::Windows,
-                    Fault::Unsupported => Missing::Unsupported,
-                    Fault::Python => Missing::Python,
-                    Fault::Bubblewrap => Missing::Bubblewrap,
-                    Fault::Inconclusive => Missing::Inconclusive,
-                })
-            }
-        }
         Ok(ActionResult::Done { session: None })
     }
 
@@ -160,16 +68,13 @@ impl Desktop {
             if files_only && values.startup == StartupMode::Initial {
                 return Err(refused("setup_read_only"));
             }
-            if !files_only && !self.can_enable_commands(project, &path)? {
-                return Err(refused("sandbox_unavailable"));
-            }
             let _review = self.acquire_review(project)?;
             let default = if set_default {
                 "Use Ask for approval by default for new native chats."
             } else {
                 "Keep the current default for new chats."
             };
-            let scope = SandboxReview {
+            let scope = AccessReview {
                 project: path.display().to_string(),
                 set_default,
                 files_only,
@@ -184,9 +89,9 @@ impl Desktop {
                 )
             } else {
                 (
-                    "Enable sandbox access?",
+                    "Enable local commands?",
                     format!(
-                        "Project {}\nAll four temporary sandbox checks passed. Enable Ask for approval for all projects. {default} Each edit or sandbox command still requires approval. Project connections stay unchanged.",
+                        "Project {}\nAllow approval requests for local commands across projects. {default} Approved programs run as you and can access files outside the project and use the network. Review each command and edit. Project connections stay unchanged.",
                         scope.project
                     ),
                 )
@@ -204,15 +109,13 @@ impl Desktop {
                 .review_with(
                     title,
                     &message,
-                    Some(super::prompts::ReviewScope::Sandbox(scope)),
+                    Some(super::prompts::ReviewScope::Access(scope)),
                 )
                 .map_err(reason)?
             {
                 return Err(refused("approval_declined"));
             }
-            if (!files_only && !self.can_enable_commands(project, &path)?)
-                || self.access.recent_project(project).map_err(reason)? != path
-            {
+            if self.access.recent_project(project).map_err(reason)? != path {
                 return Ok(ActionResult::Stale);
             }
             values.startup = target;
@@ -234,7 +137,6 @@ impl Desktop {
                 | Action::PauseRun { .. }
                 | Action::ResumeRun { .. }
                 | Action::Updates { .. }
-                | Action::InspectSandbox { .. }
                 | Action::FinishSetup { .. }
                 | Action::ReviewFiles { .. }
                 | Action::NativeConnection(_)
@@ -248,14 +150,7 @@ impl Desktop {
             return Ok(());
         }
         let startup = self.access.preferences().map_err(reason)?.startup;
-        // A failed or running recheck suspends new writable actions even for an
-        // already enrolled desktop. Inspecting never changes saved defaults.
-        if startup == StartupMode::Initial
-            || (startup == StartupMode::Checked
-                && self.tasks.readiness.try_lock().is_ok_and(|report| {
-                    report.passed() || (report.missing.is_none() && report.checks.is_none())
-                }))
-        {
+        if matches!(startup, StartupMode::Initial | StartupMode::Local) {
             return Ok(());
         }
         let files_only = startup == StartupMode::FileReview;
@@ -277,7 +172,10 @@ impl Desktop {
                 mode: GrantMode::Read,
                 ..
             }
-            | Action::OpenPreview { sandbox: None, .. } => Ok(()),
+            | Action::OpenPreview {
+                source_session: None,
+                ..
+            } => Ok(()),
             Action::Message { id, .. }
             | Action::RecoverTask {
                 id,
@@ -304,8 +202,7 @@ impl Desktop {
     pub fn guard_window(&self, action: &Action) -> Result<(), Refusal> {
         if matches!(
             action,
-            Action::InspectSandbox { .. }
-                | Action::FinishSetup { .. }
+            Action::FinishSetup { .. }
                 | Action::ReviewFiles { .. }
                 | Action::NativeConnection(_)
                 | Action::CompleteNativeSetup(_)
@@ -325,12 +222,12 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Sequence;
     use super::*;
     type Test = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    #[ignore = "starts the real sandbox and reviews the actual result"]
-    fn checking_is_not_approval_and_declining_keeps_the_desktop_locked() -> Test {
+    fn only_approval_enables_local_commands() -> Test {
         review_setup(false)
     }
 
@@ -353,23 +250,6 @@ mod tests {
             StartupMode::ReadOnly,
             false,
         )?;
-        if !files_only {
-            desktop.inspect_sandbox(Some(&project))?;
-            let result = desktop.onboarding()?.data;
-            assert_eq!(result.backend, Some(crate::SandboxBackend::current()));
-            assert_eq!(result.checks, Some([true; 4]));
-            assert!(matches!(
-                result.tools,
-                Some(crate::ToolReadiness::Checked {
-                    active: 0,
-                    omitted: 0
-                })
-            ));
-            let another = temp.path().join("other");
-            std::fs::create_dir(&another)?;
-            let other = access.remember_project(&another)?;
-            assert!(!desktop.can_enable_commands(&other, &another)?);
-        }
         let mut forged = desktop.preferences()?.data;
         forged.values.startup = StartupMode::FileReview;
         assert!(matches!(
@@ -414,7 +294,7 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(15));
             };
-            let scope = request.sandbox.as_ref().ok_or("missing sandbox review")?;
+            let scope = request.access.as_ref().ok_or("missing access review")?;
             assert_eq!(scope.files_only, files_only);
             assert_eq!(scope.set_default, set_default);
             assert_eq!(
@@ -457,7 +337,7 @@ mod tests {
                 match (allow, files_only) {
                     (false, _) => StartupMode::ReadOnly,
                     (true, true) => StartupMode::FileReview,
-                    (true, false) => StartupMode::Checked,
+                    (true, false) => StartupMode::Local,
                 }
             );
             assert_eq!(matches!(saved.mode, GrantMode::Each), allow && set_default);
@@ -487,84 +367,13 @@ mod tests {
                         .guard_window(&action(ExecutorId::Codex, GrantMode::Each))
                         .is_err()
                 );
-                assert!(!desktop.onboarding()?.data.passed());
-                assert!(
-                    desktop
-                        .finish_setup(
-                            &desktop.preferences()?.data.revision,
-                            Some(&project),
-                            StartupMode::Checked,
-                            false
-                        )
-                        .is_err()
-                );
             }
         }
         Ok(())
     }
 
     #[test]
-    fn a_failed_probe_blocks_enablement_and_suspends_an_existing_sandbox() -> Test {
-        let temp = tempfile::tempdir()?;
-        let path = temp.path().join("project");
-        std::fs::create_dir(&path)?;
-        let desktop = Desktop::new(super::super::test_client(temp.path()));
-        let project = desktop.access.remember_project(&path)?;
-        let initial = desktop.preferences()?.data;
-        let mut values = initial.values;
-        values.startup = StartupMode::Checked;
-        desktop.save_preferences(&initial.revision, values)?;
-        let revision = desktop.preferences()?.data.revision;
-        let start = |mode| Action::Start {
-            project: project.clone(),
-            mode,
-            model_choice: None,
-            plan: None,
-            text: "check".into(),
-            who: ExecutorId::Native,
-            selection: None,
-        };
-        assert!(desktop.guard_window(&start(GrantMode::Each)).is_ok());
-        for failed in 0..=4 {
-            let mut checks = [true; 4];
-            let report = if let Some(probe) = checks.get_mut(failed) {
-                *probe = false;
-                Onboarding {
-                    checks: Some(checks),
-                    missing: None,
-                    ..Default::default()
-                }
-            } else {
-                Onboarding {
-                    checks: None,
-                    missing: Some(Missing::Inconclusive),
-                    ..Default::default()
-                }
-            };
-            *desktop.tasks.readiness.lock().map_err(|_| "locked")? = report;
-            assert!(desktop.guard_window(&start(GrantMode::Read)).is_ok());
-            assert!(desktop.guard_window(&start(GrantMode::Each)).is_err());
-            assert!(
-                desktop
-                    .finish_setup(&revision, Some(&project), StartupMode::Checked, true)
-                    .is_err()
-            );
-            assert!(desktop.knowledge_review(&project)?.data.is_none());
-        }
-        assert!(desktop.inspect_sandbox(Some("unknown")).is_err());
-        assert!(desktop.guard_window(&start(GrantMode::Each)).is_err());
-        assert!(desktop.guard_window(&start(GrantMode::Read)).is_ok());
-        assert!(
-            desktop
-                .finish_setup(&revision, Some(&project), StartupMode::ReadOnly, true)
-                .is_err()
-        );
-        assert_eq!(desktop.preferences()?.data.revision, revision);
-        Ok(())
-    }
-
-    #[test]
-    fn neither_preferences_nor_an_unprobed_setup_can_grant_commands() -> Test {
+    fn preferences_alone_cannot_grant_local_commands() -> Test {
         let temp = tempfile::tempdir()?;
         let project = temp.path().join("project");
         std::fs::create_dir(&project)?;
@@ -577,7 +386,7 @@ mod tests {
             .ok_or("missing project")?;
         let prefs = client.preferences()?.data;
         let mut forged = prefs.values;
-        forged.startup = StartupMode::Checked;
+        forged.startup = StartupMode::Local;
         assert!(matches!(
             client.act(Action::Configure {
                 revision: prefs.revision.clone(),
@@ -587,7 +396,7 @@ mod tests {
         ));
         assert!(
             client
-                .finish_setup(&prefs.revision, Some(&id), StartupMode::Checked, false)
+                .finish_setup(&prefs.revision, Some("missing"), StartupMode::Local, false)
                 .is_err()
         );
         assert!(matches!(
@@ -615,7 +424,7 @@ mod tests {
             Action::OpenPreview {
                 project: id.clone(),
                 port: 8000,
-                sandbox: Some("s".into()),
+                source_session: Some("s".into()),
             },
             Action::Undo {
                 id: "s".into(),

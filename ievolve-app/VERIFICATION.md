@@ -23,7 +23,7 @@ Keep the candidates separate from reviewed images. The first set still needs mai
 | Memory, packs, executors | The memory header includes a project picker. Compact layouts stack proposals and label the selected point. Evaluations and executor trials use examples. |
 | MCP services, skills, access | Commands, environment variable names, skill effects and connection counts come from the sample records. No environment values or real services are used. Long lists scroll inside the page. |
 | Settings | The screenshot uses the model tab. Keyboard and accessibility tests also cover the five other groups. Language, appearance and animation preferences persist. Model evaluations and system changes are simulated. |
-| First run, sandbox unavailable | The language selector is available with either result. Both the checks and alternatives are scripted. Read-only mode remains visible until recovery or the end of the sample session. |
+| First run, project access | The language selector is available before choosing a mode. The sample lets you continue read-only or review local access. |
 | Error cards | The development-only sheet collects all eight notices. At minimum width it becomes a scrollable two-column grid. The packaged checks visit each notice in context. |
 | Approval, tray | The 640×620 and 400×620 panels are centered on each test canvas at their native logical sizes. The desktop positions the tray panel inside the monitor work area. |
 

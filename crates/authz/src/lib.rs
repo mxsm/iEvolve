@@ -45,16 +45,15 @@ pub struct Policy {
 pub struct Evaluation<'a> {
     pub decision: Decision,
     pub effects: Vec<Effect>,
-    pub sandbox: Option<SandboxLimits<'a>>,
+    pub command_policy: Option<CommandPolicy<'a>>,
 }
 
-/// An unknown effect requires enforcement by the command sandbox. If it
-/// cannot implement these limits, the caller must not dispatch the command.
-pub struct SandboxLimits<'a>(&'a Policy);
+/// Limits applied by iEvolve to the staged inputs, proposed changes and
+/// brokered requests. A command runs with the local user's ambient access.
+pub struct CommandPolicy<'a>(&'a Policy);
 
-impl SandboxLimits<'_> {
-    /// A sandbox cannot prompt on behalf of the user. Unknown or unapproved
-    /// resources, including those requiring confirmation, stay inaccessible.
+impl CommandPolicy<'_> {
+    /// Only allow reviewed effects at controller-managed boundaries.
     pub fn permits(&self, effect: &Effect) -> bool {
         matches!(
             effect,
@@ -62,7 +61,7 @@ impl SandboxLimits<'_> {
         ) && self.0.decision(effect) == Decision::Allow
     }
 
-    /// Enumerate all normalized boundaries that a backend must implement.
+    /// Enumerate all normalized boundaries used when preparing command inputs.
     /// Each layer supplies its fallback and overlapping rules. Refusals
     /// form a final deny layer that is not configurable by the project.
     pub fn layers(&self) -> impl Iterator<Item = &Layer> {
@@ -221,13 +220,13 @@ impl Policy {
             .map(|effect| self.decision(effect))
             .max()
             .unwrap_or(Decision::Deny);
-        let sandbox = effects
+        let command_policy = effects
             .contains(&Effect::Unknown)
-            .then_some(SandboxLimits(self));
+            .then_some(CommandPolicy(self));
         Evaluation {
             decision,
             effects,
-            sandbox,
+            command_policy,
         }
     }
 

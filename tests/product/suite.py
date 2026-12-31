@@ -134,9 +134,9 @@ def classify(target, result):
     return "passed", "host-check"
 
 
-def run_test(root, binary, target, *, sandbox=False, limit=TIME_LIMIT):
+def run_test(root, binary, target, *, local=False, limit=TIME_LIMIT):
     args = [binary, "--exact", target, "--format", "pretty", "--color", "never"]
-    if sandbox:
+    if local:
         args.append("--include-ignored")
     try:
         return classify(target, command(root, args, limit))
@@ -146,21 +146,23 @@ def run_test(root, binary, target, *, sandbox=False, limit=TIME_LIMIT):
         return "unavailable", "test-binary"
 
 
-def sandbox_ready(root, binary):
+def runner_ready(root, binary):
     if not sys.platform.startswith("linux"):
         return "linux-required"
-    if not all(shutil.which(name) for name in ("bwrap", "python3", "gcc")):
-        return "sandbox-programs"
+    if not all(shutil.which(name) for name in ("python3", "gcc")):
+        return "runner-programs"
     if not binary:
-        return "sandbox-build"
+        return "runner-build"
     try:
         helper = command(root, ["cargo", "build", "--locked", "--offline", "-p", "ievolve-process"], 900)
         if helper.returncode:
             return "process-build"
-        status, _ = run_test(root, binary, "tests::self_check_runs_all_four_probes", sandbox=True)
-        return None if status == "passed" else "sandbox-probe"
+        target = ("tests::relative_writes_stay_in_the_disposable_copy" if (root / "crates/commands").is_dir()
+                  else "tests::self_check_runs_all_four_probes")
+        status, _ = run_test(root, binary, target, local=True)
+        return None if status == "passed" else "runner-check"
     except (OSError, subprocess.TimeoutExpired):
-        return "sandbox-setup"
+        return "runner-setup"
 
 
 class Harness:
@@ -170,12 +172,14 @@ class Harness:
         self.blocked = {}
         for crate in CRATES:
             try:
-                self.binaries[crate] = build(root, crate)
+                # The frozen v1 assignments retain their original crate labels.
+                package = "commands" if crate == "sandbox" and (root / "crates/commands").is_dir() else crate
+                self.binaries[crate] = build(root, package)
                 if not self.binaries[crate]:
                     self.blocked[crate] = "offline-build"
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 self.blocked[crate] = "build-setup"
-        self.sandbox = sandbox_ready(root, self.binaries.get("sandbox"))
+        self.runner = runner_ready(root, self.binaries.get("sandbox"))
 
     def evaluate(self, case):
         crate = case["crate"]
@@ -183,10 +187,10 @@ class Harness:
             return "unavailable", self.blocked[crate]
         if case["executor"] == "linux" and not sys.platform.startswith("linux"):
             return "unavailable", "linux-required"
-        sandbox = case["executor"] == "sandbox"
-        if sandbox and self.sandbox:
-            return "unavailable", self.sandbox
-        return run_test(self.root, self.binaries[crate], case["test"], sandbox=sandbox)
+        local = case["executor"] == "sandbox"
+        if local and self.runner:
+            return "unavailable", self.runner
+        return run_test(self.root, self.binaries[crate], case["test"], local=local)
 
 
 def summarize(rows):

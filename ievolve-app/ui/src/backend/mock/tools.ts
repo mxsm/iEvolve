@@ -12,7 +12,7 @@ function fixtures(en: boolean): ToolsData {
     local('项目外的文件', 'Files outside the project'),
   ];
   const copy = local('复制一份进去，只拿改动回来', 'Work on a copy and return only changes');
-  const sandbox = [
+  const environment = [
     local('项目的副本', 'Project copy'),
     local('单独给它的设置和登录', 'Separate settings and sign-in'),
     local('这次的会话', 'Current session'),
@@ -21,7 +21,7 @@ function fixtures(en: boolean): ToolsData {
   const enforced = { text: local('能强制', 'Enforced') };
   const unknown = { text: local('它没说', 'Unreported'), unknown: true };
   const external: Omit<Executor, 'name' | 'id' | 'status' | 'version' | 'permitted'> = {
-    work: copy, sandbox, excluded, level: 3, budgets: [enforced, observed, observed, unknown],
+    work: copy, environment, excluded, level: 3, budgets: [enforced, observed, observed, unknown],
   };
 
   const executors: Executor[] = [
@@ -31,7 +31,7 @@ function fixtures(en: boolean): ToolsData {
       status: local('能用，随应用带着', 'Bundled and ready'),
       version: local('随应用更新', 'Updated with the app'),
       work: local('只在你授权的项目内工作', 'Only the approved project'),
-      sandbox: [local('项目目录', 'Project folder'), local('这次的会话', 'Current session'), local('已授权的工具', 'Approved tools')],
+      environment: [local('项目目录', 'Project folder'), local('这次的会话', 'Current session'), local('已授权的工具', 'Approved tools')],
       permitted: local('本机模型，不对外连接', 'Local model, no outbound access'), excluded, level: 4, budgets: [enforced, enforced, enforced, enforced],
     },
     {
@@ -57,8 +57,8 @@ function fixtures(en: boolean): ToolsData {
       version: '2.1.0',
       permitted: local('Anthropic 的模型接口', 'Anthropic model API'),
       setup: local(
-        '还没有连接模型。在单独的沙箱设置中配置凭据后才能使用。示例不会收集密钥。',
-        'No model connected. Configure credentials in the separate sandbox settings first. This sample collects no keys.',
+        '还没有连接模型。在模型设置中配置凭据后才能使用。示例不会收集密钥。',
+        'No model connected. Configure credentials in model settings first. This sample collects no keys.',
       ),
     },
     {
@@ -104,7 +104,7 @@ function fixtures(en: boolean): ToolsData {
     {
       id: 'docs-search',
       name: 'docs-search',
-      location: local('在本机的沙箱里运行，3 个工具都登记成了只读', 'Local sandbox · 3 tools registered as read-only'),
+      location: local('在本机运行，3 个工具都登记成了只读', 'Local process · 3 tools registered as read-only'),
       tools: [
         {
           name: 'find_docs',

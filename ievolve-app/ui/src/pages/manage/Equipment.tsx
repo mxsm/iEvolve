@@ -40,7 +40,7 @@ function Programs({ data, submit }: { data: Data; submit: Submit }) {
         <section className="executor-map" aria-label={names[id] + ' · ' + t('tools.executor.boundaries')}>
           <div><h3>{t('tools.executor.project')}</h3>{t(native ? 'tools.live.native' : 'tools.live.copy')}</div>
           <Icon name="arrow"/>
-          <div className="executor-sandbox"><h3><Icon name="shieldok" size={15}/>{t('tools.executor.inside')}</h3>
+          <div className="executor-environment"><h3><Icon name="shieldok" size={15}/>{t('tools.executor.inside')}</h3>
             {t('tools.live.inside')}</div>
           <Icon name="arrow"/>
           <div><h3>{t('tools.executor.outside')}</h3>{t(local ? 'tools.live.local' : 'tools.live.cloud')}</div>

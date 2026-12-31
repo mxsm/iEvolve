@@ -1,7 +1,6 @@
 //! Decisions that wait for the user, and lists that the user opens.
 use super::{
     App,
-    modes::Next,
     setup::{Check, Key},
 };
 use crate::{
@@ -134,8 +133,8 @@ impl Ask {
         match self {
             Self::Plan => vec![
                 l.text(
-                    "Yes, edit files and run sandboxed commands without asking",
-                    "开始，直接改文件并在沙箱里运行命令",
+                    "Yes, edit files and run local commands with your file and network access without asking",
+                    "开始，直接改文件并在本机运行命令，可访问文件和网络",
                 ),
                 l.text(
                     "Yes, and ask before each edit and command",
@@ -436,12 +435,12 @@ impl App {
                             "每次改文件或运行命令前询问",
                         ),
                         SessionMode::Auto => l.text(
-                            "Edit files and run sandboxed commands without asking",
-                            "直接改文件，在沙箱里直接运行命令",
+                            "Edit files and run local commands with your file and network access without asking",
+                            "直接改文件，直接在本机运行命令，可访问文件和网络",
                         ),
                         SessionMode::Plan => l.text(
-                            "Propose a plan without changing files",
-                            "只制定计划，不改文件",
+                            "Plan without publishing staged edits",
+                            "制定计划，不应用副本中的改动",
                         ),
                         SessionMode::ReadOnly => l.text("Inspect files only", "只读文件"),
                     };
@@ -661,7 +660,7 @@ impl App {
     fn answer_ask(&mut self, ask: Ask, n: usize) -> Result<(), String> {
         let project = &self.options.project;
         match (ask, n) {
-            (Ask::Plan, 0) => self.automatic(Next::Plan),
+            (Ask::Plan, 0) => self.start_plan(PermissionMode::Auto)?,
             (Ask::Plan, 1) => self.start_plan(PermissionMode::Ask)?,
             (Ask::Plan, _) => self.chat.push_localized(
                 "Plan",

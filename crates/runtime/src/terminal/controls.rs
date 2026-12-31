@@ -93,7 +93,7 @@ fn overlapping_tool_grants_prevent_automatic_actions() -> Test {
     let folder = temp.path().join("project/tools");
     fs::create_dir(&folder)?;
     Arc::get_mut(&mut commands).ok_or("unexpected owner")?.tools =
-        crate::SandboxToolGrant::prepare(&[folder.to_string_lossy().into_owned()])?;
+        crate::ToolGrant::prepare(&[folder.to_string_lossy().into_owned()])?;
     let gate = Gate {
         commands,
         available: OnceLock::new(),
@@ -101,7 +101,7 @@ fn overlapping_tool_grants_prevent_automatic_actions() -> Test {
         channel: crate::interaction::Channel::new().0,
         plan: false,
     };
-    assert!(!gate.sandbox());
+    assert!(!gate.commands_enabled());
     assert_eq!(gate.available.get(), Some(&false));
     assert!(!gate.hook_allowed()?);
     Ok(())
@@ -185,7 +185,7 @@ async fn cancellation_does_not_erase_a_concurrent_explicit_refusal() -> Test {
 }
 
 #[test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 fn job_updates_do_not_consume_output_and_shutdown_survives_cancellation() -> Test {
     let tmp = tempfile::tempdir()?;
     let commands = setup(tmp.path())?;
@@ -238,7 +238,7 @@ fn job_updates_do_not_consume_output_and_shutdown_survives_cancellation() -> Tes
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
     for mode in ["shell", "write", "check"] {
         let tmp = tempfile::tempdir()?;
@@ -264,7 +264,7 @@ async fn interrupting_a_shell_or_acceptance_check_settles_its_intent() -> Test {
             &writes,
             Instant::now() + Duration::from_secs(20),
         )?);
-        assert!(changes.gate.sandbox());
+        assert!(changes.gate.commands_enabled());
         let script = "sleep 8";
         let work = async {
             if mode == "check" {

@@ -18,7 +18,7 @@ enum Protocol {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn replay_order_learning() -> Test {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events");
     assert!(source.join("add.json").is_file(), "missing first recording");
@@ -26,7 +26,7 @@ async fn replay_order_learning() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn replay_host_checked_orders() -> Test {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/order-events/host-checked");
@@ -144,6 +144,7 @@ struct Demo<'a> {
     server: MockServer,
     dir: &'a Path,
     live: bool,
+    failure: std::sync::OnceLock<ievolve_core::CheckResult>,
 }
 
 impl Demo<'_> {
@@ -154,7 +155,7 @@ impl Demo<'_> {
         Ok(())
     }
     async fn check(&self, names: &[String]) -> Test {
-        tape::check(&self.server, self.dir, names, self.live).await
+        tape::check(&self.server, self.dir, names, self.live, self.failure.get()).await
     }
     async fn session(&self, name: &str, previous: Option<&str>) -> Test<String> {
         let names = [format!("{name}.json")];
@@ -162,7 +163,7 @@ impl Demo<'_> {
         let path = self.dir.join(&names[0]);
         eprintln!("Native task {name}");
         let previous_connections = self.owner.connections(&self.project)?.len();
-        let id = sessions::run(
+        let (id, failure) = sessions::run(
             &self.owner,
             &self.project,
             previous,
@@ -170,6 +171,11 @@ impl Demo<'_> {
             self.live.then_some(path.as_path()),
         )
         .await?;
+        if let Some(check) = failure {
+            self.failure
+                .set(check)
+                .map_err(|_| "repeated legacy failure")?;
+        }
         if self.live {
             let connections = self.owner.connections(&self.project)?;
             let attempts = connections[previous_connections..]
@@ -255,6 +261,7 @@ async fn exercise(dir: &Path, protocol: Protocol, live: bool) -> Test {
         server,
         dir: &prefix,
         live: false,
+        failure: Default::default(),
     };
     let first = initial.session("add", None).await?;
     assert_eq!(initial.session("repair", Some(&first)).await?, first);
@@ -299,6 +306,7 @@ async fn exercise(dir: &Path, protocol: Protocol, live: bool) -> Test {
         server,
         dir,
         live,
+        failure: Default::default(),
     };
     let project = &demo.project;
     let owner = &demo.owner;

@@ -38,26 +38,22 @@ fn refused(line: &str) -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
-fn isolation_is_required_independently_of_who_approves() -> Result<(), Box<dyn Error>> {
+fn removed_flags_never_grant_local_execution() -> Result<(), Box<dyn Error>> {
     for prefix in ["", "resume --last", "exec", "exec resume --last"] {
         for mode in ["read-only", "plan", "ask", "auto"] {
-            read(&format!(
+            read(&format!("{prefix} --permission-mode {mode} task"))?;
+            refused(&format!(
                 "{prefix} --permission-mode {mode} --sandbox-mode required task"
             ))?;
         }
-        for mode in ["off", "allow-once", "host"] {
-            let error = refused(&format!(
-                "{prefix} --permission-mode ask --sandbox-mode {mode} task"
-            ))?;
-            assert!(error.contains("required"), "{error}");
-        }
     }
-    let Some(Command::Exec(task)) = read("exec --sandbox --sandbox-mode required task")?.command
-    else {
+    refused("exec --sandbox task")?;
+    refused("sandbox check")?;
+    let Some(Command::Exec(task)) = read("exec --local-commands task")?.command else {
         return Err("expected exec".into());
     };
     assert!(
-        matches!(*task, Exec::New(task) if task.sandbox && task.launch.permission_mode.is_none())
+        matches!(*task, Exec::New(task) if task.local_commands && task.launch.permission_mode.is_none())
     );
     Ok(())
 }
@@ -140,8 +136,8 @@ fn earlier_command_lines_keep_their_meaning() -> Result<(), Box<dyn Error>> {
         ("run --json help", "exec --json -- help"),
         ("run --json resume", "exec --json -- resume"),
         (
-            "run --json --sandbox 'Count lines'",
-            "exec --sandbox --json 'Count lines'",
+            "run --json --local-commands 'Count lines'",
+            "exec --local-commands --json 'Count lines'",
         ),
         (
             "run --json --mode ask --plan 'Plan it'",
@@ -325,14 +321,11 @@ fn other_commands_keep_their_form() -> Result<(), Box<dyn Error>> {
         mcp approve cart CART_FLAG OTHER
         mcp rule cart total read 15
         mcp revoke cart
-        sandbox check
-        sandbox status
-        sandbox status --json
-        sandbox preflight
-        sandbox preflight --json --check test=true
-        sandbox tools status
-        sandbox tools clear
-        sandbox tools set /opt/rust 'C:/Program Files/rust'
+        preflight
+        preflight --json --check test=true
+        tools status
+        tools clear
+        tools set /opt/rust 'C:/Program Files/rust'
         agent dsh folder goal
         agent dsh folder '- goal'
         agent dsh folder --task-mcp --max-seconds 9 --check a=b goal
@@ -453,7 +446,7 @@ fn usage_errors_name_the_bad_argument() -> Result<(), Box<dyn Error>> {
         ("exec resume --json hi there", "Invalid session ID"),
         ("run --json '/review branch topic' extra", "extra"),
         ("run --json --mode ask /review", "--mode"),
-        ("run --json --sandbox /review", "--sandbox"),
+        ("run --json --local-commands /review", "--local-commands"),
         ("resume abc", "Invalid session ID"),
         ("resume 'Fix it'", "Invalid session ID"),
         ("resume --last abcd hi", "--last"),
@@ -491,7 +484,7 @@ fn usage_errors_name_the_bad_argument() -> Result<(), Box<dyn Error>> {
         ("egress allow other", "other"),
         ("egress selected", "NAME"),
         ("mcp rule cart total delete 5", "delete"),
-        ("sandbox tools set", "FOLDER"),
+        ("tools set", "FOLDER"),
         ("agent dsh folder --dsh-home home goal", "--max-requests"),
         ("agent codex folder goal", "--max-requests"),
         ("agent codex folder --max-requests 9 goal", "--max-requests"),

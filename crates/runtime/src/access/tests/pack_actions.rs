@@ -242,7 +242,7 @@ async fn run(access: &CloudAccess, root: &Path, expected: Verdict) -> Result<Vec
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn opt_out_suspends_only_after_fresh_checks_on_the_original_failed_revision() -> Result {
     for case in [
         "read",
@@ -350,7 +350,7 @@ async fn opt_out_suspends_only_after_fresh_checks_on_the_original_failed_revisio
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn a_zero_retry_limit_stops_repair_of_a_failed_supplemental_check() -> Result {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -374,7 +374,7 @@ async fn a_zero_retry_limit_stops_repair_of_a_failed_supplemental_check() -> Res
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn the_first_edit_waits_for_an_exact_visible_quote() -> Result {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -425,7 +425,7 @@ async fn the_first_edit_waits_for_an_exact_visible_quote() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn an_unavailable_reason_releases_the_edit_but_cannot_verify_it() -> Result {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -458,7 +458,7 @@ async fn an_unavailable_reason_releases_the_edit_but_cannot_verify_it() -> Resul
 }
 
 #[tokio::test]
-#[ignore = "requires Bubblewrap and the local process helper"]
+#[ignore = "requires the local process helper"]
 async fn only_a_failed_pack_check_starts_repair_and_its_writes_are_discarded() -> Result {
     for (command, expected) in [
         (

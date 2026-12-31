@@ -44,7 +44,7 @@ fn grant() -> Settings {
     }
 }
 #[tokio::test]
-#[ignore = "requires real sandbox readiness"]
+#[ignore = "requires local command runner readiness"]
 async fn only_approved_query_leaves_and_reported_sources_are_untrusted() -> Result {
     let temp = tempfile::tempdir()?;
     let p = temp.path().join("repo");
@@ -148,7 +148,7 @@ fn recorded_results() -> Result<Vec<Value>> {
     Ok(data)
 }
 #[tokio::test]
-#[ignore = "checks sandbox readiness, replays network replies offline"]
+#[ignore = "checks local runner readiness, replays network replies offline"]
 async fn replay_live_hosted_search_and_page_with_exact_requests() -> Result {
     use ievolve_model::{Recording, openai::response_body};
     let recording = Recording::load(
@@ -220,7 +220,7 @@ async fn replay_live_hosted_search_and_page_with_exact_requests() -> Result {
     Ok(())
 }
 #[tokio::test]
-#[ignore = "requires real sandbox readiness"]
+#[ignore = "requires local command runner readiness"]
 async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> Result {
     struct Revoke(CloudAccess, PathBuf);
     impl crate::User for Revoke {
@@ -294,7 +294,7 @@ async fn revoking_during_approval_stops_search_before_dispatch_and_billing() -> 
 }
 
 #[tokio::test]
-#[ignore = "requires real sandbox readiness"]
+#[ignore = "requires local command runner readiness"]
 async fn an_unrestricted_project_asks_once_about_each_domain() -> Result {
     struct Careful(Mutex<Vec<String>>);
     impl crate::User for Careful {

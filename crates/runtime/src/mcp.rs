@@ -1,5 +1,5 @@
-//! Bind the MCP SDK to the ordinary command sandbox.
-use ievolve_sandbox::Stdio;
+//! Bind the MCP SDK to the ordinary local command service.
+use ievolve_commands::Stdio;
 use std::io;
 
 pub struct Local(pub Stdio);

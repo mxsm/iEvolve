@@ -1,4 +1,4 @@
-//! Controller-side adapters for isolated external agents.
+//! Controller-side adapters for local external agents.
 use ievolve_executors::Client;
 pub(crate) mod brief;
 pub mod codex;
@@ -6,7 +6,7 @@ pub mod dsh;
 pub mod judge;
 pub mod pi;
 pub mod progress;
-use ievolve_sandbox::{Agent, Frame, Update};
+use ievolve_commands::{Agent, Frame, Update};
 use serde_json::Value;
 use std::{
     io, thread,

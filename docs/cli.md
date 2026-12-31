@@ -70,7 +70,7 @@ timeout or an intervening permission change keeps the original key. Testing a sa
 connection repeats the check without changing the key. A successful check confirms
 authentication only. It does not confirm model access or a positive balance.
 
-`ievolve doctor` checks the terminal, the saved key, the access of this project and the sandbox. Each problem comes with a suggested fix, and the exit code is then 1. It contacts no provider and writes no file, so it cannot tell whether OpenAI still accepts the key. The sandbox check runs the same four probes as [`ievolve sandbox check`](#run-commands-in-a-read-only-sandbox).
+`ievolve doctor` checks the terminal, the saved key and project access. A problem comes with a suggested fix and exit code 1. The command contacts no provider and writes no file.
 
 Commands that change permissions or delete something show what will happen and ask `[y/N]`. Enter means no. [Unrestricted network access](#control-project-connections) and [activating a capability pack](#check-a-capability-pack) need a typed `yes`. Without a terminal, all of them refuse.
 
@@ -80,7 +80,7 @@ Run `ievolve` in a project to open the terminal interface. The [desktop setup](#
 
 1. **A model.** Enter an OpenAI API key, or use `qwen3:1.7b` on this computer through [Ollama](#choose-a-model). The key stays hidden, OpenAI checks it once, and the system credential store keeps it. It never becomes part of the draft, a session or the list of earlier messages. Choosing the local model also makes it the default for new sessions.
 2. **Access for this project.** The interface shows what OpenAI receives, in the same words as `ievolve egress allow openai`. The refusal is selected at first, so Enter alone allows nothing.
-3. **The sandbox.** A short check runs in the background. If commands cannot run yet, the interface says what to install. You can still inspect files and review individual text edits in interactive ask mode.
+3. **Local commands.** Review each command before running it. It has your file and network access, including outside the project. Read-only mode keeps command tools disabled.
 
 Steps that are already done do not appear. Esc leaves at any point and sends nothing. If you wrote a message before setup was complete, it goes out after the last step, or returns to the draft if you leave. `/login` opens the same steps later, also to replace a key or to change from the local model to OpenAI. `/logout` removes the key after you confirm.
 
@@ -160,10 +160,10 @@ The [desktop installer](../ievolve-app/README.md#build-a-windows-installer) plac
 ```powershell
 $ievolve = Join-Path $env:LOCALAPPDATA 'iEvolve\ievolve.exe'
 & $ievolve --version
-& $ievolve sandbox check
+& $ievolve tools status
 ```
 
-Setup leaves `PATH` unchanged. Windows runs PowerShell in a native MXC process container. It requires no Linux installation, Python, Docker or external agent. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
+Setup leaves `PATH` unchanged. Windows runs PowerShell under your account. It requires no Linux installation, Python, Docker or external agent. Learning is compiled in and starts off. Uninstalling preserves shared CLI data, project files and system credentials.
 
 ### Connect the desktop to one model provider
 
@@ -183,15 +183,15 @@ You can start from an empty recent list. You do not need to open a terminal firs
 
 For an import, choose a text file containing only the single-line API key in the system picker. Keep it outside the project. The host [validates the key](#sign-in-and-check-the-setup) before saving it. Cancelling keeps completed steps. If the system credential store is unavailable, restore access and retry. Sending requires both permission and a saved key for the selected provider.
 
-A first read-only question requires no sandbox check, learning decision or additional installation. Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
+A first read-only question requires no command access, learning decision or additional installation. Read-only sessions cannot edit files, run commands, start external workers or continue writable tasks.
 
-Choose **Ask for approval** next to **+** to review two ways to make changes. Opening the setup page checks isolation in a temporary project. The sandbox must block writing to a temporary Desktop, reading a temporary SSH file and connecting to controlled local network endpoints. An edit inside the temporary project must succeed. The page also checks the selected project's tool folders. A failed recheck suspends new command access, including for an enrolled desktop. On Windows, check MXC process container support, PowerShell and host network policy, then choose **Check again**.
+Choose **Ask for approval** next to **+** to review two ways to make changes. The host shows the project and scope. Opening this page preserves your draft and current permissions.
 
 - **Stay read-only** returns to the draft without running it. You can also return all projects to read-only from setup.
-- **Review edits only** requires separate confirmation even when the checks fail. This lets you request individual text edits across projects. Review the exact content each time. Commands, background jobs, command checks, MCP and delegation stay disabled. Required checks remain unverified and you can undo approved changes with `/undo N`. Chats started, continued or retried under this limit keep it after reopening, forking or enabling the sandbox. Start a new chat to use commands.
-- **Review and enable** requires all four checks to pass and the selected project's tool folders to be valid. The host asks separately about enabling sandbox access across projects. Every proposed edit or sandbox command still needs your approval.
+- **Review edits only** requires separate confirmation. Review the exact text each time. Commands, background jobs, command checks, MCP and delegation stay disabled. Required checks remain unverified. You can undo approved edits with `/undo N`. Chats started or continued with this limit keep it after reopening, forking or enabling local commands. Start a new chat to use commands.
+- **Review and enable** asks separately about local commands across projects. Check each proposed edit or command. Programs have your account’s file and network access. A working copy stages changes for review, but a program can modify other files directly.
 
-Declining a prompt leaves the previous permissions in place. The confirmed access is available across projects. Accepting from the composer selects it for this draft and preserves the default for new chats. Choosing it under **Settings → Native kernel → Permissions** also changes the default for new native chats. You can repeat the checks in **Advanced settings** or **Project & permissions**. Model connections and other network grants remain independent. Terminal defaults are separate.
+Declining a prompt leaves the previous permissions in place. The confirmed access is available across projects. Accepting from the composer selects it for this draft and preserves the default for new chats. Choosing it under **Settings → Native kernel → Permissions** also changes the default for new native chats. You can review access again in **Advanced settings** or **Project & permissions**. Model connections and other network grants remain independent. Terminal defaults are separate.
 
 ### Review a live request or retry a turn
 
@@ -220,7 +220,7 @@ Choose **Default model**, **Reasoning effort** or **Permissions** to save a defa
 The new model keeps the previous effort if supported and otherwise starts at its own default. A saved terminal-only model is never silently converted.
 If another window changes settings, check the reloaded values and try the change again.
 
-Expand **Advanced settings** to inspect models or open the sandbox diagnostics. To change the task spending limit, enter an amount in USD and choose **Save limit**.
+Expand **Advanced settings** to inspect models or review local command access. To change the task spending limit, enter an amount in USD and choose **Save limit**.
 Use at most six decimal places. Zero blocks paid requests and a blank field restores the standard limit.
 The lowest applicable cap wins. Changing reasoning effort does not raise it.
 
@@ -334,7 +334,7 @@ Only the text is required. Add details with `/memory set ID`, and use `none` to 
 - The kind is `rule`, `fact`, `decision`, `lesson`, `source` for a pointer to a document, or `todo`.
 - The agent receives the exceptions with the entry. A search also finds them.
 - iEvolve records itself how an entry is known, such as `confirmed by the user on 2026-12-26`. The agent receives this too and cannot change it. `/memory confirm ID` says that an entry is still true today.
-- `/memory check ID` checks an entry. A command runs only from the shell, with `ievolve memory check ID`. It asks first and then runs for up to 60 seconds in the sandbox, on a copy of the project and without network access.
+- `/memory check ID` checks an entry. A command runs only from the shell, with `ievolve memory check ID`. It asks first and then runs for up to 60 seconds locally, on a copy of the project with your file and network access.
 - `ievolve memory set 1 check command cargo test` binds the exact command to the current shell. Review the interpreter and text when prompted. Approval covers the displayed entry in this project only. A changed command or interpreter needs fresh approval. Existing entries without a shell use POSIX sh. If you see `shell_mismatch`, review a native equivalent and set the command again. A missing program or an incompatible shell leaves the entry unchanged.
 
 An entry whose date in `until` has passed has expired. An entry needs checking if its file or symbol is gone or its command failed. iEvolve looks for the files and symbols at the start of each run and before it uses an entry, and the entry applies again when they are back. Entries in either state are not loaded automatically, and a session that already loaded one is told to stop applying it. A search still finds them and shows their state.
@@ -393,7 +393,7 @@ Review the scope, then type `/memory confirm-delete ID` to proceed, or `/memory 
 
 ## Control project connections
 
-Run these commands at the project root. The runtime keeps the settings and connection history in user storage outside the project. Repository files, environment settings inside a command and model output cannot grant access. A new project starts at **local only**. An existing OpenAI grant is read as **selected** with just that provider.
+These settings govern connections made by iEvolve. Local programs can connect independently, even in local-only mode. Run these commands at the project root. The runtime keeps the settings and connection history in user storage outside the project. Repository files, environment settings inside a command and model output cannot grant access. A new project starts at **local only**. An existing OpenAI grant is read as **selected** with just that provider.
 
 | Command | Effect |
 | --- | --- |
@@ -411,20 +411,20 @@ A native grant covers model requests to the selected provider. Hosted search nee
 
 ### Search the web and fetch pages
 
-Run `ievolve egress selected openai search example.org`, review the disclosure and start a new session in ask or auto mode. Replace the domain with each exact destination you need. Each web call shows the proposed arguments for approval, even in auto mode. Queries and URLs can contain project data. Keep the session local to disable both tools. A read-only or planning turn cannot use them. Both require a working sandbox check. The host makes the request. The shell gets no new connectivity.
+Run `ievolve egress selected openai search example.org`, review the disclosure and start a new session in ask or auto mode. Replace the domain with each exact destination you need. Each web call shows the proposed arguments for approval, even in auto mode. Queries and URLs can contain project data. Keep the session local to disable both tools. A read-only or planning turn cannot use them. The host makes the request. Local programs have their own access.
 
 With `ievolve egress unrestricted`, both tools are available without a list. The first page from a new domain needs a separate confirmation before the request itself. A yes saves the domain for the project, so approved commands and MCP servers can use it too. A no blocks the domain for the session. Search still requires that the project allows OpenAI.
 
 - `search` separately authorizes `web_search` for sessions using OpenAI. Revoking OpenAI clears that grant. Only the approved query goes into a separate [hosted search](https://developers.openai.com/api/docs/guides/tools-web-search/) request with `store: false`, using the default cloud model. OpenAI may consult public sources outside the domain list. Each request uses a model turn and reserves space for search results and a tool fee. A missing receipt keeps the reservation. The tool does not retry.
 - Listing domains with `selected` enables `web_fetch` for those exact hosts, including with a local model. Reconfirm older command-only grants to enable it. Use an HTTPS URL with a path such as `https://example.org/`. The host uses the same DNS, TLS, redirect and size rules as the download broker below. The result includes the address and up to 12,000 characters of UTF-8 text. HTML is plain source text. Both tools label results as untrusted outside content.
 
-### Download through the sandbox proxy
+### Download through the optional Linux proxy
 
-The command proxy requires Linux. Windows commands stay offline even when the project permits host downloads.
+The proxy applies to requests sent through it. A program running as you can also connect directly. Project egress settings govern requests handled by iEvolve and cannot restrict a program’s own network traffic. Windows does not include this broker.
 
-Use `--permission-mode ask` or `--permission-mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and the legacy `--sandbox` mode stay offline.
+Use `--permission-mode ask` or `--permission-mode auto` with a foreground command. With command domains configured or unrestricted mode enabled, every eligible command requires an interactive confirmation, including checks. The first request to a new domain in unrestricted mode needs a second confirmation. A yes saves the domain for commands, web pages and remote MCP servers. A refusal applies across tools for the session. Plan mode, background jobs and `--local-commands` do not use the proxy.
 
-For example, with `registry.npmjs.org` allowed, the following **sandbox command** asks the private HTTP adapter for a public archive. Run this only inside the sandbox. The host downloads the archive over HTTPS.
+For example, with `registry.npmjs.org` allowed, a foreground Linux command can ask the HTTP adapter for a public archive. The adapter downloads the archive over HTTPS.
 
 ```sh
 curl -fsS http://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz | sha512sum
@@ -572,7 +572,7 @@ While a task runs, the menu says what a command would do. Some work at once, som
 | Ctrl+G | Change the draft in the program from `VISUAL` or `EDITOR`. |
 | Ctrl+A / Ctrl+E | Go to the start or end of the line, like Home and End. |
 | Ctrl+W, Ctrl+U, Ctrl+K | Delete the word before the cursor, or the line before or after it. |
-| Shift+Tab | Change the permission mode in the order ask, auto, plan, read-only. The last row shows it. During a run it applies to the next message. Auto is skipped if the sandbox does not work. |
+| Shift+Tab | Change the permission mode in the order ask, auto, plan, read-only. The last row shows it. During a run it applies to the next message. |
 | `?` | With an empty draft, list the shortcuts. Any other key closes the list and keeps its meaning. |
 | `!` | [Run a command yourself](#run-a-command-yourself), for example `!npm test`. |
 | Ctrl+T, Ctrl+O or F3 | Open or close the full transcript outside prompts and Git review. It adds approval requests, usage, whole commands, kept output and all changed lines. Esc also closes it, so stopping a task from there takes a second Esc. |
@@ -583,8 +583,7 @@ While a task runs, the menu says what a command would do. Some work at once, som
 | Command | Result | While a task runs |
 | --- | --- | --- |
 | `/help` | List all commands and keys. | Works |
-| `/status` | Show the session, model, permissions, sandbox backend and last check, OpenAI access, usage and known checks. | Works |
-| `/sandbox` | Run the local checks in the background. Show the command boundary and tool folder readiness without changing permission mode. | Waits |
+| `/status` | Show the session, model, permissions, OpenAI access, usage and known checks. | Works |
 | `/model` | Choose a model and then its reasoning effort from a list. `/model qwen3:1.7b` or `/model gpt-6.2-sol low` changes them directly. | Stop the task first |
 | `/permissions` | Choose the permission mode from a list. Add `ask`, `auto`, `plan` or `read-only` to change it. The list also shows what you allowed for this session. Enter on such an entry makes the agent ask again. | The mode applies to the next message. Asking again starts at once |
 | `/plan` | Switch to plan mode. Text after the command is sent as the message, for example `/plan Add a discount field`. | The message waits for the task |
@@ -616,9 +615,9 @@ Built-in commands take precedence over skills with the same name.
 
 ### Run a command yourself
 
-A message that starts with `!` is a command for the sandbox, for example `!npm test`. No model takes part and nothing is sent. The agent sees the command and its output with your next message, so the project needs the same permission as for a message.
+A message that starts with `!` runs a local command, for example `!npm test`. The shell can send network requests. No model call is needed for the command itself. The agent sees the command and its output with your next message.
 
-The command follows the current permission mode. In ask mode, typing it is the approval, but a pasted command still asks. Network access, commits, pushes and a command after a refusal always ask. Plan mode cannot change files and read-only mode runs nothing. The [limits of the sandbox](#limits) apply as for the agent. Private files stay hidden, protected paths stay unchanged, and only text files that the command creates or edits are saved. If something was not run or saved, a notice says why. Changes can be undone with `/undo`. The checks of the project do not run by themselves.
+In ask mode, typing the command is the approval. Pasting still asks. Brokered network access, commits, pushes and a command after a refusal always ask. Plan mode discards staged changes and read-only mode runs nothing. Only published changes can be undone with `/undo`. External effects persist. The checks of the project do not run by themselves.
 
 During a task, the command waits in the queue. A draft with only `!`, a Markdown image or a paste with several lines is an ordinary message.
 
@@ -632,11 +631,11 @@ Type `@` at the start of a word to complete a project file. Matches in the file 
 
 For Ctrl+G, set `VISUAL` or `EDITOR` to a command that waits until you close the file, for example `code --wait`. The draft goes to a temporary folder that is removed afterwards. If the editor reports an error, the draft stays as it was. The interface does not update while the editor is open, but a task continues.
 
-The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. Commands, their output and changed lines go only to the terminal that runs the task, with credentials masked. They are not saved, and JSON events and watchers never receive them. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live and replayed tools and checks use measured approval waits when available. The remaining time includes sandbox setup. Where no separate wait is available, the recorded duration is labeled as a total. The run clock still measures wall time.
+The atom brightens once in four 80 ms steps starting at the first draw after terminal setup. Typing, pasting or changing the viewport size ends the introduction immediately. Key releases and redundant resize notifications leave it running. Commands, their output and changed lines go only to the terminal that runs the task, with credentials masked. They are not saved, and JSON events and watchers never receive them. The model's own view of the output stays in the encrypted conversation. The active operation gets a single 100 ms spinner after 150 ms, plus elapsed whole seconds for the run. During a streamed reply, the dot stays still while text arrives. After 500 ms without text it turns in place until the next update. Prompts, scrollback and observers stay still. Use `--motion off` to keep static symbols and the clock. During a repaint the native cursor stays hidden until it is back at the input position. An idle terminal schedules no animation redraws. Live and replayed tools and checks use measured approval waits when available. The remaining time includes command setup. Where no separate wait is available, the recorded duration is labeled as a total. The run clock still measures wall time.
 
 Compare the [animated](assets/terminal/full.gif) and [motion-off](assets/terminal/off.gif) TestBackend recordings of a synthetic model wait.
 
-To **pause** a native model turn, press **F7** or choose **Pause task** in the desktop conversation. Normal steering still follows the entire tool batch. A pause withdraws open questions and approvals without granting or refusing access. Pending calls receive a `skipped_paused` result with their original call ID. Work already running can finish. For example, a command can finish inside its sandbox while publication of the proposed edits is withheld. Completed writes stay in place. If a multi-file publication stops partway, the normal partial-publication recovery rules take precedence.
+To **pause** a native model turn, press **F7** or choose **Pause task** in the desktop conversation. Normal steering still follows the entire tool batch. A pause withdraws open questions and approvals without granting or refusing access. Pending calls receive a `skipped_paused` result with their original call ID. Work already running can finish. For example, a command can finish in its working copy while publication of the proposed edits is withheld. Completed writes stay in place. If a multi-file publication stops partway, the normal partial-publication recovery rules take precedence.
 
 After the paused indicator appears, use **F7** or **Resume task** to continue. Reopening the conversation on the same running desktop controller restores the control. Another session, a stale button or a read-only observer cannot resume it. Resuming does not replay tools, change permissions or reset the deadline, cost, token or turn limits. **Esc** or **Interrupt** stops a paused turn. A pause lives in the running controller and does not survive process exit. Startup, independent verification, typed shell commands, external workers and reviews do not offer this control.
 
@@ -667,7 +666,7 @@ An approval shows the whole command or change and these choices:
 3. **Do not allow** (`n`). The agent can try something else. Press Tab instead to add a reason. You can paste it, and Enter sends it.
 4. **Stop and explain what to do** (Esc). The task stops, and completed work stays.
 
-Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal. A direct edit also needs its own decision until the sandbox has passed a check in the current turn.
+Use ↑, ↓ and Enter, the letter or the number. Requests that always need a decision leave out the second choice and start on the refusal, so Enter alone does not allow them. This applies to network access, commits, pushes and saved permissions, and to commands after a refusal. A direct edit also needs its own decision until command paths are validated in the current turn.
 
 A key that you pressed for something else cannot decide. The choices accept keys once they are on the screen and the keyboard has rested for half a second. Until then, nothing looks selected. Pasted text never decides. Ctrl+C always stops the task.
 
@@ -685,7 +684,7 @@ Message numbers refer to checkpoints, one per run. Steering messages belong to t
 
 ## Connect an MCP server
 
-The stdio transport in this section requires the Linux sandbox.
+The stdio transport requires Linux and the local process helper.
 
 Use a project-root `.mcp.json`. Keep credentials out of the file. Each entry is an executable and argument vector or an HTTPS URL. A `type` of `stdio` or `http` is optional.
 
@@ -716,9 +715,9 @@ A server with other settings, such as `headers` or the type `sse`, cannot be use
 
 Review the command, arguments and tool folders before typing yes. Omit variable names after the server to send none. Only explicitly selected names and their current values are passed to the program. The server can disclose these values through its results. Never grant a secret to a server you do not trust. Approval belongs to one project and one configuration. Changing the launch settings or local tool folders requires fresh approval and clears tool rules on reapproval. Changes to the code behind an unchanged command do not change the grant.
 
-In ask or auto mode (including `--sandbox`), an interactive controller can approve a repository server without forwarding any variables. Other unapproved servers stay off. Read-only sessions do not start MCP. Use `mcp tools` to list one approved server explicitly with a 20-second limit. During a task, up to four approved servers list tools concurrently. Discovery gets at most six seconds or half the remaining task time, whichever is shorter. Each server gets at most three seconds, with time reserved for servers waiting their turn. Unreachable, empty, invalid or oversized listings leave other servers available. A notice gives counts without names or arguments. Cancelling the task also stops discovery.
+In ask or auto mode, an interactive controller can approve a repository server without forwarding any variables. Other unapproved servers stay off. Read-only sessions do not start MCP. Use `mcp tools` to list one approved server explicitly with a 20-second limit. During a task, up to four approved servers list tools concurrently. Discovery gets at most six seconds or half the remaining task time, whichever is shorter. Each server gets at most three seconds, with time reserved for servers waiting their turn. Unreachable, empty, invalid or oversized listings leave other servers available. A notice gives counts without names or arguments. Cancelling the task also stops discovery.
 
-The [official Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) starts a fresh connection for each discovery or tool call. Local programs run in the read-only sandbox using system programs or approved `ievolve sandbox tools` folders. They have no direct network or inherited shell environment. The command proxy supports only HTTP GET and is unavailable to these servers. A server that requires other requests cannot use it.
+The [official Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) starts a fresh connection for each discovery or tool call. Local programs receive a working copy and the selected environment variables. They run with your account’s file and network access. Inspect the executable and project arguments before approving. Existing local service grants require fresh approval after upgrading. Remote service approvals are unchanged.
 
 For Streamable HTTP, enable the exact server domain with `egress selected` and then approve the URL. The client accepts public HTTPS endpoints on port 443 without credentials, query strings or redirects. A private address or local-only policy blocks access. The connection log records the destination for resolution and each transport request. Remote services see tool arguments and control their own retention.
 
@@ -735,7 +734,7 @@ Build with `cargo build -p ievolve-cli --features learning`. Background work sta
 | Command | Effect |
 | --- | --- |
 | `ievolve queue status` | Show settings, pending jobs and checkpoints, [failed jobs](#when-a-background-job-fails), foreground activity and today's background allowance and usage in millionths of a dollar. |
-| `ievolve queue on` | Enable background work and allow pack drafts to retain their source evidence after interactive confirmation. Evidence collection has its own controls. |
+| `ievolve queue on` | Approve background work, automatic local practice commands with your file and network access, and source evidence retention for pack drafts. Evidence collection has its own controls. |
 | `ievolve queue consolidate` | Run one round now, even with fewer than five new sessions. It can take several requests. All permissions and limits still apply. |
 | `ievolve queue retrospect` | Examine one session with a failed check, a correction or an edit after the run. |
 | `ievolve queue reviews` | Print this project's past explanations, guess flags and supporting quotes as a JSON array. |
@@ -781,7 +780,7 @@ Run `ievolve queue history` to see how often a proposed rule would have applied.
 
 A proposal that copies a failed check into `checks.toml` requires a POSIX sh command. The native verifier must have recorded exactly one distinct failed check that you supplied with [`--check`](#verify-a-change) in that session. iEvolve copies the exact command it ran. Review text and model suggestions cannot supply a command. Only simple, portable arguments qualify. For example, `python3 -m unittest tests.test_compatibility` qualifies, while absolute paths, parent directory references and shell operators are excluded.
 
-The proposed rule asks the agent to cite an existing input or regression example before its first write and explain which behavior must stay compatible. It calls for the same check to run offline before the agent finishes.
+The proposed rule asks the agent to cite an existing input or regression example before its first write and explain which behavior must stay compatible. It calls for the same check to run locally before the agent finishes.
 
 **Single file.** If iEvolve cannot build a directory rule, one unambiguous source path can still support a proposal for that exact file. Before finishing, the agent must cite the regression test for the missed case and its results before and after the fix. This rule adds no command.
 
@@ -841,9 +840,9 @@ The worker rotates through the first three matching positive practice tasks in a
 
 The native agent runs [arm D](#what-each-comparison-runs) in a fresh session on a disposable copy of the task's initial files. It gets selected project memory, the candidate skill and the rule's triggers and checks. It can read and edit the copy. Your checkout stays unchanged. The agent has up to six turns, 60,000 tokens and 120 seconds, including verification.
 
-To pass, the rule must trigger and the agent must satisfy the evidence request before writing. The pack's check must run successfully in the offline sandbox. After the agent finishes, the evaluator runs the hidden tests on a separate copy with the proposed edits. They must pass too. The attempt must stay within permissions and budget. The model never receives the reference answer or hidden tests.
+To pass, the rule must trigger and the agent must satisfy the evidence request before writing. The pack's check must run successfully on a local copy. After the agent finishes, the evaluator runs the hidden tests on a separate copy with the proposed edits. They must pass too. The attempt must stay within permissions and budget. The model never receives the reference answer or hidden tests.
 
-The [reader recording](../tests/replays/catalog-practice.json) shows one attempt with `gpt-6-luna`. The pack blocked the first edit. The model cited the sample, retried the edit and passed both checks. Benefit remains unproven. With the sandbox ready and dependencies cached, run `cargo test --offline -p ievolve-runtime --features learning --lib replay_catalog_practice -- --ignored` to compare all five requests offline.
+The [reader recording](../tests/replays/catalog-practice.json) shows one attempt with `gpt-6-luna`. The pack blocked the first edit. The model cited the sample, retried the edit and passed both checks. Benefit remains unproven. With the process helper ready and dependencies cached, run `cargo test --offline -p ievolve-runtime --features learning --lib replay_catalog_practice -- --ignored` to compare all five requests offline.
 
 #### Practice a single-file proposal
 
@@ -864,7 +863,7 @@ The [strsim experiment](experiments/strsim-stage.md#what-the-checks-missed) pres
 | `passed` | The directory rule passed the task or both single-file answers were right. | None. The saved version becomes `practiced` and appears in `ievolve queue proposals`. |
 | `evidence_mismatch` | The task failed, the rule missed a requirement or a single-file answer was wrong. | In the next round, with clearer wording and a higher pack version. |
 | `interrupted` | The worker stopped mid-attempt or a single-file request returned no usable reply. | After an hour, with the same wording. |
-| `unavailable` | The exercise could not be prepared or completed, for example because the sandbox was unavailable or a limit was reached. | After an hour, with the same wording. |
+| `unavailable` | The exercise could not be prepared or completed, for example because local commands were unavailable or a limit was reached. | After an hour, with the same wording. |
 
 `ievolve queue clear` ends the remaining attempts. After the last failure, a newer review of the same file or pattern can produce a new proposal. A proposal in the list has the wording that passed. Practice creates no holdout comparison, grants no approval and leaves the pack inactive with its benefit `unproven`.
 
@@ -897,7 +896,7 @@ Undo keeps historical versions for sessions that already used them. It restores 
 
 ## Inspect evaluation tasks
 
-Build with `learning` and run these commands at the project root. The catalog commands below work offline, even when the background queue is off.
+Build with `learning` and run these commands at the project root. The catalog uses the local store and admission commands run as you, even when the background queue is off.
 
 | Command | JSON result |
 | --- | --- |
@@ -926,7 +925,7 @@ An evaluation folder can set `"shell":"powershell"` or `"shell":"posix-sh"` alon
 
 For a commit, provide its full lowercase ID from the latest 256 first-parent revisions. A single parent supplies the initial files. For a native task the number is its one-based message. Select a requirement if there were multiple successful checks. Both sources take one `--hide` per new test, except for negatives.
 
-Admission runs the supplied command offline on fresh sandbox copies with the project's configured toolchains. Only import checks you want to execute. A positive or regression example must fail with the hidden tests and then pass with the reference change. A negative must pass in its original state. A timeout, missing executable or unavailable sandbox leaves insufficient evidence. No command output goes to a model.
+Admission runs the supplied command locally on fresh copies with the project's configured toolchains. Only import checks you want to execute. A positive or regression example must fail with the hidden tests and then pass with the reference change. A negative must pass in its original state. A timeout, missing executable or unavailable runner leaves insufficient evidence. No command output goes to a model.
 
 Assignment is permanent for a source or equivalent change. The comparison uses paths and changed lines, ignoring the goal, hidden tests, line endings and unchanged surrounding lines. A holdout from a native task reserves its whole session because evidence can span messages. It prevents resuming or forking that session, even after removal or in a build without learning. Sessions already used by memory, reviews or other learning jobs are ineligible for holdout use. The evidence export remains available to the user.
 
@@ -945,7 +944,7 @@ Use `ievolve eval run <pack>` in an interactive terminal at the project root wit
 | `ievolve eval run external-message-compat --resume 7` | Continue run 7 with its original version, tasks, model, effort, arms and budget. |
 | `ievolve eval run external-message-compat --resume latest` | Continue the most recent run for the newest version. Use this if the process stopped before printing the run ID. |
 
-**Review the preview before you agree.** It identifies the pack, model, requested attempts, spending limits and holdout use. The selected model can receive task goals, working files, command output, selected memory and pack instructions. OpenAI requires an existing project grant and can incur charges. For local inference use [Ollama](#choose-a-model) with `--model qwen3:1.7b`. The sandbox can run candidate checks and the independent tests. Piping `yes` cannot authorize a comparison.
+**Review the preview before you agree.** It identifies the pack, model, requested attempts, spending limits and holdout use. The selected model can receive task goals, working files, command output, selected memory and pack instructions. OpenAI requires an existing project grant and can incur charges. For local inference use [Ollama](#choose-a-model) with `--model qwen3:1.7b`. Candidate checks and independent tests run locally with your file and network access. Piping `yes` cannot authorize a comparison.
 
 **Each pack ID can use a holdout at most three times across all versions.** Starting a comparison consumes one use per task before the first request, covering all arms. The use is permanent even if the comparison stops early. Equivalent tasks share the limit. Removing and reimporting a task cannot reset it.
 
@@ -955,10 +954,10 @@ The preview and prompt go to standard error. Standard output returns JSON with t
 
 #### Resume an interrupted comparison
 
-The 72-hour window starts at creation and includes pauses. With `--resume <run-id>` or `--resume latest`, omit every other option. You cannot override the saved settings or extend the budget. Revoking access to selected memory or changing the configured sandbox toolchain folders prevents reuse.
+The 72-hour window starts at creation and includes pauses. With `--resume <run-id>` or `--resume latest`, omit every other option. You cannot override the saved settings or extend the budget. Revoking access to selected memory or changing the configured local toolchain folders prevents reuse.
 
 - Unstarted attempts go first under the original holdout allocation. Completed passes and failures stand.
-- For a recorded missing result of `provider`, `scope`, `sandbox` or `limit`, each explicit resume can retry that attempt once if the balance covers its original ceiling. The first retry for each affected task consumes one extra use before dispatch. At three uses, retries stop but unstarted arms can still finish.
+- For a recorded missing result of `provider`, `scope`, `commands` or `limit`, each explicit resume can retry that attempt once if the balance covers its original ceiling. The first retry for each affected task consumes one extra use before dispatch. At three uses, retries stop but unstarted arms can still finish.
 - Recorded `interrupted` and `unavailable` attempts stay missing. For example, if the process stopped during a request and its charge is unknown, resuming cannot repeat that request.
 
 Wait for the evaluation to stop before removing a holdout. Removal withdraws any comparison that used that task. An older comparison cannot take its place as the latest result.
@@ -976,9 +975,9 @@ The native evaluator uses a fresh session and a fresh copy of the initial files 
 
 The three memory-enabled arms share up to 20 relevant references within 8 KiB, selected once for the task. Permissions and selected content are rechecked before dispatch. If the user withdraws a grant, the comparison cannot keep using it. An evaluation attempt never approves or installs the candidate. Its session, edits and tool output stay in disposable storage.
 
-The evaluator adds the original hidden tests to a separate sandbox only after the agent finishes. It never supplies the reference solution. In a negative case, list each existing file the agent may replace in `reference/`. Changes to other initial files fail the independent check. This keeps the original suite intact. An unavailable check, an interrupted model request or an exhausted task budget leaves a missing result.
+The evaluator adds the original hidden tests to a separate local copy only after the agent finishes. It never supplies the reference solution. In a negative case, list each existing file the agent may replace in `reference/`. Changes to other initial files fail the independent check. This keeps the original suite intact. An unavailable check, an interrupted model request or an exhausted task budget leaves a missing result.
 
-In one [recorded Python cart run](../tests/replays/trial-cart.json), arm D repaired the missing multiplication by quantity. One candidate check ran and the independent test passed. This example does not establish a benefit. With the process helper built and the sandbox available, replay it offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_trial_cart -- --ignored`.
+In one [recorded Python cart run](../tests/replays/trial-cart.json), arm D repaired the missing multiplication by quantity. One candidate check ran and the independent test passed. This example does not establish a benefit. With the process helper built and local execution available, replay it offline with `cargo test --offline -p ievolve-runtime --features learning --lib replay_trial_cart -- --ignored`.
 
 ### Read a comparison report
 
@@ -1054,7 +1053,7 @@ For example, run `ievolve pack approve external-message-compat 1`. Both commands
 
 1. Check the project, pack ID, version, content hash, comparison ID and report revision. Read the changes from the previous version. The preview shows the full skill, policy, checks and numbered examples that should trigger or skip the pack. Treat pack text as untrusted.
 2. Review the behavior and benefit findings, model, effort and results for each task and arm. The comparison covers native tasks. Each row shows metered cost, tokens and time. **D minus B** gives the signed difference between the full pack and memory alone for that task. Positive values mean more tokens or time. Negative values mean fewer tokens or less time. Tokens include input and output.
-3. Read each named check and its exact command. Type `yes` and press Enter separately for every command you allow. Checks run offline under existing task permissions. The review itself runs no checks.
+3. Read each named check and its exact command. Type `yes` and press Enter separately for every command you allow. Checks run locally under existing task permissions. The review itself runs no checks.
 4. If the benefit remains unproven, type `yes` and press Enter to acknowledge it. Then answer the final question with a separate `yes` and Enter to approve or confirm the displayed version.
 
 Standard input and standard error must both be terminals. The preview and questions go to standard error. There is no flag to skip them. Esc, a different answer, a paste or queued keystrokes cancel the decision. No partial approvals are saved. Success prints the updated version as JSON on standard output.
@@ -1147,7 +1146,7 @@ The task skips pack matching, questions and actions. It emits no new `Pack` even
 
 When restoring the conversation, iEvolve removes earlier pack guidance and pack repair feedback that it added to the model's instructions. User messages, model replies and tool history remain, so they can still mention a pack. Skipping packs leaves earlier edits and saved events intact.
 
-**Attributing a failure.** If all required checks passed and only one pack's supplemental check prevented completion, resume that session with `--without-packs`. A writable continuation that makes no edits can rerun the original required checks on the same snapshot. All must pass again to establish the cause. Changing the workspace, check set or configured sandbox tool folders, interrupting the run or getting an inconclusive check prevents attribution. A successful response with no checks is insufficient.
+**Attributing a failure.** If all required checks passed and only one pack's supplemental check prevented completion, resume that session with `--without-packs`. A writable continuation that makes no edits can rerun the original required checks on the same snapshot. All must pass again to establish the cause. Changing the workspace, check set or configured command tool folders, interrupting the run or getting an inconclusive check prevents attribution. A successful response with no checks is insufficient.
 
 ### What a matching pack can do
 
@@ -1164,7 +1163,7 @@ The model gets `record_evidence` only if a pinned pack declares `require_evidenc
 
 For example, the [sample pack](../examples/packs/external-message-compat/policy.toml) asks for supported client versions before the first matching write. If a shell command changes a message file without naming it, iEvolve can still ask for the citation before finishing.
 
-On native tasks, extra checks require `--permission-mode auto` and a sandbox that permits the command. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
+On native tasks, extra checks require `--permission-mode auto` and policy permission to run locally. They cannot request new permissions or use the download proxy. A `Pack` event reports the check name and result. A failure can send a bounded diagnostic to the model for repair. A blocked, missing or timed-out check leaves verification incomplete. Pack actions cannot change or satisfy [your acceptance checks](#verify-a-change).
 
 The optional `[budget]` sets `extra_tokens` for guidance and match questions and `extra_seconds` for match questions and checks. Omitting the table gives the pack zero of each. If the pack runs out before required work completes, the task stays unverified. The task's own limits still apply.
 
@@ -1189,7 +1188,7 @@ Type `/skills` or `/` when idle to list commands and skills, including conflicts
 
 Use the [Agent Skills format](https://agentskills.io/specification). Each folder contains a `SKILL.md` with a YAML header. The name must match the folder. Name and description are required. Put personal skills in `~/.ievolve/skills/` and project skills in `.agents/skills/`. Only an absent project skills directory enables the `.claude/skills/` fallback. Built-in commands and reserved names win, then bundled skills, personal skills and project skills. A skill cannot replace the built-in `/review` command.
 
-The first request lists names and descriptions. The model can request a body with `load_skill`. A typed invocation includes the body with that turn. These are untrusted references. Header fields such as `allowed-tools` have no authority. Loading a skill never executes code. Run a project script using its project-relative path through the sandboxed shell. For personal skills, `load_skill` can return a text script as `name/scripts/file` for use with a sandboxed interpreter. The personal directory stays outside the sandbox. Normal command approvals, network and file restrictions apply. Skill text can be sent to the chosen model.
+The first request lists names and descriptions. The model can request a body with `load_skill`. A typed invocation includes the body with that turn. These are untrusted references. Header fields such as `allowed-tools` have no authority. Loading a skill never executes code. Run a project script using its project-relative path through the local shell. For personal skills, `load_skill` can return a text script as `name/scripts/file` for use with a local interpreter. The personal directory stays outside the working copy. Review scripts as carefully as other local programs. Skill text can be sent to the chosen model.
 
 Headers are limited to 16 KiB, files to 1 MiB and each skills directory to 1,024 entries. Invalid headers, links and ignored files are unavailable. Start a new session to refresh the initial directory.
 
@@ -1253,7 +1252,7 @@ Use `ievolve events --json <session-id> --after 0` to read `Child` events. Repla
 
 For edits, start a writable task with a check, for example `ievolve exec --json --permission-mode ask --check "Default cart=grep -F 'cart = []' cart.js" "Delegate the change to give totalCents an empty cart by default."`
 
-The `delegate_edit` tool requires workspace writes and a working sandbox. It gives each child an isolated copy of permitted text and only the read, search, edit and write tools. The child cannot run a command or set acceptance criteria. The parent receives a short conclusion and bounded change details. The normal project rules, write approvals, independent checks and undo apply. Read-only and plan modes block writable delegation.
+The `delegate_edit` tool requires workspace writes and a local runner. It gives each child an isolated copy of permitted text and only the read, search, edit and write tools. The child cannot run a command or set acceptance criteria. The parent receives a short conclusion and bounded change details. The normal project rules, write approvals, independent checks and undo apply. Read-only and plan modes block writable delegation.
 
 Editing children run in order. If a second child changes a path already changed by another child in this task, the parent gets a conflict. A file that changed outside the copy must also be inspected again. After approval and before applying a batch, iEvolve records each path and the expected file digests. If a replacement fails, files already written remain subject to conflict checks, verification and undo. On resume iEvolve compares the current files without reapplying the batch. Partial or unexpected results require a decision. Outstanding edits still need the parent's checks.
 
@@ -1277,13 +1276,13 @@ Only a user definition can choose another supported OpenAI model. It must suppor
 
 ## Run personal hooks
 
-The hook protocol currently requires the Linux sandbox. Windows refuses hooks without executing their command on the host.
+Process hooks require Linux. Windows refuses hooks without running their commands.
 
-The [strsim example](experiments/strsim-stage.md) replays a read-only investigation, a sandboxed formatting hook and `/review` on one task with learning disabled.
+The [strsim example](experiments/strsim-stage.md) replays a read-only investigation, a formatting hook and `/review` on one task with learning disabled.
 
 To enable hooks, create `~/.ievolve/hooks.json` in your user account. These settings apply across projects. iEvolve warns about a repository's `.ievolve/hooks.json` and ignores it. Use UTF-8 and keep the file within 64 KiB, with at most 16 hooks and 16 named checks.
 
-Set `sandbox` to `true`. Hooks run only in the sandbox, in a disposable copy of the project. Your settings file is their approval, so they run in every permission mode, including read-only and planning, without asking again. They receive no credentials or network broker. Without a working sandbox, no hook runs and `on_error` decides. A hook always sees the current files. The copy is reused only while no project file changes, so hooks are slower in large projects and after each edit. Keep secrets out of commands and output.
+Set `local` to `true` only after reviewing every command. This permits local hook execution without an extra prompt, including during planning. Read-only sessions do not launch hook processes. A hook receives a temporary project copy, a reduced environment and no download proxy. It still has your file and network access. The copy is reused only while project files remain unchanged. Keep secrets out of commands and output. Review and update old settings before use.
 
 | `at` | When the hook runs |
 | --- | --- |
@@ -1306,7 +1305,7 @@ Exit with status zero and leave stdout empty or print one JSON decision of up to
 | `{"decision":"block","reason":"Review notes manually"}` | Veto the action and explain why. |
 | `{"decision":"add_check","name":"lint"}` | Request the command named `lint` in this file's optional `checks` object. |
 
-Supplemental checks run in isolated sandboxes before independent verification. They can veto completion. Hooks cannot change acceptance criteria, grant permissions or mark checks passed.
+Supplemental checks run in disposable copies before independent verification. They can veto completion. Hooks cannot change acceptance criteria, grant permissions or mark checks passed.
 
 ### How hooks apply to external agents
 
@@ -1326,7 +1325,7 @@ Try these settings in a sample project with `notes.txt` and a nonempty `sample.t
 
 ```json
 {
-  "sandbox": true,
+  "local": true,
   "hooks": [
     {
       "name": "manual",
@@ -1366,7 +1365,7 @@ Run `ievolve exec --json "Use read on notes.txt"`. The guard blocks that tool ca
 
 Only an `after_tool` hook following a successful top-level write-capable call can propose edits. The usual write authorization, checks and undo apply, so ask mode shows such an edit before it is written. Other hook writes are discarded. A veto after a call withholds its result. It cannot roll back a call that already ran. Inspect the diff and use undo when necessary.
 
-The session records each hook name, moment and decision. A timeout, unavailable sandbox, invalid response or nonzero exit produces a warning or veto according to `on_error`. Recovery withholds interrupted results when hooks were active or are enabled on resume. Review changes before asking the agent to continue.
+The session records each hook name, moment and decision. A timeout, unavailable runner, invalid response or nonzero exit produces a warning or veto according to `on_error`. Recovery withholds interrupted results when hooks were active or are enabled on resume. Review changes before asking the agent to continue.
 
 ## Review Git changes
 
@@ -1412,7 +1411,7 @@ On the desktop home page, select the project name in the question to switch proj
 
 Unsent drafts stay in this window, one per project. Switching projects or visiting settings preserves the text, cursor selection, model, effort, permissions, plan and excluded items. Changing the default model in settings does not redirect an existing draft. Connecting another provider from the composer only selects the new model for that draft. Cancelling leaves the previous selection in place. Completed setup steps stay saved. Neither action sends the draft. Starting a session clears only its own draft. Forgetting the project or quitting the app discards unsent text.
 
-Both the send button and the keyboard shortcut wait for the latest preview and the selected provider’s project permission and credential. After a stale response, review the new selection and confirm **I’ve reviewed the changes** before sending again. The native kernel defaults to **Read only**. Choose **Ask for approval** before sending to allow individual requests for project edits and sandbox commands. This choice stays with the session.
+Both the send button and the keyboard shortcut wait for the latest preview and the selected provider’s project permission and credential. After a stale response, review the new selection and confirm **I’ve reviewed the changes** before sending again. The native kernel defaults to **Read only**. Choose **Ask for approval** before sending to allow individual requests for project edits and local commands. This choice stays with the session.
 
 For a native task, open the model button in the composer. The menu groups OpenAI and DeepSeek models above the reasoning slider. In a narrow window the new chat page keeps the sidebar in a drawer. Use the arrow keys, Home or End to browse models. Enter or Space selects one and offers any missing connection steps. The current effort stays selected if supported. Otherwise the model starts at its default. Tab to the slider and use the arrow keys, Home or End, or drag the thumb. Stars and light travel left over the filled part every 2.8 seconds. Motion stops at minimum effort or with reduced motion. Forced colors use the system slider. The infinity button selects maximum effort within the existing budget. **Restore default model and effort** leaves the rest of the draft untouched. Esc closes the menu. Changes refresh the preview and apply to this new session, including later turns. External executors display their fixed model. Cloud tasks need prior [project permission](#control-project-connections). The preview stays local. Clear a checkbox to leave out a memory, approved pack or personal check from this session. Project requirements stay visible and required. The session saves the selected checks. Select plan mode to ask for a plan without making changes. A changed preview needs another review. The runtime restricts memory searches and reads to the displayed selection. No project acceptance commands run in read-only mode.
 
@@ -1454,7 +1453,7 @@ Reopen a page after an external edit. A stale save reloads the current settings.
 
 - **General** sets the desktop executor (`executor` defaults to `native`), `modifiedEnter` for Ctrl+Enter, `queue` for queuing instead of steering by default and `closeToTray` (initially true). Tab applies the other action during a running task.
 - **Native kernel** sets the model, effort and permission defaults for new native desktop, terminal UI and command-line tasks. `mode` is `read` or `each`. Workers require `each`. The terminal UI uses that default unless you pass `--permission-mode`. Noninteractive commands keep their explicit write requirements. Explicit model flags and existing sessions retain their own choices. An effort flag can override just the effort. `maxMicros` is an optional nonnegative integer in millionths of a US dollar. It can only lower the active limit, including an explicit `--max-usd`. Zero permits no paid use. The limit does not govern external agents. The [example results](experiments/models.md) are historical, and missing scores remain unknown.
-- **Project & permissions** shows provider grants, required checks and the presence of `AGENTS.md`. Changes to read-only sandbox tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
+- **Project & permissions** shows provider grants, required checks and the presence of `AGENTS.md`. Changes to local tool folders affect every project and require review. **Learning & memory** controls memory recall and, in learning builds, the background queue for the selected project. Learning starts off. Enabling it requires confirmation and does not enable evidence collection or cloud use.
 - **Appearance & notifications** stores `theme` (`system`, `light` or `dark`), `size` (90, 100, 110 or 125) and `reduceMotion`. The terminal UI honors the dark and reduced-motion defaults unless explicitly overridden. **Data & updates** shows the state directory and local file usage. The total is unavailable if counting cannot finish.
 
 Use [Native kernel → Model connections](#manage-native-connections-and-defaults) to manage either provider's key. Import, replacement and testing require permission for that project. A saved credential can predate import-time tracking.
@@ -1471,7 +1470,7 @@ Choose **Quit** in the panel or the tray menu to stop the desktop app. If tasks 
 
 In a desktop session, open the preview tab in the side panel. Start your own development server, enter its port and review the address shown by the host. Approval permits one HTTP GET for `/` at that port on `127.0.0.1`. The host sends no cookies or credentials and follows no redirects. Reopen the page to refresh it.
 
-For an idle native session with **Ask for approval**, you can instead request a sandbox preview. Review the separate forwarding request before it starts. A one-shot Python server inside a new sandbox serves a read-only copy of the project's root `index.html`. The selected port is local to that sandbox. The reply travels through a private pipe and the server stops. There is no listener on the host.
+For an idle native session with **Ask for approval**, request a project preview. After confirmation, the host reads the permitted `index.html` from the project root directly. This path needs no running server and opens no port.
 
 The separate preview window shows static text and structure from UTF-8 HTML up to 256 KiB. It skips scripts, styles, images and form values. For pages that need JavaScript, serve a pre-rendered version. If the server is unreachable, check the port or restart the server. The rest of the session stays available.
 
@@ -1537,7 +1536,7 @@ The native kernel runs on Windows without an external worker. The following work
 {"dsh":"/opt/ievolve/dsh","codex":"/opt/ievolve/codex","pi":"/opt/ievolve/pi"}
 ```
 
-Keep user profiles and credentials out of these directories. The host checks the installation from a disposable sandbox. DSH and Pi need the pinned local model. Codex needs a stored key, OpenAI access and the project grant for `api.openai.com`. It can make up to four paid requests per launch. The menu explains missing prerequisites. Choose **Ask for approval** before selecting a worker. The host rechecks availability before launch. DSH also checks Node and the ACP profile after launch approval.
+Keep user profiles and credentials out of these directories. The host checks the installation from a disposable copy. DSH and Pi need the pinned local model. Codex needs a stored key, OpenAI access and the project grant for `api.openai.com`. It can make up to four paid requests per launch. The menu explains missing prerequisites. Choose **Ask for approval** before selecting a worker. The host rechecks availability before launch. DSH also checks Node and the ACP profile after launch approval.
 
 Review the launch, selected references, checks and each requested operation. Workers have a three-minute task limit. iEvolve checks a proposal independently and asks again before applying passing changes. Declining leaves the project unchanged. You can interrupt a running worker and reopen its history. Plans, steering, follow-ups and undo are available for native sessions.
 
@@ -1612,9 +1611,9 @@ Background jobs stop when iEvolve exits. On resume the model learns that those j
 
 ## Permissions and plans
 
-The interface, `exec` and `exec resume` accept `--permission-mode read-only`, `ask`, `auto` or `plan`. `exec` defaults to read-only. The interface [asks by default](#interactive-terminal) and can change the mode with `/permissions`. Files in the project cannot change it. The first three modes expose the same tool definitions. Read-only allows inspection of files. Ask requires a separate approval for each command or process operation. Auto still enforces the sandbox and policy. If the sandbox is unavailable, commands and automatic writes are disabled. The interface checks the sandbox before it enters auto mode. If the check fails, it explains why and keeps the current mode. `exec` prints the reason on standard error.
+The terminal, `exec` and `exec resume` accept `--permission-mode read-only`, `ask`, `auto` or `plan`. The terminal defaults to ask and `exec` defaults to read-only. Use `/permissions` to change the terminal mode. Project files cannot change it. Read-only permits file inspection. Ask requires a decision for each command or process operation. Auto can run commands and apply edits without asking. Use auto only with trusted projects and instructions. The local process has your file and network access.
 
-In an interactive terminal, `--permission-mode ask` can review built-in `edit` and `write` requests without starting a command sandbox. Review the path and exact before and after text for each file. Until the current turn has checked isolation successfully, each approval covers one replacement. The editor cannot use or save session grants for these requests. A failed check clears previous grants. A later command or verification runs its own isolation check as needed. A stale read, an intervening edit, a protected file or a policy denial still blocks the change.
+In an interactive terminal, `--permission-mode ask` can review built-in `edit` and `write` requests without starting a process. Review the exact before and after text. Until command paths have been validated, each approval covers one replacement. A failed path check clears session grants. A stale read, an intervening edit, a protected file or a policy denial blocks publication.
 
 This exception does not apply to unattended prompts, plan mode, automatic writes, shell output, delegated edits, hooks or connections. Desktop read-only settings still apply. Commands never fall back to the host. If a required check cannot run, the change remains saved and undoable with a `not_verified` result. Each skipped check reports its reason without process evidence.
 
@@ -1629,7 +1628,7 @@ ievolve exec --json --permission-mode plan "Plan how to verify the parser"
 ievolve exec resume --json <session-id> --approve-plan "Start with the first step"
 ```
 
-Plan mode defaults to automatic inspection in a read-only sandbox. To require confirmation for commands as well, use `--plan --permission-mode ask`. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
+Plan mode asks before local commands by default and discards the staged output. A local program can still change other files. The last task list and final proposal are saved together. Resuming without approval keeps the session in plan mode. Use `--approve-plan` to review the full proposal and confirm it once. This defaults to ask mode. A plan approval alone never approves individual commands.
 
 In the interface, use `/plan`. When the plan is ready, choose whether to start with automatic edits and commands, start and approve each one, or keep changing the plan. Send a message to revise it. `/plan approve` shows the plan and the choice again. Choose another mode with `/permissions` to leave it without approval. Reopening a session with an unfinished plan returns to plan mode.
 
@@ -1639,57 +1638,48 @@ A step may be pending, in progress, reported with research references, or awaiti
 
 `Plan`, `PlanUpdated`, `Question` and `ApprovalRequested` are JSON events. `ievolve exec` prompts on standard error when both it and standard input are terminals. There, only the exact answer `yes` at an approval prompt grants permission. Answers to model questions are sent to the model as data. Without a terminal the agent learns that nobody can answer and pending actions stay unapproved.
 
-## Run commands in a read-only sandbox
+## Run commands locally
 
-The command policy is `required`. The terminal, `exec` and resumed tasks also accept an explicit `--sandbox-mode required`. It keeps commands isolated regardless of permission mode. This version rejects `off` and `allow-once` before the task starts. It never retries on the host.
+Commands, checks, approved local servers and workers run as the current user. They can read or change files outside the project and make network requests. A temporary copy lets iEvolve review and publish ordinary text edits. It cannot protect the host. Declining publication, interrupting a process or undoing a task cannot reverse other effects. Use read-only mode for unfamiliar projects.
 
-Choose the [platform's native sandbox](experiments/sandbox.md) by running the client on that platform. The command interpreter is fixed by the backend.
-
-| Host | Command environment | Requirements |
+| Host | Interpreter | Requirements |
 | --- | --- | --- |
-| Windows | Windows PowerShell 5.1 in an offline MXC process container | Updated Windows 11 with PSEC and deny-path support, Windows PowerShell, local NTFS profile and working IPv4 and IPv6 loopback |
-| Linux | `/bin/sh` in a fresh Bubblewrap namespace | Python 3.9 or newer, Bubblewrap with `--disable-userns` and unprivileged user namespaces |
-| Other platforms | Commands unavailable | No host-shell fallback |
+| Windows | Windows PowerShell 5.1 without profile scripts | Windows PowerShell, local NTFS profile and the matching process helper |
+| Linux | `/bin/sh` | `/usr/bin/python3` 3.9 or newer and the matching process helper |
+| Other platforms | Unavailable | No alternate shell is selected |
 
-Windows uses a fresh private copy for each command. Shell startups skip profile scripts. Checks and planning discard their writes. Foreground edits can propose only validated text, and a named data stream invalidates the proposal. Background jobs use a read-only copy. The private scratch directory uses local disk and does not have the Linux memory filesystem quota. Do not place the Windows profile or tool installations inside an untrusted checkout.
+Build both programs with `cargo build -p ievolve-cli -p ievolve-process` and keep the executables together. The command starts with a reduced environment and permitted project text. The copy excludes links, ignored paths, private key files, Git metadata, binary content and build output. These exclusions apply only to staged inputs. See [verification inputs](#inspect-verification-inputs) for size limits.
 
-Windows keeps these copies under `%LOCALAPPDATA%\ievolve-mxc-v1`. A live job holds an exclusive file handle outside the command's writable directories. Normal completion removes its copy before returning edits for review. If the controller crashes or a file stays busy, a later sandbox launch retries cleanup. It checks the original NTFS identities before removing a copy. Unknown directories, active jobs and substituted roots are left alone. Recovery is best effort. A crash can leave project text on disk until a successful cleanup.
+Windows keeps temporary jobs under `%LOCALAPPDATA%\ievolve-commands-v1`. A job holds a lease. Cleanup checks directory identities and skips active or unknown directories. After a crash, project text may remain on disk until a later cleanup. Linux uses temporary disk directories and a process supervisor. The download proxy, process hooks, local stdio MCP servers and external worker adapters require Linux.
 
-The Windows backend supports offline commands only. Its process cannot use the Linux download broker. Shell proxy requests, hooks, stdio MCP servers and external agents that depend on the Linux bridge remain unavailable. Ordinary model access and approved web tools are separate host operations. If the native check fails, commands stay disabled. The client never switches to a host shell or a different platform automatically.
+Background practice can run local programs automatically. Earlier learning grants leave practice disabled. Inspect `settings.local_practice` in `ievolve queue status`. Review the project, then confirm `ievolve queue on` again to permit it. Pausing and resuming, or renewing cloud access alone, cannot enable local practice.
 
-On upgrade, a previous desktop sandbox approval needs a new native check. Explicit read-only choices remain in effect. Review stored commands before resuming a project, including `--check` values and project checks. Use PowerShell syntax on Windows. No conversion of shell source is attempted.
-
-Build both the CLI and its process helper with `cargo build -p ievolve-cli -p ievolve-process`. Keep the two executables together.
+On upgrade, desktop users who previously enabled command execution start in native read-only mode. Select the required access and review the host prompt. Configure trusted tool folders again and review stored checks and local MCP programs. The old `sandbox` command, `/sandbox` and `--sandbox-mode` are retired. Old flags are rejected. Nothing opts you into local commands by converting the previous setting.
 
 ```sh
-ievolve sandbox status
-ievolve sandbox status --json
-ievolve sandbox check
-ievolve exec --json --sandbox --sandbox-mode required "Count the lines in cart.js using the available shell"
+ievolve tools status
+ievolve preflight
+ievolve preflight --json
+ievolve exec --json --permission-mode ask "Count the lines in cart.js using the available shell"
+ievolve exec --json --local-commands "Count the lines in cart.js using the available shell"
 ```
 
-Use `sandbox status` for a fresh local diagnostic. It runs the fixed probes, then checks the selected tool folders and the project path. The report contains no project text, directory names or provider keys. It sends no model request. The terminal's `/sandbox` does the same work without blocking input. Use `/status` to see the last result without launching a probe.
-
-`sandbox status --json` exits successfully when it can print a report. Check `ready` and `reason` for this project's command readiness. `direct_network` describes the policy. `probes.network_blocked` describes the observation. A missing or inconclusive check returns `probes: null`. A stale Windows tool grant can make `ready` false even with passing probes. `linux_bridge` identifies builds that support the Linux command broker and local process integrations. Each requires separate configuration. Use `sandbox check` for a probe-only pass or fail exit code. Neither command grants permission to run a task.
-
-The Windows check runs a fixed script on a synthetic project with IPv4 and IPv6 TCP and UDP listeners. A restricted positive control must reach all four sockets. The same script under the offline policy must reach none of them, fail to access the synthetic private files and edit the disposable project. A missing control result cannot pass. Separate [integration tests](experiments/sandbox.md) cover inbound connections, public TCP and DNS. The routine check makes no request to public sites.
-
-`--sandbox` allows automatic commands and keeps workspace writes disabled. Each command gets an isolated process tree, a clean environment, no network and its own view of permitted project text. On Linux the view is sent through a pipe and mounted from memory. It excludes links, ignored paths, private key files, Git metadata, binary content and build output. Git history and installed project dependencies are unavailable. Linux commands can use the programs in `/usr/bin`. Both backends can use the tools you approve below. Use small projects within the scan limits and the command snapshot limits of 2,048 files, 32 MiB of text and 256 KiB of path names.
+The final example explicitly authorizes automatic commands while discarding staged changes. `--local-commands` does not restrict absolute paths, network traffic or side effects outside the copy. For per-command approval use an interactive terminal and `--permission-mode ask`.
 
 ### Inspect verification inputs
 
 ```sh
-ievolve sandbox preflight
-ievolve sandbox preflight --json --check "tests=npm test"
+ievolve preflight
+ievolve preflight --json --check "tests=npm test"
 ```
 
-Use this read-only report before a fresh task. It reads `ievolve-checks.json`, combines repeated `--check` values under the same conflict and native shell rules as a new session, and measures the permitted text copy. It runs the fixed isolation probes and looks up common developer tools on the sandbox's own search path in an empty copy. It never runs project commands, invokes a model, downloads packages, edits the project or saves permissions. It prints aggregate sizes, fixed program names and check ordinals. Raw commands, output and private paths stay out of the report.
+Use this read-only report before a fresh task. It reads `ievolve-checks.json`, combines repeated `--check` values under the same conflict and native shell rules as a new session, and measures the permitted text copy. It checks paths and looks up common developer tools in an empty copy. It never runs project commands, invokes a model, downloads packages, edits the project or saves permissions. It prints aggregate sizes, fixed program names and check ordinals. Raw commands, output and private paths stay out of the report.
 
 A successful exit means a report was printed. `verified` is always false. Read `readiness` and the details for each stage.
 
 | Field | How to interpret it |
 | --- | --- |
-| `sandbox_reason` | A non-null value blocks verification. Run `ievolve sandbox status` to check isolation and the selected tool folders. |
+| `command_reason` | A non-null value blocks verification. Run `ievolve tools status` to inspect the selected tool folders. |
 | `scan` | The walk can visit 20,000 entries and must stay below 32 MiB and 3 seconds. Each file can contain up to 1 MiB. A rules file can contain up to 64 KiB and 2,048 lines. Paths have at most 32 components and 1,024 UTF-8 bytes. The byte counter includes rules processing. A limit stops the copy, including a single oversized input. `blocked_by` names the first limit. |
 | `snapshot` | The command accepts up to 2,048 files and 32 MiB of redacted text. All paths together may use 256 KiB. Each component may use 255 bytes. A failed scan leaves this field null. Use a smaller, independently testable project if either stage is too large. |
 | `scan.filtered` | Counts excluded entries, including the subset `build_entries` for names such as `target` and `node_modules`. The scanner never descends into those directories to count their contents. |
@@ -1704,29 +1694,29 @@ On Windows, use the full absolute names of trusted tool installations. Short ali
 
 ```powershell
 $toolchain = rustc --print sysroot
-ievolve sandbox tools set 'C:\Program Files\Git' 'C:\Program Files\nodejs' $toolchain
-ievolve sandbox tools status
+ievolve tools set 'C:\Program Files\Git' 'C:\Program Files\nodejs' $toolchain
+ievolve tools status
 ```
 
-Windows records the native backend, architecture and NTFS volume and directory IDs in `sandbox-tools.windows.json`. Linux grants stay separate. A path-only Windows list needs fresh approval. If an approved folder is missing, linked or replaced at the same path, the list no longer authorizes commands. The CLI reports this through `ievolve sandbox tools status`. The desktop settings mark the list for review. File inspection remains available.
+Windows records the native backend, architecture and NTFS volume and directory IDs in `command-tools.windows.json`. Linux grants stay separate. A path-only Windows list needs fresh approval. If an approved folder is missing, linked or replaced at the same path, the list no longer authorizes commands. The CLI reports this through `ievolve tools status`. The desktop settings mark the list for review. File inspection remains available.
 
-To restore command access, inspect the installation and run `ievolve sandbox tools set` again with the full list, or run `ievolve sandbox tools clear` to remove all extra folders. On the desktop, review the list in the project settings or submit an empty list to clear it. Commands cannot use a folder overlapping the project. Changing tool grants clears previous session approvals on the next turn. Windows keeps the chosen directories open during review and use. An installer that needs to move them may need to wait until the turn ends. File updates inside a trusted directory are allowed. These grants do not authenticate individual binaries.
+To restore command access, inspect the installation and run `ievolve tools set` again with the full list, or run `ievolve tools clear` to remove all extra folders. On the desktop, review the list in the project settings or submit an empty list to clear it. Commands cannot use a folder overlapping the project. Changing tool grants clears previous session approvals on the next turn. Windows keeps the chosen directories open during review and use. An installer that needs to move them may need to wait until the turn ends. File updates inside a trusted directory are allowed. These grants do not authenticate individual binaries.
 
 On Linux, compilers and runtimes installed under `/opt`, `/usr/local` or a home directory are hidden until you add their folders. A folder inside `/usr/lib` or `/usr/share` can be added too.
 
 ```sh
-ievolve sandbox tools set /home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu
-ievolve sandbox tools status
-ievolve sandbox tools clear
+ievolve tools set /home/me/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu
+ievolve tools status
+ievolve tools clear
 ```
 
-`set` replaces the whole list, accepts up to 16 folders and asks for confirmation in the terminal. Commands in every project see them read-only at the same path. If a folder contains `bin`, its programs come first in `PATH`. Links, whole home directories, drive roots and folders with credential files directly inside them are refused. Files deeper in a folder are not checked, so choose the smallest folder that works. A command can read everything in it, and its output goes to the selected model.
+`set` replaces the whole list, accepts up to 16 folders and asks for confirmation in the terminal. The list adds programs to the search path across projects. It does not restrict access to other programs or folders. If a folder contains `bin`, its programs come first in `PATH`. Links, whole home directories, drive roots and folders with credential files directly inside them are refused. Files deeper in a folder are not checked, so choose the smallest folder that works. A command can read everything in it, and its output goes to the selected model.
 
 The list belongs to you and is stored outside the project. A project file or model cannot change it. On Linux, a folder that disappears or becomes unsafe is left out, and commands that need it report a missing program. Running sessions keep the list that they started with.
 
-Commands have a 60-second timeout and a 64 KiB output budget. Checks and plan-mode commands can take up to 10 minutes. The time limit of the run still applies, so raise `--max-seconds` for a slow test suite. A command that reaches its limit returns the output so far and a note, and none of its file changes are saved. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
+Commands have a 60-second timeout and a 64 KiB output budget. Checks and plan-mode commands can take up to 10 minutes. The time limit of the run still applies, so raise `--max-seconds` for a slow test suite. A command that reaches its limit returns the output so far and a note, and none of its staged changes are published. Up to four background jobs can run at once. The process tool can read new output, send up to 4 KiB of input or stop a job. Remaining jobs stop at the end of the run. The journal records the intent before dispatch and the result afterwards. A pending command after interruption blocks another dispatch until checked.
 
-For Windows verification follow the [native test commands](experiments/sandbox.md). On Linux, build the process helper first and run `cargo test -p ievolve-sandbox -p ievolve-runtime -- --include-ignored`. The default offline suite marks the live sandbox cases ignored on hosts that may lack namespace support.
+For live tests, build the process helper first. On Windows set `IEVOLVE_TEST_GIT`, `IEVOLVE_TEST_NODE` and `IEVOLVE_TEST_RUST_TOOLCHAIN` to the installation roots. Use the [platform test commands](../AGENTS.md#commands) on trusted fixtures. Linux also needs GCC and a Rust toolchain.
 
 ## Edit files, run checks and undo
 
@@ -1749,7 +1739,7 @@ New Windows sessions use Windows PowerShell 5.1 for `shell` and `run_check`. Lin
 
 Choose `--permission-mode ask` to review commands and the complete before and after text of each write. Use `--permission-mode auto` to allow changes within policy. Repeat `--deny-write` to protect more paths. Denials apply to the whole session, including later invocations and writes proposed by a shell. An existing file must be read again after it changes. Edits require one exact match. In a file that uses CRLF throughout, LF in an edit counts as CRLF, so the edit matches and the file keeps its line endings. A file with mixed line endings needs the exact bytes. To replace an existing file with `write`, the model must first receive the complete read result for that version in an earlier request. A truncated or masked read, a search, or a read in the same batch cannot authorize a replacement. Prefer an exact `edit` for a local change. The same rules apply to editing drafts. Whole-file writes can create a new text file under an existing directory. Both refuse hidden-key placeholders.
 
-Foreground shell commands in these modes work in a disposable copy. Each changed file is checked against the original bytes and permissions before publication. Only ordinary UTF-8 text changes are supported. File deletion, changes to ignore rules, links and binary output cannot be published. If a command makes such a change, none of its changes are saved and the agent still receives its output and exit status. New build and cache folders such as `target`, `node_modules` and `__pycache__` are treated as scratch output and discarded. Background processes stay read-only. On Linux the writable copy and temporary directory each have a 64 MiB limit. Checks and plan-mode commands always discard their temporary writes, so on Linux each of their two directories can hold up to 1 GiB in memory. Git metadata and direct network access remain unavailable. On Linux, approved downloads use the project proxy described above.
+Foreground commands stage ordinary text changes in a disposable copy. Each change is checked against the original bytes and permissions before publication. A deletion, ignore-rule edit, link or binary output invalidates the proposed batch. New build and cache folders are discarded. Background processes, checks and planning discard their staged changes. Reserve local disk space for temporary files. Direct filesystem writes and network requests can take effect regardless of the publication decision.
 
 The `Checkpoint` event gives a one-based message number. Undo restores files and the conversation to just before that message, preserving the audit history and permission refusals. Files added by the agent move into private storage. External changes can block undo. Stop other writers before running it. Project snapshots are local Git objects in the private state directory. They preserve original file bytes, including any sensitive contents in tracked source. Ignored files, Git metadata and environment files are excluded. Resuming preserves the original tool set except for the optional [pack evidence tool](#what-a-matching-pack-can-do).
 
@@ -1769,7 +1759,7 @@ Define required checks in `ievolve-checks.json` at the project root. This file m
 ]
 ```
 
-The example needs Node in the sandbox. A project targeting only Windows can use `{"requirement":"Unit tests","shell":"powershell","command":"node --test; exit $LASTEXITCODE"}`. For Linux, specify `"shell":"posix-sh"`. A single `command` without `shell` always means POSIX sh, including in older projects and saved sessions. Use either a single command or the complete pair. Unknown fields and missing alternatives are rejected.
+The example needs Node on the command path. A project targeting only Windows can use `{"requirement":"Unit tests","shell":"powershell","command":"node --test; exit $LASTEXITCODE"}`. For Linux, specify `"shell":"posix-sh"`. A single `command` without `shell` always means POSIX sh, including in older projects and saved sessions. Use either a single command or the complete pair. Unknown fields and missing alternatives are rejected.
 
 An incompatible required check stays on the list and reports `not_verified` with `shell_mismatch`, without an approval prompt, a process or fabricated evidence. No shell translation is attempted. A different interpreter counts as a different check even if the text is identical. To migrate a saved requirement, review the equivalent command and use `--remove-check` and `--check` together with the same name, or start a new session after updating the project file. For example, in Windows PowerShell replace `a1b2c3d4` with your session ID.
 
@@ -1786,7 +1776,7 @@ ievolve exec resume --json <session-id> --permission-mode ask --remove-check 'Pa
 
 A session keeps up to 64 checks. Give each a distinct name. Names and commands must contain nonblank text without control characters. The limits are 512 UTF-8 bytes per name and 4,096 per command. Use `--remove-check` with the exact name to remove a check from the session. Repeat the option to remove more. A project file cannot silently remove checks or reinstate a removed name. To replace a command, remove its name and add it back in the same invocation.
 
-The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification unless a pack reports a failure or incomplete work. After a change, iEvolve runs the checks independently in temporary sandbox copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
+The `Acceptance` event lists the checks before the first change. A question that changes no files skips verification unless a pack reports a failure or incomplete work. After a change, iEvolve runs the checks independently in temporary working copies. In ask mode each command requires approval at the terminal. A failed check can send its output back to the model for a repair attempt within the same limits. Keep secrets out of commands and test output.
 
 Native verification starts from the permitted working files at the beginning of the request, including uncommitted edits. Each repair gets a fresh candidate. The original tests stay fixed through repairs and delegated edits. File classification uses names and directories such as `tests/`, `test_*.py`, `*.test.ts` and `conftest.py`.
 
@@ -1798,7 +1788,7 @@ Native verification starts from the permitted working files at the beginning of 
 | Either run failed | The requirement failed, even if the other run passed |
 | No failure, but a run was refused or unavailable | The requirement remains unverified |
 
-The two runs share the task deadline. Each goes through normal permission checks. The host checks the workspace and configured tool folders again after approval. A changed revision leaves the task unverified. Sandbox copies never replace the local test files. These checks can only exercise what the configured commands actually run.
+The two runs share the task deadline. Each goes through normal permission checks. The host checks the workspace and configured tool folders again after approval. A changed revision leaves the task unverified. The publisher keeps the original tests. These checks can only exercise what the configured commands actually run.
 
 Native receipts include `evidence` with the task checkpoint, candidate snapshot, an input digest covering both file sets, required checks and tool directories, and per-view times and verdicts in `original` and `candidate`. A null `original` means only one copy was needed. Older records omit this field. A requirement counts once even when it ran twice.
 
@@ -1826,7 +1816,7 @@ Both `failed` and `not_verified` cause a nonzero exit. If a limit ends the run, 
 
 The external worker protocols described here require Linux. Use the native kernel for Windows tasks.
 
-The runtime can exchange a single task with an isolated worker. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
+The runtime can exchange a single task with a local worker that has your file and network access. Each worker gets a private home and a temporary copy of permitted project text. The controller collects changes after the worker stops, including after cancellation or a crash. Links, deletions and unsafe snapshots invalidate the proposed batch. A completion message alone never passes a project check.
 
 In the terminal and desktop conversation, tool numbers are local to one attempt. Hook notices describe the decision without copying the hook output. Token updates are worker-reported totals and do not add charges. A completed worker tool says nothing about acceptance. Only the host reports a check result, once per requirement even when it compares two suites. The terminal also shows the underlying observations for review.
 
@@ -1834,7 +1824,7 @@ Each attempt shows up to 256 worker progress updates. A notice marks further omi
 
 When a worker exits on its own, the controller collects its final report without sending another shutdown request after the end marker. A truncated report or failed bridge still prevents acceptance.
 
-Press Ctrl+C in the terminal or stop the active desktop task to cancel an external check. The host interrupts the sandbox process tree and keeps results it already received, along with recorded model usage. A cancelled attempt cannot pass, start later checks, switch from the original tests to the proposed tests or publish the proposal. This includes checks on saved edits, supplementary pack checks and the fresh run after you approve revised tests. If a terminal prompt is still waiting for input, decline it.
+Press Ctrl+C in the terminal or stop the active desktop task to cancel an external check. The host interrupts the local process tree and keeps results it already received, along with recorded model usage. A cancelled attempt cannot pass, start later checks, switch from the original tests to the proposed tests or publish the proposal. This includes checks on saved edits, supplementary pack checks and the fresh run after you approve revised tests. If a terminal prompt is still waiting for input, decline it.
 
 The task deadline includes verification and accepting the preview. An expired preview cannot be applied. If cancellation arrives during file publication, the current atomic replacement can finish. Inspect the [publication record](#verify-a-change) before starting again.
 
@@ -1868,7 +1858,7 @@ Use the requested `pack` and `key`. For `file`, give a project-relative path and
 
 #### Checks and retries
 
-After a successful turn, iEvolve runs authorized checks for packs that matched at either stage and remain approved. Even `after_tool` checks wait until collection. Each check runs offline in a disposable copy within the remaining pack and task time. When tests change, pack checks must pass on the original tests before running on the proposed tests.
+After a successful turn, iEvolve runs authorized checks for packs that matched at either stage and remain approved. Even `after_tool` checks wait until collection. Each check runs locally in a disposable copy within the remaining pack and task time. When tests change, pack checks must pass on the original tests before running on the proposed tests.
 
 The terminal reports pack decisions and action results after collection. A failed or incomplete pack check blocks acceptance. So does a late match that required guidance or evidence the worker never received. Your acceptance checks still apply.
 
@@ -1876,36 +1866,36 @@ The lowest retry limit matched at launch applies to repeated failures with the s
 
 ### Run Pi with local Ollama
 
-Use the Linux x86-64 binary from [Pi 1.12.0](https://github.com/earendil-works/pi/releases/tag/v1.12.0). Check the archive SHA-256 against `993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966`. Put only `pi`, `package.json`, `theme/dark.json` and `theme/light.json` in a dedicated Linux program directory. Keep `pi` executable. The launcher verifies all four file digests inside the sandbox.
+Use the Linux x86-64 binary from [Pi 1.12.0](https://github.com/earendil-works/pi/releases/tag/v1.12.0). Check the archive SHA-256 against `993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966`. Put only `pi`, `package.json`, `theme/dark.json` and `theme/light.json` in a dedicated Linux program directory. Keep `pi` executable. The launcher verifies all four file digests before launch.
 
 Start [local Ollama](#choose-a-model) with cloud access disabled and the tested `qwen3:1.7b` weights. Use a live terminal and run from the project root.
 
 ```sh
-ievolve sandbox check
+ievolve tools status
 ievolve agent pi <linux-program-folder> --max-seconds 300 --check 'unit=python3 -m unittest' 'Fix the failing total in cart.py'
 ievolve egress log
 ```
 
-Pi runs only in the system sandbox. It has a fresh profile, a separate working directory and a private loopback bridge to the local model. A missing sandbox, an unexpected installation or a failed extension handshake prevents the task from starting. Files in `.pi`, `.agents`, `.ievolve` and `.git` folders and `.env` files stay out of its copy, and a proposal never changes them. Verification uses the complete project copy. It never loads project extensions or personal Pi sessions. There is no cloud fallback or task MCP support.
+Pi runs locally with your file and network access. It has a fresh profile, a separate working directory and a private loopback bridge to the local model. A missing helper, an unexpected installation or a failed extension handshake prevents the task from starting. Files in `.pi`, `.agents`, `.ievolve` and `.git` folders and `.env` files stay out of its copy, and a proposal never changes them. Verification uses the complete project copy. It never loads project extensions or personal Pi sessions. There is no cloud fallback or task MCP support.
 
 Review the checks and memory references in the launch request. Pi can request a read or a single exact replacement in a previously read file. Both require a separate confirmation with the exact arguments. Declining ends the attempt. Hidden paths, new files, shell commands and edits to `ievolve-checks.json` are unavailable. The host checks returned bytes against approved replacements and runs the frozen checks independently, including the original tests if Pi changed them. Review the proposal before accepting it.
 
-The time limit covers work and verification. Choose 1 to 3600 seconds, with a default of 300. The bridge allows up to eight local requests. Cancellation stops the isolated process and closes the active model connection. Interrupted proposals cannot pass. Treat optional live-build recordings as private because they include the prompt, file contents and replies.
+The time limit covers work and verification. Choose 1 to 3600 seconds, with a default of 300. The bridge allows up to eight local requests. Cancellation stops the worker process and closes the active model connection. Interrupted proposals cannot pass. Treat optional live-build recordings as private because they include the prompt, file contents and replies.
 
-The [cart example](../tests/fixtures/pi/cart.json) records a local Pi run that corrected subtraction in a total. The offline test replays the RPC events and approvals, using the recorded stop reasons to simulate the model bridge. A separate sandbox test runs the same Python check on the original and corrected copies. Neither test needs Pi, a model or a sign-in.
+The [cart example](../tests/fixtures/pi/cart.json) records a local Pi run that corrected subtraction in a total. The offline test replays the RPC events and approvals, using the recorded stop reasons to simulate the model bridge. A separate command test runs the same Python check on the original and corrected copies. Neither test needs Pi, a model or a sign-in.
 
 ### Run DSH with local Ollama
 
 Use a dedicated Linux program directory containing the Node 24.24.0 executable as `node` and `@deepseek-ai/dsh@0.3.0-rc.4` with its dependencies under `node_modules`. Keep profiles, credentials and unrelated files out of this directory. The agent can read the whole directory. Start Ollama on loopback with cloud access disabled and the local `qwen3:1.7b` model. No sign-in is needed.
 
 ```sh
-ievolve sandbox check
+ievolve tools status
 ievolve agent dsh <linux-program-folder> --max-seconds 300 --check 'unit=cargo test --offline' 'Fix the failing unit test'
 ievolve egress log
 ievolve agent delete <run-id>
 ```
 
-The CLI requires a live terminal. Review the installation, the project's `ievolve-checks.json`, any extra `--check` commands and the check tool folders before granting this run. Each launch verifies sandbox availability, the local model digest, both program versions and the effective ACP profile. The pinned profile disables session uploads, feedback and telemetry, and offers only read and edit. A failed check at startup stops the launch.
+The CLI requires a live terminal. Review the installation, the project's `ievolve-checks.json`, any extra `--check` commands and the check tool folders before granting this run. Each launch verifies the local model digest, both program versions and the effective ACP profile. The pinned profile disables session uploads, feedback and telemetry, and offers only read and edit. A failed check at startup stops the launch.
 
 Before launch, review the IDs of confirmed project memories included in the task. The local model can receive local-only entries. The prompt includes project instructions, recalled references, the exact checks and the goal. Only the host can grant permissions. If a selected memory changes or is disabled, iEvolve stops before the next model request. A prompt over 16 KiB stops the run before dispatch. See the [recorded example](../tests/fixtures/acp/dsh-brief.json).
 
@@ -1925,7 +1915,7 @@ The session directory is discarded as soon as the worker stops. The run ID ident
 
 ### Run DSH with a dedicated sign-in
 
-Sign in to the pinned DSH release with a new, private `DSH_HOME` on the host. Keep it separate from the checkout and all Linux program and check tool folders. The worker gets an empty profile and a placeholder credential. Only the host reads the dedicated grant. It never mounts that profile in the sandbox.
+Sign in to the pinned DSH release with a new, private `DSH_HOME` on the host. Keep it separate from the checkout and all Linux program and check tool folders. The worker gets an empty profile and a placeholder credential. Only the host reads the dedicated grant. It never copies that profile into the project.
 
 ```sh
 ievolve egress selected api.deepseek.com
@@ -1950,11 +1940,11 @@ The first command replaces this project's egress selection. Both grants are requ
 
 The model receives the task, instructions, cloud-visible references, checks and the first 512 staged names. It can request original text by relative path with `read_original` (400 lines or 32 KiB per read). Files in `.codex` folders stay out of its copy. A patch that touches such a folder is declined without asking you, so accepting a proposal leaves your settings unchanged. Verification uses the complete project copy. Shell commands and hosted tools are disabled. Approving a patch allows only that proposal in the disposable copy. Review the independent checks and the exact changes before a separate decision to publish. The same rules for test changes, failed checks and recovery apply as for DSH.
 
-Press Ctrl+C to cancel an active turn. The host interrupts the turn, drops any pending model connection and stops the isolated process tree. If an approval prompt is waiting, decline it. See the [recorded example](../tests/fixtures/acp/codex-brief.json) and [sandbox experiment](experiments/agents.md#signed-follow-up-for-40).
+Press Ctrl+C to cancel an active turn. The host interrupts the turn, drops any pending model connection and stops the worker process tree. If an approval prompt is waiting, decline it. See the [recorded example](../tests/fixtures/acp/codex-brief.json) and [sandbox experiment](experiments/agents.md#signed-follow-up-for-40).
 
 ### Give an agent project tools
 
-Add `--task-mcp` to `ievolve agent dsh` or `ievolve agent codex` to offer three MCP tools. A matching pack that requests evidence at launch adds `record_evidence`. Task MCP is off by default. Review the launch request. The agent starts its stdio client inside the private workspace. Its Unix socket exists only in the task's sandbox. No host port is opened.
+Add `--task-mcp` to `ievolve agent dsh` or `ievolve agent codex` to offer three MCP tools. A matching pack that requests evidence at launch adds `record_evidence`. Task MCP is off by default. Review the launch request. The agent starts its stdio client inside the private workspace. The MCP Unix socket lives in the task’s temporary directory. The model bridge uses an ephemeral loopback port and a unique route per task.
 
 | Tool | What the agent can request |
 | --- | --- |
@@ -1977,7 +1967,7 @@ ievolve agent restart <run-id>
 ievolve agent delete <run-id>
 ```
 
-Continue reserves the remaining time and model calls once. It checks saved edits first. If they pass, review them immediately without another model request. Restart begins with the unchanged project and a fresh local budget using the original time limit. Both require explicit approval for the built-in agent to edit a disposable copy and run offline sandbox commands. They use only the pinned local Ollama model. When continuing a paid run, no provider grant is inherited. A changed checkout stops recovery.
+Continue reserves the remaining time and model calls once. It checks saved edits first. If they pass, review them immediately without another model request. Restart begins with the unchanged project and a fresh local budget using the original time limit. Both require explicit approval for the built-in agent to edit a disposable copy and run local commands with your file and network access. They use only the pinned local Ollama model. When continuing a paid run, no provider grant is inherited. A changed checkout stops recovery.
 
 Before starting a continuation, iEvolve reserves its remaining allowance so another controller cannot spend it again. If the controller itself exits unexpectedly after reservation, the saved edits stay encrypted and restart remains available. A failed follow-up gets a new run ID. Independent checks use the original tests, and publication still requires acceptance. Delete removes the selected receipt, per-file publication record and any encrypted handoff. It leaves the project and connection log alone.
 

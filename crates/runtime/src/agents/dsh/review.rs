@@ -65,7 +65,7 @@ thread_local! {
     pub(super) static DISPATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Use the sandbox's interruptible wait and process-tree cleanup for every
+/// Use the process supervisor’s interruptible wait and process-tree cleanup for every
 /// independent check. A late result cannot race cancellation into a pass.
 pub(super) fn check_copy(
     files: Files,
@@ -73,14 +73,14 @@ pub(super) fn check_copy(
     tools: &[String],
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
-) -> io::Result<ievolve_sandbox::Update> {
+) -> io::Result<ievolve_commands::Update> {
     let stopped = || cancelled() || Instant::now() >= deadline;
     if stopped() {
         return Err(io::ErrorKind::Interrupted.into());
     }
     #[cfg(test)]
     DISPATCHES.set(DISPATCHES.get() + 1);
-    let (out, discarded) = ievolve_sandbox::run_cancellable(
+    let (out, discarded) = ievolve_commands::run_cancellable(
         files,
         command,
         false,
@@ -268,7 +268,7 @@ impl CloudAccess {
             if cancelled() || Instant::now() >= checks.deadline {
                 break;
             }
-            if self.sandbox_tools(project).map_err(io::Error::other)? != checks.tools {
+            if self.tool_folders(project).map_err(io::Error::other)? != checks.tools {
                 return Err(io::Error::other("Check tool folders changed"));
             }
             let Ok(result) = run_check(files, check, checks, cancelled) else {
@@ -279,8 +279,7 @@ impl CloudAccess {
         Ok(results)
     }
 
-    // The session directory is an anonymous mount, already gone at this
-    // point. Persist only a receipt. No prompts, filenames or session text.
+    // The worker has released its temporary directory. Persist only a receipt. No prompts, filenames or session text.
     #[cfg(test)]
     pub(super) fn save_agent_receipt(
         &self,
@@ -513,7 +512,7 @@ impl Proposal {
         let fresh = || -> io::Result<bool> {
             Ok(snapshot(&self.project)? == self.original
                 && access
-                    .sandbox_tools(&self.project)
+                    .tool_folders(&self.project)
                     .map_err(io::Error::other)?
                     == proof.tools)
         };
@@ -597,7 +596,7 @@ impl Proposal {
             && snapshot(&self.project)
                 .is_ok_and(|files| changes::acceptance::tree(&files) == proof.snapshot)
             && access
-                .sandbox_tools(&self.project)
+                .tool_folders(&self.project)
                 .is_ok_and(|tools| tools == proof.tools)
         {
             return Ok(());

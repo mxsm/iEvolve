@@ -20,9 +20,9 @@ fn reselecting_the_same_path_requires_a_new_identity() -> Test {
     }
     let paths = [name(&install)];
     let access = test_client(temp.path());
-    let grant = SandboxToolGrant::prepare(&paths)?;
+    let grant = ToolGrant::prepare(&paths)?;
     assert!(fs::rename(&install, &previous).is_err());
-    access.approve_sandbox_tools(&work, &grant)?;
+    access.approve_tool_folders(&work, &grant)?;
     drop(grant);
 
     let reopened = test_client(temp.path());
@@ -49,17 +49,17 @@ fn reselecting_the_same_path_requires_a_new_identity() -> Test {
     drop(guard);
     fs::rename(&install, &previous)?;
     assert!(matches!(
-        reopened.sandbox_tools(&work),
+        reopened.tool_folders(&work),
         Err(AccessError::ToolsChanged)
     ));
     std::os::windows::fs::symlink_dir(&previous, &install)?;
     assert!(reopened.command_tools(&work).is_err());
-    assert!(SandboxToolGrant::prepare(&paths).is_err());
+    assert!(ToolGrant::prepare(&paths).is_err());
     fs::remove_dir(&install)?;
     fs::create_dir(&install)?;
     assert!(reopened.command_tools(&work).is_err());
-    reopened.set_sandbox_tools(&work, &paths)?;
-    assert_eq!(access.sandbox_tools(&second)?, paths);
+    reopened.set_tool_folders(&work, &paths)?;
+    assert_eq!(access.tool_folders(&second)?, paths);
     approvals.begin("session", crate::PermissionMode::Ask, false);
     approvals.bind_tools(&access.command_tools(&second)?);
     assert!(approvals.list().is_empty());
@@ -76,7 +76,7 @@ fn unbound_or_incompatible_grants_cannot_be_replayed() -> Test {
     fs::create_dir(&work)?;
     fs::create_dir(&tool)?;
     let folders = [name(&tool)];
-    access.set_sandbox_tools(&work, &folders)?;
+    access.set_tool_folders(&work, &folders)?;
     let record = access.consent.tool_record(&work)?;
     for field in ["backend", "architecture", "identities", "legacy"] {
         let mut changed = record.clone();
@@ -101,7 +101,7 @@ fn unbound_or_incompatible_grants_cannot_be_replayed() -> Test {
             Err(AccessError::ToolsChanged)
         ));
         assert_eq!(access.consent.tool_record(&work)?, changed);
-        access.set_sandbox_tools(&work, &[])?;
+        access.set_tool_folders(&work, &[])?;
         assert_eq!(serde_json::to_string(&access.command_tools(&work)?)?, "[]");
     }
     Ok(())
@@ -143,7 +143,7 @@ async fn desktop_review_holds_the_native_directory_and_exposes_stale_grants() ->
         let result = handle.await?;
         assert!(fixed);
         assert_eq!(result.is_ok(), approve);
-        assert_eq!(access.sandbox_tools(&work)?.len(), usize::from(approve));
+        assert_eq!(access.tool_folders(&work)?.len(), usize::from(approve));
     }
     let initial = desktop.project_settings(&project)?.data;
     assert!(!initial.folders_need_review);
@@ -153,7 +153,7 @@ async fn desktop_review_holds_the_native_directory_and_exposes_stale_grants() ->
     assert!(stale.folders_need_review);
     assert_eq!(stale.folders, initial.folders);
     assert_ne!(stale.revision, initial.revision);
-    access.set_sandbox_tools(&work, &[name(&dir)])?;
+    access.set_tool_folders(&work, &[name(&dir)])?;
     let approved = desktop.project_settings(&project)?.data;
     assert!(!approved.folders_need_review);
     assert_ne!(approved.revision, initial.revision);
@@ -161,8 +161,8 @@ async fn desktop_review_holds_the_native_directory_and_exposes_stale_grants() ->
 }
 
 #[test]
-#[ignore = "requires native Windows process containers"]
-fn a_replaced_tool_root_cannot_supply_an_offline_command() -> Test {
+#[ignore = "requires Windows PowerShell and the process helper"]
+fn a_replaced_tool_root_cannot_supply_a_local_command() -> Test {
     let temp = tool_fixture()?;
     let access = test_client(temp.path());
     let project = temp.path().join("project");
@@ -170,10 +170,10 @@ fn a_replaced_tool_root_cannot_supply_an_offline_command() -> Test {
     fs::create_dir(&project)?;
     fs::create_dir(&folder)?;
     fs::write(folder.join("fixture.cmd"), "@echo reviewed\r\n")?;
-    access.set_sandbox_tools(&project, &[name(&folder)])?;
+    access.set_tool_folders(&project, &[name(&folder)])?;
     let run = || -> Result<String, Box<dyn std::error::Error>> {
         let grant = access.command_tools(&project)?;
-        let (result, _) = ievolve_sandbox::ProjectSandbox::new(&project, &grant).run(
+        let (result, _) = ievolve_commands::ProjectCommands::new(&project, &grant).run(
             vec![],
             "fixture.cmd",
             false,
@@ -190,7 +190,7 @@ fn a_replaced_tool_root_cannot_supply_an_offline_command() -> Test {
     assert!(
         matches!(run(), Err(e) if matches!(e.downcast_ref::<AccessError>(), Some(AccessError::ToolsChanged)))
     );
-    access.set_sandbox_tools(&project, &[name(&folder)])?;
+    access.set_tool_folders(&project, &[name(&folder)])?;
     assert_eq!(run()?, "replacement");
     Ok(())
 }

@@ -206,17 +206,6 @@ impl CloudAccess {
     }
 }
 
-/// Why commands and edits are unavailable. It takes about a second.
-pub fn sandbox_fault() -> Option<crate::Fault> {
-    if ievolve_sandbox::self_check().is_ok() {
-        return None;
-    }
-    match ievolve_sandbox::assess() {
-        Err(fault) => Some(fault),
-        Ok(_) => Some(crate::Fault::Inconclusive),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

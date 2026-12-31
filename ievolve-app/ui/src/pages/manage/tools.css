@@ -38,10 +38,10 @@
   display: flex; flex-direction: column; align-self: stretch; justify-content: center; gap: 5px;
   padding: 16px; border: 1px solid var(--line2); border-radius: 15px;
 }
-.executor-map .executor-sandbox {
+.executor-map .executor-environment {
   gap: 10px; border: 3px solid var(--ok); padding: 14px 16px; border-radius: 18px; background: var(--panel);
 }
-.executor-sandbox h3, .executor-excluded { display: flex; align-items: center; gap: 8px; }
+.executor-environment h3, .executor-excluded { display: flex; align-items: center; gap: 8px; }
 .executor-excluded { flex-wrap: wrap; gap: 5px 18px; }
 .executor-excluded + p { margin-top: -10px; }
 .executor-levels, .executor-budget { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 9px; }

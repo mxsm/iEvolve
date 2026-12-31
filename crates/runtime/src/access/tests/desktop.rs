@@ -266,7 +266,7 @@ async fn desktop_checks_cannot_be_replaced_by_an_omission_or_a_new_command() -> 
     fs::write(&config, required)?;
     fs::write(
         temp.path().join("state/hooks.json"),
-        r#"{"sandbox":true,"hooks":[],"checks":{"lint":"python3 lint.py"}}"#,
+        r#"{"local":true,"hooks":[],"checks":{"lint":"python3 lint.py"}}"#,
     )?;
     let preview = desktop.home(home(&key))?.data;
     assert_eq!(preview.criteria.len(), 2);

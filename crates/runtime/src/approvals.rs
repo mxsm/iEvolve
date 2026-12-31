@@ -42,7 +42,7 @@ pub struct Offer<'a> {
     /// Whether [`ApprovalReply::Session`] is available. Otherwise it counts
     /// as [`ApprovalReply::Once`].
     pub session: bool,
-    /// Only this edit is under review. Command isolation is unconfirmed.
+    /// Only this edit is under review. Tool paths are unconfirmed.
     pub file_only: bool,
 }
 
@@ -126,7 +126,7 @@ impl SessionApprovals {
     }
 
     /// A new toolchain can change the meaning of an identical command.
-    pub(crate) fn bind_tools(&self, tools: &crate::SandboxToolGrant) {
+    pub(crate) fn bind_tools(&self, tools: &crate::ToolGrant) {
         self.edit(|state| {
             if state.tools.as_ref() != Some(&tools.record) {
                 state.allowed.clear();
@@ -180,7 +180,7 @@ impl SessionApprovals {
             .unwrap_or(true)
     }
 
-    /// Discard grants after a failed isolation check. Keep refusals in effect.
+    /// Discard grants after a failed command path check. Keep refusals in effect.
     pub fn clear(&self) {
         self.edit(|state| state.allowed.clear());
     }

@@ -149,11 +149,6 @@ pub enum Action {
     ChooseProject {},
     NativeConnection(ConnectionChange),
     CompleteNativeSetup(CompleteNativeSetup),
-    InspectSandbox {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
-        project: Option<String>,
-    },
     ReviewFiles {
         revision: String,
         project: String,
@@ -177,7 +172,9 @@ pub enum Action {
         port: u16,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
-        sandbox: Option<String>,
+        #[serde(rename = "sourceSession")]
+        #[cfg_attr(test, ts(rename = "sourceSession"))]
+        source_session: Option<String>,
     },
     CitePreview {
         id: String,
@@ -421,7 +418,6 @@ pub struct Views {
     #[cfg_attr(test, ts(rename = "nativeConnections"))]
     pub native_connections: (KnowledgeArgs, NativeConnections),
     pub setup: ((), SetupData),
-    pub onboarding: ((), Onboarding),
     pub updates: (KnowledgeArgs, UpdateView),
     pub errors: ((), ErrorData),
     pub packs: ((), Vec<Pack>),

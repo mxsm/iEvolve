@@ -20,7 +20,7 @@ struct State {
     size: Size,
 }
 
-// Apply the sandbox snapshot limits both on import and after each draft edit.
+// Apply the working copy limits both on import and after each draft edit.
 #[derive(Default)]
 struct Size {
     files: usize,

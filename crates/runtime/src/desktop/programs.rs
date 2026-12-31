@@ -57,7 +57,7 @@ impl Desktop {
     pub(super) fn programs(&self, path: &Path, selected: ExecutorId, launching: bool) -> Programs {
         // An installation path cannot supply a missing transport. Do not ask
         // for credentials or read Linux launch settings on another platform.
-        let settings = if ievolve_sandbox::HAS_LINUX_BRIDGE {
+        let settings = if ievolve_commands::HAS_LINUX_BRIDGE {
             read(&self.access).map_err(|()| "executor_config")
         } else {
             Err("executor_platform")
@@ -115,7 +115,7 @@ impl Desktop {
             .probes
             .0
             .lock()
-            .map_err(|_| "sandbox_unavailable")?;
+            .map_err(|_| "command_unavailable")?;
         cache.retain(|(_, kind, time, _)| {
             time.elapsed() < Duration::from_secs(30) && (!refresh || *kind != id)
         });
@@ -147,19 +147,19 @@ fn probe(id: ExecutorId, dir: &str) -> Result<(), &'static str> {
     {
         return Err("executor_config");
     }
-    if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+    if !ievolve_commands::HAS_LINUX_BRIDGE {
         return Err("executor_installation");
     }
     let tools = [dir.to_owned()];
-    if !ievolve_sandbox::unusable_tools(&tools)
-        .map_err(|_| "sandbox_unavailable")?
+    if !ievolve_commands::unusable_tools(&tools)
+        .map_err(|_| "command_unavailable")?
         .is_empty()
     {
         return Err("executor_installation");
     }
     // No project files, inherited profile, program invocation or network.
     let spec = serde_json::json!([dir, id.key(), crate::agents::dsh::DSH_VERSION]);
-    let (result, _) = ievolve_sandbox::run_cancellable(
+    let (result, _) = ievolve_commands::run_cancellable(
         vec![
             (
                 "probe.py".into(),
@@ -173,7 +173,7 @@ fn probe(id: ExecutorId, dir: &str) -> Result<(), &'static str> {
         &tools,
         || false,
     )
-    .map_err(|_| "sandbox_unavailable")?;
+    .map_err(|_| "command_unavailable")?;
     if result.status != Some(0) {
         return Err("executor_installation");
     }
@@ -195,8 +195,49 @@ mod tests {
             assert_eq!(probe(ExecutorId::Dsh, dir), Err("executor_config"));
         }
     }
+    #[cfg(target_os = "linux")]
     #[test]
-    #[ignore = "inspects an unrelated tool folder inside the sandbox"]
+    #[ignore = "uses the local process helper and Python"]
+    fn local_installation_check_validates_files_without_launching_node()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let test = r##"import json, pathlib, subprocess, sys
+root = pathlib.Path.cwd() / "tools"
+package = root / "node_modules" / "@deepseek-ai" / "dsh"
+(package / "lib").mkdir(parents=True)
+(package / "lib" / "bin.js").write_text("")
+(package / "package.json").write_text('{"version":"local"}')
+node = root / "node"
+node.write_text("#!/bin/sh\ntouch launched\n")
+node.chmod(0o700)
+pathlib.Path("spec.json").write_text(json.dumps([str(root), "dsh", "local"]))
+def check():
+    return subprocess.run([sys.executable, "-I", "-S", "-B", "probe.py"]).returncode
+assert check() == 0
+assert not pathlib.Path("launched").exists()
+node.unlink()
+node.symlink_to(sys.executable)
+assert check() == 78
+"##;
+        let (result, _) = ievolve_commands::run_cancellable(
+            vec![
+                (
+                    "probe.py".into(),
+                    include_str!("programs/probe.py").replace("\r\n", "\n"),
+                ),
+                ("test.py".into(), test.into()),
+            ],
+            "/usr/bin/python3 -I -S -B test.py",
+            false,
+            Duration::from_secs(15),
+            &[],
+            || false,
+        )?;
+        assert_eq!(result.status, Some(0), "{}", result.output);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "inspects an unrelated tool folder inside the working copy"]
     fn an_ordinary_toolchain_is_not_an_agent() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::var("IEVOLVE_TEST_RUST_TOOLCHAIN")?;
         assert_eq!(probe(ExecutorId::Codex, &dir), Err("executor_installation"));

@@ -14,7 +14,7 @@ fn adjacent_swap() {
     assert!((strsim::jaro("abcdxy", "bacdxy") - 17.0 / 18.0).abs() < 1e-12);
 }
 "#;
-const HOOK: &str = r#"{"sandbox":true,"hooks":[{"name":"format-swap","at":"after_tool","tool":"write","path":"tests/swaps.rs","command":"rustfmt --edition 2021 tests/swaps.rs","timeout_seconds":25,"on_error":"block"}]}"#;
+const HOOK: &str = r#"{"local":true,"hooks":[{"name":"format-swap","at":"after_tool","tool":"write","path":"tests/swaps.rs","command":"rustfmt --edition 2021 tests/swaps.rs","timeout_seconds":25,"on_error":"block"}]}"#;
 
 struct Task {
     project: PathBuf,
@@ -47,7 +47,7 @@ fn the_three_traces_share_only_the_test_change() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "Requires the command sandbox, process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+#[ignore = "Requires the local command runner, process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
 async fn replay_investigation_format_and_review() -> Result {
     let task = Task::open().await?;
     let id = task.replay().await?;
@@ -100,7 +100,7 @@ fn snapshot(
     )?)
 }
 
-// Restrict recorded calls before the first request, even inside a disposable sandbox.
+// Restrict recorded calls before the first request, even inside a disposable copy.
 fn sequence() -> Result<Recording> {
     let mut run = trace("task")?;
     let child = trace("task.child-1")?;
@@ -168,7 +168,7 @@ impl Task {
         let mut access = temporary(tmp.path(), &server, vault);
         access.bundled_skills = crate::skills::BUNDLED;
         access.set(&project, true)?;
-        access.set_sandbox_tools(&project, &[std::env::var("IEVOLVE_TEST_RUST_TOOLCHAIN")?])?;
+        access.set_tool_folders(&project, &[std::env::var("IEVOLVE_TEST_RUST_TOOLCHAIN")?])?;
         fs::write(tmp.path().join("state/hooks.json"), HOOK)?;
         Ok(Self {
             project,
