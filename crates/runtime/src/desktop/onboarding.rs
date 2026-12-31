@@ -344,6 +344,7 @@ mod tests {
             assert!(!access.check_consent(&path));
             if files_only && allow {
                 let action = |who, mode| Action::Start {
+                    pasted: None,
                     project: project.clone(),
                     text: "review".into(),
                     model_choice: None,
@@ -409,6 +410,7 @@ mod tests {
             StartupMode::ReadOnly
         );
         let start = |mode| Action::Start {
+            pasted: None,
             model_choice: None,
             plan: None,
             project: id.clone(),

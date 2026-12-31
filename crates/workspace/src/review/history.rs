@@ -58,6 +58,20 @@ fn metadata(git: &Path, name: &str, limit: u64) -> Result<Option<String>> {
     Ok(Some(value))
 }
 
+/// A label for the working folder. Read only a local HEAD through the same
+/// pinned, no-link path as history reviews. Never follow a gitdir indirection.
+pub fn head_label(root: &Path) -> Option<String> {
+    let root = crate::directory(root).ok()?;
+    let raw = metadata(&root, ".git/HEAD", 2048).ok()??;
+    let value = raw.trim_end_matches(['\r', '\n']);
+    if let Some(name) = value.strip_prefix("ref: refs/heads/") {
+        return valid_branch(name).then(|| name.to_owned());
+    }
+    full_id(value)
+        .ok()
+        .map(|id| format!("#{}", &id.to_string()[..8]))
+}
+
 fn full_id(text: &str) -> Result<Oid> {
     if text.len() != 40 || !valid_commit(text) {
         return Err(Error::Invalid);
@@ -146,5 +160,38 @@ pub(super) fn trees<'a>(
             };
             Ok((before, Some(commit.tree()?)))
         }
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn head_label_skips_links_gitdir_files_and_invalid_refs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let git = root.join(".git");
+        fs::write(&git, "gitdir: ../elsewhere")?;
+        assert!(head_label(root).is_none());
+        fs::remove_file(&git)?;
+        fs::create_dir(&git)?;
+        let file = git.join("HEAD");
+        for malformed in [
+            "ref: refs/remotes/origin/topic",
+            "ref: refs/heads/../../hidden",
+            "not a ref",
+            "ref: refs/heads/a\nextra",
+        ] {
+            fs::write(&file, malformed)?;
+            assert!(head_label(root).is_none());
+        }
+        fs::write(&file, "ref: refs/heads/work/新会话\r\n")?;
+        assert_eq!(head_label(root).as_deref(), Some("work/新会话"));
+        fs::write(&file, "0123456789abcdef0123456789abcdef01234567\n")?;
+        assert_eq!(head_label(root).as_deref(), Some("#01234567"));
+        fs::hard_link(&file, root.join("copy"))?;
+        assert!(head_label(root).is_none());
+        Ok(())
     }
 }

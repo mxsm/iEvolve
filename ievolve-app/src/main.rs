@@ -257,6 +257,7 @@ mod tests {
                     json!({"view":"previewPick","args":{"project":"private"}}),
                     json!({"view":"projectSettings","args":{"project":"private"}}),
                     json!({"view":"nativeConnections","args":{"project":"private"}}),
+                    json!({"view":"composer","args":{"project":"private","files":true}}),
                     json!({"view":"overview"}),
                     json!({"view":"evidence","args":{"id":"private"}}),
                     json!({"view":"comparison","args":{"project":"private"}}),

@@ -438,6 +438,7 @@ pub(super) async fn cart(path: &Path, live: Option<Provider>, check: Check) -> R
         })?
         .data;
     let ActionResult::Done { session: Some(id) } = desktop.act(Action::Start {
+        pasted: None,
         model_choice: None,
         plan: None,
         text: goal,

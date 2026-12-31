@@ -5,6 +5,7 @@ mod access;
 pub(crate) mod catalog;
 mod client;
 mod comparison;
+mod composer;
 mod conversation;
 mod equipment;
 mod knowledge;
@@ -26,6 +27,7 @@ pub use access::*;
 pub use catalog::{Activity, Catalog, CatalogProject, CatalogSession};
 pub use client::Desktop;
 pub use comparison::*;
+pub use composer::*;
 pub use conversation::tray::{Notification, TaskEvent, TrayTask};
 pub use equipment::*;
 pub use knowledge::*;
@@ -268,6 +270,9 @@ pub enum Action {
     },
     Start {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        pasted: Option<bool>,
         #[serde(rename = "modelChoice", skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(rename = "modelChoice", optional))]
         model_choice: Option<ModelChoice>,
@@ -435,6 +440,7 @@ pub struct Views {
     pub evidence: (SessionArgs, DeliveryEvidence),
     pub compare: ((), Comparison),
     pub comparison: (ComparisonArgs, ComparisonView),
+    pub composer: (ComposerArgs, ComposerInfo),
     pub home: (HomeArgs, Preflight),
     pub projects: ((), Vec<Project>),
     pub session: (SessionArgs, SessionView),

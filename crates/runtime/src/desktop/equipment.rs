@@ -239,6 +239,16 @@ impl Desktop {
         {
             return Err(refused("approval_declined"));
         }
-        self.start(project.into(), EXERCISE.into(), selection, false, ask, who)
+        self.start(
+            project.into(),
+            crate::Submission {
+                text: EXERCISE.into(),
+                pasted: false,
+            },
+            selection,
+            false,
+            ask,
+            who,
+        )
     }
 }

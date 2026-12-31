@@ -4,7 +4,10 @@ import { sendShortcut, useDefaults } from '../../app/shared';
 import { href } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import { providerName } from '../../domain/native';
-import { useDraft, type Drafts } from './drafts';
+import { useDraft, type Draft, type Drafts } from './drafts';
+import { ContextChips, ContextPicker, contextPrompt, useMentions } from './Context';
+import { ModelLink, Resume, Targets } from './Launch';
+import { projectId } from '../library/catalog';
 import { Atom, ChoiceMenu, Icon, IconButton, Mark, Menu } from '../../components/ui';
 import { WorkspaceActions } from '../../components/WorkspaceActions';
 import { TaskProblem } from '../../components/TaskProblem';
@@ -83,6 +86,22 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const active = useRef(false);
+  const pasted = useRef(false);
+  const restore = useRef<number | null>(null);
+  const [picker, pick] = useState<'files' | 'skills'>();
+  const source = { project, live, native: who === 'native' };
+  const mentions = useMentions(source, draft, insert);
+  function insert(patch: Partial<Draft>, caret = draft.caret?.[0] ?? input.current?.selectionStart ?? 0) {
+    restore.current = caret;
+    pick(undefined);
+    update({ ...patch, caret: [caret, caret], problem: problem === 'stale' ? problem : undefined });
+  }
+  useLayoutEffect(() => {
+    if (restore.current === null || picker || !input.current) return;
+    input.current.focus({ preventScroll: true });
+    input.current.setSelectionRange(restore.current, restore.current);
+    restore.current = null;
+  });
   const [expanded, setExpanded] = useState(scene === 'confirm' || problem === 'stale');
   useLayoutEffect(() => {
     active.current = true;
@@ -97,7 +116,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
   const pinned = previous && (previous.model !== saved?.model || previous.effort !== saved?.effort) ? previous : undefined;
   const choice = draft.choice ?? pinned;
   const override = native && choice ? { modelChoice: choice } : {};
-  const prompt = draft.text?.trim() ?? '';
+  const prompt = contextPrompt(draft.text ?? '', draft);
   const request = useMemo(() => ({prompt}), [prompt]);
   const [settled, settle] = useState(request);
   useEffect(() => {
@@ -106,7 +125,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
     return () => clearTimeout(timer);
   }, [live, request, settled]);
   // Drop the old query immediately while typing, even on a rapid A → B → A.
-  const review = useView('home', !live ? {project,text:draft.text?.trim()} : request === settled
+  const review = useView('home', !live ? {project,text:prompt} : request === settled
     ? {project,text:prompt,mode,who,...override} : undefined);
   const { snapshot, error } = review;
   const data = live && review.pending ? undefined : snapshot?.data;
@@ -138,9 +157,13 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
     (!live || (!!data?.revision && !unavailable && !mismatch));
   const grant = modes.find(item => item.key === mode)?.name;
 
-  function change(value: string) {
-    update({text:value, problem:stale ? 'stale' : undefined});
-    if (!live) setExpanded(Boolean(value.trim()));
+  function change(value: string, fromPaste = false) {
+    update({ text: value, pasted: !!value && (fromPaste || draft.pasted), problem: stale ? 'stale' : undefined });
+  }
+
+  function suggest(value: string) {
+    change(text ? text + '\n' + value : value);
+    input.current?.focus();
   }
 
   async function selectModel(value?: ModelChoice, connect = false) {
@@ -164,7 +187,8 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
         revision: data.revision,
         omit: omit.filter(key => [...data.carried, ...data.criteria].some(item => item.choice === key)),
       } } : {};
-      const result = await backend.act({type:'start',text:text.trim(),project,who,mode,...override,...selection,
+      const result = await backend.act({type:'start',text:contextPrompt(text, draft),project,who,mode,...override,...selection,
+        ...(draft.pasted ? { pasted: true } : {}),
         ...(native && plan ? {plan:true} : {})});
       if (result.kind === 'done' && result.session) {
         if (finish() && active.current) location.hash = href(`/session/${result.session}`);
@@ -188,8 +212,9 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
   const chooseProject = (name: string) => { location.hash = href('/', { project: name }); };
 
   return <main className="home scroll" data-live={live || undefined} data-ready={live && !!data ? true : undefined}>
-    <div className="home-body">
-      {expanded ? <div id="home-review" className="home-review scroll">
+    <div className="home-body" data-review={expanded || undefined}>
+      {picker && <ContextPicker {...source} kind={picker} draft={draft} apply={insert} dismiss={() => pick(undefined)}/>}
+      {expanded ? <div id="home-review" role="region" aria-label={t('home.confirm')} tabIndex={0} className="home-review scroll">
         <h1>{t('home.confirm')}</h1>
         {data ? <Summary data={data} choices={choices}/> : live && <p role="status">{t('native.loadingPreview')}</p>}
         {stale && <button className="tool-btn" disabled={!data?.revision || busy || !!mismatch} onClick={() => update({problem:undefined})}>
@@ -204,6 +229,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
               showValue={<span className="clip" title={projectName}>{projectName}</span>}/>,
           }}/>
         </h1>
+        <Targets project={project} projects={projects} live={live}/>
       </div>}
 
       <div className="home-composer">
@@ -224,26 +250,23 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
           : (problem || error) && <p className="c-bad" role="alert">
             {typeof problem === 'string' ? t(`home.${problem}`) : problem ? refusalText(t, problem.reason) : error}
           </p>}
-        {!live && <div className="home-meta">
-          <span title={t('home.local')}><Icon name="desk" size={16}/><span>{t('home.local')}</span></span>
-          <div className="home-project">
-            <ChoiceMenu label={t('home.project', { name: projectName })} value={project}
-              options={projectOptions}
-              showValue={<><Icon name="folder" size={16}/><span className="clip" title={projectName}>{projectName}</span></>}
-              onChange={chooseProject}/>
-          </div>
-          <WorkspaceActions home readOnly={readOnly}/>
-          <span title="main"><Icon name="branch" size={15}/><span>main</span></span>
-          <button className="tool-btn home-context" aria-label={context} title={context}
-            aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}>
-            <Icon name="stack" size={16}/><span>{context}</span><Icon name={expanded ? 'down' : 'right'} size={14}/>
-          </button>
-        </div>}
         {live && filesOnly && mode === 'each' && <p className="small mute">{t('native.fileReviewHint')}</p>}
         <div className="home-box">
+          {mentions.menu}
           <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
-            placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : 'home.hint')}
-            onChange={event => change(event.target.value)}
+            aria-autocomplete="list" aria-controls={mentions.controls} aria-activedescendant={mentions.active}
+            placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : source.native ? 'home.hint' : 'home.workerHint')}
+            onBlur={mentions.close} onPointerDown={mentions.close}
+            onPaste={() => { pasted.current = true; }} onDrop={() => { pasted.current = true; }}
+            onChange={event => {
+              const { value, selectionStart } = event.currentTarget;
+              const action = (event.nativeEvent as InputEvent).inputType;
+              const transfer = pasted.current || action === 'insertFromPaste' || action === 'insertFromDrop';
+              pasted.current = false;
+              change(value, transfer);
+              if (transfer || composing.current) mentions.close();
+              else mentions.change(value, selectionStart);
+            }}
             onSelect={event => {
               if (live && draft.text !== undefined && !busy) {
                 const { selectionStart, selectionEnd } = event.currentTarget;
@@ -252,17 +275,25 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
                 }
               }
             }}
-            onCompositionStart={() => { composing.current = true; }}
+            onCompositionStart={() => { composing.current = true; mentions.close(); }}
             onCompositionEnd={() => { composing.current = false; }}
             onKeyDown={event => {
+              if (composing.current || mentions.key(event)) return;
               if (event.key !== 'Enter' || !sendShortcut(event, defaults?.modifiedEnter) || composing.current ||
                   event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               event.preventDefault();
               if (!event.repeat) void send();
             }}/>
+          <ContextChips {...source} draft={draft} apply={insert} disabled={busy}/>
           <div className="home-tools">
             <Menu label={t('home.shortcuts')} trigger={<Icon name="plus" size={21}/>} className="icon-btn home-shortcuts">
               {close => <>
+                <button role="menuitem" disabled={busy} onClick={() => { close(); pick('files'); }}>
+                  <Icon name="file" size={16}/><span className="grow">{t('home.files')}</span><kbd>@</kbd>
+                </button>
+                {source.native && <button role="menuitem" disabled={busy} onClick={() => { close(); pick('skills'); }}>
+                  <Icon name="skill" size={16}/><span className="grow">{t('home.skills')}</span><kbd>/</kbd>
+                </button>}
                 {native && <button role="menuitemcheckbox" aria-checked={plan} disabled={busy} onClick={() => {
                   update({plan:!plan}); close(); input.current?.focus();
                 }}><Icon name="plan" size={16}/><span className="grow">{t('native.plan')}</span>
@@ -277,7 +308,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
                     return <button role="menuitemradio" key={id} aria-checked={id === who} disabled={busy || !!issue}
                       title={issue ? refusalText(t,{code:issue,details:{}}) : names[id]}
                       onClick={() => {
-                        if (who !== id) update({who:id,plan:false,omit:[],problem:stale ? 'stale' : undefined});
+                        if (who !== id) update({who:id,plan:false,skill:undefined,omit:[],problem:stale ? 'stale' : undefined});
                         close();
                       }}>
                       {id === 'native' ? <Atom size={16}/> : <Icon name="agent" size={16}/>}
@@ -287,55 +318,66 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
                 </div>}
                 {!live && <button role="menuitem" disabled={!data || busy} onClick={() => {
                   close();
-                  if (data) change(text ? text + '\n' + data.sample : data.sample);
-                  input.current?.focus();
+                  if (data) { suggest(data.sample); setExpanded(true); }
                 }}><Icon name="doc" size={16}/>{t('home.sample')}</button>}
                 {suggestions.filter(([icon]) => !live || icon !== 'plan').map(([icon, name, prompt]) =>
                   <button role="menuitem" key={icon} disabled={busy} onClick={() => {
                     close();
-                    change(text ? text + '\n' + prompt : prompt);
-                    input.current?.focus();
+                    suggest(prompt);
                   }}><Icon name={icon} size={16}/>{name}</button>)}
               </>}
             </Menu>
-            {live ? <DraftPermissions mode={mode} filesOnly={filesOnly} disabled={busy} locked={!!readOnly} choose={next => {
-              if (busy) return;
-              if (next === 'each' && readOnly) {
-                update({mode:'read',who:'native'});
-                location.hash = href('/setup',{scene:'access',project,source:'draft'});
-              } else update({mode:next,...(next === 'read' ? {who:'native'} : {})});
-            }}/> : readOnly ? <span className="actions small" title={t('home.readonly')}>
-              <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>
-            </span> :
-              <ChoiceMenu label={t('home.grant', { name: grant })} options={modes} value={mode}
-                onChange={next => update({mode:next})}
-                showValue={<><Icon name="shield" size={16}/><span className="home-grant">{grant}</span></>}/>}
+            {native ? <ModelPicker catalog={catalog} selection={selection} disabled={busy} fallback={model}
+              onChange={(value, connect) => void selectModel(value, connect)}/> : live ?
+              <span className="home-model clip" title={model} role="status">{executor} · {model}</span> :
+              <ModelLink project={project}/>}
             {live && plan && native && <button type="button" className="plan-active" disabled={busy}
               title={t('native.planOn')} aria-label={t('native.planOn')} onClick={() => update({plan:false})}>
               <Icon name="plan" size={15}/>{t('native.plan')}<Icon name="close" size={12}/>
             </button>}
             <div className="home-dispatch">
-              {native ? <ModelPicker catalog={catalog} selection={selection} disabled={busy} fallback={model}
-                onChange={(value, connect) => void selectModel(value, connect)}/> :
-                live && <span className="home-model clip" title={model} role="status">{executor} · {model}</span>}
-              {!live && !readOnly && <ChoiceMenu label={t('home.executor',{name:executor})} options={executors} value={who}
-                onChange={who => update({who})} align="right" showValue={<>{executorIcon}<span className="clip">{executor}</span></>}/>}
-              {!live && <IconButton icon="plan" size={18} label={t('home.showCriteria')} aria-expanded={expanded} aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}/>}
+              {live ? <DraftPermissions mode={mode} filesOnly={filesOnly} disabled={busy} locked={!!readOnly} choose={next => {
+                if (busy) return;
+                if (next === 'each' && readOnly) {
+                  update({mode:'read',who:'native'});
+                  location.hash = href('/setup',{scene:'access',project,source:'draft'});
+                } else update({mode:next,...(next === 'read' ? {who:'native'} : {})});
+              }}/> : readOnly ? <span className="actions small" title={t('home.readonly')}>
+                <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>
+              </span> :
+                <ChoiceMenu align="right" label={t('home.grant', { name: grant })} options={modes} value={mode}
+                  onChange={next => update({mode:next})}
+                  showValue={<><Icon name="shield" size={16}/><span className="home-grant">{grant}</span></>}/>}
               <button className="send" aria-label={t('home.send')} disabled={!canSend} onClick={send}>
                 <Icon name="up" size={20} width={2.5}/>
               </button>
             </div>
           </div>
         </div>
-        {live && <div className="draft-footer">
+        <div className="draft-footer">
           <button className="tool-btn home-context" aria-expanded={expanded} aria-controls={expanded ? 'home-review' : undefined}
             onClick={() => setExpanded(!expanded)} title={context}>
-            <Icon name="stack" size={15}/>{t('native.context')}<Icon name={expanded ? 'up' : 'down'} size={13}/>
+            <Icon name="stack" size={15}/><span className="clip">{live ? t('native.context') : context}</span>
+            <Icon name={expanded ? 'up' : 'down'} size={13}/>
           </button>
           {native && provider && <span>{t('native.providerDestination',{provider:providerName[provider.provider]})}</span>}
-          <WorkspaceActions home live readOnly={readOnly}/>
-        </div>}
+          {!live && !readOnly && <ChoiceMenu label={t('home.executor',{name:executor})} options={executors} value={who}
+            onChange={who => update({who, skill:undefined})} align="right" showValue={<>{executorIcon}<span className="clip">{executor}</span></>}/>}
+          {!live && <IconButton icon="plan" size={18} label={t('home.showCriteria')} aria-expanded={expanded}
+            aria-controls={expanded ? "home-review" : undefined} onClick={() => setExpanded(!expanded)}/>}
+          <WorkspaceActions home live={live} readOnly={readOnly}/>
+        </div>
       </div>
+      {!expanded && <>
+        <div className="home-suggestions">
+          <button disabled={busy} onClick={() => suggest(t('home.bugPrompt'))}><Icon name="bug" size={15}/>{t('home.bug')}</button>
+          <button disabled={busy} onClick={() => suggest(t('home.reviewPrompt'))}><Icon name="review" size={15}/>{t('home.review')}</button>
+          {source.native && <button disabled={busy} onClick={() => pick('skills')}>
+            <Icon name="doc" size={15}/>{t('home.browseSkills')}
+          </button>}
+        </div>
+        <Resume current={projects.find(row => projectId(row) === project)}/>
+      </>}
     </div>
   </main>;
 }

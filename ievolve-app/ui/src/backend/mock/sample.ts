@@ -157,6 +157,10 @@ export class SampleBackend implements Backend {
     nativeConnections: () => { throw new Error('Use the runtime for native connections'); },
     projectAccess: () => { throw new Error('Use the sample access view'); },
     knowledgeReview: () => null,
+    composer: ({ files }) => ({ branch: 'main', limited: false, files: files ? [
+      'README.md', 'src/orders/Message.ts', 'src/orders/Message.test.ts', 'src/orders/Cart.tsx',
+      'src/orders/Cart.test.tsx', 'src/config.ts', 'docs/New checkout.md', 'assets/checkout.png',
+    ] : [] }),
     home: args => this.preflight(args),
     updates: () => { throw new Error('Use the sample settings view'); },
     setup: ({ scene }) => this.setup.read(scene),
