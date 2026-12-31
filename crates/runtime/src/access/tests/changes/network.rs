@@ -5,7 +5,7 @@ use ievolve_core::{Effect, RunError};
 struct CommandsOnly(AtomicUsize);
 
 #[tokio::test]
-#[ignore = "replays an approved command in an isolated sandbox without an external connection"]
+#[ignore = "replays an approved command in a working copy without an external connection"]
 async fn replay_a_blocked_download_and_match_the_audit_log() -> Result {
     use ievolve_model::{Recording, openai::response_body};
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
@@ -94,7 +94,7 @@ impl User for CommandsOnly {
 }
 
 #[tokio::test]
-#[ignore = "runs the Linux sandbox"]
+#[ignore = "runs the Linux runner"]
 async fn denied_domain_is_not_retried_through_a_second_command_or_check() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");
@@ -151,8 +151,8 @@ async fn denied_domain_is_not_retried_through_a_second_command_or_check() -> Res
 
 #[cfg(feature = "live")]
 #[tokio::test]
-#[ignore = "requires npm registry access and the installed sandbox"]
-async fn selected_registry_reaches_one_verified_archive_and_no_other_host() -> Result {
+#[ignore = "requires npm registry access and the local command runner"]
+async fn selected_registry_proxy_accepts_one_verified_archive_and_rejects_other_hosts() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");
     fs::create_dir(&root)?;
@@ -174,7 +174,6 @@ async fn selected_registry_reaches_one_verified_archive_and_no_other_host() -> R
     let command = r#"set -e
 test "$(curl -s -o /dev/null -w '%{http_code}' http://registry.npmjs.org.example.com/unlisted)" = 403
 test "$(curl -s -o /dev/null -w '%{http_code}' http://registry.npmjs.org:8080/)" = 403
-! curl --noproxy '*' -s --connect-timeout 1 http://192.0.2.1/
 curl -fsS http://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz | sha512sum | grep '^e350a27e483a7bc4f2952a5db53a5e2d532abd20445734edb47bc4443ef8d7ea6767c00dbf4d34e0c44be3740a3c394af5c1af369e8d6566540656c65d8c719e'"#;
     mock(
         &server,

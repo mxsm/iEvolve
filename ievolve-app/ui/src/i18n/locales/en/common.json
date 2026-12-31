@@ -15,7 +15,7 @@
   "preferenceOn": "{{label}} enabled (demo)",
   "preferenceOff": "{{label}} disabled (demo)",
   "preferenceError": "Settings could not be saved. Try again.",
-  "startupChecks": "View startup checks",
+  "startupChecks": "View workspace setup",
   "loading": "Loading…",
   "statusYou": "Your message",
   "statusMemory": "Memory",
@@ -38,13 +38,11 @@
   "recovery": "Resume after a crash",
   "emptySection": "{{name}} · Empty",
   "firstRun": "First run",
-  "sandboxUnavailable": "Sandbox unavailable",
   "unsafeText": "Untrusted text",
   "longConversation": "Long conversation",
   "largeDiff": "5,000-line diff",
   "modelOffline": "Local model offline",
   "timeout": "Time limit reached",
-  "isolation": "Sandbox failed to start",
   "terminal": "Running in the terminal",
   "conflict": "Merge conflict",
   "previewFailed": "Preview failed",
@@ -57,5 +55,6 @@
   "windows": "Separate windows",
   "approvalWindow": "Approval window",
   "tray": "Tray panel",
-  "splash": "Startup animation"
+  "splash": "Startup animation",
+  "commands": "Local command did not start"
 }

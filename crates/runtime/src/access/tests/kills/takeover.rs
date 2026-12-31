@@ -85,7 +85,7 @@ fn terminal(mode: &str) -> Result {
             let mut request = call("shell")?;
             request.arguments = to_raw_value(&json!({"command":COMMAND,"background":false}))?;
             journal.command_started(&request)?;
-            let process = ievolve_sandbox::spawn_files(vec![], COMMAND, false)?;
+            let process = ievolve_commands::spawn_files(vec![], COMMAND, false)?;
             assert!(!process.is_finished());
             job = Some(process);
         }
@@ -131,7 +131,7 @@ impl Owned {
 }
 
 #[test]
-#[ignore = "terminates three disposable terminal controllers and starts a real sandbox"]
+#[ignore = "terminates three disposable terminal controllers and starts a local command runner"]
 fn desktop_recovers_after_terminal_death() -> Result {
     if let Ok(mode) = std::env::var(TERMINAL) {
         return terminal(&mode);

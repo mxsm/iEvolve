@@ -1,7 +1,7 @@
 //! Hook stdout is a policy decision. Never put the input or output in the journal.
 use super::*;
+use ievolve_commands::Update;
 use ievolve_policy::Decision as HookDecision;
-use ievolve_sandbox::Update;
 use std::time::Duration;
 
 /// Judge the answer of a hook that ran outside the native tool loop.
@@ -108,7 +108,7 @@ impl Changes {
         deadline: Instant,
         invocation: Invocation<'_>,
     ) -> Result<HookDecision> {
-        if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+        if !ievolve_commands::HAS_LINUX_BRIDGE {
             return Err(error("hook_unavailable"));
         }
         // Collect even a read-only hook's proposals to detect edits bundled with add_check.
@@ -154,7 +154,7 @@ impl Changes {
             if limit.is_zero() {
                 return Err(error("time_limit"));
             }
-            let result = ievolve_sandbox::run_hook(
+            let result = ievolve_commands::run_hook(
                 staged,
                 command,
                 input,

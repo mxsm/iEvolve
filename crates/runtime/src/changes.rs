@@ -498,7 +498,7 @@ impl Changes {
         Ok(decide(
             mode,
             self.gate.plan,
-            self.gate.sandbox(),
+            self.gate.commands_enabled(),
             &evaluation,
         ))
     }
@@ -760,12 +760,12 @@ impl Changes {
         collect: bool,
         view: Option<acceptance::View<'_>>,
     ) -> Result<ToolOutput> {
-        // The sandbox has no direct network route. The separate broker
+        // The optional HTTP broker is only used by cooperating clients. It
         // requires approval for this command even in automatic mode.
         let proxy = crate::egress::Proxy::new(
             self.egress
                 .as_deref()
-                .filter(|_| self.publish && ievolve_sandbox::HAS_LINUX_BRIDGE),
+                .filter(|_| self.publish && ievolve_commands::HAS_LINUX_BRIDGE),
             &self.project,
             &self.gate,
             self.deadline,
@@ -810,7 +810,7 @@ impl Changes {
             return done(ToolOutput::skipped_for_pause(), &[]);
         }
         let result = if let Some(proxy) = proxy {
-            ievolve_sandbox::run_proxied(
+            ievolve_commands::run_proxied(
                 staged,
                 command,
                 collect,
@@ -820,7 +820,7 @@ impl Changes {
                 &|url| proxy.fetch(url, &key),
             )
         } else {
-            ievolve_sandbox::ProjectSandbox::new(&self.project, &commands.tools)
+            ievolve_commands::ProjectCommands::new(&self.project, &commands.tools)
                 .run(staged, command, collect, remaining, cancelled)
         };
         if commands.control.cancelled() {
@@ -828,7 +828,7 @@ impl Changes {
             return Err(error("interrupted"));
         }
         let Ok((result, changes)) = result else {
-            return done(failure("The sandbox could not run the command."), &[]);
+            return done(failure("The local process could not run the command."), &[]);
         };
         let unsupported = result.unsupported;
         let mut output = update(result, false);
@@ -895,7 +895,7 @@ impl Editor for Changes {
         }
         let review = if self.gate.single_edit_only(self.interactive_edits) {
             Review::SingleTextEdit
-        } else if self.gate.sandbox() {
+        } else if self.gate.commands_enabled() {
             Review::Standard
         } else {
             return Ok(failure("Workspace writes are disabled."));

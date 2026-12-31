@@ -229,7 +229,7 @@ pub fn editing(service: Arc<dyn Editor>) -> Result<Vec<Arc<dyn Tool>>, RunError>
         )?,
         tool(
             "run_check",
-            "Run a project check such as its tests in the sandbox and report the result. Plan mode discards changes.",
+            "Run a project check such as its tests locally and report the result. Plan mode discards changes.",
             &["command"],
         )?,
     ])

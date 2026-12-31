@@ -5,8 +5,8 @@ use super::{
     error, failed,
 };
 use crate::terminal;
+use ievolve_commands::Stdio;
 use ievolve_mcp::{Operation, Response};
-use ievolve_sandbox::Stdio;
 use ievolve_store::redact::redact;
 use secrecy::SecretString;
 use serde_json::Value;
@@ -88,7 +88,7 @@ impl CloudAccess {
         if duration.is_zero() || control.cancelled() || !self.current_mcp(plan) {
             return Err(error("mcp_approval_required"));
         }
-        if !ievolve_sandbox::HAS_LINUX_BRIDGE && matches!(plan.server, Server::Local { .. }) {
+        if !ievolve_commands::HAS_LINUX_BRIDGE && matches!(plan.server, Server::Local { .. }) {
             return Err(error("mcp_unavailable"));
         }
         let listing = matches!(op, Operation::List);
@@ -149,7 +149,7 @@ impl CloudAccess {
                             duration,
                             || !live(),
                         )
-                        .map_err(|_| error("mcp_sandbox_unavailable"))
+                        .map_err(|_| error("mcp_command_unavailable"))
                     })
                     .await
                     .map_err(failed)??;

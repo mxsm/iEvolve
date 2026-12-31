@@ -19,8 +19,8 @@ export const sections = {
 export const titles = { monitor: 'nav.monitor', manage: 'nav.manage', settings: 'nav.settings', develop: 'nav.develop' } as const;
 export type Section = keyof typeof titles;
 export type Path = '/' | '/setup' | '/dev/states' | `/session/${string}` | (typeof sections)[keyof typeof sections][number][0];
-export type SandboxSource = 'draft' | 'defaults' | 'advanced' | 'project';
-export type Route = { path: Path; source?:SandboxSource; section: Section; title: string; id?: string; scene?: string; project?: string };
+export type AccessSource = 'draft' | 'defaults' | 'advanced' | 'project';
+export type Route = { path: Path; source?:AccessSource; section: Section; title: string; id?: string; scene?: string; project?: string };
 
 export function parse(hash: string, dev = import.meta.env.DEV, t = tr): Route {
   const [path, search] = hash.replace(/^#/, '').split('?');
@@ -37,7 +37,7 @@ export function parse(hash: string, dev = import.meta.env.DEV, t = tr): Route {
   if (path === '/setup') {
     const source = args.get('source');
     return { ...base, path, title: t('common.firstRun'),
-      ...(options.scene === 'sandbox' && (source === 'draft' || source === 'defaults' || source === 'advanced' || source === 'project')
+      ...(options.scene === 'access' && (source === 'draft' || source === 'defaults' || source === 'advanced' || source === 'project')
         ? {source} : {}) };
   }
   return { ...base, path: '/', title: t('nav.newSession') };

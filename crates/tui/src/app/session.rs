@@ -127,7 +127,6 @@ impl App {
             return Err("session_busy".into());
         }
         next.recall = std::mem::take(&mut self.recall);
-        next.sandbox = std::mem::take(&mut self.sandbox);
         next.clock.skip_intro();
         *self = next;
         Ok(())
@@ -210,7 +209,11 @@ impl App {
                 ),
             };
             row(l.text("Permissions", "权限"), format!("{mode}{count}"));
-            row(l.text("Sandbox", "沙箱"), self.sandbox.summary(l));
+            row(
+                l.text("Commands", "命令"),
+                l.text("Local user access", "以当前用户身份在本机运行")
+                    .into(),
+            );
             let access = if ready.allowed {
                 l.text("allowed for this project", "本项目已授权")
             } else {

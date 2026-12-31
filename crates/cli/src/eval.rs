@@ -79,7 +79,7 @@ pub(super) async fn output(project: &Path, command: &Eval) -> Result<String, Box
                     notice == run::notice(preview)
                         && matches!(
                             crate::confirm::ask(
-                                "Approval covers these model requests, sandbox commands and holdout uses.",
+                                "Approval covers these model requests, local commands with your file and network access and holdout uses.",
                                 "the current project"
                             ),
                             Ok(true)
@@ -89,6 +89,7 @@ pub(super) async fn output(project: &Path, command: &Eval) -> Result<String, Box
             serde_json::to_string(&summary)
         }
         (Eval::Add { split, class, .. }, Some(import), _) => {
+            eprintln!("Task validation runs local commands with your file and network access.");
             serde_json::to_string(&access.add_evaluation(
                 project,
                 match split {

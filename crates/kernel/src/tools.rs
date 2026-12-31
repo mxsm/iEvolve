@@ -106,7 +106,7 @@ pub(super) fn prepare(
         };
         let effects = tool.effects(&call)?;
         let dispatch = match call.name.as_str() {
-            // Only runtime can register the sandbox-backed command tools. A
+            // Only runtime can register the approval-gated command tools. A
             // command cannot claim to be a read or request automatic retries.
             "shell" | "process" | "run_check" => {
                 if effects != [Effect::Unknown] || tool.spec().retry != RetrySafety::CheckFirst {

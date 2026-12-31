@@ -29,7 +29,7 @@ async fn reply(server: &MockServer, items: Value) {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn only_holdouts_never_create_an_attempt_or_a_charge() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -49,7 +49,7 @@ async fn only_holdouts_never_create_an_attempt_or_a_charge() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn an_unapproved_candidate_practices_in_arm_d_without_touching_the_project() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -132,7 +132,7 @@ async fn an_unapproved_candidate_practices_in_arm_d_without_touching_the_project
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn three_failed_edits_exhaust_the_offer_without_a_fourth_dispatch() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -150,7 +150,7 @@ async fn three_failed_edits_exhaust_the_offer_without_a_fourth_dispatch() -> Tes
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn a_legacy_grant_can_still_practice_a_literal_behind_a_directory_rule() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -217,7 +217,7 @@ async fn record_catalog_practice() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn replay_catalog_practice() -> Test {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/catalog-practice.json");
@@ -247,7 +247,7 @@ async fn replay_catalog_practice() -> Test {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox and Python 3"]
+#[ignore = "requires the local command runner and Python 3"]
 async fn removing_the_last_match_before_dispatch_costs_no_attempt() -> Test {
     let dir = tempfile::tempdir()?;
     let server = MockServer::start().await;

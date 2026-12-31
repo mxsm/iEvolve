@@ -3,9 +3,9 @@
   "live": {
     "ready": "可用",
     "native": "项目只读工具",
-    "copy": "隔离的项目副本",
-    "inside": "筛选后的文件和沙箱工具",
-    "excluded": "个人配置、密钥和直接网络连接",
+    "copy": "临时副本 · 程序拥有你的文件和网络权限",
+    "inside": "已选择的文件和工具目录",
+    "excluded": "副本中不含个人配置和密钥",
     "local": "仅本机模型",
     "cloud": "由主机连接模型 · api.openai.com",
     "controlNative": "内核阻止本次只读试跑写入文件。",
@@ -42,7 +42,7 @@
     "pending": "需要审批",
     "removed": "已移出配置",
     "unsupported": "无法在此安全审阅，请在终端检查文件。",
-    "blocked": "项目策略或沙箱配置已阻止",
+    "blocked": "项目策略或工具配置已阻止",
     "effect": "登记的影响",
     "timeout": "超时秒数",
     "ruleHelp": "发现工具会启动已批准的服务。放行只看你登记的影响，未登记的工具每次都要审批。",
@@ -61,9 +61,9 @@
     "rounds": "轮数",
     "tokens": "token",
     "cost": "费用",
-    "boundaries": "沙箱边界",
+    "boundaries": "运行环境",
     "project": "你的项目",
-    "inside": "沙箱里只有这些",
+    "inside": "提供给执行器的内容",
     "outside": "出得去的",
     "excluded": "进不去",
     "control": "能管到哪一步",
@@ -159,7 +159,6 @@
     "full_other": "全文 {{count, number}} token",
     "path": "放在哪",
     "script": "带着的脚本",
-    "sandbox": "只在沙箱里跑",
     "requested": "它写了想要的权限，不算数",
     "permissionHint": "能不能跑，还是看你给的授权",
     "mode": "什么时候用它",
@@ -177,6 +176,7 @@
     "skill": "技能",
     "when": "什么时候用",
     "caller": "谁来叫",
-    "last": "上次用"
+    "last": "上次用",
+    "local": "批准后在本机执行"
   }
 }

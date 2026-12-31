@@ -76,7 +76,7 @@ pub(crate) fn mismatch(check: &Check) -> Result<Option<CheckResult>> {
         return Ok(None);
     }
     skipped(check, format!(
-        "shell_mismatch. This check needs {}. The current sandbox uses {}. Review a compatible command before replacing the check.",
+        "shell_mismatch. This check needs {}. This system uses {}. Review a compatible command before replacing the check.",
         check.shell.name(), native.name()
     )).map(Some)
 }
@@ -141,7 +141,7 @@ impl Verification {
             let verdict = check_verdict(status, out.ok);
             let mut output = out.output;
             if matches!(status, Some(126 | 127)) {
-                output.push_str("\nThe check could not start a program it needs. Install it where the sandbox can use it, or change the check.");
+                output.push_str("\nThe check could not start a program it needs. Add its folder with ievolve tools set, or change the check.");
             }
             Ok((CheckObservation {
                 started_ms,
@@ -161,9 +161,9 @@ impl Verification {
             let reason = if self.changes.gate.commands.files_only {
                 "commands_disabled. Individual file review does not run checks."
             } else if self.changes.gate.commands.tools_changed {
-                "sandbox_tools_changed. Review the sandbox tool folders before running checks."
+                "command_tools_changed. Review the command tool folders before running checks."
             } else {
-                "sandbox_unavailable. The edit was saved. The required command did not run."
+                "command_unavailable. The edit was saved. The required command did not run."
             };
             return skipped(&check, reason.into());
         };
@@ -205,7 +205,7 @@ impl Verification {
             return Ok((Verdict::NotVerified, self.changes.version()?));
         };
         // A direct edit may be the only action before verification. Establish
-        // isolation before constructing observations for any compatible checks.
+        // command readiness before constructing observations for any compatible checks.
         // A foreign shell is reported separately without probing the host.
         let compatible = self
             .required
@@ -213,7 +213,7 @@ impl Verification {
             .any(|check| check.shell == ievolve_core::CheckShell::native());
         let ready = if compatible {
             let changes = self.changes.clone();
-            tokio::task::spawn_blocking(move || changes.gate.sandbox())
+            tokio::task::spawn_blocking(move || changes.gate.commands_enabled())
                 .await
                 .map_err(|_| error("check_worker_failed"))?
         } else {

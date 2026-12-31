@@ -206,7 +206,7 @@ pub(super) fn review(out: &mut impl Write, project: &Path, preview: &Preview) ->
     }
     writeln!(
         out,
-        "The decision covers this content and report for this project only. Checks can run offline on matching tasks under existing permissions. No command runs during review."
+        "The decision covers this content and report for this project only. Checks can run locally on matching tasks with your file and network access. No command runs during review."
     )?;
     out.flush()
 }
@@ -313,7 +313,7 @@ pub(super) fn questions(
     let mut prompts = Vec::new();
     for (name, command) in commands {
         prompts.push(format!(
-            "Check {}    {}\r\nAllow this exact command in the offline sandbox?",
+            "Check {}    {}\r\nRun this exact command locally with your file and network access?",
             visible(name),
             command_text(command)
         ));

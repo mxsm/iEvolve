@@ -1,17 +1,17 @@
 # Run your first iEvolve task
 
-Build the terminal client, check its sandbox and ask it to read a small shopping cart example. You can use OpenAI or a local model. The first task is read-only and needs no other coding agent.
+Build the terminal client, inspect local command settings and ask it to read a small shopping cart example. You can use OpenAI or a local model. The first task is read-only and needs no other coding agent.
 
-## 1. Prepare the host and sandbox
+## 1. Prepare the host
 
 Install Git and [Rust through rustup](https://rust-lang.org/tools/install/) on the machine where you run iEvolve. The checkout pins the Rust toolchain in [rust-toolchain.toml](../rust-toolchain.toml).
 
 | Host | Build and credential storage | Where commands run |
 | --- | --- | --- |
-| Windows | Build in PowerShell with the Visual Studio C++ Build Tools. Sessions use Windows Credential Manager. | In a native MXC process container running Windows PowerShell. Use an updated Windows 11 machine with process containers, deny-path support, loopback networking and a local NTFS profile. |
-| Linux | Use a C toolchain, `pkg-config` and OpenSSL development headers. Sessions need an unlocked Secret Service on the user's D-Bus session. | On the Linux host, in a private namespace. |
+| Windows | Build in PowerShell with the Visual Studio C++ Build Tools. Sessions use Windows Credential Manager. | Windows PowerShell, with a local NTFS profile. |
+| Linux | Use a C toolchain, `pkg-config` and OpenSSL development headers. Sessions need an unlocked Secret Service on the user's D-Bus session. | Locally via the process helper and Python. |
 
-On Linux only, install [Bubblewrap](https://github.com/containers/bubblewrap) and [Python 3.9 or newer](https://docs.python.org/3/library/socket.html#socket.recv_fds) on the host. The sandbox needs `/usr/bin/bwrap` with [`--disable-userns`](https://manpages.debian.org/testing/bubblewrap/bwrap.1.en.html), `/usr/bin/python3` and working unprivileged user namespaces. A host toolchain or a project dependency directory does not automatically appear inside the sandbox.
+Linux needs /usr/bin/python3 (Python 3.9 or newer). Use trusted projects. A temporary working copy stages edits, but commands have your account’s file and network access. They can modify files outside the copy. Stay in read-only mode to keep command tools disabled.
 
 ## 2. Build and check the two executables
 
@@ -41,10 +41,11 @@ Check the installation before granting access to any project.
 
 ```sh
 ievolve --version
-ievolve sandbox check
+ievolve tools status
+ievolve preflight --json
 ```
 
-Look for `Sandbox checks passed.` The check uses temporary files. It verifies that a private file, a write outside the project and a direct network connection are blocked while a project edit succeeds. If it fails, run `ievolve doctor` for a suggested fix, and check the helper location before trying to run commands.
+Review the configured program folders and the verification inputs. These commands inspect configuration and project metadata without running project scripts. If a helper is missing, check the build and installation paths.
 
 ## 3. Choose one way to ask the first question
 
@@ -70,7 +71,7 @@ ievolve egress status
 ievolve egress allow openai
 ```
 
-iEvolve verifies the key with OpenAI and stores it in the system credential store. Project permission is separate. Review the directory and disclosure, then answer `y` only if you agree to send the conversation, project instructions, files the model reads and command output to OpenAI. This grant leaves command downloads disabled on a new project.
+iEvolve verifies the key with OpenAI and stores it in the system credential store. Project permission is separate. Review the directory and disclosure, then answer `y` only if you agree to send the conversation, project instructions, files the model reads and command output to OpenAI. This grant leaves brokered downloads disabled on a new project.
 
 The default model is `gpt-6.1-terra` at medium effort. This request can incur API charges. The dollar limit applies to this run and may stop it before the next request.
 

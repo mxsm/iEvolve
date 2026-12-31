@@ -163,8 +163,8 @@ async fn a_typed_command_needs_consent_and_keeps_read_only_mode() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox"]
-async fn a_typed_command_runs_in_the_sandbox_with_the_current_permissions() -> Result {
+#[ignore = "requires the local command runner"]
+async fn a_typed_command_runs_locally_with_the_current_permissions() -> Result {
     let mut trial = Trial::new().await?;
     trial.access.set(&trial.project, true)?;
     let command = "echo 'let total = 1;' > cart.js";
@@ -188,12 +188,13 @@ async fn a_typed_command_runs_in_the_sandbox_with_the_current_permissions() -> R
         event,
         AgentEvent::Summary { verdict: Verdict::NotVerified, changed, .. } if changed.len() == 1
     )));
-    // Protected paths, files outside the project and the network stay closed.
-    let hidden = "cat ~/.ssh/id_rsa /mnt/c/Windows/win.ini || curl -m 3 http://example.com";
-    let events = trial
-        .send(PermissionMode::Auto, false, &format!("!{hidden}"))
-        .await?;
-    assert_eq!(finished(&events), [false]);
+    // Prove the new boundary with a disposable sibling file. Even when
+    // staged writes are discarded a process can read another absolute path.
+    let fixture = trial._temp.path().join("outside");
+    fs::write(&fixture, "fixture")?;
+    let local = format!("!grep -qx fixture '{}'", fixture.display());
+    let events = trial.send(PermissionMode::Auto, false, &local).await?;
+    assert_eq!(finished(&events), [true]);
     // Publishing needs a decision even if the user typed it.
     let before = trial.person.0.lock().map_err(|_| "lock")?.len();
     trial

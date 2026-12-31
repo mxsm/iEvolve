@@ -35,7 +35,7 @@ test('the display language is first in General and keyboard selection preserves 
   expect(screen.getByRole('radio', { name: 'English', checked: true })).toBe(english);
   expect(screen.getByRole('radiogroup', { name: 'Display language' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'General' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'View startup checks' }).getAttribute('href')).toBe('#/setup');
+  expect(screen.getByRole('link', { name: 'View workspace setup' }).getAttribute('href')).toBe('#/setup');
   expect(screen.getByRole('switch', { name: 'Show keyboard shortcuts' })).toBe(hints);
   expect(hints.getAttribute('aria-checked')).toBe(state);
   expect(screen.getByRole('status').textContent).toContain('Show keyboard shortcuts');

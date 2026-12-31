@@ -32,7 +32,7 @@ test('the compact session summary links to the selected file, checks and command
   const { data } = await new SampleBackend().load('session', { id: 'order' });
   const open = vi.fn();
   render(<Inspector session={data} readOnly={false} onOpen={open}/>);
-  expect(screen.getByRole('link', { name: /本地沙箱.*已启用/ }).getAttribute('href')).toBe('#/setup');
+  expect(screen.getByRole('link', { name: /本机权限.*已启用/ }).getAttribute('href')).toBe('#/setup');
   expect(screen.getByRole('link', { name: /项目记忆.*2 条/ })).toBeTruthy();
   expect(screen.getByRole('link', { name: /能力包.*1 个/ })).toBeTruthy();
   await user.click(screen.getByText('version.rs'));

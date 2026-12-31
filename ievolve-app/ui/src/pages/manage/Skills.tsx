@@ -59,7 +59,7 @@ function SkillDetail({ skill }: { skill: Skill }) {
     <div><h3 className="label">{t('tools.skill.path')}</h3><code>{skill.path}</code><p className="small mute">{skill.added}</p></div>
     {skill.script && <div><h3 className="label">{t('tools.skill.script')}</h3>
       <div className="actions"><span className="c-ok"><Icon name="shieldok" size={16}/></span>
-        <code>{skill.script}</code><span className="small mute">{t('tools.skill.sandbox')}</span></div>
+        <code>{skill.script}</code><span className="small mute">{t('tools.skill.local')}</span></div>
     </div>}
     {skill.wants && <div className="card gold">
       <h3>{t('tools.skill.requested')}</h3>

@@ -74,7 +74,7 @@ struct Running {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-fn helper() -> io::Result<PathBuf> {
+pub fn helper() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let mut dir = exe
         .parent()
@@ -238,19 +238,6 @@ impl Process {
         )
     }
 
-    /// Adopt a job that a native sandbox has already started. The supervisor
-    /// owns termination and reaping; a second process must never be launched.
-    #[cfg(windows)]
-    pub fn from_pipes(
-        input: Option<Box<dyn Write + Send>>,
-        outputs: Vec<Box<dyn Read + Send>>,
-        limit: usize,
-        stdout_only: bool,
-        run: impl FnOnce(Cancellation) -> io::Result<Outcome> + Send + 'static,
-    ) -> io::Result<Self> {
-        Self::capture(input, outputs, limit, stdout_only, false, run)
-    }
-
     fn capture(
         input: Option<Input>,
         outputs: Vec<Output>,
@@ -302,12 +289,17 @@ impl Process {
         pipe.flush()
     }
 
-    /// Close pipe input, reap the tree and drain output. Keep PTY input open
-    /// because closing the Windows terminal would also terminate its clients.
-    pub fn wait(mut self) -> io::Result<Report> {
+    /// Finish sending input while still polling for cancellation or output.
+    pub fn close_input(&mut self) {
         if !self.pty {
             self.input.take();
         }
+    }
+
+    /// Close pipe input, reap the tree and drain output. Keep PTY input open
+    /// because closing the Windows terminal would also terminate its clients.
+    pub fn wait(mut self) -> io::Result<Report> {
+        self.close_input();
         let outcome = join(self.worker.take().ok_or_else(missing_pipe)?)?;
         for reader in self.readers.drain(..) {
             join(reader)?;

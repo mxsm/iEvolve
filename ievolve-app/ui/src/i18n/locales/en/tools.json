@@ -3,9 +3,9 @@
   "live": {
     "ready": "Ready",
     "native": "Read-only project tools",
-    "copy": "Disposable filtered copy",
-    "inside": "Selected files and sandbox tools",
-    "excluded": "Private profiles, credentials and direct network access",
+    "copy": "Working copy · Runs with your file and network access",
+    "inside": "Selected files and tool folders",
+    "excluded": "Personal profiles and credentials excluded from the copy",
     "local": "Local model only",
     "cloud": "Model via the host · api.openai.com",
     "controlNative": "The kernel blocks writes during this read-only exercise.",
@@ -42,7 +42,7 @@
     "pending": "Requires approval",
     "removed": "No longer configured",
     "unsupported": "Cannot review safely here. Inspect the file in the terminal.",
-    "blocked": "Blocked by project policy or sandbox configuration",
+    "blocked": "Blocked by project policy or tool configuration",
     "effect": "Recorded effect",
     "timeout": "Timeout in seconds",
     "ruleHelp": "Discovery starts the approved service. Only your recorded effect controls access. Unregistered tools require approval on every call.",
@@ -61,9 +61,9 @@
     "rounds": "Turns",
     "tokens": "Tokens",
     "cost": "Cost",
-    "boundaries": "Sandbox boundaries",
+    "boundaries": "Execution environment",
     "project": "Your project",
-    "inside": "Inside the sandbox",
+    "inside": "Supplied to this worker",
     "outside": "Outbound access",
     "excluded": "Excluded",
     "control": "Available controls",
@@ -160,7 +160,6 @@
     "full_one": "Full text · {{count, number}} token",
     "path": "Location",
     "script": "Bundled script",
-    "sandbox": "Runs only in the sandbox",
     "requested": "Permission requests need approval",
     "permissionHint": "Your grants determine what this skill can run.",
     "mode": "When to use this skill",
@@ -181,6 +180,7 @@
     "skill": "Skill",
     "when": "When to use",
     "caller": "Invocation",
-    "last": "Last used"
+    "last": "Last used",
+    "local": "Runs locally after approval"
   }
 }

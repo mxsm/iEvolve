@@ -85,7 +85,8 @@ impl Trial {
         {
             return Err(StoreError::InvalidQueue);
         }
-        if !model::active(owner, project, job, local)?.practice_cloud && !local {
+        let settings = model::active(owner, project, job, local)?;
+        if !settings.local_practice || !local && !settings.practice_cloud {
             return Err(StoreError::InvalidQueue);
         }
         let root = owner
@@ -106,7 +107,7 @@ impl Trial {
         let project = project.to_owned();
         let guard = Arc::new(move || {
             if !model::active(&access, &project, &current, local)
-                .is_ok_and(|settings| local || settings.practice_cloud)
+                .is_ok_and(|settings| settings.local_practice && (local || settings.practice_cloud))
             {
                 return false;
             }

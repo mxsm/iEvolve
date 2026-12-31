@@ -50,12 +50,12 @@
     color: var(--ws-sub);
   }
   .executor-map > div h3 { color: var(--ws-ink); }
-  .executor-map .executor-sandbox {
+  .executor-map .executor-environment {
     border: 1px solid color-mix(in srgb, var(--ws-green) 35%, transparent);
     background: color-mix(in srgb, var(--ws-green) 7%, transparent);
   }
-  .executor-map .executor-sandbox h3, .executor-map .executor-sandbox .icon { color: var(--ws-green); }
-  .executor-sandbox .chip { padding: 3px 9px; border-radius: 8px; background: var(--ws-panel); }
+  .executor-map .executor-environment h3, .executor-map .executor-environment .icon { color: var(--ws-green); }
+  .executor-environment .chip { padding: 3px 9px; border-radius: 8px; background: var(--ws-panel); }
   .executor-excluded { padding: 0 0 16px; gap: 7px 20px; border-bottom: 1px solid var(--ws-rule); }
   .executor-excluded h3 { font-size: inherit; font-weight: 580; }
   .executor-excluded + p { line-height: 1.65; }

@@ -6,10 +6,9 @@ export const root = fileURLToPath(new URL('../../', import.meta.url));
 
 export const executables = ['ievolve.exe', 'ievolve-host.exe'];
 
-// Verify the actual embedded preflight. Never ship or load it as a sidecar.
+// Check for the local command runner compiled into both Windows clients.
 export function verifyNative(client) {
-  const probe = readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1'));
-  if (!probe.length || !client.includes(probe)) throw new Error('Missing or stale native sandbox probe');
+  if (!client.includes('ievolve-commands-v1')) throw new Error('Missing native command runner');
   if (client.includes('/usr/bin/bwrap') || client.includes('wsl.exe')) {
     throw new Error('Found a Linux command bridge in a Windows binary');
   }

@@ -168,7 +168,7 @@ impl Workspace {
     }
 
     /// Stop writers before capturing or restoring. Directory traversal is
-    /// not an atomic filesystem snapshot and does not replace a sandbox.
+    /// not an atomic filesystem snapshot and does not restrict host access.
     pub fn snapshot(&mut self) -> Result<Snapshot> {
         self.check_root()?;
         self.capture(&self.project.clone())

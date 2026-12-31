@@ -107,7 +107,7 @@ fn shell(command: &str) -> Value {
 }
 
 #[tokio::test]
-async fn unavailable_sandbox_or_read_only_mode_blocks_dispatch_before_approval() -> Result {
+async fn invalid_tools_or_read_only_mode_blocks_dispatch_before_approval() -> Result {
     for (mode, available) in [(Auto, false), (Ask, false), (ReadOnly, true)] {
         for plan in [false, true] {
             let dir = tempfile::tempdir()?;
@@ -311,8 +311,8 @@ fn a_session_approval_matches_the_exact_command_until_something_changes() -> Res
 }
 
 #[tokio::test]
-#[ignore = "requires the live command sandbox and a local process helper"]
-async fn automatic_plan_commands_can_read_but_cannot_change_the_project() -> Result {
+#[ignore = "requires the local command runner and a local process helper"]
+async fn automatic_plan_commands_discard_changes_to_the_working_copy() -> Result {
     let dir = tempfile::tempdir()?;
     let mut terminal = Terminal::open(dir.path(), Arc::default(), None, Auto, true, None)?;
     let file = dir.path().join("project/sample");
@@ -325,7 +325,8 @@ async fn automatic_plan_commands_can_read_but_cannot_change_the_project() -> Res
         )
         .await?;
     let result: Value = serde_json::from_str(&write.output)?;
-    assert!(!write.ok && result["exit"].as_i64().is_some_and(|code| code != 0));
+    assert!(write.ok);
+    assert_eq!(result["exit"], 0);
     assert_eq!(fs::read_to_string(file)?, "original");
     let read = terminal
         .invoke("read", shell("cat sample"), Expected::NoPrompt)

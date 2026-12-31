@@ -62,7 +62,7 @@ fn incomplete_or_missing_dependencies_never_issue_evidence() -> Result {
     assert_eq!(inspect("exit 0", None, None).readiness, "unknown");
     let disabled = inspect("exit 0", Some("unsupported_platform"), None);
     assert_eq!(disabled.readiness, "blocked");
-    assert_eq!(disabled.sandbox_reason, Some("unsupported_platform"));
+    assert_eq!(disabled.command_reason, Some("unsupported_platform"));
     let ready = inspect("exit 0", None, Some(vec![]));
     assert_eq!(ready.readiness, "eligible");
     assert!(!ready.verified);
@@ -78,7 +78,7 @@ fn incomplete_or_missing_dependencies_never_issue_evidence() -> Result {
 }
 
 #[test]
-#[ignore = "requires the native sandbox"]
+#[ignore = "requires the native runner"]
 fn preflight_never_runs_project_code_or_changes_permissions() -> Result {
     let temp = tempfile::tempdir()?;
     let client = crate::desktop::test_client(temp.path());
@@ -86,7 +86,7 @@ fn preflight_never_runs_project_code_or_changes_permissions() -> Result {
     fs::create_dir(&root)?;
     let dangerous = check("echo private-command > marker");
     let report = VerificationPreflight::inspect(Some(&client), &root, &[dangerous]);
-    assert_eq!(report.sandbox_reason, None);
+    assert_eq!(report.command_reason, None);
     assert_eq!(report.readiness, "unknown");
     assert!(report.available_tools.is_some());
     assert!(!report.verified);
@@ -96,7 +96,7 @@ fn preflight_never_runs_project_code_or_changes_permissions() -> Result {
     let ready = VerificationPreflight::inspect(Some(&client), &root, std::slice::from_ref(&simple));
     assert_eq!(ready.readiness, "eligible", "{ready:?}");
     assert!(!ready.verified);
-    let (update, _) = ievolve_sandbox::ProjectSandbox::new(&root, &[]).run(
+    let (update, _) = ievolve_commands::ProjectCommands::new(&root, &[]).run(
         vec![],
         &simple.command,
         false,

@@ -1,8 +1,7 @@
 //! Signing in and allowing a project to use a cloud model.
 use super::{
-    App, Sandbox,
+    App,
     choices::{Ask, Picker},
-    modes::Next,
 };
 use crate::{command, keymap::Action};
 use ievolve_runtime::{CloudAccess, OPENAI_NOTICE, Readiness, Selection, Submission, select};
@@ -217,11 +216,6 @@ impl App {
                 format!("Messages in this project go to OpenAI with {model}. Change the model with /model."),
                 format!("本项目的消息会发送给 OpenAI，使用 {model}。可用 /model 更换模型。"),
             );
-        }
-        // Commands need the sandbox. Report a problem now, not in the middle
-        // of the first task.
-        if matches!(self.sandbox, Sandbox::Unknown) {
-            self.automatic(Next::Report);
         }
         match self.held.take() {
             Some(held) => self.send(held.text, held.pasted),

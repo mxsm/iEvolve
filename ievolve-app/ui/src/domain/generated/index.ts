@@ -6,17 +6,19 @@ export type AccessData = { skills: Array<Skill>, directoryTokens: number, policy
 
 export type AccessOperation = { "op": "usage", name: string, usage: Usage, } | { "op": "create", name: string, purpose: string, instructions: string, } | { "op": "policy", policy: Policy, } | { "op": "permit", host: string, agent: string, allow: boolean, };
 
+export type AccessReview = { project: string, setDefault: boolean, filesOnly: boolean, };
+
 export type AccessRule = { kind: AccessRuleKind, title: string, items: Array<string>, };
 
 export type AccessRuleKind = "ok" | "ask" | "bad";
 
-export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "updates", project: string, op: UpdateStep, } | { "type": "chooseProject", } | { "type": "nativeConnection" } & ConnectionChange | { "type": "completeNativeSetup" } & CompleteNativeSetup | { "type": "inspectSandbox", project?: string, } | { "type": "reviewFiles", revision: string, project: string, setDefault: boolean, } | { "type": "finishSetup", revision: string, project: string | null, readOnly: boolean, setDefault?: boolean, } | { "type": "settings" } & SettingsOperation | { "type": "openPreview", project: string, port: number, sandbox?: string, } | { "type": "citePreview", id: string, revision: string, text: string, } | { "type": "configure", revision: string, values: UserPreferences, } | { "type": "projectSetting", project: string, revision: string, change: ProjectSetting, } | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "manageAccess", project: string, revision: string, change: AccessChange, } | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, modelChoice?: ModelChoice, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, modelChoice?: ModelChoice, after?: Sequence, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "pauseRun", id: string, token: string, } | { "type": "resumeRun", id: string, token: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
+export type Action = { "type": "forgetProject", id: string, } | { "type": "setup" } & SetupOperation | { "type": "updates", project: string, op: UpdateStep, } | { "type": "chooseProject", } | { "type": "nativeConnection" } & ConnectionChange | { "type": "completeNativeSetup" } & CompleteNativeSetup | { "type": "reviewFiles", revision: string, project: string, setDefault: boolean, } | { "type": "finishSetup", revision: string, project: string | null, readOnly: boolean, setDefault?: boolean, } | { "type": "settings" } & SettingsOperation | { "type": "openPreview", project: string, port: number, sourceSession?: string, } | { "type": "citePreview", id: string, revision: string, text: string, } | { "type": "configure", revision: string, values: UserPreferences, } | { "type": "projectSetting", project: string, revision: string, change: ProjectSetting, } | { "type": "error" } & ErrorOperation | { "type": "takeOver", id: string, after: Sequence, mode: GrantMode, } | { "type": "recoverTask", id: string, after: Sequence, choice: TaskRemedy, } | { "type": "memory" } & MemoryOperation | { "type": "manageKnowledge", project: string, revision: string, change: KnowledgeChange, } | { "type": "manageTools", project: string, revision: string, change: ToolChange, } | { "type": "tools" } & ToolsOperation | { "type": "manageAccess", project: string, revision: string, change: AccessChange, } | { "type": "access" } & AccessOperation | { "type": "pack", name: string, enabled: boolean, } | { "type": "extra", decision: DeliveryDecision, } | { "type": "choose", who: string, } | { "type": "compare", project: string, text: string, executors: Array<ExecutorId>, selection: Selection, } | { "type": "selectResult", project: string, run: string, who: ExecutorId, } | { "type": "endComparison", project: string, run: string, } | { "type": "comment", id: string, file: number, line: number, text: string, token?: string, scene?: string, } | { "type": "mapChange", id: string, file: number, token: string, criterion: number | null, } | { "type": "resolve", id: string, choice: number, } | { "type": "start", text: string, modelChoice?: ModelChoice, plan?: boolean, project: string, who: ExecutorId, mode: GrantMode, selection?: Selection, } | { "type": "message", id: string, text: string, queue: boolean, pasted?: boolean, modelChoice?: ModelChoice, after?: Sequence, } | { "type": "undo", id: string, message: number, after: Sequence, } | { "type": "queue", id: string, send: boolean, token?: string, } | { "type": "interrupt", id: string, } | { "type": "pauseRun", id: string, token: string, } | { "type": "resumeRun", id: string, token: string, } | { "type": "skipMemory", id: string, index: number, } | { "type": "answer", id: string, request: string, digest: string, text: string | null, } | { "type": "proceed", id: string, after: Sequence, } | { "type": "approve", id: string, request: string, digest: string, allow: boolean, };
 
 export type ActionResult = { "kind": "done", session?: string, } | { "kind": "refused", reason: Refusal, } | { "kind": "stale" };
 
 export type ApprovalFact = { label: string, value: string, code?: boolean, };
 
-export type ApprovalRequest = { turn?: TurnReview, native?: NativeReview, sandbox?: SandboxReview, live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
+export type ApprovalRequest = { turn?: TurnReview, native?: NativeReview, access?: AccessReview, live?: boolean, id: string, digest: string, session: string, who: string, task: string, title: string, short: string,
 /**
  * Facts computed by the host, separate from the model's claim.
  */
@@ -90,7 +92,7 @@ export type ErrorChoice = { label: string, result: string, };
 
 export type ErrorData = Array<ErrorNotice>;
 
-export type ErrorId = "model" | "timeout" | "isolation" | "terminal" | "conflict" | "preview" | "signature" | "disk";
+export type ErrorId = "model" | "timeout" | "commands" | "terminal" | "conflict" | "preview" | "signature" | "disk";
 
 export type ErrorNotice = { id: ErrorId, title: string, place: string, tone: ErrorTone, what: string, now: string, actions: Array<ErrorChoice>, result?: string, };
 
@@ -100,7 +102,7 @@ export type ErrorTone = "bad" | "ask" | "warn" | "term";
 
 export type EventMark = TrailKind | SecurityMark;
 
-export type Executor = { id: string, name: string, status: string, version: string, work: string, sandbox: Array<string>, permitted: string, excluded: Array<string>, note?: string, level: ExecutorLevel, budgets: Array<ExecutorBudget>, update?: string, tested?: boolean, setup?: string, };
+export type Executor = { id: string, name: string, status: string, version: string, work: string, environment: Array<string>, permitted: string, excluded: Array<string>, note?: string, level: ExecutorLevel, budgets: Array<ExecutorBudget>, update?: string, tested?: boolean, setup?: string, };
 
 export type ExecutorBudget = { text: string, unknown?: boolean, };
 
@@ -146,8 +148,6 @@ export type MemoryProposal = { id: string, summary: string, text: string, eviden
 
 export type MemoryRecord = { id: string, topic: string, text: string, source: string, pinned: boolean, history: Array<MemoryHistoryItem>, except: string, cues: Array<string>, verify: string, external: boolean, x: number, y: number, depth: number, label?: string, };
 
-export type Missing = "windows" | "unsupported" | "python" | "bubblewrap" | "inconclusive";
-
 export type ModelChoice = { model: string, effort: string, };
 
 export type ModelDetails = { defaultEffort: string, name: string, context: string, tools: boolean, images: boolean, efforts: Array<string>, destination: string, results: string | null, };
@@ -167,8 +167,6 @@ export type NativeConnections = { project: string, revision: string, providers: 
 export type NativeProvider = "openai" | "deepseek";
 
 export type NativeReview = { project: string, host: string, provider: NativeProvider, op: ConnectionOperation, };
-
-export type Onboarding = { backend: SandboxBackend | null, project: string | null, tools: ToolReadiness | null, missing: Missing | null, checks: [boolean, boolean, boolean, boolean] | null, };
 
 export type Overview = { recorded?: RecordedTotals, ticks: Array<TimelineTick>, tasks: Array<MonitorTask>, running: number, waiting: number, doneToday: number, blockedToday: number, events: Array<MonitorEvent>, tokens: Array<TokenShare>, };
 
@@ -246,16 +244,6 @@ export type RepositoryState = "pending" | "running" | "disabled";
 
 export type RunControl = { "phase": "running", token: string, } | { "phase": "requested" } | { "phase": "paused", token: string, };
 
-export type SandboxBackend = "windows-mxc" | "linux-bubblewrap" | "unsupported";
-
-export type SandboxCheck = { operation: string, target: string, expected: SandboxExpectation, outcome: SandboxOutcome, detail: string, };
-
-export type SandboxExpectation = "block" | "allow";
-
-export type SandboxOutcome = "blocked" | "allowed";
-
-export type SandboxReview = { project: string, setDefault: boolean, filesOnly: boolean, };
-
 export type ScopeIcon = "folder" | "globe" | "lock";
 
 export type SecurityMark = "shield";
@@ -290,11 +278,11 @@ export type SettingsData = { project: string, version: string, models: Array<Mod
 
 export type SettingsOperation = { "op": "preference", key: PreferenceKey, value: boolean, } | { "op": "select", model: string, } | { "op": "retest", model: string, } | { "op": "address", model: string, address: string, };
 
-export type SetupData = { checks: Array<SandboxCheck>, reason: string, readOnly: boolean, model: string, server: string, project: string, path: string, learning?: boolean, notice: string, };
+export type SetupData = { readOnly: boolean, model: string, server: string, project: string, path: string, learning?: boolean, };
 
 export type SetupOperation = { op: SetupStep, scene?: string, };
 
-export type SetupStep = "readonly" | "start" | "windows" | "retry" | "update" | "model" | "project" | "learn" | "skip";
+export type SetupStep = "readonly" | "start" | "model" | "project" | "learn" | "skip";
 
 export type SharedPreferences = { revision: string, values: UserPreferences, };
 
@@ -304,7 +292,7 @@ export type SkillOrigin = "builtin" | "user" | "project";
 
 export type Snapshot<T> = { seq: Sequence, data: T, };
 
-export type StartupMode = "initial" | "readOnly" | "fileReview" | "checked";
+export type StartupMode = "initial" | "readOnly" | "fileReview" | "local";
 
 export type Status = "idle" | "now" | "ask" | "bad" | "term" | "done";
 
@@ -319,8 +307,6 @@ export type TimelineTick = { label: string, x: number, };
 export type TokenShare = { who: string, share?: number, text: string, };
 
 export type ToolChange = { "op": "registerLocal", name: string, command: string, args: Array<string>, env: Array<string>, } | { "op": "registerRemote", name: string, url: string, } | { "op": "reviewServer", name: string, env: Array<string>, } | { "op": "discover", name: string, } | { "op": "rule", name: string, tool: string, effect: string, seconds: number, } | { "op": "revoke", name: string, } | { "op": "trial", who: ExecutorId, };
-
-export type ToolReadiness = { "state": "checked", active: number, omitted: number, } | { "state": "needs_review" } | { "state": "project_conflict" } | { "state": "unavailable" } | { "state": "unchecked" };
 
 export type ToolsData = { executors: Array<Executor>, services: Array<McpService>, repository?: RepositoryService, availableService?: McpService, availableExecutor?: Executor, };
 
@@ -352,6 +338,6 @@ export type UserPreferences = { startup: StartupMode, updateProject: string | nu
 
 export type VerificationDetails = { baseline: string, snapshot: string, inputsSha256: string, original?: CheckOutcome, candidate: CheckOutcome, changed: Array<string>, added: Array<string>, helpers: Array<string>, review: Array<string>, omitted: number, };
 
-export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], nativeConnections: [KnowledgeArgs, NativeConnections], setup: [null, SetupData], onboarding: [null, Onboarding], updates: [KnowledgeArgs, UpdateView], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
+export type Views = { settings: [null, SettingsData], preferences: [null, SharedPreferences], tray: [null, Array<TrayTask>], previewPick: [KnowledgeArgs, PreviewElement | null], userData: [null, UserData], projectSettings: [KnowledgeArgs, ProjectSettings], nativeConnections: [KnowledgeArgs, NativeConnections], setup: [null, SetupData], updates: [KnowledgeArgs, UpdateView], errors: [null, ErrorData], packs: [null, Array<Pack>], memory: [null, MemoryData], knowledge: [KnowledgeArgs, ProjectKnowledge], knowledgeReview: [KnowledgeArgs, ApprovalRequest | null], equipment: [KnowledgeArgs, Equipment], tools: [null, ToolsData], projectAccess: [KnowledgeArgs, ProjectAccess], access: [null, AccessData], overview: [null, Overview], delivery: [null, Delivery], evidence: [SessionArgs, DeliveryEvidence], compare: [null, Comparison], comparison: [ComparisonArgs, ComparisonView], home: [HomeArgs, Preflight], projects: [null, Array<Project>], session: [SessionArgs, SessionView], diff: [DiffArgs, Page<DiffLine>], output: [PageArgs, Page<string>], log: [PageArgs, Page<LogLine>], };
 
 export type WorkerBalance = { seconds: number, turns: number, tokens: number, };

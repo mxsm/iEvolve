@@ -13,7 +13,7 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const client = join(dir, 'ievolve.exe');
   const host = join(dir, 'ievolve-host.exe');
-  writeFileSync(client, readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1')));
+  writeFileSync(client, 'ievolve-commands-v1');
   writeFileSync(host, 'companion');
   writeFileSync(join(dir, 'sample.json'), 'unrelated data');
   return { dir, client, host };
@@ -33,7 +33,7 @@ test('require the learning build and its companion from the same Cargo invocatio
   assert.throws(() => releaseClient([{ ...cli, features: [] }, process]), /learning/);
 });
 
-test('reject stale native probes and omit unrelated build outputs', t => {
+test('reject a missing local runner and omit unrelated build outputs', t => {
   const { client } = fixture(t);
   const files = contents(client);
   assert.deepEqual([...files.keys()].sort(), [
@@ -47,7 +47,7 @@ test('reject stale native probes and omit unrelated build outputs', t => {
     assert.ok(sums.includes(createHash('sha256').update(bytes).digest('hex') + '  ' + name));
   }
   writeFileSync(client, 'different binary');
-  assert.throws(() => contents(client), /native sandbox probe/);
+  assert.throws(() => contents(client), /native command runner/);
 });
 
 test('reject altered files and unexpected state before writing any ZIP', t => {

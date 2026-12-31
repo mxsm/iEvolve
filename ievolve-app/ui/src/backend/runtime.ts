@@ -28,7 +28,7 @@ export class RuntimeBackend implements Backend {
 
   async load<V extends View>(view: V, args: Args<V>): Promise<Snapshot<Data<V>>> {
     const { scene: _scene, ...params } = args;
-    const request = view === 'projects' || view === 'overview' || view === 'preferences' || view === 'userData' || view === 'onboarding'
+    const request = view === 'projects' || view === 'overview' || view === 'preferences' || view === 'userData'
       ? { view } : { view, args: params };
     const result = await this.invoke('load_view', { request }) as Snapshot<Data<V>>;
     cursor(result.seq);
@@ -55,7 +55,6 @@ export class RuntimeBackend implements Backend {
       if (action.type === 'nativeConnection' || action.type === 'manageAccess' || action.type === 'projectSetting') {
         for (const view of ['nativeConnections', 'projectAccess', 'projectSettings', 'userData', 'home', 'session'] as const) this.changed(view);
       }
-      if (action.type === 'inspectSandbox') this.changed('onboarding');
       if ((action.type === 'configure' || action.type === 'completeNativeSetup' || action.type === 'finishSetup' || action.type === 'reviewFiles') && result.kind !== 'refused') {
         this.changed('preferences');
         this.changed('home');

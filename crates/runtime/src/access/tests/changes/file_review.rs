@@ -1,4 +1,4 @@
-//! A missing sandbox must never turn a file approval into command authority.
+//! The file review mode must never turn a file approval into command authority.
 use super::*;
 use crate::{ApprovalReply, Control, Offer, SessionApprovals, approvals::Action};
 use ievolve_core::{Check, CheckShell, Effect, RunError, Verdict};
@@ -172,12 +172,12 @@ async fn run(
     };
     let grants = SessionApprovals::default();
     let mut control = Control::default().with_approvals(grants.clone());
-    control.no_command_sandbox = disable_probe;
+    control.disable_commands = disable_probe;
     #[cfg(windows)]
     if !disable_probe {
         let tool = temp.path().join("original-tool");
         fs::create_dir(&tool)?;
-        access.set_sandbox_tools(&root, &[tool.to_string_lossy().into_owned()])?;
+        access.set_tool_folders(&root, &[tool.to_string_lossy().into_owned()])?;
         fs::rename(&tool, temp.path().join("previous"))?;
         fs::create_dir(&tool)?;
     }
@@ -259,7 +259,7 @@ async fn run(
     }
     assert!(
         matches!(events.last(), Some(AgentEvent::Summary { checks, verdict: Verdict::NotVerified, .. })
-        if checks.len() == 1 && checks[0].output.contains(if disable_probe { "sandbox_unavailable" } else { "sandbox_tools_changed" })
+        if checks.len() == 1 && checks[0].output.contains(if disable_probe { "command_unavailable" } else { "command_tools_changed" })
         && checks[0].verdict == Verdict::NotVerified && checks[0].evidence.is_none()
         && checks[0].duration_ms == 0)
     );
@@ -367,7 +367,7 @@ async fn pause_during_file_approval_settles_the_journal_and_discards_late_answer
         complete(&server).await;
         let grants = SessionApprovals::default();
         let mut control = Control::default().with_approvals(grants.clone());
-        control.no_command_sandbox = true;
+        control.disable_commands = true;
         let reviewer = PauseAtApproval(control.clone(), answer);
         let opts = SessionOptions {
             mode: PermissionMode::Ask,

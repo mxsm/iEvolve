@@ -33,7 +33,6 @@ pub(super) struct Tasks {
     pub(super) key_generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) key_writer: Arc<Mutex<()>>,
     pub(super) updates: Arc<Mutex<super::updates::LastCheck>>,
-    pub(super) readiness: Arc<Mutex<super::Onboarding>>,
     pub(super) max_micros: Option<u32>,
     notify: Option<Arc<dyn Fn(tray::Notification) + Send + Sync>>,
     comparisons: external::Comparisons,

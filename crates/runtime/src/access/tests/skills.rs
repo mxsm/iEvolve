@@ -120,8 +120,8 @@ async fn skill_is_lazy_scoped_and_only_appends_to_the_input() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the Linux command sandbox"]
-async fn skill_scripts_use_the_regular_approval_and_sandbox() -> Result {
+#[ignore = "requires the Linux command local runner"]
+async fn skill_scripts_use_the_regular_approval_and_local_runner() -> Result {
     use ievolve_core::{AgentEvent, RunError};
     struct Ask(AtomicUsize);
     impl crate::User for Ask {
@@ -144,7 +144,7 @@ async fn skill_scripts_use_the_regular_approval_and_sandbox() -> Result {
     fs::create_dir(primary.join("explain/scripts"))?;
     fs::write(
         primary.join("explain/scripts/show.sh"),
-        "set -e\ntest ! -r ../cart-secret\necho sandbox-skill-ok\n",
+        "set -e\ntest ! -r ../cart-secret\necho local-skill-ok\n",
     )?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
@@ -174,8 +174,8 @@ async fn skill_scripts_use_the_regular_approval_and_sandbox() -> Result {
     }
     let log = server.received_requests().await.ok_or("log")?;
     assert_eq!(user.0.load(Ordering::SeqCst), 1);
-    assert!(!String::from_utf8_lossy(&log[1].body).contains("sandbox-skill-ok"));
-    assert!(String::from_utf8_lossy(&log[3].body).contains("sandbox-skill-ok"));
+    assert!(!String::from_utf8_lossy(&log[1].body).contains("local-skill-ok"));
+    assert!(String::from_utf8_lossy(&log[3].body).contains("local-skill-ok"));
     Ok(())
 }
 

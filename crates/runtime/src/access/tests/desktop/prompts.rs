@@ -169,7 +169,7 @@ pub(super) async fn verify_requests(
 }
 
 #[tokio::test]
-#[ignore = "runs the example cart check in the installed sandbox"]
+#[ignore = "runs the example cart check in the local command runner"]
 async fn replay_desktop_annotation() -> Result {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/replays/desktop-annotation.json");
@@ -335,7 +335,7 @@ async fn next(
 }
 
 #[tokio::test]
-#[ignore = "checks a writable desktop turn in the installed sandbox"]
+#[ignore = "checks a writable desktop turn in the local command runner"]
 async fn desktop_answer_and_edit_require_separate_live_decisions() -> Result {
     let temp = tempfile::tempdir()?;
     let server = MockServer::start().await;
@@ -591,7 +591,7 @@ async fn a_denied_plan_never_dispatches_its_follow_up() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "checks plan approval and command refusal with a real sandbox available"]
+#[ignore = "checks plan approval and command refusal with a local command runner available"]
 async fn confirming_a_native_plan_cannot_authorize_a_later_command() -> Result {
     let temp = tempfile::tempdir()?;
     let project = temp.path().join("cart");

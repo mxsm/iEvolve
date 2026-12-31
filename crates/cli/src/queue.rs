@@ -59,7 +59,7 @@ pub(super) async fn run(project: &Path, command: Queue) -> Result<(), Box<dyn Er
         QueueAction::On => (
             Some(Control::Enable),
             Some(
-                "Enable local-first background work while iEvolve is open. Saved pack drafts retain their source evidence beyond 30 days. This does not enable evidence collection or cloud access.",
+                "Enable local-first background work while iEvolve is open. Practice can run programs automatically with your file and network access. Saved pack drafts retain their source evidence beyond 30 days. This does not enable evidence collection or cloud access.",
             ),
         ),
         QueueAction::Off => (Some(Control::Disable), None),

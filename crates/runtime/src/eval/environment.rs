@@ -216,7 +216,7 @@ mod tests {
         #[cfg(not(windows))]
         let folder = "/opt/test".to_owned();
         #[cfg(windows)]
-        owner.set_sandbox_tools(&project, std::slice::from_ref(&folder))?;
+        owner.set_tool_folders(&project, std::slice::from_ref(&folder))?;
         #[cfg(not(windows))]
         owner.consent.set_tool_record(
             &project,
@@ -226,7 +226,7 @@ mod tests {
         let run = client(&owner, &project, &selected, &root, Arc::new(|| true))?;
         assert_eq!(run.selection.as_ref(), Some(&selected));
         assert!(run.folder.is_none() && run.lease.is_none() && run.bundled_skills.is_empty());
-        assert_eq!(run.sandbox_tools(&work)?, [folder]);
+        assert_eq!(run.tool_folders(&work)?, [folder]);
         assert_eq!(
             run.egress(&work)?,
             Settings {

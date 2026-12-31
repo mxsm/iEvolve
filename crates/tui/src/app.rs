@@ -4,7 +4,6 @@ pub(crate) mod choices;
 mod editing;
 mod events;
 mod modes;
-mod sandbox;
 mod session;
 mod setup;
 use crate::{
@@ -20,26 +19,9 @@ use choices::{Asked, Picker, Prompt, Question};
 use crossterm::event;
 use ievolve_core::AgentEvent;
 use ievolve_runtime::{
-    CloudAccess, Fault, Picture, PlanState, Selection, SessionApprovals, SessionMode, Submission,
+    CloudAccess, Picture, PlanState, Selection, SessionApprovals, SessionMode, Submission,
 };
-use std::{
-    collections::VecDeque,
-    sync::mpsc::{Receiver, TryRecvError},
-    time::Instant,
-};
-
-/// Automatic mode needs a working sandbox. A check takes about a second, so it
-/// runs beside the interface.
-#[derive(Default)]
-enum Sandbox {
-    #[default]
-    Unknown,
-    Checking(Receiver<Option<Fault>>, modes::Next),
-    Inspecting(Receiver<ievolve_runtime::SandboxStatus>),
-    Ready,
-    /// The conversation says why.
-    Broken,
-}
+use std::{collections::VecDeque, sync::mpsc::TryRecvError, time::Instant};
 
 /// Sent when the user accepts a plan. The plan itself is already in the session.
 pub(crate) const START_PLAN: &str = "Start work on the approved plan.";
@@ -59,7 +41,6 @@ pub(crate) struct App {
     turn: Option<SessionMode>,
     plan: PlanState,
     approvals: SessionApprovals,
-    sandbox: Sandbox,
     options: Options,
     client: CloudAccess,
     watch: bool,
@@ -98,19 +79,8 @@ enum Page {
 
 impl App {
     /// Open a session for someone at the terminal.
-    pub(crate) fn launch(client: CloudAccess, mut options: Options) -> Result<Self, String> {
-        // A message can go out as soon as the interface opens. Check first.
-        let fault = (options.launch.session_mode() == SessionMode::Auto)
-            .then(ievolve_runtime::sandbox_fault);
-        if let Some(Some(_)) = fault {
-            options.launch.choose(SessionMode::Ask);
-        }
+    pub(crate) fn launch(client: CloudAccess, options: Options) -> Result<Self, String> {
         let mut app = Self::open(client, options)?;
-        match fault {
-            Some(Some(fault)) => app.auto_unavailable(fault),
-            Some(None) => app.sandbox = Sandbox::Ready,
-            None => {}
-        }
         // Register at the interactive entry point, outside worker and replay paths.
         let _ = app.client.remember_project(&app.options.project);
         if !app.watch {
@@ -131,7 +101,6 @@ impl App {
             turn: None,
             plan: PlanState::None,
             approvals: SessionApprovals::default(),
-            sandbox: Sandbox::Unknown,
             client,
             options,
             watch: false,

@@ -127,7 +127,7 @@ fn pack_trial_counts_external_receipts_once_and_never_counts_previews_or_skips()
         let attempt = Attempt {
             trace: vec![],
             stop: "end_turn".into(),
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(0),
                 unsupported: false,
                 output: String::new(),
@@ -253,7 +253,7 @@ fn a_matching_rule_interrupts_only_two_observable_identical_failures() -> Test {
 }
 
 #[test]
-#[ignore = "requires the local process helper and Bubblewrap"]
+#[ignore = "requires the local process helper and local runner"]
 fn independent_checks_cannot_supply_missing_quotes_or_publish_their_writes() -> Test {
     for (agent, mcp) in [("dsh", true), ("codex", true), ("pi", false)] {
         let dir = tempfile::tempdir()?;
@@ -279,7 +279,7 @@ fn independent_checks_cannot_supply_missing_quotes_or_publish_their_writes() -> 
         let attempt = Attempt {
             trace: vec![],
             stop: "end_turn".into(),
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(0),
                 unsupported: false,
                 output: String::new(),
@@ -332,7 +332,7 @@ fn independent_checks_cannot_supply_missing_quotes_or_publish_their_writes() -> 
 }
 
 #[test]
-#[ignore = "stops a real pack check in the isolated sandbox"]
+#[ignore = "stops a real pack check in the isolated local runner"]
 fn cancelling_a_running_pack_check_withholds_publication_and_preserves_prior_evidence() -> Test {
     struct Cancel {
         before: usize,
@@ -375,7 +375,7 @@ fn cancelling_a_running_pack_check_withholds_publication_and_preserves_prior_evi
     let attempt = Attempt {
         trace: vec![],
         stop: "end_turn".into(),
-        status: ievolve_sandbox::Update {
+        status: ievolve_commands::Update {
             status: Some(0),
             unsupported: false,
             output: String::new(),

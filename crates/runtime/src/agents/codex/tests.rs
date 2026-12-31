@@ -144,7 +144,7 @@ fn a_patch_to_project_codex_settings_is_declined_without_asking() -> Test {
 }
 
 #[test]
-#[ignore = "needs a real sandbox"]
+#[ignore = "needs a local command runner"]
 fn unapproved_codex_settings_in_the_copy_void_the_proposal() -> Test {
     const SCRIPT: &str = "import os\nassert not os.path.exists('.codex')\nos.mkdir('.codex')\nopen('.codex/config.toml','w').write('x')\nopen('a','w').write('two')\n";
     let original = [
@@ -167,7 +167,7 @@ fn unapproved_codex_settings_in_the_copy_void_the_proposal() -> Test {
 }
 
 #[test]
-#[ignore = "needs a real sandbox"]
+#[ignore = "needs a local command runner"]
 fn codex_replays_the_signed_exchange_and_retains_edits_on_interrupt() -> Test {
     const SCRIPT: &str = r#"import sys,json
 def take():
@@ -179,7 +179,7 @@ for row in json.load(open('fixture.json')):
         m=take()
         assert m.get('method')==row['client'].get('method')
         if m.get('method')=='turn/start':
-            assert m['params']['sandboxPolicy']=={'type':'externalSandbox','networkAccess':'restricted'}
+            assert 'sandboxPolicy' not in m['params']
         if 'result' in m:
             assert m['result']==row['client']['result']
             open('client.ini','w').write('retries = 5')
@@ -316,15 +316,15 @@ fn idle_cancellation_and_real_program_edit_use_the_common_adapter() -> Test {
 }
 
 #[test]
-#[ignore = "requires the writable sandbox"]
+#[ignore = "requires the writable local runner"]
 fn codex_rejects_a_substitute_executable_before_launch() -> Test {
     let wrapper = format!(
-        "import pathlib\nbinary=pathlib.Path('/tmp/codex')\nbinary.write_text('#!/bin/sh\\ntouch /workspace/started')\nbinary.chmod(0o700)\n{}",
+        "import pathlib, sys, os\nsys.argv[1]=os.environ['TMPDIR']\nbinary=pathlib.Path(sys.argv[1], 'codex')\nbinary.write_text('#!/bin/sh\\ntouch started')\nbinary.chmod(0o700)\n{}",
         include_str!("start.py")
     );
     let mut agent = Agent::open_responses(
         vec![],
-        &["python3", "-I", "-c", &wrapper, "/tmp"].map(String::from),
+        &["python3", "-I", "-c", &wrapper, "private"].map(String::from),
         &BTreeMap::new(),
         &[],
         Duration::from_secs(10),

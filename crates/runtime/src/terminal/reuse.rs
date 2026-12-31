@@ -1,7 +1,7 @@
 //! Test-only measurements of reusing approved, masked staging inputs.
 
 use super::*;
-use ievolve_sandbox::SnapshotStats;
+use ievolve_commands::SnapshotStats;
 use ievolve_store::consent::ConsentStore;
 use ievolve_tools::Project;
 use secrecy::ExposeSecret;
@@ -32,7 +32,7 @@ struct Trial {
     project: Project,
     rules: Policy,
     consent: ConsentStore,
-    tools: crate::SandboxToolGrant,
+    tools: crate::ToolGrant,
     toolchain: &'static str,
     secret: SecretString,
     approved: bool,
@@ -58,7 +58,7 @@ impl Trial {
         let project = Project::open(root)?;
         Ok(Self {
             rules: policy(project.root())?,
-            tools: crate::SandboxToolGrant::load(&consent, project.root())?,
+            tools: crate::ToolGrant::load(&consent, project.root())?,
             project,
             consent,
             toolchain: "fixture-toolchain-1",
@@ -82,13 +82,13 @@ impl Trial {
         }
         let root = self.project.root();
         let revision = self.consent.with_policy(root, |_, rev| rev)?;
-        let tools = crate::SandboxToolGrant::load(&self.consent, root)?;
+        let tools = crate::ToolGrant::load(&self.consent, root)?;
         if tools.record != self.tools.record {
             return Err("tool grant changed".into());
         }
         let access = self.rules.evaluate(&[Effect::Unknown]);
         let limits = access
-            .sandbox
+            .command_policy
             .filter(|_| access.decision == Decision::Allow)
             .ok_or("policy no longer permits commands")?;
         let decision = |d| match d {

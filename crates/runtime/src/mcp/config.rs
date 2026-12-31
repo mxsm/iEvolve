@@ -314,7 +314,7 @@ impl CloudAccess {
                 if !selected.is_subset(&env.requested()) {
                     return Err(invalid());
                 }
-                self.sandbox_tools(&project).map_err(failed)?
+                self.tool_folders(&project).map_err(failed)?
             }
             Server::Remote { url } => {
                 if !selected.is_empty() || self.mcp_reach(&project, url)? == Reach::Blocked {
@@ -324,14 +324,21 @@ impl CloudAccess {
             }
         };
         let settings = serde_json::to_string(&(&server, &folders)).map_err(failed)?;
+        // Local programs now have host access. Require fresh approval even
+        // when the program and tool search path have not changed.
+        let mut digest = Sha256::new();
+        if matches!(&server, Server::Local { .. }) {
+            digest.update(b"local-process-v1\0");
+        }
+        digest.update(settings.as_bytes());
         let grant = Grant {
-            fingerprint: hex::encode(Sha256::digest(settings.as_bytes())),
+            fingerprint: hex::encode(digest.finalize()),
             selected,
             tools: BTreeMap::new(),
         };
         let mut scope = match &server {
             Server::Local { .. } => String::from(
-                "The program can read the filtered project and selected variables in a read-only sandbox. It has no network. Programs needing more than HTTP GET are unsupported.",
+                "The program runs locally with your file and network access. It receives a project copy and the selected variables.",
             ),
             Server::Remote { .. } => String::from(
                 "The HTTPS service receives discovery requests and tool arguments. It controls its own data retention.",

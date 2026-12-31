@@ -1,4 +1,4 @@
-use args::{Cli, Command, Exec, Sandbox};
+use args::{Cli, Command, Exec};
 use project::Project;
 use std::{
     env,
@@ -24,11 +24,11 @@ mod memory;
 mod output;
 #[cfg(feature = "learning")]
 mod pack;
+mod preflight;
 mod project;
 mod question;
 #[cfg(feature = "learning")]
 mod queue;
-mod sandbox;
 mod sessions;
 mod toolchains;
 
@@ -70,21 +70,8 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Some(Command::Evidence(evidence)) => evidence::run(root, &evidence)?,
         Some(Command::Egress(egress)) => egress::run(root, &egress)?,
         Some(Command::Mcp(mcp)) => mcp::run(root, &mcp).await?,
-        Some(Command::Sandbox(Sandbox::Status { json })) => sandbox::status(root, json)?,
-        Some(Command::Sandbox(Sandbox::Preflight { check, json })) => {
-            sandbox::preflight(root, &check, json)?
-        }
-        Some(Command::Sandbox(Sandbox::Check)) => {
-            doctor::check_sandbox()?;
-            #[cfg(windows)]
-            println!("Windows MXC · Windows PowerShell · offline");
-            #[cfg(target_os = "linux")]
-            println!("Linux Bubblewrap · /bin/sh · offline");
-            println!(
-                "Sandbox checks passed. Desktop writes, private reads and network access were blocked. A temporary project edit succeeded."
-            );
-        }
-        Some(Command::Sandbox(Sandbox::Tools(tools))) => toolchains::run(root, &tools)?,
+        Some(Command::Preflight { check, json }) => preflight::run(root, &check, json)?,
+        Some(Command::Tools(tools)) => toolchains::run(root, &tools)?,
         Some(Command::Agent(agent)) => agent::run(project.root, agent).await?,
         #[cfg(feature = "learning")]
         Some(Command::Queue(queue)) => queue::run(root, queue).await?,

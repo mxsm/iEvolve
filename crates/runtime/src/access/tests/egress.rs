@@ -4,9 +4,9 @@ use ievolve_core::{AgentEvent, Effect, RunError};
 use serde_json::json;
 
 #[test]
-fn a_direct_network_error_explains_why_ignoring_the_proxy_fails() {
+fn a_download_error_describes_only_the_approved_broker_route() {
     let result = crate::terminal::update(
-        ievolve_sandbox::Update {
+        ievolve_commands::Update {
             unsupported: false,
             status: Some(7),
             output: "curl: (7) Failed to connect".into(),
@@ -14,7 +14,8 @@ fn a_direct_network_error_explains_why_ignoring_the_proxy_fails() {
         false,
     );
     assert!(!result.ok);
-    assert!(result.output.contains("ignore the proxy cannot connect"));
+    assert!(result.output.contains("through the configured proxy"));
+    assert!(!result.output.contains("network access is blocked"));
 }
 
 #[tokio::test]

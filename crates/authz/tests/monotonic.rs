@@ -97,7 +97,7 @@ fn random_layer_intersections_never_widen_any_grant() -> io::Result<()> {
                 let mut intersection = Allow;
                 if matches!(effect, Execute { .. }) {
                     prop_assert!(result.effects.contains(&Unknown));
-                    prop_assert!(result.sandbox.is_some());
+                    prop_assert!(result.command_policy.is_some());
                 }
                 for (index, settings) in layers.iter().enumerate() {
                     let mut limit = expected(settings, group);
@@ -123,14 +123,14 @@ fn random_layer_intersections_never_widen_any_grant() -> io::Result<()> {
             }
             let result = policy.evaluate(&request);
             prop_assert_eq!(result.decision, combined);
-            let sandbox = result
-                .sandbox
-                .ok_or_else(|| TestCaseError::fail("missing sandbox"))?;
+            let command_policy = result
+                .command_policy
+                .ok_or_else(|| TestCaseError::fail("missing command_policy"))?;
             for (effect, limit) in resources {
                 prop_assert_eq!(
-                    sandbox.permits(effect),
+                    command_policy.permits(effect),
                     limit == Allow,
-                    "sandbox {:?}",
+                    "command_policy {:?}",
                     effect
                 );
             }

@@ -1,10 +1,10 @@
-//! Substitute only the worker transport. Verification and publication use the real sandbox and journal.
+//! Substitute only the worker transport. Verification and publication use the local command runner and journal.
 use super::*;
 use crate::desktop::{CheckOutcome, Prompts, test_client};
 use std::{fs, time::Instant};
 
 #[test]
-#[ignore = "independent verification of example proposals in the real sandbox"]
+#[ignore = "independent verification of example proposals in the local command runner"]
 fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     for (who, valid, accept, conflict) in [
@@ -221,7 +221,7 @@ fn an_external_proposal_needs_a_pass_and_a_second_live_decision()
 }
 
 #[test]
-#[ignore = "real sandbox and host-owned publication prompt"]
+#[ignore = "local command runner and host-owned publication prompt"]
 fn adopting_a_revised_specification_preserves_the_failed_original_in_delivery()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;

@@ -58,7 +58,7 @@ impl Project {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn later_edits_to_files_of_the_agent_are_saved_once() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

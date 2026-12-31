@@ -69,12 +69,12 @@ impl Controller for Console {
     }
     fn approve(&mut self, request: &Value) -> bool {
         let prompt = format!("Requested action\n{}", display_request(request));
-        let ask = move || super::confirm::confirm(&prompt, "this isolated run only").is_ok();
+        let ask = move || super::confirm::confirm(&prompt, "this local run only").is_ok();
         if !self.pi {
             return ask();
         }
         // A terminal read can remain blocked after Ctrl-C. Only this one-shot
-        // CLI reader may outlive the attempt, never the sandbox or a grant.
+        // CLI reader may outlive the attempt, never the process or a grant.
         let (answer, reply) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = answer.send(ask());
@@ -99,8 +99,8 @@ pub(super) async fn run(project: PathBuf, command: Agent) -> Result {
         result=&mut job=>result??,
         _=tokio::signal::ctrl_c()=>{
             cancelled.store(true,Ordering::Release);
-            if pi { eprintln!("Cancelling the isolated Pi task."); }
-            else { eprintln!("Cancelling the isolated task. Decline any pending approval."); }
+            if pi { eprintln!("Cancelling the local Pi task."); }
+            else { eprintln!("Cancelling the local task. Decline any pending approval."); }
             job.await??;
         }
     }
@@ -226,7 +226,7 @@ fn blocking(project: &Path, command: &Agent, owner: &mut Console) -> Result {
         );
         if kind == "pi" {
             eprintln!(
-                "Pi requires a Linux x64 sandbox and uses {}. Approve each read and edit separately.",
+                "Pi runs locally on Linux x64 and uses {}. Approve each read and edit separately.",
                 ievolve_runtime::LOCAL_MODEL
             );
             access.local_pi(project, task, owner)?
@@ -374,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn pi_only_accepts_local_sandbox_options() -> Result {
+    fn pi_only_accepts_local_worker_options() -> Result {
         let Agent::Pi(pi) = parsed(&[
             "pi",
             "/opt/pi",

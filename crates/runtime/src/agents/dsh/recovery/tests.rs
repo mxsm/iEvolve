@@ -96,7 +96,7 @@ fn continuing_spends_the_balance_once_and_restarting_uses_a_clean_copy() -> Test
     Ok(())
 }
 #[test]
-#[ignore = "verifies and restores failed and interrupted proposals in a real sandbox"]
+#[ignore = "verifies and restores failed and interrupted proposals in a local command runner"]
 fn failed_and_interrupted_proposals_preserve_the_original_checks_and_edits() -> Test {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("project");
@@ -114,7 +114,7 @@ fn failed_and_interrupted_proposals_preserve_the_original_checks_and_edits() -> 
             stop: stop.into(),
             trace: vec![],
             changes: draft.changes.clone(),
-            status: ievolve_sandbox::Update {
+            status: ievolve_commands::Update {
                 status: Some(exit),
                 unsupported: false,
                 output: String::new(),

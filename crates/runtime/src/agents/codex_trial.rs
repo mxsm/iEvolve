@@ -62,7 +62,7 @@ pub(super) fn response(patch: &Value, edit: bool) -> Vec<u8> {
 
 #[cfg(feature = "live")]
 #[test]
-#[ignore = "needs the pinned Linux program and real sandbox"]
+#[ignore = "needs the pinned Linux program and local command runner"]
 fn app_server_replays_the_signed_edit_and_interrupts_an_idle_turn() -> Test {
     let folder = std::env::var("IEVOLVE_TEST_CODEX")?;
     let recording: Value = serde_json::from_str(RECORDING)?;

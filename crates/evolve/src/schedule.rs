@@ -93,7 +93,7 @@ impl Status {
             self,
             Self::Recorded(Receipt {
                 outcome: Outcome::Missing(
-                    Missing::Provider | Missing::Scope | Missing::Sandbox | Missing::Limit
+                    Missing::Provider | Missing::Scope | Missing::Commands | Missing::Limit
                 ),
                 ..
             })
@@ -107,7 +107,7 @@ impl Status {
             Self::Recorded(r) if r.charge_uncertain => limit,
             Self::Recorded(r) => match r.outcome {
                 Outcome::Passed | Outcome::Failed => r.usd_micros,
-                Outcome::Missing(Missing::Scope | Missing::Sandbox)
+                Outcome::Missing(Missing::Scope | Missing::Commands)
                     if r.usd_micros == 0 && r.input_tokens == 0 && r.output_tokens == 0 =>
                 {
                     0

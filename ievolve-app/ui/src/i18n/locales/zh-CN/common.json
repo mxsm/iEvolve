@@ -15,7 +15,7 @@
   "preferenceOn": "{{label}}已开启（示例）",
   "preferenceOff": "{{label}}已关闭（示例）",
   "preferenceError": "设置未保存，请重试。",
-  "startupChecks": "查看首次启动检查",
+  "startupChecks": "查看工作区设置",
   "loading": "正在加载…",
   "statusYou": "你说的",
   "statusMemory": "记忆",
@@ -37,13 +37,11 @@
   "recovery": "崩溃后接手",
   "emptySection": "{{name}} · 空",
   "firstRun": "首次启动",
-  "sandboxUnavailable": "沙箱不可用",
   "unsafeText": "不可信文本",
   "longConversation": "长对话",
   "largeDiff": "五千行改动",
   "modelOffline": "本机模型离线",
   "timeout": "时间用完",
-  "isolation": "沙箱未启动",
   "terminal": "终端持有",
   "conflict": "合并冲突",
   "previewFailed": "预览失败",
@@ -56,5 +54,6 @@
   "windows": "独立窗口",
   "approvalWindow": "审批窗",
   "tray": "托盘小窗",
-  "splash": "开机动画"
+  "splash": "开机动画",
+  "commands": "本机命令未启动"
 }

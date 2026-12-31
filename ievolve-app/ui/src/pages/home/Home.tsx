@@ -302,7 +302,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
               if (busy) return;
               if (next === 'each' && readOnly) {
                 update({mode:'read',who:'native'});
-                location.hash = href('/setup',{scene:'sandbox',project,source:'draft'});
+                location.hash = href('/setup',{scene:'access',project,source:'draft'});
               } else update({mode:next,...(next === 'read' ? {who:'native'} : {})});
             }}/> : readOnly ? <span className="actions small" title={t('home.readonly')}>
               <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>

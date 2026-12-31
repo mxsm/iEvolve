@@ -299,7 +299,7 @@ async fn preview_freezes_the_design_and_never_exposes_the_holdout() -> Test {
     batch.schedule.start(slot)?;
     let mut receipt = batch.schedule.receipts().remove(0);
     receipt.charge_uncertain = false;
-    receipt.outcome = Outcome::Missing(Missing::Sandbox);
+    receipt.outcome = Outcome::Missing(Missing::Commands);
     batch.schedule.finish(receipt)?;
     let resumed = batch.preview(&version, Some(1), &batch.schedule.pending());
     assert_eq!((resumed.runs, resumed.retry_attempts), (8, 1));

@@ -1,6 +1,6 @@
 //! One Pi session, confined to the host's staged files and local model bridge.
 use crate::agents::{Attempt, Controller};
-use ievolve_sandbox::{Agent, Frame};
+use ievolve_commands::{Agent, Frame};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -129,7 +129,7 @@ impl Session<'_> {
                     return Err(invalid());
                 }
                 let before = self.edits.get(path).unwrap_or(&original.1);
-                // `guard.js` replaces the text byte for byte in the sandbox.
+                // `guard.js` replaces the text byte for byte in the working copy.
                 let text = ievolve_tools::replace_exact(before, old, new).map_err(|_| invalid())?;
                 ievolve_tools::Change::validate_write(path, &text).map_err(|_| invalid())?;
                 Some(text)

@@ -29,7 +29,7 @@ fn collect(
     let attempt = Attempt {
         trace,
         stop: stop.into(),
-        status: ievolve_sandbox::Update {
+        status: ievolve_commands::Update {
             status: Some(0),
             unsupported: false,
             output: String::new(),
@@ -85,7 +85,7 @@ fn only_host_observations_and_completed_diffs_decide_external_misfires() -> Test
         ("codex", OTHER, "end_turn", changed, true, 1, Some(false)),
         ("pi", GOAL, "interrupted", vec![], true, 1, None),
     ] {
-        // The expired check budget prevents a sandbox launch, independently
+        // The expired check budget prevents a command launch, independently
         // of whether the host received a complete set of changed files.
         let extra = collect(&access, &root, agent, goal, stop, changes, Instant::now())?;
         assert_eq!(extra > 0, goal == GOAL);
@@ -156,7 +156,7 @@ fn two_matching_packs_share_the_cost_of_the_brief_once() -> Test {
 }
 
 #[test]
-#[ignore = "requires the local process helper and Bubblewrap"]
+#[ignore = "requires the local process helper and local runner"]
 fn failed_host_check_records_one_finding_and_elapsed_time() -> Test {
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("cart");

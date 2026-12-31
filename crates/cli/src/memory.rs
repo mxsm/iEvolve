@@ -71,7 +71,7 @@ fn apply(project: &Path, line: &str) -> Result<(), Box<dyn Error>> {
         }
         if let Some(check) = view.check {
             let notice = format!(
-                "Run this {} command on an offline sandbox copy of the project?\n{}",
+                "Run this {} command locally with your file and network access?\n{}",
                 check.shell().name(),
                 check.command()
             );

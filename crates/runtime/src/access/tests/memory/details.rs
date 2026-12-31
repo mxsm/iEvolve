@@ -368,8 +368,8 @@ async fn memory_command_approval_is_bound_to_project_shell_and_source() -> Resul
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
-async fn a_check_command_runs_in_the_sandbox_after_approval() -> Result {
+#[ignore = "needs the local command runner and helper"]
+async fn a_check_command_runs_locally_after_approval() -> Result {
     let temp = tempfile::tempdir()?;
     let repo = Repo::new(temp.path()).await?;
     let run = |command: &str| -> Result<String> {

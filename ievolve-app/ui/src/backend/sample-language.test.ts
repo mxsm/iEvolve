@@ -56,23 +56,20 @@ test('the example prompt keeps its acceptance rules in either display language',
   expect((await backend.load('home', { text: en.sample })).data).toEqual(zh);
 });
 
-test('switching languages cannot bypass sandbox checks or reset the simulated results', async () => {
+test('switching languages preserves the selected project and read-only permissions', async () => {
   const backend = new SampleBackend();
-  const scene = 'sandbox';
-  await backend.act({ type: 'setup', scene, op: 'retry' });
-  await backend.act({ type: 'setup', scene, op: 'readonly' });
-  const zh = await backend.load('setup', { scene });
+  await backend.act({ type:'setup', op:'project' });
+  await backend.act({ type:'setup', op:'readonly' });
+  const zh = (await backend.load('setup', {})).data;
   setLanguage('en');
-  const en = (await backend.load('setup', { scene })).data;
-  expect(en.notice).toContain('Check 1 failed');
-  expect(en.reason).toContain('26100.9278');
-  expect(en.checks.map(c => c.outcome)).toEqual(zh.data.checks.map(c => c.outcome));
-  expect((await backend.act({ type: 'setup', op: 'start', scene })).kind).toBe('refused');
+  const en = (await backend.load('setup', {})).data;
+  expect(en.readOnly).toBe(true);
+  expect(en.project).toBe(zh.project);
   const refusal = await backend.act({ type: 'choose', who: 'Codex' });
   expect(refusal).toEqual({ kind: 'refused', reason: { code: 'read_only', details: {} } });
   setLanguage('zh-CN');
   expect(await backend.act({ type: 'choose', who: 'Codex' })).toEqual(refusal);
-  expect(await backend.load('setup', { scene })).toEqual(zh);
+  expect((await backend.load('setup', {})).data).toEqual(zh);
 });
 
 test('translated model reports retain manual addresses, evaluation and selected profile', async () => {

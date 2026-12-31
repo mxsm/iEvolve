@@ -260,8 +260,8 @@ async fn a_turn_deadline_cannot_be_shown_as_a_pass() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "probes an unavailable tool directory in the real sandbox"]
-async fn broken_sandbox_mounts_stop_the_turn_before_any_request() -> Result {
+#[ignore = "probes an unavailable tool directory in the local command runner"]
+async fn invalid_tool_folders_stop_the_turn_before_any_request() -> Result {
     let temp = crate::toolchains::tool_fixture()?;
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());
@@ -275,7 +275,7 @@ async fn broken_sandbox_mounts_stop_the_turn_before_any_request() -> Result {
     {
         let folder = temp.path().join("tools");
         fs::create_dir(&folder)?;
-        access.set_sandbox_tools(&project, &[folder.to_string_lossy().into_owned()])?;
+        access.set_tool_folders(&project, &[folder.to_string_lossy().into_owned()])?;
         fs::remove_dir(folder)?;
     }
     #[cfg(not(windows))]
@@ -304,8 +304,8 @@ async fn broken_sandbox_mounts_stop_the_turn_before_any_request() -> Result {
     await_task(&desktop, &id).await?;
     let view = desktop.session(&id)?;
     assert_eq!(
-        view.data.data.problem.ok_or("no sandbox alert")?.code,
-        "sandbox_unavailable"
+        view.data.data.problem.ok_or("no command alert")?.code,
+        "command_unavailable"
     );
     assert!(
         server

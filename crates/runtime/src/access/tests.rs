@@ -761,8 +761,8 @@ async fn replay_an_example_across_a_closed_and_reopened_journal() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the live command sandbox and a local process helper"]
-async fn sandboxed_tools_stream_input_stop_and_reap_jobs() -> Result {
+#[ignore = "requires the local command runner and a local process helper"]
+async fn local_tools_stream_input_stop_and_reap_jobs() -> Result {
     use crate::{capture::RunLog, terminal::Commands};
     use ievolve_core::ToolCall;
     use ievolve_supervisor::Session;
@@ -793,7 +793,7 @@ async fn sandboxed_tools_stream_input_stop_and_reap_jobs() -> Result {
     let read = call(
         "1",
         "shell",
-        json!({"command":"cat test.txt && test ! -e ignored && ! (echo bad >test.txt) 2>/dev/null","background":false}),
+        json!({"command":"cat test.txt && test ! -e ignored && echo staged >test.txt && grep -qx staged test.txt","background":false}),
     )?;
     let out = tools[0].run(&read).await?;
     assert!(out.ok && out.output.contains("allowed"), "{out:?}");

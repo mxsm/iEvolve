@@ -153,26 +153,26 @@ async fn review(decision: Decision, expected: &str) -> Result {
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for delegated edits"]
+#[ignore = "requires the local command runner for delegated edits"]
 async fn refusing_the_displayed_proposal_keeps_the_original_file() -> Result {
     review(Decision::Refuse, ORIGINAL).await
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for delegated edits"]
+#[ignore = "requires the local command runner for delegated edits"]
 async fn cancelling_the_preview_neither_writes_nor_records_a_refusal() -> Result {
     review(Decision::Cancel, ORIGINAL).await
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for delegated edits"]
+#[ignore = "requires the local command runner for delegated edits"]
 async fn approval_does_not_overwrite_an_edit_made_at_the_prompt() -> Result {
     review(Decision::ApproveAfterEdit, CONCURRENT).await
 }
 
 #[cfg(windows)]
 #[tokio::test]
-#[ignore = "requires the real sandbox for delegated edits"]
+#[ignore = "requires the local command runner for delegated edits"]
 async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Result {
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -272,7 +272,7 @@ async fn partial_publication_keeps_the_first_file_claimed_and_undoable() -> Resu
 
 #[cfg(windows)]
 #[tokio::test]
-#[ignore = "real sandbox with a Windows replacement failure"]
+#[ignore = "local command runner with a Windows replacement failure"]
 async fn shell_publication_stops_after_one_locked_destination() -> Result {
     use std::os::windows::fs::OpenOptionsExt;
     let temp = tempfile::tempdir()?;

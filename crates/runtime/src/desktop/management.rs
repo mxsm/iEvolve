@@ -89,7 +89,7 @@ pub struct Executor {
     pub status: String,
     pub version: String,
     pub work: String,
-    pub sandbox: Vec<String>,
+    pub environment: Vec<String>,
     pub permitted: String,
     pub excluded: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

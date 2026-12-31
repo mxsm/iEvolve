@@ -1,8 +1,7 @@
 //! Keys that change the draft with the help of a list, and leaving.
 use super::{
-    App, Sandbox,
+    App,
     choices::{Picker, moved},
-    modes::Next,
 };
 use crate::{
     command::Intent,
@@ -152,17 +151,6 @@ impl App {
 
     pub(super) fn hint(&self) -> Option<&'static str> {
         let l = self.options.display.language;
-        if self.again.is_none() && self.sandbox.pending() {
-            return Some(match self.sandbox {
-                Sandbox::Checking(_, Next::Report) | Sandbox::Inspecting(_) => {
-                    l.text("Checking the sandbox…", "正在检查沙箱…")
-                }
-                _ => l.text(
-                    "Checking the sandbox for auto mode…",
-                    "正在为 auto 模式检查沙箱…",
-                ),
-            });
-        }
         let busy = self.worker.is_some() && !self.watch;
         if self.again.is_none()
             && busy

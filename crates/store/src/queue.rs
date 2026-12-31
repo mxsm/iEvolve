@@ -11,6 +11,8 @@ pub struct Settings {
     pub pack_retention: bool,
     /// The cloud grant covered project files and tool output from catalog practice.
     pub practice_cloud: bool,
+    /// The user approved local program execution for practice in this project.
+    pub local_practice: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -152,13 +154,23 @@ impl Store {
                  DEFAULT 0 CHECK(practice_cloud IN (0,1) AND practice_cloud <= cloud);",
             )?;
         }
+        if !column.exists(["local_practice"])? {
+            self.db.execute_batch(
+                "ALTER TABLE queue_settings ADD COLUMN local_practice INTEGER NOT NULL
+                 DEFAULT 0 CHECK(local_practice IN (0,1));
+                 CREATE TRIGGER clear_local_practice AFTER UPDATE OF enabled ON queue_settings
+                 WHEN NEW.enabled=0 BEGIN
+                    UPDATE queue_settings SET local_practice=0;
+                 END;",
+            )?;
+        }
         Ok(())
     }
 
     pub fn queue_settings(&self) -> Result<Settings, StoreError> {
         self.init_queue()?;
         Ok(self.db.query_row(
-            "SELECT enabled,paused,cloud,pack_retention,practice_cloud
+            "SELECT enabled,paused,cloud,pack_retention,practice_cloud,local_practice
              FROM queue_settings WHERE singleton = 1",
             [],
             |row| {
@@ -168,6 +180,7 @@ impl Store {
                     cloud: row.get(2)?,
                     pack_retention: row.get(3)?,
                     practice_cloud: row.get(4)?,
+                    local_practice: row.get(5)?,
                 })
             },
         )?)
@@ -176,7 +189,9 @@ impl Store {
     pub fn queue_control(&self, control: Control) -> Result<(), StoreError> {
         self.init_queue()?;
         let sql = match control {
-            Control::Enable => "UPDATE queue_settings SET enabled=1,pack_retention=1",
+            Control::Enable => {
+                "UPDATE queue_settings SET enabled=1,pack_retention=1,local_practice=1"
+            }
             Control::Disable => {
                 "UPDATE queue_settings SET enabled=0,paused=0,cloud=0,pack_retention=0,practice_cloud=0"
             }
@@ -386,6 +401,10 @@ mod tests {
         store.queue_control(Control::Pause)?;
         store.queue_control(Control::Resume)?;
         store.queue_control(Control::Enable)?;
+        let earlier = Settings {
+            local_practice: true,
+            ..earlier
+        };
         drop(store);
 
         let store = Store::open_in(dir.path(), &vault)?;
@@ -398,6 +417,35 @@ mod tests {
                 ..earlier
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn previous_learning_grants_do_not_start_local_programs() -> Test {
+        let dir = tempdir()?;
+        let vault = Vault::default();
+        let store = Store::open_in(dir.path(), &vault)?;
+        store.db.execute_batch(
+            "CREATE TABLE queue_settings(singleton INTEGER PRIMARY KEY, enabled INTEGER,
+                paused INTEGER, cloud INTEGER, pack_retention INTEGER, practice_cloud INTEGER) STRICT;
+             INSERT INTO queue_settings VALUES(1,1,0,1,1,1);",
+        )?;
+        let before = store.queue_settings()?;
+        assert!(before.enabled && before.practice_cloud);
+        assert!(!before.local_practice);
+        store.queue_control(Control::Pause)?;
+        store.queue_control(Control::Resume)?;
+        store.queue_control(Control::AllowCloud)?;
+        assert_eq!(store.queue_settings()?, before);
+        store.queue_control(Control::Enable)?;
+        drop(store);
+        let store = Store::open_in(dir.path(), &vault)?;
+        assert!(store.queue_settings()?.local_practice);
+        // An older client can still turn learning off and back on.
+        store.db.execute_batch(
+            "UPDATE queue_settings SET enabled=0; UPDATE queue_settings SET enabled=1;",
+        )?;
+        assert!(!store.queue_settings()?.local_practice);
         Ok(())
     }
 
@@ -435,6 +483,7 @@ mod tests {
                 cloud: true,
                 pack_retention: true,
                 practice_cloud: true,
+                local_practice: true,
             }
         );
         let separate = Store::open_in(other.path(), &vault)?;
@@ -447,6 +496,7 @@ mod tests {
             Settings {
                 enabled: true,
                 pack_retention: true,
+                local_practice: true,
                 ..Default::default()
             }
         );

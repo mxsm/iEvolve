@@ -52,7 +52,7 @@ impl crate::User for Progress {
 }
 
 #[tokio::test]
-#[ignore = "replays the model offline and runs the acceptance check in a live sandbox"]
+#[ignore = "replays the model offline and runs the acceptance check in a live command runner"]
 async fn replay_verification_and_repair() -> Result {
     use ievolve_core::ModelEvent;
     use ievolve_model::{Recording, openai::response_body};
@@ -188,7 +188,7 @@ fn check(requirement: &str, command: &str) -> Check {
 }
 
 #[tokio::test]
-#[ignore = "uses live sandbox checks"]
+#[ignore = "uses live command checks"]
 async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -295,7 +295,7 @@ async fn a_failure_requires_repair_and_all_checks_must_pass_on_the_final_files()
 }
 
 #[tokio::test]
-#[ignore = "uses live sandbox checks"]
+#[ignore = "uses live command checks"]
 async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Result {
     for (checks, turns, expected) in [
         (vec![check("Tests", "exit 7")], 2, Verdict::Failed),
@@ -377,7 +377,7 @@ async fn failing_or_absent_evidence_and_exhaustion_cannot_report_success() -> Re
 }
 
 #[tokio::test]
-#[ignore = "requires the real sandbox for verification"]
+#[ignore = "requires the local command runner for verification"]
 async fn line_stats_exclude_a_workspace_changed_during_verification() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -485,7 +485,7 @@ async fn question_never_launches_checks() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "runs the existence check in the real sandbox with a loopback model"]
+#[ignore = "runs the existence check in the local command runner with a loopback model"]
 async fn overwrite_requires_a_complete_read_in_an_earlier_request() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -565,7 +565,7 @@ async fn overwrite_requires_a_complete_read_in_an_earlier_request() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "verifies a replacement in the real sandbox with a loopback provider"]
+#[ignore = "verifies a replacement in the local command runner with a loopback provider"]
 async fn range_overwrite_waits_for_the_final_missing_page() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

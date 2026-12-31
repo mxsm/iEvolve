@@ -71,7 +71,6 @@
   "status": "Task status",
   "bad": "Interrupted",
   "done": "Completed",
-  "sandbox": "Local sandbox",
   "viewOnly": "View only",
   "enabled": "Enabled",
   "switchTheme": "Change theme",
@@ -87,5 +86,6 @@
   "minimize": "Minimize",
   "maximize": "Maximize",
   "restore": "Restore",
-  "close": "Close"
+  "close": "Close",
+  "localAccess": "Local access"
 }

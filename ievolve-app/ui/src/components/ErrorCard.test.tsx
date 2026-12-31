@@ -36,7 +36,7 @@ test('every error explains what happened and what remains, and each action repor
   const backend = new SampleBackend();
   const user = userEvent.setup();
   const { data } = await backend.load('errors', {});
-  expect(data.map(n => n.id)).toEqual(['model', 'timeout', 'isolation', 'terminal', 'conflict', 'preview', 'signature', 'disk']);
+  expect(data.map(n => n.id)).toEqual(['model', 'timeout', 'commands', 'terminal', 'conflict', 'preview', 'signature', 'disk']);
   render(<BackendContext value={backend}><ErrorGallery/></BackendContext>);
   expect(await screen.findAllByRole('article')).toHaveLength(8);
   for (const notice of data) {

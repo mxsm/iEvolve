@@ -287,7 +287,7 @@ pub struct ApprovalRequest {
     pub native: Option<super::NativeReview>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub sandbox: Option<super::SandboxReview>,
+    pub access: Option<super::AccessReview>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub live: Option<bool>,

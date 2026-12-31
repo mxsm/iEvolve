@@ -250,7 +250,7 @@ async fn exercise(case: Scenario) -> Result {
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn original_and_candidate_must_pass_even_after_delegation() -> Result {
     for case in [Scenario::Weaken, Scenario::Delegate, Scenario::Break] {
         exercise(case).await?;
@@ -259,26 +259,26 @@ async fn original_and_candidate_must_pass_even_after_delegation() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn a_repair_keeps_the_original_test_and_recomputes_both_views() -> Result {
     exercise(Scenario::Repair).await
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn refusing_one_view_prevents_success() -> Result {
     exercise(Scenario::Decline).await
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn only_added_shared_helpers_require_two_views() -> Result {
     exercise(Scenario::Add).await?;
     exercise(Scenario::Helper).await
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -341,7 +341,7 @@ async fn a_changed_entry_point_needs_review_even_after_a_zero_exit() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn a_plan_needs_distinct_edit_consent_and_a_current_check_before_verification() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -448,7 +448,7 @@ async fn a_plan_needs_distinct_edit_consent_and_a_current_check_before_verificat
 }
 
 #[tokio::test]
-#[ignore = "real sandbox with a loopback model"]
+#[ignore = "local command runner with a loopback model"]
 async fn memory_verification_needs_the_current_definition_command_and_candidate() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");

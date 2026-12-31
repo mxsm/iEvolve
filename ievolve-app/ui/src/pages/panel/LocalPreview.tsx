@@ -9,7 +9,7 @@ export function LocalPreview({ project, session }: { project: string; session: S
   const t = useT();
   const backend = useBackend();
   const [number, edit] = useState('');
-  const [sandbox, enable] = useState(false);
+  const [projectFile, enable] = useState(false);
   const [pick, select] = useState<PreviewElement | null>();
   const [text, comment] = useState('');
   const [reading, read] = useState(false);
@@ -30,11 +30,11 @@ export function LocalPreview({ project, session }: { project: string; session: S
     <Decisions project={project} refresh={reset}>{act => <>
       <label className="panel-line"><span>{t('panel.port')}</span><input value={number}
         inputMode="numeric" placeholder="8080" onChange={e => { edit(e.target.value); reset(); }}/></label>
-      {canForward && <label className="panel-line"><input type="checkbox" checked={sandbox}
-        onChange={e => { enable(e.target.checked); reset(); }}/>{t('panel.sandbox')}</label>}
-      <Button variant="primary" disabled={!valid || reading || (sandbox && !canForward)} onClick={() => {
+      {canForward && <label className="panel-line"><input type="checkbox" checked={projectFile}
+        onChange={e => { enable(e.target.checked); reset(); }}/>{t('panel.projectFile')}</label>}
+      <Button variant="primary" disabled={!valid || reading || (projectFile && !canForward)} onClick={() => {
         reset();
-        act({ type: 'openPreview', project, port: Number(number), ...(sandbox && { sandbox: session.id }) });
+        act({ type: 'openPreview', project, port: Number(number), ...(projectFile && { sourceSession: session.id }) });
       }}>{t('panel.openPreview')}</Button>
       <p className="mute small">{t('panel.pickHint')}</p>
       <Button disabled={reading} onClick={load}>{t('panel.readPick')}</Button>

@@ -23,7 +23,7 @@ fn pi_never_imports_a_repository_profile() {
 }
 
 #[test]
-#[ignore = "requires the real sandbox"]
+#[ignore = "requires the local command runner"]
 fn pi_rejects_an_unpinned_program_without_executing_it() -> Test {
     let run = launch(vec![], "/tmp", Duration::from_secs(10))?;
     let mut owner = super::super::tests::Observer::default();
@@ -92,7 +92,7 @@ pub(in crate::agents) fn simulate(
 }
 
 #[test]
-#[ignore = "requires the real sandbox"]
+#[ignore = "requires the local command runner"]
 fn pi_refusal_cancel_crash_and_unapproved_changes_fail_closed() -> Test {
     let files = vec![("code".into(), "one\n".into())];
     for (mode, reason, retained) in [
@@ -134,7 +134,7 @@ fn pi_refusal_cancel_crash_and_unapproved_changes_fail_closed() -> Test {
 }
 #[cfg(feature = "live")]
 #[test]
-#[ignore = "requires the pinned Pi installation and the real sandbox"]
+#[ignore = "requires the pinned Pi installation and the local command runner"]
 fn pi_binary_obeys_each_veto_and_cancellation_with_offline_responses() -> Test {
     struct Model {
         calls: usize,

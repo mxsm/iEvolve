@@ -33,7 +33,7 @@ function Environment({ session, readOnly }: Pick<Props, 'session' | 'readOnly'>)
   const project = session.previewProject ? { project: session.previewProject } : undefined;
   return <Section label={t('panel.environment')}>
     <a className="inspector-row" href={href('/setup')}>
-      <Icon name="desk"/><span className="grow">{t('nav.sandbox')}</span>
+      <Icon name="desk"/><span className="grow">{t('nav.localAccess')}</span>
       {readOnly === undefined ? <Icon name="right" size={13}/> : readOnly
         ? <span className="inspector-meta">{t('nav.viewOnly')}</span>
         : <span className="inspector-ready"><Icon name="check" size={13} width={2.5}/>{t('nav.enabled')}</span>}

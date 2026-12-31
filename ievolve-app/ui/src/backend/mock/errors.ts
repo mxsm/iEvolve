@@ -6,7 +6,7 @@ import type { Result } from '../contract';
 const notices = [
   { id: 'model', tone: 'bad' },
   { id: 'timeout', tone: 'ask' },
-  { id: 'isolation', tone: 'bad' },
+  { id: 'commands', tone: 'bad' },
   { id: 'terminal', tone: 'term' },
   { id: 'conflict', tone: 'ask' },
   { id: 'preview', tone: 'bad' },

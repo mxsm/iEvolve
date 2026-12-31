@@ -16,7 +16,8 @@ pub enum Missing {
     Provider,
     Limit,
     Interrupted,
-    Sandbox,
+    #[serde(alias = "sandbox")]
+    Commands,
     Scope,
     Unavailable,
 }

@@ -187,11 +187,13 @@ fn desktop_review_uses_the_terminal_evidence_and_each_interactive_decision() -> 
                     && facts.contains("python3 -m unittest tests.test_compatibility"),
                 "{facts}"
             );
-            assert!(
-                request.facts[0]
-                    .value
-                    .contains(["Allow this exact command", "acknowledge", "Approve"][step])
-            );
+            assert!(request.facts[0].value.contains(
+                [
+                    "Run this exact command locally with your file and network access",
+                    "acknowledge",
+                    "Approve"
+                ][step]
+            ));
             assert!(access.project_store(&path)?.active_packs()?.is_empty());
             if step == 2 && case == "replace" {
                 crate::eval::approval_fixture(&access, &path, &version, true)?;

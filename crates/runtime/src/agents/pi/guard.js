@@ -28,7 +28,7 @@ export default function guard(pi) {
         requireAccess(event.reason === "startup" && ctx.mode === "rpc" && ctx.hasUI &&
             ctx.model?.provider === "ievolve" && ctx.model.id === "qwen3:1.7b" &&
             pi.getActiveTools().sort().join(",") === "edit,read" && tools.length === 2 &&
-            tools.every(t => t.sourceInfo.path === "/home/user/agent/guard.js"));
+            tools.every(t => t.sourceInfo.path === process.env.PI_CODING_AGENT_DIR + "/guard.js"));
         // Pi attaches its RPC input reader after session_start returns.
         ready = ctx.ui.confirm("ievolve.ready", JSON.stringify({ version: 1, tools: ["read", "edit"] }));
     });
@@ -42,7 +42,7 @@ export default function guard(pi) {
                 const request = JSON.stringify({ id, tool, args });
                 requireAccess(await ctx.ui.confirm("ievolve.tool", request, { signal }) === true &&
                     !signal?.aborted);
-                const file = "/workspace/" + args.path;
+                const file = process.env.IEVOLVE_WORK + "/" + args.path;
                 const stat = fs.lstatSync(file);
                 requireAccess(stat.isFile() && stat.nlink === 1 && stat.size <= limit &&
                     fs.realpathSync(file) === file);

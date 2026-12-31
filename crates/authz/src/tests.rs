@@ -30,13 +30,18 @@ fn modes_can_only_tighten_policy_and_plan_cannot_grant_write_access() -> io::Res
         let policy = Policy::new(root.path(), Layer::new(limit), open(), open())?;
         for (mode, action) in [(ReadOnly, Deny), (PermissionMode::Ask, Ask), (Auto, Allow)] {
             for plan in [false, true] {
-                for sandbox in [false, true] {
-                    let check =
-                        |effects: &[Effect]| decide(mode, plan, sandbox, &policy.evaluate(effects));
+                for command_policy in [false, true] {
+                    let check = |effects: &[Effect]| {
+                        decide(mode, plan, command_policy, &policy.evaluate(effects))
+                    };
                     assert_eq!(check(&[]), Deny);
                     assert_eq!(check(std::slice::from_ref(&read)), limit);
                     assert_eq!(check(&[Effect::Read("../outside".into())]), Deny);
-                    let command_limit = if sandbox { action.max(limit) } else { Deny };
+                    let command_limit = if command_policy {
+                        action.max(limit)
+                    } else {
+                        Deny
+                    };
                     for effect in [command(), Effect::Unknown] {
                         assert_eq!(check(&[read.clone(), effect]), command_limit);
                     }
@@ -94,7 +99,7 @@ fn only_a_single_policy_permitted_write_in_ask_mode_can_be_reviewed() -> io::Res
 }
 
 #[test]
-fn a_missing_sandbox_contract_blocks_unknown_and_execute_effects() {
+fn a_missing_command_policy_contract_blocks_unknown_and_execute_effects() {
     for effects in [
         vec![],
         vec![Effect::Unknown],
@@ -104,7 +109,7 @@ fn a_missing_sandbox_contract_blocks_unknown_and_execute_effects() {
         let incomplete = Evaluation {
             decision: Allow,
             effects,
-            sandbox: None,
+            command_policy: None,
         };
         assert_eq!(decide(PermissionMode::Auto, false, true, &incomplete), Deny);
     }
@@ -171,7 +176,7 @@ impl Tool for TestTool {
 }
 
 #[test]
-fn refusal_follows_the_target_across_tools_and_the_sandbox()
+fn refusal_follows_the_target_across_tools_and_the_command_policy()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;
     let mut policy = Policy::new(root.path(), open(), open(), open())?;
@@ -188,10 +193,12 @@ fn refusal_follows_the_target_across_tools_and_the_sandbox()
     }
     let shell = policy.evaluate(&[command()]);
     assert!(shell.effects.contains(&Effect::Unknown));
-    let sandbox = shell.sandbox.ok_or("missing sandbox contract")?;
-    assert!(!sandbox.permits(&write("deploy/next")));
-    assert!(sandbox.permits(&write("deployment")));
-    assert!(!sandbox.permits(&Effect::Unknown));
+    let command_policy = shell
+        .command_policy
+        .ok_or("missing command_policy contract")?;
+    assert!(!command_policy.permits(&write("deploy/next")));
+    assert!(command_policy.permits(&write("deployment")));
+    assert!(!command_policy.permits(&Effect::Unknown));
     assert_eq!(
         policy.evaluate(&[command(), write("deploy/data")]).decision,
         Deny
@@ -233,9 +240,11 @@ fn restrictions_apply_to_exact_domains_and_commands() -> io::Result<()> {
     assert_eq!(policy.evaluate(&[command()]).decision, Ask);
     policy.refuse(net("ExAmPle.org."))?;
     let evaluation = policy.evaluate(&[command()]);
-    let sandbox = evaluation.sandbox.ok_or(io::ErrorKind::InvalidData)?;
-    assert!(!sandbox.permits(&net("example.org")));
-    assert!(!sandbox.permits(&net("sub.example.org")));
+    let command_policy = evaluation
+        .command_policy
+        .ok_or(io::ErrorKind::InvalidData)?;
+    assert!(!command_policy.permits(&net("example.org")));
+    assert!(!command_policy.permits(&net("sub.example.org")));
     assert_eq!(policy.evaluate(&[net("example.org")]).decision, Deny);
     policy.refuse(command())?;
     assert_eq!(policy.evaluate(&[command()]).decision, Deny);

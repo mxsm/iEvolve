@@ -30,7 +30,7 @@ const labels = new Map([
   ['9 万', '90k'], ['93 万以上', '930k+'], ['28 万', '280k'], ['没说', 'Unknown'], ['12 万', '120k'],
   ['未统计', 'N/A'], ['原生内核', 'Native kernel'], ['原生内核、Codex 和 DSH', 'Native kernel, Codex and DSH'],
   ['现在', 'Now'], ['Codex 请求联网下载依赖', 'Codex requested network access to fetch dependencies'],
-  ['沙箱拦下 Codex 往你的用户目录里写依赖', 'The sandbox blocked Codex from writing dependencies to your home directory'],
+  ['用户拒绝了 Codex 安装依赖的请求', 'The user declined the Codex dependency installation request'],
   ['对账提速，三家都做完了', 'All three executors finished the reconciliation task'],
   ['空闲时整理出 3 条记忆', 'Prepared 3 memory suggestions while idle'],
   ['126 万', '1.26M'], ['61 万', '610k'], ['它没说用量', 'Not reported'],
@@ -127,7 +127,7 @@ export function overview(projects: Project[], sessions: Map<string, Session>): O
     blockedToday: 1,
     events: [
       { time: '14:16', mark: 'ask', text: 'Codex 请求联网下载依赖' },
-      { time: '14:09', mark: 'shield', text: '沙箱拦下 Codex 往你的用户目录里写依赖' },
+      { time: '14:09', mark: 'shield', text: '用户拒绝了 Codex 安装依赖的请求' },
       { time: '13:53', mark: 'ok', text: '对账提速，三家都做完了' },
       { time: '02:40', mark: 'mem', text: '空闲时整理出 3 条记忆' },
     ],

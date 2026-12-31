@@ -76,8 +76,7 @@ jobs:
       - run: npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked
         if: runner.os == 'Windows'
 
-  # Change the user namespace policy only on the disposable sandbox runner.
-  linux-sandbox:
+  linux-commands:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -86,14 +85,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install Bubblewrap and allow unprivileged user namespaces
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap
-          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       # The skipped tests need Ollama, the npm registry or a Docker image.
-      - name: Run the live sandbox tests
+      - name: Run the live local command tests
         run: |
           cargo build --locked -p ievolve-process
           export IEVOLVE_TEST_RUST_TOOLCHAIN="$(rustc --print sysroot)"
-          cargo test --locked -p ievolve-sandbox -p ievolve-runtime --lib -- --include-ignored --test-threads=4 --skip offline_cart_question --skip selected_registry --skip docker
+          cargo test --locked -p ievolve-commands -p ievolve-runtime --lib -- --include-ignored --test-threads=4 --skip offline_cart_question --skip selected_registry --skip docker

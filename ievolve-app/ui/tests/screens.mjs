@@ -24,8 +24,8 @@ export const screens = [
   ['skills', '技能', '/#/manage/skills', '.skill-page h1'],
   ['access', '授权和外发', '/#/manage/access', '.access-page h1'],
   ['settings', '模型设置', '/#/settings/model', '.settings-page h1:has-text("现在用")'],
-  ['setup', '首次启动', '/#/setup', '.setup h1:has-text("该拦的都拦住了")'],
-  ['sandbox', '沙箱不可用', '/#/setup?scene=sandbox', '.setup h1:has-text("沙箱还用不了")'],
+  ['setup', '首次启动', '/#/setup', '.setup h1:has-text("设置本地工作区")'],
+  ['readOnly', '只读会话', '/#/setup', '.home-shortcuts'],
   ['errors', '出错卡片', '/#/dev/states?scene=errors', '.error-grid > section:nth-child(8) .error-card'],
   ['approval', '独立审批窗', '/approval.html', '.approval-body .approval-card', 640],
   ['tray', '托盘小窗', '/tray.html', '.tray-task', 400],
@@ -46,15 +46,14 @@ const englishTitles = {
   preview: 'Web preview', interrupted: 'Agent disconnected', recovery: 'Crash recovery',
   monitor: 'Overview', delivery: 'Delivery', compare: 'Compare results', memory: 'Memory',
   packs: 'Capability packs', executors: 'Executors', mcp: 'MCP services', skills: 'Skills',
-  access: 'Permissions and sharing', settings: 'Model settings', setup: 'First run',
-  sandbox: 'Sandbox unavailable', errors: 'Error cards', approval: 'Approval window', tray: 'Tray panel',
+  access: 'Permissions and sharing', settings: 'Model settings', setup: 'First run', readOnly: 'Read-only chat',
+  errors: 'Error cards', approval: 'Approval window', tray: 'Tray panel',
 };
 const englishMarkers = {
   executors: 'main h1:has-text("ready,")',
   mcp: 'main h1:has-text("One repository service needs approval")',
   settings: '.settings-page h1:has-text("Using")',
-  setup: '.setup h1:has-text("All sandbox checks passed")',
-  sandbox: '.setup h1:has-text("Sandbox unavailable")',
+  setup: '.setup h1:has-text("Set up your workspace")',
 };
 
 const sizes = [[1024, 680], [1440, 900], [2560, 1392]];
@@ -103,6 +102,9 @@ async function openScreen(page, origin, [name, , path, marker, panelWidth], vari
   // A new document also resets the in-memory examples on hash-only routes.
   await page.goto('about:blank');
   await page.goto(origin + path);
+  if (name === 'readOnly') {
+    await page.getByRole('button', { name: language === 'en' ? 'Use read-only mode' : '本地只读会话' }).click();
+  }
   const selector = language === 'en' ? englishMarkers[name] ?? marker : marker;
   await page.locator(selector).first().waitFor();
   if (panelWidth) {

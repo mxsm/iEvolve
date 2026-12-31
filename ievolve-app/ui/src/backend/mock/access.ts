@@ -105,7 +105,7 @@ function fixtures(en: boolean) {
       items: [
         local('读项目里的文件', 'Read project files'),
         local('改项目里的文件，随时能退回', 'Make reversible project edits'),
-        local('在沙箱里跑命令', 'Run commands in the sandbox'),
+        local('在本机运行命令', 'Run commands locally'),
       ],
     },
     {

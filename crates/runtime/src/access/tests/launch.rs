@@ -105,7 +105,7 @@ impl User for Watcher {
 }
 
 #[tokio::test]
-#[ignore = "needs the installed sandbox and helper"]
+#[ignore = "needs the local command runner and helper"]
 async fn command_details_reach_only_the_active_client_and_are_masked() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("work");

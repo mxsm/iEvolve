@@ -52,7 +52,7 @@ pub enum AccessError {
     #[error("Cannot access project consent")]
     Consent,
     #[error(
-        "Sandbox tool folders have changed. Review them with ievolve sandbox tools set or remove them with ievolve sandbox tools clear."
+        "Command tool folders have changed. Review them with ievolve tools set or remove them with ievolve tools clear."
     )]
     ToolsChanged,
 }

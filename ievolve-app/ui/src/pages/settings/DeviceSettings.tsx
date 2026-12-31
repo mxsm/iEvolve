@@ -66,7 +66,7 @@ export function DeviceSettings({ prefs, appearance, project }:Props) {
           <Toggle title={t('settings.tray')} icon="panel" value={values.closeToTray} disabled={saving}
             change={closeToTray => void save({closeToTray})}/>
           <SelectField title={t('settings.defaultExecutor')} icon="agent" value={values.executor}
-            disabled={saving || values.startup !== 'checked'} change={executor}>
+            disabled={saving || values.startup !== 'local'} change={executor}>
             <option value="native">{t('home.native')}</option><option value="dsh">DSH</option>
             <option value="codex">Codex</option><option value="pi">Pi</option>
           </SelectField>

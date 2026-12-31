@@ -8,17 +8,17 @@ pub enum PermissionMode {
     Auto,
 }
 
-/// Narrow an evaluated policy. For plan mode, availability means the backend
-/// can enforce the policy's sandbox limits with a read-only workspace.
+/// Project and tool validation can further restrict command availability.
+/// Planning suppresses publication and direct network tools.
 pub fn decide(
     mode: PermissionMode,
     plan: bool,
-    sandbox_available: bool,
+    commands_enabled: bool,
     evaluation: &Evaluation<'_>,
 ) -> Decision {
     let action = match mode {
         PermissionMode::ReadOnly => Decision::Deny,
-        _ if !sandbox_available => Decision::Deny,
+        _ if !commands_enabled => Decision::Deny,
         PermissionMode::Ask => Decision::Ask,
         PermissionMode::Auto => Decision::Allow,
     };
@@ -29,7 +29,9 @@ pub fn decide(
             Effect::Read(_) => Decision::Allow,
             Effect::Write(_) | Effect::Connect { .. } if plan => Decision::Deny,
             Effect::Write(_) | Effect::Connect { .. } => action,
-            Effect::Execute { .. } | Effect::Unknown if evaluation.sandbox.is_some() => action,
+            Effect::Execute { .. } | Effect::Unknown if evaluation.command_policy.is_some() => {
+                action
+            }
             Effect::Execute { .. } | Effect::Unknown => Decision::Deny,
         })
         .max()
@@ -37,14 +39,14 @@ pub fn decide(
         .max(evaluation.decision)
 }
 
-/// A controller can review one built-in text replacement without a process
-/// sandbox. Never apply this decision to the outputs of a command or a batch.
+/// A controller can review one built-in text replacement without running
+/// a command. Never apply this decision to the outputs of a command or a batch.
 /// The caller must show the exact before and after bytes for this one write.
 pub fn reviewed_edit(mode: PermissionMode, plan: bool, evaluation: &Evaluation<'_>) -> Decision {
     if mode == PermissionMode::Ask
         && !plan
         && matches!(evaluation.effects.as_slice(), [Effect::Write(_)])
-        && evaluation.sandbox.is_none()
+        && evaluation.command_policy.is_none()
     {
         Decision::Ask.max(evaluation.decision)
     } else {

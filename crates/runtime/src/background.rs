@@ -197,6 +197,9 @@ impl CloudAccess {
                 Round::Consolidate(manual) => store.schedule_consolidation(manual)?,
                 Round::Retrospect => store.schedule_review()?,
                 Round::Practice => {
+                    if !settings.local_practice {
+                        return Ok(Progress::Off);
+                    }
                     if store.next_job()?.is_some_and(|j| j.kind == Kind::Practice) {
                         let worker = match self.consent.worker() {
                             Ok(worker) => worker,

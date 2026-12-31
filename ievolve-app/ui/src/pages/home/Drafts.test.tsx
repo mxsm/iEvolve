@@ -57,7 +57,7 @@ function mount(initial = saved) {
     }
     const views:Record<string,unknown> = {
       projects:['a','b'].map(id => ({id,name:id.toUpperCase(),available:true,sessions:[]})),
-      preferences:{revision:'prefs',values:{startup:'checked',mode:'read',executor:'native',...state.defaults}},
+      preferences:{revision:'prefs',values:{startup:'local',mode:'read',executor:'native',...state.defaults}},
       nativeConnections:catalog,
     };
     return {seq:0,data:views[view] ?? null};

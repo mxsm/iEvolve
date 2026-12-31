@@ -173,13 +173,13 @@ pub(crate) fn approval(
         None
     } else if command.is_some() {
         Some(l.text(
-            "If you refuse, later commands ask one by one.",
-            "拒绝后，之后的命令会逐条询问。",
+            "Runs locally with your file and network access.",
+            "命令会以当前用户身份在本机运行，可访问文件和网络。",
         ))
     } else if decision.file_only {
         Some(l.text(
-            "This approval covers one edit. Checks require a working sandbox.",
-            "仅批准本次修改。验收需要可用的命令沙箱。",
+            "This approval covers one edit. Checks run separately.",
+            "仅批准本次修改。验收检查将单独运行。",
         ))
     } else if file.is_some() {
         Some(l.text(
@@ -201,8 +201,8 @@ pub(crate) fn approval(
     } else if let Some(cmd) = command {
         match (cmd.check, cmd.background, wide) {
             (true, _, true) => l.text(
-                "Allow this check in the sandbox?",
-                "允许在沙箱中运行这条检查吗？",
+                "Run locally with your file and network access?",
+                "允许在本机使用你的文件和网络权限运行这条检查吗？",
             ),
             (true, _, false) => l.text("Run check?", "运行检查吗？"),
             (_, true, _) => l.text("Run in background?", "允许后台运行吗？"),

@@ -1,4 +1,4 @@
-//! Conversation loop for reads, edits, sandboxed commands and user interaction.
+//! Conversation loop for reads, edits, local commands and user interaction.
 
 pub mod context;
 mod control;
@@ -194,7 +194,7 @@ fn answer(items: &[Item]) -> Result<String, RunError> {
 
 /// Run with a fixed request prefix. The caller reserves a budget before sending.
 /// Here, account for actual usage before dispatching tools or starting another turn.
-/// Register only trusted tools. Runtime must supply sandbox-backed implementations
+/// Register only trusted tools. Runtime must supply approval-gated implementations
 /// for both command names, including logging intent before every dispatch.
 pub async fn run(
     provider: &dyn ModelProvider,

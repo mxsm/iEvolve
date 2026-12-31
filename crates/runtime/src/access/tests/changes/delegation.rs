@@ -5,7 +5,7 @@ fn assign(id: &str, goal: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "real sandbox for the parent's write approval"]
+#[ignore = "local command runner for the parent's write approval"]
 async fn approval_interruption_does_not_claim_an_independent_matching_edit() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -54,7 +54,7 @@ async fn approval_interruption_does_not_claim_an_independent_matching_edit() -> 
 }
 
 #[tokio::test]
-#[ignore = "real sandbox for project edits and independent verification"]
+#[ignore = "local command runner for project edits and independent verification"]
 async fn one_child_publishes_the_other_conflicts_and_the_parent_checks_and_undoes() -> Result {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("project");
@@ -143,7 +143,7 @@ async fn read_only_delegation_cannot_request_an_edit_even_with_a_forged_tool_cal
 }
 
 #[tokio::test]
-#[ignore = "replay the recorded edit offline and run the parent check in the real sandbox"]
+#[ignore = "replay the recorded edit offline and run the parent check in the local command runner"]
 async fn replay_delegated_cart_edit_and_verify_then_undo() -> Result {
     use ievolve_model::{Recording, openai::response_body};
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");

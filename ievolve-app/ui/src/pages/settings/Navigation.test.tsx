@@ -14,7 +14,7 @@ function start(path:string, foldersNeedReview = false) {
   location.hash = path;
   setLanguage('en');
   const actions:Action[] = [];
-  let prefs: UserPreferences = {updateProject:null,startup:'checked',model:'gpt-6.1-terra',effort:'medium',mode:'read',executor:'native',maxMicros:null,
+  let prefs: UserPreferences = {updateProject:null,startup:'local',model:'gpt-6.1-terra',effort:'medium',mode:'read',executor:'native',maxMicros:null,
     queue:false,modifiedEnter:false,theme:'dark',size:100,reduceMotion:false,closeToTray:true,
     notifyApproval:true,notifyCompletion:true,notifyFailure:true};
   const grants = {a:true,b:false};

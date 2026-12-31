@@ -77,7 +77,7 @@ impl User for Terminal {
             return Ok(None);
         }
         if offer.file_only {
-            eprintln!("This approval covers one edit. Checks require a working sandbox.");
+            eprintln!("This approval covers one edit. Checks run separately.");
         }
         Ok(ask(event)?.map(|text| ApprovalReply::typed(&text)))
     }
@@ -105,6 +105,14 @@ fn prompt(
         AgentEvent::ApprovalRequested { request, effects } => {
             writeln!(out, "Request  {request:?}")?;
             writeln!(out, "Effects  {effects:?}")?;
+            if effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    ievolve_core::Effect::Unknown | ievolve_core::Effect::Execute { .. }
+                )
+            }) {
+                writeln!(out, "Local commands can access your files and network.")?;
+            }
             write!(
                 out,
                 "Approve this request? Type yes to approve or no with an optional reason [no] "

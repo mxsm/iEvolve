@@ -148,7 +148,7 @@ fn copy_fixture(root: &Path) -> Result<Vec<(String, String)>> {
 }
 
 #[tokio::test]
-#[ignore = "requires the live sandbox for the independent acceptance check"]
+#[ignore = "requires the live local runner for the independent acceptance check"]
 async fn replay_strsim_question_plan_and_fix_across_reopened_sessions() -> Result {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("strsim");
@@ -162,7 +162,7 @@ async fn replay_strsim_question_plan_and_fix_across_reopened_sessions() -> Resul
         requirement: requirement.into(),
         command: command.into(),
     };
-    let (red, _) = ievolve_sandbox::run_writable(files, command, false)?;
+    let (red, _) = ievolve_commands::run_writable(files, command, false)?;
     assert_eq!(red.status, Some(1));
     let server = MockServer::start().await;
     let vault = Arc::new(FakeStore::default());

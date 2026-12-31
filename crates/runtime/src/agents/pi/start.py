@@ -1,4 +1,4 @@
-"""Start the pinned RPC worker only inside the isolated agent namespace."""
+"""Start the pinned RPC worker with per-run paths."""
 import hashlib
 import json
 import os
@@ -12,9 +12,7 @@ pins = {
     "theme/dark.json": "e1f96982f8cb7d2a48eca7db03c9cb282cb1e14a243680cd855638ecd6a251b6",
     "theme/light.json": "2dee6a4be7f765e7fd7728166b7ebf8c29e4ce313f8ec6b38ae50699e3abc2f3",
 }
-if (os.getcwd() != "/workspace" or os.uname().nodename != "sandbox"
-        or not root.is_absolute() or root.resolve() != root
-        or not os.statvfs(root).f_flag & os.ST_RDONLY
+if (not root.is_absolute() or root.resolve() != root
         or set(os.listdir(root)) != {"pi", "package.json", "theme"}
         or (root / "theme").is_symlink()
         or set(os.listdir(root / "theme")) != {"light.json", "dark.json"}):
@@ -31,10 +29,11 @@ for name, expected in pins.items():
         sys.exit(78)
 
 # Keep automatic discovery outside the staged project and its ancestors.
-work = pathlib.Path("/tmp/task")
+project = os.getcwd()
+work = pathlib.Path(os.environ["TMPDIR"]) / "task"
 work.mkdir(mode=0o700)
 os.chdir(work)
-home = pathlib.Path("/home/user/agent")
+home = pathlib.Path.home() / "agent"
 home.mkdir(mode=0o700)
 guard = home / "guard.js"
 guard.write_text(sys.argv[2], encoding="utf-8")
@@ -46,14 +45,14 @@ guard.write_text(sys.argv[2], encoding="utf-8")
 model = "qwen3:1.7b"
 (home / "models.json").write_text(json.dumps({"providers": {"ievolve": {
     "api": "openai-completions",
-    "baseUrl": "http://127.0.0.1:8080/v1",
+    "baseUrl": os.environ["IEVOLVE_MODEL_URL"],
     "apiKey": "unused",
     "models": [{"id": model, "input": ["text"], "maxTokens": 2048,
                 "contextWindow": 32768, "compat": {"supportsStore": False,
                 "supportsReasoningEffort": False, "maxTokensField": "max_tokens"}}],
 }}}))
 env = {
-    "HOME": "/home/user", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+    "HOME": str(home.parent), "IEVOLVE_WORK": project, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
     "PI_CODING_AGENT_DIR": str(home), "PI_OFFLINE": "1",
 }
 binary = str(root / "pi")

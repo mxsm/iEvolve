@@ -86,7 +86,7 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
     match from {
         "authz" | "executors" | "kernel" | "mcp" | "model" | "netproxy" | "process" | "skills"
         | "store" | "testkit" | "tools" => to == "core",
-        "sandbox" => matches!(to, "core" | "process" | "netproxy"),
+        "commands" => matches!(to, "core" | "process" | "netproxy"),
         "workspace" => matches!(to, "core" | "process"),
         "supervisor" => matches!(to, "core" | "authz" | "store" | "workspace"),
         "evolve" => to == "store",
@@ -103,7 +103,7 @@ fn allowed(from: &str, to: &str, dev: bool) -> bool {
                 | "process"
                 | "netproxy"
                 | "policy"
-                | "sandbox"
+                | "commands"
                 | "store"
                 | "authz"
                 | "workspace"
@@ -128,7 +128,7 @@ mod tests {
             for name in ["kernel", "cli", "tui", "app", "store", "model", "authz"] {
                 assert!(!allowed(name, "evolve", dev));
             }
-            for name in ["model", "runtime", "authz", "sandbox", "process"] {
+            for name in ["model", "runtime", "authz", "commands", "process"] {
                 assert!(!allowed("evolve", name, dev));
             }
         }
@@ -141,7 +141,7 @@ mod tests {
                 assert!(allowed("policy", target, dev));
             }
             for forbidden in [
-                "authz", "runtime", "kernel", "store", "process", "sandbox", "testkit",
+                "authz", "runtime", "kernel", "store", "process", "commands", "testkit",
             ] {
                 assert!(!allowed("policy", forbidden, dev));
             }

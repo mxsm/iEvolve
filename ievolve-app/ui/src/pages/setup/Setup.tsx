@@ -4,12 +4,10 @@ import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
 import { LanguageSelector } from '../../components/LanguageSelector';
 import { Button, Icon } from '../../components/ui';
-import { passed, sandboxReady, type SetupAction, type SetupData } from '../../domain/setup';
+import { type SetupAction, type SetupData } from '../../domain/setup';
 import { refusalText, useT } from '../../i18n';
-import { SetupChecks, SetupHeading } from './SandboxSetup';
-
-const alternatives = ['update', 'windows', 'readonly'] as const;
-const alternativeIcons = { update: 'reload', windows: 'terminal', readonly: 'eye' } as const;
+import { SetupHeading } from './AccessSetup';
+import './setup.css';
 
 type Choose = (operation: SetupAction['op']) => void;
 
@@ -55,7 +53,6 @@ export function Setup({ scene }: { scene?: string }) {
     <p role="status">{t(error ? 'setup.loadFailed' : 'setup.loading')}</p>
   </main>;
   const data = snapshot.data;
-  const ready = sandboxReady(data.checks);
 
   async function choose(op: SetupAction['op']) {
     if (busy) return;
@@ -74,25 +71,17 @@ export function Setup({ scene }: { scene?: string }) {
 
   return <main className="setup scroll">
     <div className="setup-body" aria-busy={busy}>
-      <SetupHeading ready={ready} explanation={t('setup.sample', { explanation: ready ? t('setup.safe') : data.reason })}/>
-      <SetupChecks ready={ready} label={t('setup.checks')} checks={data.checks.map(check => ({ ...check, passed: passed(check) }))}/>
-      {ready ? <Preferences data={data} choose={choose}/> :
-        <div className="setup-alternatives">
-          {alternatives.map(op => <section key={op}>
-            <h2><Icon name={alternativeIcons[op]}/>{t(`setup.${op}Title`)}</h2>
-            <p className="mute small">{t(`setup.${op}Note`)}</p>
-            <Button variant={op === 'update' ? 'primary' : 'plain'} onClick={() => choose(op)}>{t(`setup.${op}Action`)}</Button>
-          </section>)}
-        </div>}
-      {(problem || data.notice) && <p className={problem ? 'c-bad' : 'chip'} role={problem ? 'alert' : 'status'}>
-        {typeof problem === 'string' ? t(problem) : problem ? refusalText(t, problem.reason) : data.notice}
+      <SetupHeading title={t('setup.ready')} explanation={t('setup.sample')}/>
+      <Preferences data={data} choose={choose}/>
+      {problem && <p className="c-bad" role="alert">
+        {typeof problem === 'string' ? t(problem) : refusalText(t, problem.reason)}
       </p>}
       <footer>
-        <p className="small mute"><Icon name="lock" size={16}/>{t(ready ? 'setup.privacy' : 'setup.restriction')}</p>
-        {ready ? <Button variant="primary" size="l" onClick={() => choose('start')}>
+        <p className="small mute"><Icon name="lock" size={16}/>{t('setup.privacy')}</p>
+        <Button disabled={busy} onClick={() => choose('readonly')}>{t('setup.readonlyAction')}</Button>
+        <Button disabled={busy} variant="primary" size="l" onClick={() => choose('start')}>
           {t(data.readOnly ? 'setup.exitReadOnly' : 'setup.start')}<Icon name="arrow" size={17}/>
-        </Button> :
-          <Button size="m" onClick={() => choose('retry')}><Icon name="reload" size={16}/>{t('setup.retry')}</Button>}
+        </Button>
       </footer>
     </div>
   </main>;

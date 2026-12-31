@@ -1,12 +1,13 @@
-"""A deterministic Pi RPC peer. Run only in the proxied agent sandbox."""
+"""A deterministic Pi RPC peer. Run only in the local agent bridge."""
 import http.client
 import json
 import os
 import sys
+import urllib.parse
 
 mode = sys.argv[1]
 path = "test_code.py" if mode == "testonly" else "code"
-assert not os.path.exists("/workspace/.agents")
+assert not os.path.exists(".agents")
 
 
 def emit(kind, **fields):
@@ -22,10 +23,11 @@ def confirm(key, title, detail):
 
 
 def model():
-    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+    url = urllib.parse.urlsplit(os.environ["IEVOLVE_MODEL_URL"])
+    connection = http.client.HTTPConnection(url.netloc, timeout=5)
     body = json.dumps(dict(model="qwen3:1.7b", stream=True,
                            messages=[dict(role="user", content="Fix")]))
-    connection.request("POST", "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    connection.request("POST", url.path + "/chat/completions", body, {"Content-Type": "application/json"})
     response = connection.getresponse()
     assert response.status == 200 and response.read()
     connection.close()
@@ -36,7 +38,7 @@ request = json.loads(input())
 assert request["type"] == "get_state"
 emit("response", command="get_state", success=True, id=request["id"], data=dict(
     model=dict(id="qwen3:1.7b", provider="ievolve", api="openai-completions",
-               baseUrl="http://127.0.0.1:8080/v1"),
+               baseUrl=os.environ["IEVOLVE_MODEL_URL"]),
     sessionId="isolated", isStreaming=False, isCompacting=False, autoCompactionEnabled=False,
     messageCount=0, pendingMessageCount=0))
 request = json.loads(input())

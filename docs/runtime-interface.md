@@ -4,7 +4,7 @@ The terminal and other native clients use [`ievolve-runtime`](../crates/runtime/
 
 ## Using the Rust interface
 
-Create a `CloudAccess::system()` client and keep the canonical project path with its session ID. Front ends never open storage or start sandboxes.
+Create a `CloudAccess::system()` client and keep the canonical project path with its session ID. Front ends never open storage or start commands.
 
 A saved session ID can become unavailable after [history expiry](cli.md#recovery-history). Refresh the project list when a previously listed session disappears. A read-only listing does not refresh or extend the retention window.
 
@@ -36,7 +36,7 @@ The runtime compares the message's private checkpoint with the owned snapshot ob
 
 ## User hooks
 
-For ordinary agent runs, the runtime reads the user's sandbox-only [hook settings](cli.md#run-personal-hooks) once per run. Forward `AgentEvent::Notice` for decisions, failures and ignored repository settings. Existing command and diff approval prompts apply. The hook name and moment identify its decision in the session journal. A tool veto returns a failed tool result with the reason. A run boundary veto returns `hook_blocked`.
+For ordinary agent runs, the runtime reads the user's opt-in local [hook settings](cli.md#run-personal-hooks) once per run. Forward `AgentEvent::Notice` for decisions, failures and ignored repository settings. Existing command and diff approval prompts apply. The hook name and moment identify its decision in the session journal. A tool veto returns a failed tool result with the reason. A run boundary veto returns `hook_blocked`.
 
 Supplementary checks can stop completion. They do not change the required checks, emit acceptance receipts or authorize writes. A failed supplementary command returns `hook_check_failed`. When recovery is guarded, interrupted reads are settled as failed and unreported results are withheld from the model.
 
@@ -61,7 +61,7 @@ Show `AgentEvent::Notice(text)` as plain text. It needs no answer. A new session
 Use `mcp_status` for local inspection. Show the full `mcp_plan` notice, project and selected variable names. Confirm that exact plan with `mcp_approve`. Use `mcp_tools` only after approval because it starts discovery. Keep server annotations separate from the user's `mcp_rule` settings. Revoke through `mcp_revoke`. Treat tool results and metadata as outside content.
 
 
-The runtime can adapt an already authorized sandbox process to the MCP SDK. The transport opens no project configuration, grants no permissions and starts no server on its own. A caller must supply a filtered read-only snapshot, an exact argument vector, a selected environment and a deadline. Treat all returned descriptions and results as outside content. Never pass the transport or a raw process handle to a webview.
+The runtime can adapt an already authorized local process to the MCP SDK. The transport opens no project configuration, grants no permissions and starts no server on its own. A caller must supply a filtered working copy, an exact argument vector, a selected environment and a deadline. Treat all returned descriptions and results as outside content. Never pass the transport or a raw process handle to a webview.
 
 ## Background queue
 
@@ -99,7 +99,7 @@ Call `evaluations(project)` or `show_evaluation(project, id)` for [metadata](cli
 
 `CloudAccess::prepare_comparison(project, task, pack, version, selection)` reads authenticated task and pack bytes and freezes eligible memory through a read-only connection. The returned `Comparison` exposes only task and candidate metadata. Keep it private. A preview cannot start a run.
 
-Only the evaluator can construct a single-use native `Trial`. Its `Receipt` identifies the [arm](cli.md#what-each-comparison-runs), task and class. It records the observed outcome, trigger, number of completed checks, permission violations, budget status, token counts, metered cost and elapsed time. Receipts exclude goals, code, answers and command output. Preserve `Outcome::Missing` on transport, scope, sandbox or budget failures. Do not count a missing observation as a failed task.
+Only the evaluator can construct a single-use native `Trial`. Its `Receipt` identifies the [arm](cli.md#what-each-comparison-runs), task and class. It records the observed outcome, trigger, number of completed checks, permission violations, budget status, token counts, metered cost and elapsed time. Receipts exclude goals, code, answers and command output. Preserve `Outcome::Missing` on transport, scope, local execution or budget failures. Do not count a missing observation as a failed task.
 
 ### Schedule and resume comparisons
 
@@ -107,7 +107,7 @@ Call `CloudAccess::plan_evaluation(project, pack, request)` from the controller.
 
 Await `CloudAccess::run_evaluation(plan, consent)` with an interactive decision about that exact preview. Declining leaves holdout uses and funds untouched. No callback is needed when there is no work. Keep this decision separate from enabling a pack or granting a provider access to the project.
 
-The runtime saves an encrypted schedule, frozen references and reservations in the project. It checks project grants, sandbox folders, version, holdouts and the saved revision before spending. A crash after reservation retains the full limit and leaves that arm missing. A resume cannot repeat it. Other eligible missing observations may be retried only within 72 hours and the original budget. Removing a task withdraws its comparisons without resetting usage.
+The runtime saves an encrypted schedule, frozen references and reservations in the project. It checks project grants, command folders, version, holdouts and the saved revision before spending. A crash after reservation retains the full limit and leaves that arm missing. A resume cannot repeat it. Other eligible missing observations may be retried only within 72 hours and the original budget. Removing a task withdraws its comparisons without resetting usage.
 
 `RunSummary` gives the ID, creation time in Unix seconds, native executor, model settings, pack version, benefit status, budget, remaining balance and receipts. The balance accounts for prior reservations as well as reported costs. A receipt with `charge_uncertain` keeps its entire reservation even if a later transport retry succeeded. A status of `complete` means every required outcome is known, including failures. Treat `insufficient_evidence` as inconclusive.
 
@@ -221,7 +221,7 @@ The runtime offers `record_evidence` only if a pinned version declares `require_
 
 The runtime keeps the last 128 eligible text results from this run for citations. It excludes results over 64 KiB and those flagged as sensitive. Quotes and reasons are limited to 4,096 UTF-8 bytes. Recording `unavailable` can succeed while leaving the task unverified.
 
-Pack checks run offline only when `PermissionMode::Auto` and existing policy allow them. Keep `Acceptance`, `Checked` and `Summary.checks` reserved for the user's and project's checks. Use `Summary.verdict` for the overall result. Extra checks can cause `failed` or `not_verified` even when every acceptance check passed. Pending or unavailable evidence and exhausted pack limits can also prevent verification.
+Pack checks run locally only when `PermissionMode::Auto` and existing policy allow them. Keep `Acceptance`, `Checked` and `Summary.checks` reserved for the user's and project's checks. Use `Summary.verdict` for the overall result. Extra checks can cause `failed` or `not_verified` even when every acceptance check passed. Pending or unavailable evidence and exhausted pack limits can also prevent verification.
 
 ## Skills
 
@@ -319,8 +319,7 @@ The session and project shapes are in [session.rs](../crates/runtime/src/desktop
 | `previewPick` | Covered | Main only. Pass `project`. Rust reads the current element index from the preview window and returns its tag, text and opaque revision or null. |
 | `projectSettings` | Covered | Pass `project`. Returns current settings and a revision scoped to that registered project. `foldersNeedReview` marks an inactive tool list. Folder names alone do not constitute a Windows grant. |
 | `nativeConnections` | Covered | Pass `project` to read both providers and the six desktop profiles. Use the returned revision for [connection changes](#native-provider-connections). |
-| `onboarding` | Covered | No arguments. Read the current process's sandbox checks or missing prerequisite. The initial result has neither. |
-| `setup` | Sample | Production uses the recent list, native connections, preferences and sandbox assessment. |
+| `setup` | Sample | Production uses recent projects, native connections, preferences and a separate local access review. |
 | `errors` | Partial | A session can carry a localized problem code, applicable recovery actions and a remaining worker budget. The sample gallery has no runtime route. |
 | `knowledge` | Available | Supply a registered project ID. Returns the revision, memories with local start ranks and evidence, pending suggestions and pack versions. The last two require a learning build. Missing evidence never enables a review. |
 | `knowledgeReview` | Available | Main window only. Poll for the pending controller prompt for the selected project while a management action waits. Answer through `approve` with the fresh request ID and digest. |
@@ -361,7 +360,7 @@ A criterion matches both its name and command. The latest summary replaces provi
 | `answer` | Covered | Main window only. Send the session ID, question request ID, digest and one line of text or null to skip. This action never answers a permission request. |
 | `proceed` | Covered | Send the session ID and current sequence as `after` when `canProceed` is true. The runtime requests approval for the exact pending plan before continuing. Tool checks still apply. |
 | `resolve` | Partial | Resume checks interrupted steps and asks for review when needed. There is no indexed choice of executor, rollback or rerun. `Action::Undo` separately targets a message number. |
-| `openPreview` | Covered | Main only. Send a registered `project`, nonzero `port` and optionally the idle native session route as `sandbox`. Answer the host's `knowledgeReview` through `approve`. |
+| `openPreview` | Covered | Main only. Send a registered `project`, nonzero `port` and optionally the idle native session route as `sourceSession`. Answer the host's `knowledgeReview` through `approve`. |
 | `citePreview` | Covered | Main only. Send the target session `id`, the selected element's `revision` and the user's `text`. A changed selection or replaced page is stale. |
 | `comment` | Covered | Send `id`, `file`, `token`, the zero-based patch row `line` and `text`. Rust resolves the visible file and original or new source line. Stale, out-of-range and context rows cannot send feedback. The controller routes valid comments through steering or an idle continuation. |
 | `mapChange` | Covered | Send `id`, `file`, `token` and a zero-based `criterion` or null to unlink. Only an idle desktop controller can save an override. The encrypted journal keeps display mappings separate from verifier results. The model can suggest an exact relative path and one-based requirement number in a JSON line in the final reply. No suggested path is opened. |
@@ -381,7 +380,7 @@ Both quit controls use the same host decision. The shell blocks new starts while
 
 ### Local page preview
 
-The shell gives each preview a separate data directory and no command grants. Only Rust reads the approved loopback origin. A sandbox request requires write-and-command review mode and serves a filtered copy of `index.html` over a private pipe. The host strips active resources and attributes before rendering a bounded tree in the bundled preview page. The webview has no network access.
+The shell gives each preview a separate data directory and no command grants. Only Rust reads an approved loopback origin. For a session preview it reads the filtered project `index.html` after validating the session and access. No server starts for this path. The host strips active resources and attributes before rendering a bounded tree in the bundled preview. The webview has no network access.
 
 The host binds the current selection to the registered project and checks the element index again when sending. The client supplies no markup or selected text. The message goes through the normal pasted-input path with the [selection marked as external](cli.md#preview-a-local-page).
 
@@ -404,7 +403,7 @@ Load `nativeConnections` with `args: { project }`. The snapshot's `data` contain
 
 For `grant`, `import`, `replace` and `remove`, poll `knowledgeReview` while the action waits. Render the host's review and answer through `approve` with the matching session, request ID and digest. The host performs `test` and `revoke` directly. Import, replacement and testing use an authenticated GET to `api.openai.com/v1/models` or `api.deepseek.com/models` with no project payload. Keys, source paths and raw provider replies stay outside IPC.
 
-For first connection, send `type: "completeNativeSetup"`, `project`, `provider`, the connection `revision` and the separate preference revision as `preferences`. The runtime checks both revisions and current access. It rejects completion after sandbox enablement or while work is active. Success sets the native executor, `readOnly` startup, `read` mode and the provider's default model and effort. It sends no draft. Adding a connection in settings uses `nativeConnection` alone. Save an explicit change of defaults through `configure`.
+For first connection, send `type: "completeNativeSetup"`, `project`, `provider`, the connection `revision` and the separate preference revision as `preferences`. The runtime checks both revisions and current access. It rejects completion after enabling local commands or while work is active. Success sets the native executor, `readOnly` startup, `read` mode and the provider's default model and effort. It sends no draft. Adding a connection in settings uses `nativeConnection` alone. Save an explicit change of defaults through `configure`.
 
 See the [setup and recovery guide](cli.md#connect-the-desktop-to-one-model-provider) and [test matrix](experiments/native-desktop.md).
 
@@ -412,7 +411,7 @@ See the [setup and recovery guide](cli.md#connect-the-desktop-to-one-model-provi
 
 Only the main window can read settings or change them. Send `configure` with the current `revision` and complete `values` from [the typed configuration](../crates/runtime/src/desktop/preferences.rs). The runtime validates them and compares the previous bytes under a lock before publishing. On `stale`, reload. Native clients call `CloudAccess::preferences` at task entry and respect the lower cap. The shell calls `Desktop::configured` before preview and dispatch. A change to model, effort or cap invalidates an earlier native preview. Resumed sessions preserve the saved model.
 
-For `projectSetting` pass `project`, `revision` and one `change`. Use `recall` or `learning` with `enabled`, or `folders` with `paths`. Learning enablement and global sandbox folders require review through `knowledgeReview`. The legacy `importKey` operation takes no additional fields and delegates to the OpenAI connection flow. New clients use `nativeConnection`. Ordinary preferences cannot grant egress, change project criteria or enable automatic writes.
+For `projectSetting` pass `project`, `revision` and one `change`. Use `recall` or `learning` with `enabled`, or `folders` with `paths`. Learning enablement and global command folders require review through `knowledgeReview`. The legacy `importKey` operation takes no additional fields and delegates to the OpenAI connection flow. New clients use `nativeConnection`. Ordinary preferences cannot grant egress, change project criteria or enable automatic writes.
 
 ### Signed Windows updates
 
@@ -422,25 +421,22 @@ The runtime fetches the GitHub Releases descriptor from a fixed path and checks 
 
 ### Setup, settings and errors
 
-The main window calls `inspectSandbox` with no arguments. The runtime clears its previous result and tests a disposable fixture. The `onboarding` view returns four booleans in order (desktop write blocked, SSH read blocked, network blocked, project edit permitted) or a prerequisite failure. No probe input, path, result or system command comes from the renderer.
+The main window reads `preferences` and the current project. The host supplies the exact project and access request through `knowledgeReview` with an `access` scope. Approval responses must refer to the pending request. The renderer cannot grant itself access.
 
-`finishSetup` takes `revision` from preferences, a nullable `project`, `readOnly` and optional `setDefault`. The shell excludes simultaneous launches and the runtime refuses changes while work is running. Enabling normal task choices requires a registered project, a complete successful host report from this process and an interactive review. With `readOnly: false`, `setDefault: true` changes the default to `each` after review. Omit it to keep the current default for new chats. The host rejects `setDefault: true` with `readOnly: true`. The persistent `startup` field is `initial`, `readOnly` or `checked`. Ordinary `configure` calls cannot change it. Read-only setup also checks continuations against the saved task mode and executor. The shell blocks task actions during initial setup.
+`finishSetup` takes `revision` from preferences, a nullable `project`, `readOnly` and optional `setDefault`. The shell excludes simultaneous launches and the runtime refuses changes while work is running. Enabling normal task choices requires a registered project and an interactive review. With `readOnly: false`, `setDefault: true` changes the default to `each` after review. Omit it to keep the current default for new chats. The host rejects `setDefault: true` with `readOnly: true`. The persistent `startup` field is `initial`, `readOnly`, `fileReview` or `local`. The old `checked` setting resets to native read-only mode. `reviewFiles` requests approval for text edits with commands disabled. Ordinary `configure` calls cannot change it. Read-only setup also checks continuations against the saved task mode and executor. The shell blocks task actions during initial setup.
 
 Each dotted entry gives the action's `type` followed by its `op`. The declarations live in [settings.rs](../crates/runtime/src/desktop/settings.rs).
 
 | Action | Coverage | Mapping and gaps |
 | --- | --- | --- |
-| `setup.readonly`, `setup.start` | Sample | Production uses `completeNativeSetup` for the first provider and `finishSetup` for read-only fallback or sandbox enablement. |
-| `setup.windows` | Sample | Simulates a successful check after updating Windows. Production uses the native MXC assessment. |
-| `setup.retry` | Sample | Production uses `inspectSandbox`. |
-| `setup.update` | Unavailable | No OS update action. |
+| `setup.readonly`, `setup.start` | Sample | Production uses `completeNativeSetup` for the first provider, `reviewFiles` for file review and `finishSetup` for read-only or local command access. |
 | `setup.model`, `setup.project` | Sample | Production uses `chooseProject`, `nativeConnection` and `completeNativeSetup`. |
 | `setup.learn`, `setup.skip` | Sample | Production uses `projectSetting.learning` for explicit changes only. |
 | `settings.preference` | Unavailable | No preference store for hints, drafts, test or formatting defaults, memory review or pack evaluation. Use the shared profile for task notifications. Run checks are specified explicitly. |
 | `settings.select` | Sample | Production selects a supported profile through `configure`. |
 | `settings.retest` | Sample | Use `nativeConnection` with `op: "test"` for a configured provider. The test checks authentication only. |
 | `settings.address` | Unavailable | No endpoint editor. |
-| `error` | Unavailable | No indexed remedy for a notice about a model, timeout, isolation, terminal, conflict, preview, signature or disk. |
+| `error` | Unavailable | No indexed remedy for a notice about a model, timeout, local execution, terminal, conflict, preview, signature or disk. |
 
 ### Memory, tools and access
 
@@ -484,7 +480,7 @@ Use `CloudAccess::configure_egress` only after showing the complete replacement 
 
 ## Safety boundaries
 
-- Keep database, journal, credential, sandbox and process access inside the runtime and its services. A UI must never query storage or launch a sandbox directly. Keep the desktop webview offline.
+- Keep database, journal, credential and process access inside the runtime and its services. A UI must never query storage or launch commands directly. Keep the desktop webview offline.
 - Only the active controller may authorize an operation. An observer catching up on an old approval event must never answer it. Preserve the exact request and effects, and require a fresh decision if they change.
 - Enforce project consent separately from tool permission. Keep `watch` output private because saved model requests can include project text. Never use it as a general event log.
 - Treat model text, paths, commands and outputs as untrusted data. Render them as text and localize the surrounding labels and refusal codes. Unsupported actions must stay unavailable even if the sample backend can simulate them.
@@ -497,11 +493,11 @@ Use `CloudAccess::configure_egress` only after showing the complete replacement 
 
 A desktop `SessionItem::Progress` carries its original `seq` and a typed `ProgressLine`. Only host `Checked` events supply the check variants. A dual suite has one combined receipt per requirement. Treat token totals as decimal strings. Replace the snapshot on a `follow` change, keeping the session ID and sequence. A poll at the current sequence returns no change. For incremental readers, pass the last processed sequence to `CloudAccess::events` and project updates with `ProgressLine::from_event`. None of these operations claims the controller lease.
 
-`CloudAccess::local_pi` takes a project, `agents::dsh::Task` and a mutable `agents::Controller` on a blocking thread. It uses the shared sandbox, model proxy and independently verified `Proposal`. The task is local-only. Enabling task MCP is an error. Show the launch request first and each subsequent `{id, tool, args}` request in full. Return true only for the displayed call. A refusal ends the turn. Keep `cancelled()` responsive while waiting for input.
+`CloudAccess::local_pi` takes a project, `agents::dsh::Task` and a mutable `agents::Controller` on a blocking thread. It uses the local runner, model proxy and independently verified `Proposal`. The task is local-only. Enabling task MCP is an error. Show the launch request first and each subsequent `{id, tool, args}` request in full. Return true only for the displayed call. A refusal ends the turn. Keep `cancelled()` responsive while waiting for input.
 
 Pi must confirm its extension and report the pinned local model before receiving a goal. The adapter checks every approval against the pending RPC call and every collected edit against the expected bytes. It requires a successful model reply, final assistant message and settled session. No RPC event can stand in for a check result. The runtime retains the same review, recovery and deletion controls as the other external agents.
 
-The controller in `agents::drive` handles a single confined ACP worker. It offers no host file or terminal operations and delegates only one-time permission requests to a live controller. Cancellation first asks the agent to stop the current turn. A time limit or failure still permits safe collection from the private workspace after the agent exits. Treat updates, trace messages and proposed changes as private, untrusted data. The caller must verify changes on a fresh copy before offering them for acceptance.
+The controller in `agents::drive` handles a single local ACP worker. It offers no host file or terminal operations and delegates only one-time permission requests to a live controller. Cancellation first asks the agent to stop the current turn. A time limit or failure still permits safe collection from the private workspace after the agent exits. Treat updates, trace messages and proposed changes as private, untrusted data. The caller must verify changes on a fresh copy before offering them for acceptance.
 
 A host that opts into `Agent::open_proxied` must handle model frames in the controller. The default denies them. Call `CloudAccess::agent_request` on the blocking controller thread with the run's fixed route, deadline and cancellation signal. It records a connection decision before making a request. A malformed frame has an empty body and produces a blocked entry for `invalid`. The broker buffers at most 1 MiB per request and response and accepts no redirects. Keep any credential on the host. The provider transport alone grants no permission to start a paid run.
 
@@ -519,7 +515,7 @@ If a pack applied at either match stage, `recover_agent` refuses both recovery m
 
 ### External pack actions
 
-With `learning`, the runtime pins approved versions for [DSH, Codex and Pi](cli.md#how-packs-apply-to-external-agents). Display the complete launch request. Each entry in `packs` gives `id`, `version`, `content_sha`, `effect_claim`, `matched_at_start` and the named commands in `conditional_offline_checks_after_collection`. Only `pack_references` enters the worker prompt as pack context. Approval covers the listed conditional commands for this task. The runtime rechecks the pinned versions before launch, on model requests and after collection.
+With `learning`, the runtime pins approved versions for [DSH, Codex and Pi](cli.md#how-packs-apply-to-external-agents). Display the complete launch request. Each entry in `packs` gives `id`, `version`, `content_sha`, `effect_claim`, `matched_at_start` and the named commands in `conditional_local_checks_after_collection`. Only `pack_references` enters the worker prompt as pack context. Approval covers the listed conditional commands for this task. The runtime rechecks the pinned versions before launch, on model requests and after collection.
 
 The runtime matches again on collected changes. For matches at either stage, it evaluates citations and runs authorized checks on disposable copies after a completed turn. Keep `results` and `changed_results` separate from pack results. A failed or incomplete pack requirement prevents both acceptance paths. Missing guidance on a late match is reported as `reference` with `not_supplied`.
 

@@ -145,7 +145,7 @@ fn command_approval_keeps_scope_and_raw_details() -> io::Result<()> {
         "Unknown impact",
         "example.org",
         "F2 Raw",
-        "check in the sandbox",
+        "Run locally with your file and network access",
     ] {
         assert!(text.contains(part), "{text}");
     }

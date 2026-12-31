@@ -137,7 +137,7 @@ fn malformed_import_reveals_neither_the_path_nor_its_contents() -> std::io::Resu
 }
 
 #[test]
-fn only_interactive_users_can_add_sandbox_folders() -> Result<(), Box<dyn std::error::Error>> {
+fn only_interactive_users_can_add_tool_folders() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let work = temp.path().join("repo");
     fs::create_dir(&work)?;
@@ -146,14 +146,14 @@ fn only_interactive_users_can_add_sandbox_folders() -> Result<(), Box<dyn std::e
             .current_dir(&work)
             .env("HOME", temp.path())
             .env("USERPROFILE", temp.path())
-            .args(["sandbox", "tools"])
+            .arg("tools")
             .args(args)
             .output()
     };
     let refused = invoke(&["set", "/opt/rust"])?;
     let reason = String::from_utf8(refused.stderr)?;
     assert!(!refused.status.success() && reason.contains("terminal"));
-    assert!(reason.contains("/opt/rust") && reason.contains("read-only"));
+    assert!(reason.contains("/opt/rust") && reason.contains("file and network access"));
     assert!(!invoke(&["set"])?.status.success());
     let status = invoke(&["status"])?;
     assert!(status.status.success());
@@ -224,7 +224,7 @@ fn doctor_names_each_problem_and_writes_no_file() -> std::io::Result<()> {
     // This project has no permission yet, so there is always a problem.
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8_lossy(&output.stdout);
-    for name in ["Terminal", "OpenAI key", "Project access", "Sandbox"] {
+    for name in ["Terminal", "OpenAI key", "Project access"] {
         assert!(text.contains(name), "{text}");
     }
     assert!(text.contains("ievolve egress allow openai"), "{text}");

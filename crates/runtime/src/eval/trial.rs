@@ -201,7 +201,7 @@ fn classify(code: &str) -> Outcome {
         | "memory_scope_changed"
         | "project_consent_required"
         | "credential_unavailable" => Outcome::Missing(Scope),
-        "sandbox_unavailable" | "no_sandbox" => Outcome::Missing(Sandbox),
+        "command_unavailable" | "no_commands" => Outcome::Missing(Commands),
         "rate_limit"
         | "transport"
         | "network"
@@ -247,7 +247,7 @@ fn verify(
     match admission::check(attempt, &problem.description, tools, deadline) {
         Verdict::Passed => Outcome::Passed,
         Verdict::Failed => Outcome::Failed,
-        Verdict::NotVerified => Outcome::Missing(Missing::Sandbox),
+        Verdict::NotVerified => Outcome::Missing(Missing::Commands),
     }
 }
 
@@ -312,7 +312,7 @@ impl Observations {
                 ("trial_status", "not_verified") => {
                     self.incomplete = Some(match p.reason.as_str() {
                         "evidence" => Outcome::Failed,
-                        "check" => Outcome::Missing(Missing::Sandbox),
+                        "check" => Outcome::Missing(Missing::Commands),
                         _ => Outcome::Missing(Missing::Limit),
                     })
                 }
@@ -495,7 +495,7 @@ impl<'a> Trial<'a> {
                 },
             )
             .await;
-        // No acceptance tests were mounted for the agent. A completed edit
+        // No acceptance tests were staged for the agent. A completed edit
         // therefore still needs the independent check below.
         receipt.charge_uncertain = uncertain.load(std::sync::atomic::Ordering::Acquire);
         if let Err(error) = result

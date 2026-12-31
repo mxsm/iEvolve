@@ -89,7 +89,7 @@ async fn missed_case() -> Result<Task> {
         files.push((name.into(), fs::read_to_string(project.join(name))?));
     }
     files.push(("tests/block_swap.rs".into(), BLOCK.into()));
-    let (out, _) = ievolve_sandbox::run_cancellable(
+    let (out, _) = ievolve_commands::run_cancellable(
         files,
         TESTS,
         false,
@@ -245,7 +245,7 @@ async fn record_stage_learning() -> Result {
 }
 
 #[tokio::test]
-#[ignore = "Needs the real sandbox and Rust toolchain"]
+#[ignore = "Needs the local command runner and Rust toolchain"]
 async fn scripted_control_isolated_from_the_recordings() -> Result {
     let task = missed_case().await?;
     let project = &task.project;
@@ -302,7 +302,7 @@ async fn replay_reply(name: &str, prompt: String) -> Result<String> {
 }
 
 #[tokio::test]
-#[ignore = "Needs the command sandbox, process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+#[ignore = "Needs the local command runner, process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
 async fn replay_missed_block_swap() -> Result {
     let task = missed_case().await?;
     let project = &task.project;

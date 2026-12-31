@@ -34,10 +34,7 @@ mod tests;
 
 use ievolve_store::redact::redact;
 use secrecy::SecretString;
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{path::Path, time::Duration};
 
 const LIMIT: usize = 256 * 1024;
 fn unavailable<T>(_: T) -> Refusal {
@@ -86,39 +83,6 @@ fn local_html(port: u16) -> Result<String, Refusal> {
             }
             String::from_utf8(data).map_err(blocked)
         })
-}
-
-// A one-shot relay through the sandbox's bounded stdout pipe. No listener
-// survives the request and no port is exposed on the host or LAN.
-fn forward(index: String, port: u16) -> Result<String, Refusal> {
-    let mut pipe = ievolve_sandbox::Stdio::open(
-        vec![("index.html".into(), index)],
-        &[
-            "python3".into(),
-            "-I".into(),
-            "-u".into(),
-            "-c".into(),
-            include_str!("preview/forward.py").into(),
-            port.to_string(),
-        ],
-        &Default::default(),
-        &[],
-        Duration::from_secs(15),
-        || false,
-    )
-    .map_err(unavailable)?;
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(15) {
-        if let Some(line) = pipe.try_line().map_err(unavailable)? {
-            let data = hex::decode(line).map_err(blocked)?;
-            if data.len() > LIMIT {
-                return Err(refused("preview_content"));
-            }
-            return String::from_utf8(data).map_err(blocked);
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    Err(refused("preview_unavailable"))
 }
 
 fn index_html(path: &Path, key: &SecretString) -> Result<String, Refusal> {
@@ -278,7 +242,7 @@ impl Desktop {
         &self,
         project: &str,
         port: u16,
-        sandbox: Option<&str>,
+        source_session: Option<&str>,
     ) -> Result<LocalPage, Refusal> {
         if port == 0 {
             return Err(refused("preview_port"));
@@ -286,7 +250,7 @@ impl Desktop {
         let _review = self.acquire_review(project)?;
         let path = self.access.recent_project(project).map_err(reason)?;
         let authorize = || -> Result<(), Refusal> {
-            if let Some(id) = sandbox {
+            if let Some(id) = source_session {
                 let (owner, session) = route(id)?;
                 if owner != project {
                     return Err(refused("preview_changed"));
@@ -303,9 +267,9 @@ impl Desktop {
         };
         authorize()?;
         let key = self.knowledge_key()?;
-        let details = if sandbox.is_some() {
+        let details = if source_session.is_some() {
             format!(
-                "Project {path:?}\nUse Python to serve a read-only copy of index.html at 127.0.0.1:{port} inside a fresh sandbox. Forward one response over the private pipe and stop the server."
+                "Project {path:?}\nRead the project index.html as static text. No server or script will run."
             )
         } else {
             format!(
@@ -331,10 +295,10 @@ impl Desktop {
             return Err(refused("preview_changed"));
         }
         authorize()?;
-        let html = if let Some(id) = sandbox {
+        let html = if let Some(id) = source_session {
             let (_, session) = route(id)?;
             let _lease = self.access.claim(&path, Some(session)).map_err(reason)?;
-            forward(index_html(&path, &key)?, port)?
+            index_html(&path, &key)?
         } else {
             local_html(port)?
         };

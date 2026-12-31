@@ -32,7 +32,7 @@
   "importTime": "导入时间未知",
   "importKey": "导入 OpenAI 密钥",
   "blocked": "需要选择已允许访问 OpenAI 的项目才能导入。",
-  "folders": "所有项目的只读工具目录，每行一个",
+  "folders": "所有项目的本机工具目录，每行一个",
   "replace": "核对目录",
   "reviewRequired": "需要重新确认",
   "reviewFolders": "无法核实已保存的工具目录，命令已停用。请核对目录并重新授权，或清空列表后确认。",

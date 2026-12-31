@@ -197,7 +197,7 @@ export const SESSIONS: Record<string, Session> = {
     log: [
       { at: '14:33:41', text: '改 src/pay/gateway.rs，成功' }, { at: '14:33:58', text: '请求模型' }, { at: '14:34:09', text: '连接被重置', bad: true },
       { at: '14:34:12', text: '重连，第 1 次，失败', bad: true }, { at: '14:34:20', text: '重连，第 2 次，失败', bad: true }, { at: '14:34:36', text: '重连，第 3 次，失败', bad: true },
-      { at: '14:34:36', text: 'dsh 退出，退出码 1', bad: true }, { at: '14:34:36', text: 'iEvolve 收回沙箱，没有残留进程' },
+      { at: '14:34:36', text: 'dsh 退出，退出码 1', bad: true }, { at: '14:34:36', text: 'iEvolve 已结束进程树' },
     ],
     criteria: [
       { name: '对外的码值没变', from: '你说的，14:29 新测试通过', state: 'ok' }, { name: '只剩一套写法', from: '你说的', state: 'idle' }, { name: '原有测试没有新增失败', from: '项目必测', state: 'idle' },

@@ -1,4 +1,4 @@
-//! Additional exclusions for the bulk snapshot mounted into command sandboxes.
+//! Additional exclusions for the bulk snapshot staged in command working copies.
 use ievolve_core::RunError;
 use std::path::{Path, PathBuf};
 
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub struct Project(pub(super) super::files::Directory);
 
 impl Project {
-    /// Canonical project root for host-side sandbox denials.
+    /// Canonical project root for checking overlaps with program folders.
     pub fn root(&self) -> &Path {
         self.0.path()
     }

@@ -265,7 +265,7 @@ FIXTURES = (
     "tests/fixtures", "tests/replays", "rust-toolchain.toml", "Cargo.lock",
     ":(glob)crates/**/tests/**", ":(glob)crates/**/tests.rs",
     "crates/runtime/src/context.rs", "crates/runtime/src/context/results.rs",
-    "crates/runtime/src/recovery.rs", "crates/sandbox/src/snapshot.rs",
+    "crates/runtime/src/recovery.rs", "crates/sandbox/src/snapshot.rs", "crates/commands/src/snapshot.rs",
 )
 
 

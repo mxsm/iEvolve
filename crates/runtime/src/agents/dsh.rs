@@ -58,13 +58,13 @@ impl ComparisonBase {
     pub(crate) fn load(access: &CloudAccess, project: &Path) -> io::Result<Self> {
         Ok(Self {
             files: review::snapshot(project)?,
-            tools: access.sandbox_tools(project).map_err(io::Error::other)?,
+            tools: access.tool_folders(project).map_err(io::Error::other)?,
         })
     }
     pub(crate) fn current(&self, access: &CloudAccess, project: &Path) -> bool {
         review::snapshot(project).is_ok_and(|files| files == self.files)
             && access
-                .sandbox_tools(project)
+                .tool_folders(project)
                 .is_ok_and(|tools| tools == self.tools)
     }
     pub(crate) fn matches(&self, proposal: &Proposal, checks: &[Check]) -> bool {
@@ -113,7 +113,7 @@ mod review;
 #[cfg(test)]
 mod tests;
 mod tools;
-use ievolve_sandbox::Agent;
+use ievolve_commands::Agent;
 #[cfg(test)]
 use review::overlay;
 use std::collections::BTreeMap;
@@ -151,7 +151,7 @@ pub(crate) fn example_changes(
             Attempt {
                 stop: "end_turn".into(),
                 trace: vec![],
-                status: ievolve_sandbox::Update {
+                status: ievolve_commands::Update {
                     output: String::new(),
                     status: Some(0),
                     unsupported: false,
@@ -409,7 +409,6 @@ fn launch(
     ]
     .map(String::from);
     let mut env = BTreeMap::from([
-        ("DSH_HOME".into(), "/home/user/dsh".into()),
         ("DSH_TELEMETRY_DISABLED".into(), "1".into()),
         (
             "IEVOLVE_DSH_ROUTE".into(),
@@ -429,7 +428,7 @@ fn launch(
 
 impl CloudAccess {
     /// Run on a blocking thread. Only the interactive host can approve the
-    /// read-only installation and the original list of sandbox checks.
+    /// selected installation and the original list of local checks.
     pub fn local_dsh(
         &self,
         project: &Path,
@@ -515,16 +514,14 @@ impl CloudAccess {
         {
             return Err(io::Error::other("Invalid task or time limit"));
         }
-        if !ievolve_sandbox::HAS_LINUX_BRIDGE {
+        if !ievolve_commands::HAS_LINUX_BRIDGE {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "External agents require the Linux command sandbox.",
+                "External agents require the local Linux command bridge.",
             ));
         }
-        let unavailable =
-            || io::Error::other("External agents disabled. Run ievolve sandbox check.");
-        ievolve_sandbox::self_check().map_err(|_| unavailable())?;
-        if !ievolve_sandbox::unusable_tools(&[task.installation.to_owned()])
+        let unavailable = || io::Error::other("Check the selected agent installation.");
+        if !ievolve_commands::unusable_tools(&[task.installation.to_owned()])
             .map_err(|_| unavailable())?
             .is_empty()
         {
@@ -549,7 +546,7 @@ impl CloudAccess {
             audience,
             owner.selection(),
         )?;
-        let tools = self.sandbox_tools(&project).map_err(io::Error::other)?;
+        let tools = self.tool_folders(&project).map_err(io::Error::other)?;
         // A veto can reach a cloud model, so check its text against the key.
         let hook_key = if codex {
             self.credentials.redaction_key().unwrap_or_default()
@@ -558,8 +555,9 @@ impl CloudAccess {
         };
         let hook_settings = self.personal_hooks(&project, &hook_key)?;
         let mut launch_request = serde_json::json!({
-            "program":task.installation,"read_only":true,
-            "action":"Run DSH on a disposable project copy with local Ollama, then run these sandbox checks",
+            "program":task.installation,
+            "access":"The worker and checks run locally with your file and network permissions.",
+            "action":"Run DSH on a disposable project copy with local Ollama, then run these local checks",
             "checks":checks,"check_tool_folders":tools,
             "on_failure":"Save the goal, checks, limits and supported changes in encrypted project storage.",
         });
@@ -578,7 +576,7 @@ impl CloudAccess {
                 Value::Array(brief.entries.iter().map(super::brief::reference).collect());
         } else {
             if pi {
-                launch_request["action"]="Use pinned Pi in a disposable sandbox with local Ollama. Approve each read or edit separately. The host runs the checks independently.".into();
+                launch_request["action"]="Use pinned Pi in a disposable working copy with local Ollama. Approve each read or edit separately. The host runs the checks independently.".into();
                 launch_request["model"] = crate::LOCAL_MODEL.into();
                 launch_request["max_requests"] = max_requests.into();
             }
@@ -625,7 +623,7 @@ impl CloudAccess {
             #[cfg(unix)]
             if !account.separate(task.installation, &tools) {
                 return Err(io::Error::other(
-                    "Keep the DSH account outside all sandbox mounts.",
+                    "Keep the DSH account outside the project and selected tool folders.",
                 ));
             }
             if !ievolve_netproxy::model::dsh_ready(&account.token, allowed) {
@@ -671,7 +669,7 @@ impl CloudAccess {
         if hook_settings.repository_hooks {
             hooks::notice(
                 owner,
-                "Ignored repository hooks. Only user settings can enable sandbox hooks.",
+                "Ignored repository hooks. Only user settings can enable local hooks.",
             );
         }
         let mut hooks = hook_settings.enabled().then(|| {

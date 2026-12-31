@@ -1,6 +1,6 @@
 //! Reports what works on this computer. It sends nothing and changes nothing.
 
-use ievolve_runtime::{Assessment, CloudAccess, Fault, Level, Settings, assess};
+use ievolve_runtime::{CloudAccess, Level, Settings};
 use std::{
     error::Error,
     io::{self, IsTerminal, Write},
@@ -54,8 +54,6 @@ pub(super) fn run(project: &Path) -> Result<(), Box<dyn Error>> {
     )?;
     show("OpenAI key", key(client.has_key().ok()))?;
     show("Project access", access(client.egress(project).ok()))?;
-    // The live sandbox probes can take several seconds.
-    show("Sandbox", sandbox(assess()))?;
     match problems {
         0 => Ok(()),
         1 => Err("Found 1 problem.".into()),
@@ -106,84 +104,12 @@ fn access(settings: Option<Settings>) -> Finding {
     }
 }
 
-/// What is wrong with the sandbox, and how to repair it.
-pub(super) fn explain(fault: Fault) -> (String, &'static str) {
-    let finding = sandbox(Err(fault));
-    (finding.text, finding.fix.unwrap_or_default())
-}
-
-pub(super) fn check_sandbox() -> Result<(), String> {
-    let result = sandbox(assess());
-    if result.ok {
-        Ok(())
-    } else {
-        Err(format!(
-            "{}. {}",
-            result.text,
-            result.fix.unwrap_or_default()
-        ))
-    }
-}
-
-fn sandbox(result: Result<Assessment, Fault>) -> Finding {
-    match result {
-        Ok(result) if result.passed() => {
-            good("Blocks the desktop, private keys and the network. Project edits work")
-        }
-        Ok(result) => {
-            let failed: Vec<_> = [
-                (result.desktop_blocked, "the desktop"),
-                (result.ssh_blocked, "private keys"),
-                (result.network_blocked, "the network"),
-                (result.edit_allowed, "project edits"),
-            ]
-            .into_iter()
-            .filter_map(|(ok, name)| (!ok).then_some(name))
-            .collect();
-            bad(
-                format!("Wrong result for {}", failed.join(", ")),
-                "Do not run commands until ievolve sandbox check passes.",
-            )
-        }
-        Err(Fault::Windows) => bad(
-            "Windows process containers are unavailable",
-            "Update Windows 11 and check whether security policy permits MXC process containers.",
-        ),
-        Err(Fault::Unsupported) => bad(
-            "Command isolation is unavailable on this platform",
-            "Run sandboxed commands on Windows 11 or Linux.",
-        ),
-        Err(Fault::Python) => bad(
-            "Python 3 is missing",
-            "Install the python3 package on Linux.",
-        ),
-        Err(Fault::Bubblewrap) => bad(
-            "Bubblewrap is missing",
-            "Install the bubblewrap package on Linux.",
-        ),
-        Err(Fault::Inconclusive) => bad(
-            "The test gave no clear result",
-            if cfg!(windows) {
-                "Check Windows PowerShell, your local NTFS profile and IPv4 and IPv6 loopback. Keep commands disabled until the check passes."
-            } else {
-                "Check Bubblewrap and unprivileged user namespaces before running commands."
-            },
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_problem_suggests_a_fix() {
-        let mut passed = Assessment {
-            desktop_blocked: true,
-            ssh_blocked: true,
-            network_blocked: true,
-            edit_allowed: true,
-        };
         for finding in [
             terminal(true, Some((80, 24))),
             terminal(false, None),
@@ -192,26 +118,17 @@ mod tests {
                 openai: true,
                 ..Settings::default()
             })),
-            sandbox(Ok(passed)),
         ] {
             assert!(finding.ok && finding.fix.is_none(), "{finding:?}");
         }
-        passed.network_blocked = false;
         for finding in [
             terminal(true, Some((30, 24))),
             key(Some(false)),
             key(None),
             access(Some(Settings::default())),
             access(None),
-            sandbox(Ok(passed)),
-            sandbox(Err(Fault::Windows)),
-            sandbox(Err(Fault::Unsupported)),
-            sandbox(Err(Fault::Python)),
-            sandbox(Err(Fault::Bubblewrap)),
-            sandbox(Err(Fault::Inconclusive)),
         ] {
             assert!(!finding.ok && finding.fix.is_some(), "{finding:?}");
         }
-        assert_eq!(sandbox(Ok(passed)).text, "Wrong result for the network");
     }
 }

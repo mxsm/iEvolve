@@ -24,18 +24,6 @@ pub struct UserPreferences {
     pub reduce_motion: bool,
 }
 
-// This field belongs to the on-disk record only. The webview cannot assert
-// a successful host check through the shared preferences contract.
-#[cfg(windows)]
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SavedPreferences {
-    #[serde(flatten)]
-    values: UserPreferences,
-    #[serde(default)]
-    checked_with_mxc: bool,
-}
-
 impl Default for UserPreferences {
     fn default() -> Self {
         let choice = crate::Selection::default();
@@ -162,20 +150,29 @@ fn unavailable<T>(_: T) -> Refusal {
 
 impl UserPreferences {
     pub(crate) fn parse(bytes: Option<&[u8]>) -> Result<Self, RunError> {
-        #[cfg(windows)]
-        let values = {
-            let saved: SavedPreferences =
-                serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
-            let mut values = saved.values;
-            if values.startup == super::StartupMode::Checked && !saved.checked_with_mxc {
-                values.startup = super::StartupMode::ReadOnly;
-                values.mode = GrantMode::Read;
-                values.executor = ExecutorId::Native;
-            }
-            values
-        };
-        #[cfg(not(windows))]
-        let values: Self = serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
+        // Do not carry a previous container approval across the transition
+        // to local execution. Preserve unrelated preferences on both systems.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Saved {
+            #[serde(flatten)]
+            values: UserPreferences,
+            #[serde(default, rename = "checked_with_mxc")]
+            _legacy_check: Option<bool>,
+        }
+        let mut record: serde_json::Value =
+            serde_json::from_slice(bytes.unwrap_or(b"{}")).map_err(|_| invalid())?;
+        let legacy = record.get("startup").and_then(|v| v.as_str()) == Some("checked");
+        if legacy {
+            record["startup"] = "readOnly".into();
+        }
+        let mut values = serde_json::from_value::<Saved>(record)
+            .map_err(|_| invalid())?
+            .values;
+        if legacy {
+            values.mode = GrantMode::Read;
+            values.executor = ExecutorId::Native;
+        }
         values.validate()?;
         Ok(values)
     }
@@ -275,11 +272,6 @@ impl Desktop {
         if version(current.as_deref()) != revision {
             return Ok(ActionResult::Stale);
         }
-        #[cfg(windows)]
-        let values = SavedPreferences {
-            checked_with_mxc: values.startup == super::StartupMode::Checked,
-            values,
-        };
         let bytes = serde_json::to_vec_pretty(&values).map_err(unavailable)?;
         if !store
             .replace_preferences(current.as_deref(), &bytes)
@@ -338,7 +330,7 @@ impl Desktop {
             .consent
             .tool_record(&path)
             .map_err(unavailable)?;
-        let folders_need_review = crate::SandboxToolGrant::restore(record.clone()).is_err();
+        let folders_need_review = crate::ToolGrant::restore(record.clone()).is_err();
         let folders = record.folders().to_vec();
         if folders.iter().any(|p| redact(p, &key) != *p) {
             return Err(refused("settings_unavailable"));
@@ -422,7 +414,7 @@ impl Desktop {
                 return Err(refused("operation_unavailable"));
             }
             ProjectSetting::Learning { enabled: true } => Some(
-                "Enable background learning in this project. Saved pack drafts retain their source evidence beyond 30 days. Evidence collection and cloud access stay unchanged.".into()
+                "Enable background learning in this project. Practice can run programs automatically with your file and network access. Saved pack drafts retain their source evidence beyond 30 days. Evidence collection and cloud access stay unchanged.".into()
             ),
             ProjectSetting::Learning { .. } => None,
             ProjectSetting::Folders { paths } => {
@@ -431,9 +423,9 @@ impl Desktop {
                 }) {
                     return Err(refused("invalid_preferences"));
                 }
-                proposed_tools = Some(crate::SandboxToolGrant::prepare(paths)
+                proposed_tools = Some(crate::ToolGrant::prepare(paths)
                     .map_err(|_| refused("invalid_preferences"))?);
-                Some(format!("Replace read-only sandbox folders for ALL projects with {paths:?}"))
+                Some(format!("Replace local tool folders for ALL projects with {paths:?}"))
             }
             ProjectSetting::ImportKey {} => return Err(refused("operation_unavailable")),
         };
@@ -481,7 +473,7 @@ impl Desktop {
             ProjectSetting::Learning { .. } => return Err(refused("operation_unavailable")),
             ProjectSetting::Folders { .. } => self
                 .access
-                .approve_sandbox_tools(
+                .approve_tool_folders(
                     &path,
                     &proposed_tools.ok_or_else(|| refused("invalid_preferences"))?,
                 )
@@ -492,9 +484,9 @@ impl Desktop {
     }
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 #[test]
-fn legacy_sandbox_status_never_grants_native_access() -> Result<(), RunError> {
+fn a_legacy_check_never_grants_local_execution() -> Result<(), RunError> {
     use super::StartupMode;
     for (before, after) in [
         ("readOnly", StartupMode::ReadOnly),
@@ -506,6 +498,11 @@ fn legacy_sandbox_status_never_grants_native_access() -> Result<(), RunError> {
         assert_eq!(loaded.startup, after);
         assert_eq!(loaded.theme, "dark");
     }
+    let old = UserPreferences::parse(Some(
+        br#"{"startup":"checked","mode":"each","checked_with_mxc":true}"#,
+    ))?;
+    assert_eq!(old.startup, StartupMode::ReadOnly);
+    assert!(matches!(old.mode, GrantMode::Read));
     assert!(UserPreferences::parse(Some(br#"{"unknown":true}"#)).is_err());
     Ok(())
 }

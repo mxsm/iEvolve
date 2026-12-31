@@ -94,7 +94,7 @@ impl Tool for TerminalTool {
 
     fn effects(&self, call: &ToolCall) -> Result<Vec<Effect>, RunError> {
         self.parse(call)?;
-        // The command and anything it starts require sandbox enforcement.
+        // The command and anything it starts require approval for local execution.
         Ok(vec![Effect::Unknown])
     }
 
@@ -134,9 +134,9 @@ pub fn terminal_for(
     shell: ievolve_core::CheckShell,
 ) -> Result<Vec<Arc<dyn Tool>>, RunError> {
     let description = if writable {
-        "Run a sandboxed command (up to 4096 UTF-8 bytes). Foreground changes are staged in an isolated copy and applied subject to policy. Plan mode discards changes. Background commands are read-only and return an ID for process."
+        "Run a local command with the user's file and network access (up to 4096 UTF-8 bytes). Foreground changes are staged in a working copy and applied subject to policy. Plan mode discards changes. Background commands discard staged changes and return an ID for process."
     } else {
-        "Run a sandboxed command (up to 4096 UTF-8 bytes) on a read-only snapshot of permitted project text. Set background to true to get an ID for process."
+        "Run a local command with the user's file and network access (up to 4096 UTF-8 bytes) on a disposable snapshot of permitted project text. Set background to true to get an ID for process."
     };
     match shell {
         ievolve_core::CheckShell::PosixSh => register(service, description),

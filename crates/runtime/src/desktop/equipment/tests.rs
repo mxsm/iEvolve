@@ -174,7 +174,7 @@ fn secrets_and_invalid_settings_cannot_be_approved_or_overwritten() -> Test {
 }
 
 #[test]
-#[ignore = "starts a reviewed MCP server in the system sandbox"]
+#[ignore = "starts a reviewed MCP server in the system local runner"]
 fn discovery_hints_are_not_grants_and_revoke_ends_discovery() -> Test {
     let temp = tempfile::tempdir()?;
     let access = test_client(temp.path());

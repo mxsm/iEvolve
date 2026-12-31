@@ -2,8 +2,8 @@
 use crate::access::NAME;
 use crate::{ApprovalReply, approvals::Action, capture::RunLog};
 use ievolve_authz::{Approval, Decision, Layer, PermissionMode, Policy, decide};
+use ievolve_commands::{Job, Update};
 use ievolve_core::{AgentEvent, Effect, RunError, ToolCall, ToolOutput};
-use ievolve_sandbox::{Job, Update};
 use ievolve_store::redact::redact;
 use ievolve_supervisor::Session;
 use ievolve_tools::{Terminal, TerminalAction};
@@ -36,39 +36,38 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
-    fn isolation_available(&self) -> bool {
+    fn paths_ready(&self) -> bool {
         *self.available.get_or_init(|| {
-            ievolve_sandbox::ProjectSandbox::new(self.commands.root.root(), &self.commands.tools)
+            ievolve_commands::ProjectCommands::new(self.commands.root.root(), &self.commands.tools)
                 .check_paths()
                 .is_ok()
-                && ievolve_sandbox::self_check().is_ok()
         })
     }
 
     /// A direct edit can be reviewed before this turn needs any process.
-    /// Keep an unknown boundary unknown. A failed check still clears grants.
+    /// Use per-edit decisions until the tool paths have been validated.
     pub(crate) fn single_edit_only(&self, interactive: bool) -> bool {
         interactive
             && self.mode == PermissionMode::Ask
-            && (self.available.get().is_none() || !self.sandbox())
+            && (self.available.get().is_none() || !self.commands_enabled())
     }
 
-    pub(crate) fn sandbox(&self) -> bool {
-        let ready = self.mode != PermissionMode::ReadOnly && self.isolation_available();
+    pub(crate) fn commands_enabled(&self) -> bool {
+        let ready = self.mode != PermissionMode::ReadOnly && self.paths_ready();
         if !ready {
             self.commands.control.approvals.clear();
         }
         ready
     }
-    /// The user's own settings are the approval for a hook. It runs without a
-    /// network in a disposable copy, so the mode only limits publishing edits.
-    /// Policy denials still apply, and there is no fallback to the host.
+    /// Personal hook configuration opts in to local execution. Review mode
+    /// and read-only mode still prohibit starting a process.
     pub(crate) fn hook_allowed(&self) -> Result<bool, RunError> {
         self.commands.ensure_running()?;
         let evaluation = self.commands.policy.evaluate(&[Effect::Unknown]);
-        Ok(evaluation.sandbox.is_some()
+        Ok(self.mode != PermissionMode::ReadOnly
+            && evaluation.command_policy.is_some()
             && evaluation.decision != Decision::Deny
-            && self.isolation_available())
+            && self.paths_ready())
     }
 
     pub(crate) fn authorize(
@@ -134,16 +133,16 @@ impl Gate {
             PermissionMode::Auto if confirm == Confirm::Always => PermissionMode::Ask,
             mode => mode,
         };
-        let decision = decide(mode, self.plan, self.sandbox(), &evaluation);
+        let decision = decide(mode, self.plan, self.commands_enabled(), &evaluation);
         self.commands.ensure_running()?;
         match decision {
             Decision::Deny => {
                 let reason = if self.commands.files_only {
                     "Commands are disabled for this file review."
                 } else if self.commands.tools_changed {
-                    "Sandbox tool folders need review. The command was not run."
+                    "Command tool folders need review. The command was not run."
                 } else if self.mode == PermissionMode::Ask && self.available.get() == Some(&false) {
-                    "The command sandbox is unavailable. The command was not run."
+                    "Local commands are unavailable. The command was not run."
                 } else {
                     "Only file reads are available. The command was not run."
                 };
@@ -253,7 +252,7 @@ pub(crate) struct Commands {
     pub(crate) updates: Option<tokio::sync::mpsc::UnboundedSender<crate::ToolUpdate>>,
     jobs: Mutex<BTreeMap<String, Background>>,
     // Drop background jobs before releasing the directory handles.
-    pub(crate) tools: crate::SandboxToolGrant,
+    pub(crate) tools: crate::ToolGrant,
     pub(crate) tools_changed: bool,
     pub(crate) files_only: bool,
 }
@@ -262,7 +261,7 @@ fn error(code: &str) -> RunError {
     RunError { code: code.into() }
 }
 fn unavailable<T>(_: T) -> RunError {
-    error("sandbox_unavailable")
+    error("command_unavailable")
 }
 pub(crate) fn failure(reason: &str) -> ToolOutput {
     ToolOutput {
@@ -272,8 +271,7 @@ pub(crate) fn failure(reason: &str) -> ToolOutput {
     }
 }
 
-// The opt-in command capability permits only sandboxed actions and project
-// reads. Neither a repository setting nor a command can add host permissions.
+// Filter inputs and authorize controller-mediated changes and requests.
 pub(crate) fn policy(root: &Path) -> Result<Policy, RunError> {
     let read_only = Layer::new(Decision::Deny)
         .with(Effect::Read(".".into()), Decision::Allow)
@@ -308,9 +306,9 @@ fn permitted_inputs(
 ) -> Result<Source, RunError> {
     let check = rules.evaluate(&[Effect::Unknown]);
     let limits = check
-        .sandbox
+        .command_policy
         .filter(|_| check.decision == Decision::Allow)
-        .ok_or_else(|| error("sandbox_denied"))?;
+        .ok_or_else(|| error("command_denied"))?;
     project.measured_files(
         |relative| {
             let name = relative.to_string_lossy();
@@ -353,7 +351,7 @@ pub(crate) fn update(mut value: Update, stopped: bool) -> ToolOutput {
         .iter()
         .any(|s| lower.contains(s))
         {
-            value.output.push_str("\nDirect network access is blocked. Programs that ignore the proxy cannot connect. Approved foreground downloads must use HTTP GET through the proxy. The host uses HTTPS.");
+            value.output.push_str("\nUse HTTP GET through the configured proxy for approved downloads. The host uses HTTPS. Do not retry a refused request.");
         }
     }
     ToolOutput {
@@ -368,7 +366,7 @@ impl Commands {
         root: &Path,
         log: RunLog,
         control: crate::Control,
-        tools: crate::SandboxToolGrant,
+        tools: crate::ToolGrant,
     ) -> Result<Self, RunError> {
         Ok(Self {
             control,
@@ -493,7 +491,7 @@ impl Commands {
                 if self.control.pause_pending() {
                     return Ok(ToolOutput::skipped_for_pause());
                 }
-                let job = ievolve_sandbox::ProjectSandbox::new(self.root.root(), &self.tools)
+                let job = ievolve_commands::ProjectCommands::new(self.root.root(), &self.tools)
                     .spawn(snapshot, &command, background, cancelled)
                     .map_err(failed)?;
                 if background {
@@ -610,7 +608,7 @@ impl Terminal for Commands {
         let mut output = match &result {
             Ok(value) => value.clone(),
             Err(e) if e.code == "interrupted" => failure("Command interrupted."),
-            Err(_) => failure("The sandbox could not run the operation."),
+            Err(_) => failure("The local process could not run the operation."),
         };
         output.output = redact(&output.output, &key);
         if let Some(started) = started {
@@ -646,7 +644,7 @@ mod tests {
         rules.refuse(Effect::Read("blocked".into()))?;
         let evaluation = rules.evaluate(&[Effect::Unknown]);
         assert_eq!(evaluation.decision, Decision::Allow);
-        let limits = evaluation.sandbox.ok_or("missing sandbox restrictions")?;
+        let limits = evaluation.command_policy.ok_or("missing command policy")?;
         assert!(!limits.permits(&Effect::Write("sample".into())));
         assert!(!limits.permits(&Effect::Connect {
             host: "example.com".into(),

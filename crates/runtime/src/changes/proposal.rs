@@ -6,7 +6,7 @@ impl Changes {
     pub(crate) fn prepare_draft(&self, call: &ToolCall) -> Result<Option<Arc<Draft>>> {
         let commands = &self.gate.commands;
         commands.ensure_running()?;
-        if !self.publish || !self.gate.sandbox() || Instant::now() >= self.deadline {
+        if !self.publish || !self.gate.commands_enabled() || Instant::now() >= self.deadline {
             return Ok(None);
         }
         let key = commands.checked_key(call)?;
@@ -23,7 +23,7 @@ impl Changes {
         let commands = &self.gate.commands;
         commands.ensure_running()?;
         let key = commands.checked_key(call)?;
-        if !self.publish || !self.gate.sandbox() {
+        if !self.publish || !self.gate.commands_enabled() {
             return Ok(failure("Workspace writes are disabled."));
         }
         if changes.is_empty() {

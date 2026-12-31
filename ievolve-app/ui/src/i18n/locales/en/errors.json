@@ -31,11 +31,6 @@
       "what": "The selected local model could not respond.",
       "now": "The session stays local. Start the configured model before retrying."
     },
-    "sandbox_unavailable": {
-      "title": "Sandbox unavailable",
-      "what": "The isolated command could not start.",
-      "now": "Check the sandbox and tool folders before retrying. Earlier edits may remain."
-    },
     "time_limit": {
       "title": "Time limit reached",
       "what": "The turn ran out of time.",
@@ -105,6 +100,11 @@
       "title": "Task stopped",
       "what": "The runtime could not complete the turn.",
       "now": "Inspect the transcript and any saved changes before continuing."
+    },
+    "command_unavailable": {
+      "title": "Local command did not start",
+      "what": "The local command could not start.",
+      "now": "Check your tool folders and retry. Earlier edits may remain."
     }
   },
   "what": "What happened",
@@ -136,16 +136,6 @@
     "primaryResult": "Extended the limit to 80 minutes. Retrying the compatibility test.",
     "secondary": "View failure",
     "secondaryResult": "Reading discount_lines failed in compat_v23."
-  },
-  "isolation": {
-    "place": "In a conversation",
-    "title": "Sandbox failed to start",
-    "what": "Windows denied access when creating the sandbox.",
-    "now": "No commands ran. Your project is unchanged.",
-    "primary": "Retry",
-    "primaryResult": "The sandbox is still unavailable. The task remains paused.",
-    "secondary": "View cause",
-    "secondaryResult": "Windows blocked the isolated process. Check the local sandbox policy."
   },
   "terminal": {
     "place": "Below the title bar",
@@ -192,5 +182,15 @@
     "now": "3 tasks are paused. No work was lost.",
     "primary": "Free 4.8 GB from old copies",
     "primaryResult": "The sample now has 6.6 GB free. All 3 tasks can resume. No local files were deleted."
+  },
+  "commands": {
+    "place": "In a conversation",
+    "title": "Local command did not start",
+    "what": "Windows denied access to the program.",
+    "now": "No commands ran. Your project is unchanged.",
+    "primary": "Retry",
+    "primaryResult": "The program could not start. The task remains paused.",
+    "secondary": "View cause",
+    "secondaryResult": "Check the program path and local execution permissions."
   }
 }

@@ -1,6 +1,6 @@
 use crate::{
     args::{Events, Launch, Mode, Model, Open, Review, SessionId, Target, Task, Undo, usage},
-    confirm, doctor,
+    confirm,
     input::{self, Prompt},
     interactive,
     output::{Printer, write_line},
@@ -253,8 +253,8 @@ fn choices(
             "--approve-plan needs --permission-mode ask or auto to carry out the plan",
         ));
     }
-    // Planning runs its commands in a read-only sandbox, so it can go ahead.
-    let plan = planning.then(|| chosen.unwrap_or(PermissionMode::Auto));
+    // Planning cannot silently opt in to local command execution.
+    let plan = planning.then(|| chosen.unwrap_or(PermissionMode::Ask));
     if !flags.deny_write.is_empty() && plan.unwrap_or(mode) == PermissionMode::ReadOnly {
         return Err(usage(
             "--deny-write needs --permission-mode ask or auto. This task cannot change files",
@@ -315,18 +315,18 @@ fn task_options(
             "exec cannot start a review. Use ievolve review with --branch and --base or --commit",
         ));
     }
-    if task.sandbox && !task.launch.deny_write.is_empty() {
+    if task.local_commands && !task.launch.deny_write.is_empty() {
         return Err(usage(
             "--deny-write needs --permission-mode ask or auto. This task cannot change files",
         ));
     }
-    let default = if task.sandbox {
+    let default = if task.local_commands {
         PermissionMode::Auto
     } else {
         PermissionMode::ReadOnly
     };
     let mut launch = choices(&task.launch, default, approve_plan)?;
-    launch.discard_changes = task.sandbox;
+    launch.discard_changes = task.local_commands;
     Ok(launch)
 }
 
@@ -371,12 +371,9 @@ pub(super) async fn run(
     let client = project.client()?;
     let prefs = client.preferences()?;
     launch.limits.usd_micros = prefs.cap(launch.limits.usd_micros);
-    if launch.session_mode() == ievolve_runtime::SessionMode::Auto
-        && let Some(fault) = ievolve_runtime::sandbox_fault()
-    {
-        let (problem, fix) = doctor::explain(fault);
+    if launch.session_mode() == ievolve_runtime::SessionMode::Auto {
         eprintln!(
-            "Auto mode is unavailable. {problem}. {fix} This task can only read files. To review individual text edits, use --permission-mode ask in an interactive terminal."
+            "Local commands run as you and can access files outside this project and the network."
         );
     }
     let user = interactive::user(prompt.piped, pictures);
@@ -716,7 +713,7 @@ mod tests {
         let prefs = UserPreferences::default();
         for flags in [
             &["--mode", "ask"][..],
-            &["--mode", "ask", "--sandbox-mode", "required"],
+            &["--mode", "ask"],
             &["--mode", "auto", "--deny-write", "deploy"],
             &["--mode", "read-only"],
             &["--permission-mode", "plan"],
@@ -751,16 +748,12 @@ mod tests {
     }
 
     #[test]
-    fn the_legacy_sandbox_switch_still_disables_publication() -> Result {
+    fn automatic_local_commands_do_not_publish_staged_changes() -> Result {
         for resume in [false, true] {
-            requested(
-                resume,
-                &["--sandbox", "--sandbox-mode", "required"],
-                |_, options| {
-                    assert!(matches!(options.writes, ievolve_runtime::Writes::Disabled));
-                    assert_eq!(options.mode, PermissionMode::Auto);
-                },
-            )?;
+            requested(resume, &["--local-commands"], |_, options| {
+                assert!(matches!(options.writes, ievolve_runtime::Writes::Disabled));
+                assert_eq!(options.mode, PermissionMode::Auto);
+            })?;
         }
         Ok(())
     }
@@ -1174,9 +1167,9 @@ mod tests {
         for (resume, flags, mode, plan, approval) in [
             (false, &[][..], ReadOnly, false, false),
             (false, &["--mode", "read-only"], ReadOnly, false, false),
-            (false, &["--sandbox"], Auto, false, false),
-            (false, &["--plan"], Auto, true, false),
-            (false, &["--permission-mode", "plan"], Auto, true, false),
+            (false, &["--local-commands"], Auto, false, false),
+            (false, &["--plan"], Ask, true, false),
+            (false, &["--permission-mode", "plan"], Ask, true, false),
             (false, &["--mode", "ask", "--plan"], Ask, true, false),
             (
                 false,
@@ -1208,7 +1201,7 @@ mod tests {
     #[test]
     fn project_writes_require_an_explicit_mode() -> Result {
         use ievolve_runtime::Writes;
-        for flags in [&[][..], &["--sandbox"], &["--mode", "read-only"]] {
+        for flags in [&[][..], &["--local-commands"], &["--mode", "read-only"]] {
             assert!(requested(false, flags, |_, options| matches!(
                 options.writes,
                 Writes::Disabled
@@ -1234,9 +1227,9 @@ mod tests {
             &["--mode", "unsafe"][..],
             &["--mode", "ask", "--mode", "auto"],
             &["--mode", "ask", "--permission-mode", "auto"],
-            &["--sandbox", "--mode", "read-only"],
-            &["--mode", "ask", "--sandbox"],
-            &["--sandbox", "--sandbox"],
+            &["--local-commands", "--mode", "read-only"],
+            &["--mode", "ask", "--local-commands"],
+            &["--local-commands", "--local-commands"],
             &["--plan", "--plan"],
             &["--plan", "--approve-plan"],
             &["--permission-mode", "plan", "--approve-plan"],

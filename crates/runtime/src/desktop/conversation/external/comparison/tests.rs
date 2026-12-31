@@ -1,4 +1,4 @@
-//! The runner substitutes only worker transport. The sandbox and publisher are real.
+//! The runner substitutes only worker transport. The runner and publisher are real.
 use super::*;
 use crate::desktop::Action;
 use crate::desktop::{Prompts, test_client};
@@ -42,7 +42,7 @@ fn comparisons_require_distinct_workers_and_never_use_the_sample_choice() -> Tes
 }
 
 #[test]
-#[ignore = "runs each proposal against a pristine sandbox copy"]
+#[ignore = "runs each proposal against a pristine local runner copy"]
 fn only_the_chosen_proposal_can_publish_on_the_original_baseline() -> Test {
     for case in ["choose", "concurrent", "decline", "missing", "different"] {
         let tmp = tempfile::tempdir()?;

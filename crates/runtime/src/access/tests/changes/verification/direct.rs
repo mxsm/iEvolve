@@ -126,7 +126,7 @@ async fn run_edit(decision: Decision, tool_conflict: bool) -> Result {
     if tool_conflict {
         let tool = root.join("tools");
         fs::create_dir(&tool)?;
-        access.set_sandbox_tools(&root, &[tool.to_string_lossy().into_owned()])?;
+        access.set_tool_folders(&root, &[tool.to_string_lossy().into_owned()])?;
     }
     mock(
         &server,
@@ -207,7 +207,7 @@ async fn run_edit(decision: Decision, tool_conflict: bool) -> Result {
         let reason = if mismatch {
             "shell_mismatch"
         } else {
-            "sandbox_unavailable"
+            "command_unavailable"
         };
         assert!(
             events
@@ -244,7 +244,7 @@ async fn run_edit(decision: Decision, tool_conflict: bool) -> Result {
 }
 
 #[tokio::test]
-#[ignore = "runs the project check in the real sandbox"]
+#[ignore = "runs the project check in the local command runner"]
 async fn direct_cart_edit_and_check_require_separate_approval() -> Result {
     direct_edit(Decision::Approve).await?;
     direct_edit(Decision::RefuseCheck).await

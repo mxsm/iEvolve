@@ -32,10 +32,10 @@ test('appearance settings take effect globally, persist and can be reversed', as
 });
 
 test('read-only choice survives navigation and disallows simulated writes', async () => {
-  history.replaceState(null, '', '#/setup?scene=sandbox');
+  history.replaceState(null, '', '#/setup');
   const backend = new SampleBackend();
   render(<BackendContext value={backend}><App/></BackendContext>);
-  await userEvent.click(await screen.findByText('先这样用'));
+  await userEvent.click(await screen.findByText('本地只读会话'));
   await screen.findByText('只读模式');
   await userEvent.click(screen.getByRole('link', { name: '设置' }));
   await waitFor(() => expect(location.hash).toBe('#/settings/general'));

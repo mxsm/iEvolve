@@ -149,7 +149,7 @@ fn compare_three_single_attempts_against_the_same_task() -> Result {
 }
 
 #[test]
-#[ignore = "requires the live sandbox and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+#[ignore = "requires the live local runner and IEVOLVE_TEST_RUST_TOOLCHAIN"]
 fn reject_the_broken_baseline_offline() -> Result {
     let spec: Task = serde_json::from_str(&fixture("task")?)?;
     let red = verify(&spec, baseline(SOURCE)?)?;
@@ -161,7 +161,7 @@ fn reject_the_broken_baseline_offline() -> Result {
 }
 
 #[test]
-#[ignore = "requires the live sandbox and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+#[ignore = "requires the live local runner and IEVOLVE_TEST_RUST_TOOLCHAIN"]
 fn replay_three_attempts_offline() -> Result {
     let spec: Task = serde_json::from_str(&fixture("task")?)?;
     for agent in RUNS {
@@ -260,7 +260,7 @@ fn verify(spec: &Task, source: String) -> Result<Vec<(Verdict, String)>> {
     }
     let mut results = Vec::new();
     for check in &spec.checks {
-        let (out, _) = ievolve_sandbox::run_cancellable(
+        let (out, _) = ievolve_commands::run_cancellable(
             files.clone(),
             &check.command,
             false,

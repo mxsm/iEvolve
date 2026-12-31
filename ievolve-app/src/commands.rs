@@ -4,10 +4,9 @@ use ievolve_runtime::{
     CloudAccess, Refusal,
     desktop::{
         Action, ActionResult, ApprovalRequest, ComparisonArgs, ComparisonView, DeliveryEvidence,
-        Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Onboarding,
-        Overview, Page, PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge,
-        ProjectSettings, Sequence, SessionArgs, SessionEvent, SessionView, SharedPreferences,
-        Snapshot, UserData,
+        Desktop, DiffArgs, DiffLine, Equipment, HomeArgs, KnowledgeArgs, LogLine, Overview, Page,
+        PageArgs, Preflight, Project, ProjectAccess, ProjectKnowledge, ProjectSettings, Sequence,
+        SessionArgs, SessionEvent, SessionView, SharedPreferences, Snapshot, UserData,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -248,7 +247,6 @@ pub enum Request {
     Tray,
     Projects,
     Preferences,
-    Onboarding,
     Updates(KnowledgeArgs),
     UserData,
     ProjectSettings(KnowledgeArgs),
@@ -275,7 +273,6 @@ pub enum View {
     Tray(Snapshot<Vec<TrayTask>>),
     Projects(Snapshot<Vec<Project>>),
     Preferences(Box<Snapshot<SharedPreferences>>),
-    Onboarding(Snapshot<Onboarding>),
     Updates(Snapshot<ievolve_runtime::desktop::UpdateView>),
     UserData(Box<Snapshot<UserData>>),
     ProjectSettings(Box<Snapshot<ProjectSettings>>),
@@ -341,7 +338,6 @@ pub async fn load_view<R: Runtime>(
         Request::Updates(args) => {
             worker(move |d| d.updates(&args.project).map(View::Updates)).await
         }
-        Request::Onboarding => worker(|d| d.onboarding().map(View::Onboarding)).await,
         Request::Preferences => {
             worker(|d| d.preferences().map(Box::new).map(View::Preferences)).await
         }
@@ -554,9 +550,9 @@ pub async fn act<R: Runtime>(
             Action::OpenPreview {
                 project,
                 port,
-                sandbox,
+                source_session,
             } => Ok(desktop
-                .open_preview(&project, port, sandbox.as_deref())
+                .open_preview(&project, port, source_session.as_deref())
                 .and_then(|page| crate::preview::show(&host, page))
                 .map(|()| ActionResult::Done { session: None })
                 .unwrap_or_else(|reason| ActionResult::Refused { reason })),

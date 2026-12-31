@@ -18,11 +18,11 @@ test('the CLI and host use one output directory with normalized separators', () 
   assert.throws(() => companions([cli, join(root, 'elsewhere/ievolve-host.exe')]));
 });
 
-test('Windows binaries contain the native probe and no Linux bridge', () => {
-  const probe = readFileSync(join(root, 'crates/sandbox/src/windows/probe.ps1'));
-  verifyNative(probe);
+test('Windows binaries contain the local command runner and no Linux bridge', () => {
+  const runner = Buffer.from('ievolve-commands-v1');
+  verifyNative(runner);
   assert.throws(() => verifyNative(Buffer.from('stale')));
-  assert.throws(() => verifyNative(Buffer.concat([probe, Buffer.from('/usr/bin/bwrap')])));
+  assert.throws(() => verifyNative(Buffer.concat([runner, Buffer.from('/usr/bin/bwrap')])));
   const hooks = readFileSync(join(root, 'ievolve-app/packaging/tools.nsh'), 'utf8');
   const updater = readFileSync(join(root, 'ievolve-app/packaging/apply.ps1'), 'utf8');
   assert.doesNotMatch(hooks, /linux|\.py"/i);

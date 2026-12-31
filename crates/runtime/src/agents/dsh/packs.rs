@@ -208,7 +208,7 @@ impl Packs {
             }
             let matched = self.selected.contains(pack.id());
             host.push(json!({"id":pack.id(),"version":pack.version(),"content_sha":pin.pin.content_sha,
-                "effect_claim":pin.benefit,"matched_at_start":matched,"conditional_offline_checks_after_collection":checks}));
+                "effect_claim":pin.benefit,"matched_at_start":matched,"conditional_local_checks_after_collection":checks}));
             if !matched {
                 continue;
             }
@@ -490,7 +490,7 @@ fn check_copy(
         || !inputs::safe(command)
         || crate::terminal::needs_git_confirmation(command)
         || access
-            .sandbox_tools(&proposal.project)
+            .tool_folders(&proposal.project)
             .map_err(io::Error::other)?
             != checks.tools
     {

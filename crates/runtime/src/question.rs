@@ -515,7 +515,7 @@ impl CloudAccess {
             match self.command_tools(&project) {
                 Ok(grants) => (grants, false),
                 Err(crate::AccessError::ToolsChanged) => (Default::default(), true),
-                Err(_) => return Err(error("sandbox_tools_unavailable")),
+                Err(_) => return Err(error("command_tools_unavailable")),
             }
         };
         control.approvals.bind_tools(&grants);
@@ -539,7 +539,7 @@ impl CloudAccess {
             let _ = gate.available.set(false);
         }
         #[cfg(test)]
-        if control.no_command_sandbox {
+        if control.disable_commands {
             let _ = gate.available.set(false);
         }
         let writes = if history.as_ref().is_some_and(|r| !r.has_tool("write")) {
@@ -1488,9 +1488,9 @@ async fn drive_with_tools(
         )?);
         match (toolset.shell(), editing) {
             (PowerShell, true) => include_str!("editing.windows.md"),
-            (PowerShell, false) => include_str!("sandbox.windows.md"),
+            (PowerShell, false) => include_str!("commands.windows.md"),
             (PosixSh, true) => include_str!("editing.md"),
-            (PosixSh, false) => include_str!("sandbox.md"),
+            (PosixSh, false) => include_str!("commands.md"),
         }
     } else {
         include_str!("read-only.md")
@@ -1565,7 +1565,7 @@ async fn drive_with_tools(
         crate::PermissionMode::ReadOnly => "Read-only mode. Do not request commands.",
         crate::PermissionMode::Ask => "Ask mode. Each command requires a separate approval.",
         crate::PermissionMode::Auto => {
-            "Automatic mode. Stay within the sandbox and the user's limits."
+            "Automatic mode. Use only the authorized working copy and respect the user's limits."
         }
     };
     if !permissions.is_empty()
@@ -1576,7 +1576,7 @@ async fn drive_with_tools(
         let phase = if editing && services.plan {
             "Plan mode. Inspect only. Use update_plan and present a plan for approval. Temporary command writes are discarded. Do not edit the workspace."
         } else if services.plan {
-            "Plan mode. Inspect only. Commands have a read-only workspace. Use update_plan and present a plan for approval. Do not begin implementation."
+            "Plan mode. Inspect only. Temporary command writes are discarded. Use update_plan and present a plan for approval. Do not begin implementation."
         } else if services.approved {
             "The user approved the proposed plan. Begin the work."
         } else {
@@ -1590,7 +1590,7 @@ async fn drive_with_tools(
             " Workspace edits disabled."
         };
         let proxy = if services.proxy {
-            " Foreground commands can request approved downloads through the configured HTTP proxy. Use an http:// URL for a GET. The host handles HTTPS. Direct network access and CONNECT are blocked. Do not retry a refusal."
+            " Foreground commands can request approved downloads through the configured HTTP proxy. Use an http:// URL for a GET. The host handles HTTPS. Do not use direct network access or CONNECT. Do not retry a refusal."
         } else {
             ""
         };
@@ -1606,7 +1606,7 @@ async fn drive_with_tools(
             String::new()
         } else {
             format!(
-                " The host can request approval for {} when needed. Use those tools directly. The sandbox still has no network. Never retry a refusal.",
+                " The host can request approval for {} when needed. Use those tools directly. Do not use commands to bypass network approvals. Never retry a refusal.",
                 web.join(", ")
             )
         };
@@ -1689,7 +1689,7 @@ mod tests {
                         assert_eq!(command, "grep -Fq 'totalCents(cart = [])' cart.js");
                         assert!(String::from_utf8_lossy(&bytes).contains("totalCents(cart = [])"));
                         Ok(crate::terminal::update(
-                            ievolve_sandbox::Update {
+                            ievolve_commands::Update {
                                 unsupported: false,
                                 output: String::new(),
                                 status: Some(0),
@@ -1839,7 +1839,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replay_sandboxed_line_count_without_launching_a_process()
+    async fn replay_local_line_count_without_launching_a_process()
     -> Result<(), Box<dyn std::error::Error>> {
         use ievolve_core::{ToolCall, ToolOutput};
         use ievolve_tools::{Terminal, TerminalAction};
@@ -1862,7 +1862,7 @@ mod tests {
                     .lines()
                     .count();
                 Ok(crate::terminal::update(
-                    ievolve_sandbox::Update {
+                    ievolve_commands::Update {
                         unsupported: false,
                         output: format!("{lines}\n"),
                         status: Some(0),

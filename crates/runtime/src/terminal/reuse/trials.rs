@@ -203,7 +203,7 @@ fn the_2049th_file_disqualifies_the_entire_previously_valid_snapshot() -> Test {
 }
 
 #[test]
-#[ignore = "requires the native sandbox and process helper"]
+#[ignore = "requires the native runner and process helper"]
 fn even_a_warm_input_needs_a_new_isolated_check() -> Test {
     let tmp = tempfile::tempdir()?;
     let mut trial = fixture(tmp.path(), "one")?;
@@ -226,7 +226,7 @@ fn even_a_warm_input_needs_a_new_isolated_check() -> Test {
         let input = trial.stage()?;
         assert_eq!(input.hit, i > 0);
         assert_eq!(value(&input.files, DEPENDENCY)?, first);
-        let (result, copy) = ievolve_sandbox::ProjectSandbox::new(&root, &trial.tools).run(
+        let (result, copy) = ievolve_commands::ProjectCommands::new(&root, &trial.tools).run(
             input.files,
             command,
             true,
@@ -303,13 +303,13 @@ fn measure_staging() -> Test {
 }
 
 #[test]
-#[ignore = "requires a sandbox, the process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
+#[ignore = "requires a local command runner, the process helper and IEVOLVE_TEST_RUST_TOOLCHAIN"]
 fn an_available_vendored_dependency_can_still_fail_a_locked_offline_build() -> Test {
     let tmp = tempfile::tempdir()?;
     let mut trial = fixture(tmp.path(), "one")?;
     let root = trial.project.root().to_owned();
     let folder = std::env::var("IEVOLVE_TEST_RUST_TOOLCHAIN")?;
-    let tools = crate::SandboxToolGrant::prepare(&[folder])?;
+    let tools = crate::ToolGrant::prepare(&[folder])?;
     trial.consent.set_tool_record(&root, &tools.record)?;
     trial.tools = tools;
     let command = if cfg!(windows) {
@@ -325,7 +325,7 @@ fn an_available_vendored_dependency_can_still_fail_a_locked_offline_build() -> T
             )?;
         }
         let warm = rebuilt(&mut trial)?;
-        let (result, _) = ievolve_sandbox::ProjectSandbox::new(&root, &trial.tools).run(
+        let (result, _) = ievolve_commands::ProjectCommands::new(&root, &trial.tools).run(
             warm.files,
             command,
             false,
