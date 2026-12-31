@@ -10,18 +10,20 @@ const lines = (...rows: string[]): DiffLine[] => rows.map((row) => {
   return m ? { n: Number(m[1]), sign: m[2] === ' ' ? '' : (m[2] as '+' | '-'), text: m[3]! } : { sign: '', text: '⋯' };
 });
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - 60_000 * minutes).toISOString();
+
 export const PROJECTS: Project[] = [
   { name: 'shop-core', sessions: [
-    { id: 'order', name: '订单消息加上优惠明细', status: 'now' },
-    { id: 'tokio', name: '升级 tokio 到新版本', status: 'ask' },
-    { id: 'recon', name: '对账提速到 1 分钟内', status: 'ask', route: '/monitor/compare' },
-    { id: 'pay', name: '统一支付模块的错误码', status: 'bad' },
-    { id: 'flag', name: '清理过期的功能开关', status: 'term' },
-    { id: 'cent', name: '修复退款金额少一分钱', status: 'done', when: '昨天' },
+    { id: 'order', name: '订单消息加上优惠明细', status: 'now', when: minutesAgo(0) },
+    { id: 'tokio', name: '升级 tokio 到新版本', status: 'ask', when: minutesAgo(4) },
+    { id: 'recon', name: '对账提速到 1 分钟内', status: 'ask', route: '/monitor/compare', when: minutesAgo(11) },
+    { id: 'pay', name: '统一支付模块的错误码', status: 'bad', when: minutesAgo(26) },
+    { id: 'flag', name: '清理过期的功能开关', status: 'term', when: minutesAgo(41) },
+    { id: 'cent', name: '修复退款金额少一分钱', status: 'done', when: minutesAgo(1440) },
   ] },
   { name: 'shop-admin', sessions: [
-    { id: 'export', name: '对账单支持导出表格', status: 'done', when: '刚刚' },
-    { id: 'login', name: '登录页换成新样式', status: 'done', when: '上周' },
+    { id: 'export', name: '对账单支持导出表格', status: 'done', when: minutesAgo(0) },
+    { id: 'login', name: '登录页换成新样式', status: 'done', when: minutesAgo(10080) },
   ] },
   { name: 'infra-tools', sessions: [] },
 ];
@@ -270,7 +272,6 @@ export function localizeProjects(projects: Project[]): Project[] {
     ...project,
     sessions: project.sessions.map(entry => ({
       ...entry, name: taskNames.get(entry.id) ?? entry.name,
-      when: entry.when && sampleText(entry.when),
     })),
   }));
 }

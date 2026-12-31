@@ -19,7 +19,7 @@ export const sections = {
 } as const;
 export const titles = { monitor: 'nav.monitor', manage: 'nav.manage', settings: 'nav.settings', develop: 'nav.develop' } as const;
 export type Section = keyof typeof titles;
-export type Path = '/' | '/setup' | '/dev/states' | `/session/${string}` | (typeof sections)[keyof typeof sections][number][0];
+export type Path = '/' | '/history' | '/setup' | '/dev/states' | `/session/${string}` | (typeof sections)[keyof typeof sections][number][0];
 export type AccessSource = 'draft' | 'defaults' | 'advanced' | 'project';
 export type Route = { path: Path; source?:AccessSource; section: Section; title: string; id?: string; scene?: string; project?: string };
 
@@ -33,6 +33,7 @@ export function parse(hash: string, dev = import.meta.env.DEV, t = tr): Route {
   }
   const id = /^\/session\/([\w-]+)$/.exec(path ?? '')?.[1];
   const base = { section: 'develop', ...options } as const;
+  if (path === '/history') return { ...base, path, title: t('nav.allSessions') };
   if (id) return { ...base, path: `/session/${id}`, id, title: t('nav.session') };
   if (dev && path === '/dev/states') return { ...base, path, title: t('common.states') };
   if (path === '/setup') {

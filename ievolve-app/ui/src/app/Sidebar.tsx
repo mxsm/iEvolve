@@ -1,12 +1,13 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Icon, IconButton, Logo, Mark } from '../components/ui';
 import type { Project, SessionSummary } from '../domain/types';
 import { formatNumber, useT } from '../i18n';
 import { href, type Route } from './routes';
+import { activity, useMinute } from '../pages/library/catalog';
 import { SidebarLayout } from './SidebarLayout';
 import { ProfileMenu } from './ProfileMenu';
 
-const SessionLink = memo(function SessionLink({ item, current }: { item: SessionSummary; current: boolean }) {
+const SessionLink = memo(function SessionLink({ item, current, now }: { item: SessionSummary; current: boolean; now: number }) {
   const t = useT();
   return <a className="side-row sm" aria-current={current ? 'page' : undefined}
     title={item.name} href={href(item.route ?? `/session/${item.id}`)}>
@@ -15,13 +16,13 @@ const SessionLink = memo(function SessionLink({ item, current }: { item: Session
       : item.status === 'idle' ? <><Mark kind="idle"/><span className="sr">{t('common.statusStopped')}</span></>
         : item.status === 'done' ? <span className="sr">{t('nav.completed')}</span> : <Mark size={15} label kind={item.status}/>}</span>
     <bdi className="clip grow">{item.name}</bdi>
-    {item.when && <span className="count">{item.when}</span>}
+    {item.when && <span className="count" title={item.when}>{activity(item.when, now)}</span>}
   </a>;
 });
 
 type Forget = (id: string) => void;
 
-function ProjectList({ project, route, current, forget }: { project: Project; route: Route; current: boolean; forget?: Forget }) {
+function ProjectList({ project, route, current, forget, now }: { now: number; project: Project; route: Route; current: boolean; forget?: Forget }) {
   const t = useT();
   const [open, setOpen] = useState(current);
   useEffect(() => { if (current) setOpen(true); }, [current, route.id]);
@@ -36,10 +37,12 @@ function ProjectList({ project, route, current, forget }: { project: Project; ro
         onClick={() => { if (project.id) forget(project.id); }}/>}
     </div>
     {open && (project.sessions.length
-      ? project.sessions.map(item => <SessionLink key={item.id} item={item} current={item.id === route.id}/>)
+      ? project.sessions.map(item => <SessionLink key={item.id} item={item} now={now} current={item.id === route.id}/>)
       : <p className="mute small side-row">{t(project.available === false ? 'nav.unavailable' : 'nav.noSessions')}</p>)}
   </div>;
 }
+
+export type PickerMode = 'search' | 'projects';
 
 type Props = {
   projects: Project[];
@@ -48,19 +51,13 @@ type Props = {
   drawer: boolean;
   collapse: (value: boolean) => void;
   forget?: Forget;
+  openPicker: (mode: PickerMode) => void;
 };
 
 // Attaching the session toolbar renders the shell again with the same navigation.
-export const Sidebar = memo(function Sidebar({ projects, route, collapsed, collapse, drawer, forget }: Props) {
+export const Sidebar = memo(function Sidebar({ projects, route, collapsed, collapse, drawer, forget, openPicker }: Props) {
   const t = useT();
-  const [search, setSearch] = useState(false);
-  const searchButton = useRef<HTMLButtonElement>(null);
-  function endSearch() {
-    setSearch(false);
-    searchButton.current?.focus();
-  }
-  const [query, setQuery] = useState('');
-  const input = useRef<HTMLInputElement>(null);
+  const now = useMinute();
   const sessions = projects.flatMap(p => p.sessions);
   const waiting = sessions.filter(s => s.status === 'ask').length;
   const { section, path } = route;
@@ -79,14 +76,11 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
       if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.repeat || e.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        collapse(false);
-        setSearch(true);
-        input.current?.focus();
+        openPicker('search');
       } else if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
         location.hash = newSession;
         if (drawer) collapse(true);
-        setSearch(false);
       } else if (e.key === ',' || e.code === 'Comma') {
         e.preventDefault();
         location.hash = settings;
@@ -94,12 +88,9 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [collapse, drawer, newSession, settings]);
-  useEffect(() => { setSearch(false); setQuery(''); }, [path, route.project]);
+  }, [collapse, drawer, newSession, settings, openPicker]);
   if (collapsed) return null;
-  const matches = search ? sessions.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase())) : [];
-
-  return <SidebarLayout drawer={drawer} close={() => collapse(true)} dismissSearch={search ? endSearch : undefined}>
+  return <SidebarLayout drawer={drawer} close={() => collapse(true)}>
     <div className="brand" data-tauri-drag-region>
       <Logo/><span className="grow" data-tauri-drag-region/>
       <IconButton icon="side" size={20} label={t('nav.collapse')} onClick={() => collapse(true)}/>
@@ -109,7 +100,7 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
         <a className="side-row" href={newSession} aria-keyshortcuts="Control+N" aria-current={path === '/' ? 'page' : undefined}>
           <Icon name="compose" size={20}/><span className="grow">{t('nav.newSession')}</span>
         </a>
-        <button ref={searchButton} className="side-row" aria-keyshortcuts="Control+K" onClick={() => { setSearch(true); input.current?.focus(); }}>
+        <button className="side-row" aria-keyshortcuts="Control+K" aria-haspopup="dialog" onClick={() => openPicker('search')}>
           <Icon name="search" size={20}/><span className="grow">{t('nav.search')}</span>
         </button>
         <a className="side-row" href={href('/monitor', options)} aria-current={section === 'monitor' || undefined}>
@@ -123,27 +114,15 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
           <Icon name="boxes" size={20}/>{t('nav.tools')}
         </a>
       </div>
-      {search ? <>
-        <div className="side-box">
-          <input className="grow" autoFocus ref={input} value={query} placeholder={t('nav.search')} aria-label={t('nav.keywords')}
-            onChange={e => setQuery(e.target.value)}/>
-          <IconButton small label={t('nav.closeSearch')} icon="close" onClick={endSearch}/>
-        </div>
-        {matches.map(item => <SessionLink key={item.id} item={item} current={item.id === route.id}/>)}
-        {!matches.length && <p className="side-title">{t('nav.noMatches')}</p>}
-      </> : <>
-        <div className="side-title">
-          <h2 className="grow">{t('nav.projects')}</h2>
-          <a className="icon-btn s" href={href('/setup')} title={t('setup.chooseFolder')} aria-label={t('setup.chooseFolder')}>
-            <Icon name="folderplus" size={18}/>
-          </a>
-        </div>
-        {projects.map(p => <ProjectList key={p.id ?? p.name} project={p} current={project === p} route={route} forget={forget}/>)}
-        <button className="side-row side-history" title={t('nav.sessions', { count: sessions.length })}
-          onClick={() => { setQuery(''); setSearch(true); }}>
-          <Icon name="clock" size={17}/>{t('nav.allSessions')}
-        </button>
-      </>}
+      <div className="side-title">
+        <h2 className="grow">{t('nav.projects')}</h2>
+        <IconButton small icon="folderplus" label={t('nav.projectDialog')} aria-haspopup="dialog" onClick={() => openPicker('projects')}/>
+      </div>
+      {projects.map(p => <ProjectList key={p.id ?? p.name} project={p} now={now} current={project === p} route={route} forget={forget}/>)}
+      <a className="side-row side-history" title={t('nav.sessions', { count: sessions.length })}
+        href={href('/history', options)} aria-current={path === '/history' ? 'page' : undefined}>
+        <Icon name="clock" size={17}/>{t('nav.allSessions')}
+      </a>
     </div>
     <div className="side-foot">
       <ProfileMenu project={options.project} settings={settings}/>

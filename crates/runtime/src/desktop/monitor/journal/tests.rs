@@ -25,7 +25,17 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     };
     writer.add_project_checks(std::slice::from_ref(&check))?;
     writer.record_event(&AgentEvent::Acceptance(vec![check.clone()]))?;
-    let initial = desktop.projects()?.data[0].sessions[0].revision.clone();
+    writer.display_input(
+        "\n  Cart review synthetic-credential-only\nNever include the second line".into(),
+    )?;
+    let catalog = desktop.projects()?.data;
+    let initial = catalog[0].sessions[0].revision.clone();
+    let last = catalog[0].sessions[0]
+        .when
+        .as_deref()
+        .ok_or("missing UTC time")?;
+    assert!(last.ends_with('Z') && last.contains('T') && last.len() == 24);
+    assert!(!serde_json::to_string(&catalog)?.contains("Cart review"));
     writer.record_event(&AgentEvent::Text("CLAIM_ALL_PASSED".into()))?;
     writer.record_event(&AgentEvent::Usage {
         tokens: Usage {
@@ -97,6 +107,9 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     );
     assert!(task.points[0].x < task.points[1].x);
     assert!(matches!(task.status, Status::Bad));
+    let caption = task.caption.as_deref().ok_or("no display title")?;
+    assert!(caption.starts_with("Cart review"));
+    assert!(!caption.contains("second line"));
     let wire = serde_json::to_string(&(report, summary))?;
     assert!(wire.contains("failure"));
     for forbidden in [

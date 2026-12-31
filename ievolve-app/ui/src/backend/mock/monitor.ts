@@ -123,7 +123,7 @@ export function overview(projects: Project[], sessions: Map<string, Session>): O
     })),
     running: tasks.filter(t => t.status === 'now').length,
     waiting: tasks.filter(t => t.status === 'ask').length,
-    doneToday: entries.filter(t => t.status === 'done' && t.when === '刚刚').length,
+    doneToday: entries.filter(t => t.status === 'done' && t.when && new Date(t.when).toDateString() === new Date().toDateString()).length,
     blockedToday: 1,
     events: [
       { time: '14:16', mark: 'ask', text: 'Codex 请求联网下载依赖' },

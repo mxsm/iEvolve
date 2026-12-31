@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon, IconButton } from '../components/ui';
 import { WorkspaceActions } from '../components/WorkspaceActions';
 import type { Project } from '../domain/types';
 import { useT } from '../i18n';
 import { Shortcuts } from '../pages/settings/Shortcuts';
 import { href, sections, type Route } from './routes';
-import { Sidebar } from './Sidebar';
+import { History, initialFilters } from '../pages/library/History';
+import { ProjectPicker, SessionSearch } from '../pages/library/Picker';
+import { Sidebar, type PickerMode } from './Sidebar';
 import { useSidebar } from './SidebarLayout';
 import { TitleBar } from './TitleBar';
 import '../pages/settings/navigation.css';
@@ -91,27 +93,40 @@ function SectionNav({ route, project, previous, live }: { live: boolean; route: 
 export function DesktopFrame({ route, projects, project, toolbar, readOnly, forget, actions, notice, children }: Props) {
   const t = useT();
   const sidebar = useSidebar(route);
+  const [picker, setPicker] = useState<PickerMode>();
+  const [filters, setFilters] = useState(initialFilters);
+  function dismiss() { setPicker(undefined); }
+  function showAll(query: string) {
+    setFilters({ ...initialFilters, query });
+    dismiss();
+    location.hash = href('/history', project?.id ? { project: project.id } : route.project ? { project: route.project } : {});
+  }
   const { path, section, id } = route;
   const session = project?.sessions.find(s => s.id === id);
   const previous = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (section === 'develop') previous.current = id;
-  }, [section, id]);
+    if (section === 'develop' && path !== '/history') previous.current = id;
+    dismiss();
+  }, [section, path, id, route.project]);
   const develop = section === 'develop';
   const heading = session?.name ?? (section === 'settings' ? t('nav.settings') : route.title);
   const preferences = section === 'settings' ||
     (section === 'manage' && path !== '/manage/memory' && path !== '/manage/packs');
   const live = !!forget;
-  const content = path === '/settings/shortcuts' ? <Shortcuts/> : children;
+  const content = path === '/history' ? <History projects={projects} filters={filters} onChange={setFilters} search={() => setPicker('search')}/> :
+    path === '/settings/shortcuts' ? <Shortcuts/> : children;
   const navigation = !develop && <SectionNav live={live} route={route} project={project} previous={previous.current}/>;
   return <div className="app" data-screen={path} data-workspace={develop || undefined}>
-    <Sidebar projects={projects} route={route} forget={forget} {...sidebar}/>
+    <Sidebar openPicker={setPicker} projects={projects} route={route} forget={forget} {...sidebar}/>
     <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>
       <TitleBar live={live}>
         {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
         <div className="crumbs workspace-title" data-tauri-drag-region>
           {project && <span className="workspace-project" data-tauri-drag-region>
-            <Icon name="folder" size={19}/><bdi className="clip" title={project.name} data-tauri-drag-region>{project.name}</bdi>
+            <button className="project-chooser" aria-haspopup="dialog" aria-label={t('nav.projectDialog') + ' ' + project.name}
+              onClick={() => setPicker('projects')}>
+              <Icon name="folder" size={19}/><bdi className="clip" title={project.name}>{project.name}</bdi>
+            </button>
             <Icon name="right" size={14}/>
           </span>}
           <bdi className="clip" data-tauri-drag-region aria-current="page" title={heading}>{heading}</bdi>
@@ -127,5 +142,7 @@ export function DesktopFrame({ route, projects, project, toolbar, readOnly, forg
         <div className="section-content">{content}</div>
       </div> : <>{navigation}{content}</>}
     </div>
+    {picker === 'search' && <SessionSearch projects={projects} dismiss={dismiss} showAll={showAll}/>}
+    {picker === 'projects' && <ProjectPicker projects={projects} current={project} live={live} dismiss={dismiss}/>}
   </div>;
 }

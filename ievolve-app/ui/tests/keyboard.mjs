@@ -70,17 +70,19 @@ async function walkthrough(browser, origin, locale) {
     await page.locator('.reply').first().waitFor();
 
     await press('Control+k');
-    await field(label('关键词', 'Keywords')).waitFor();
-    assert(await focused(field(label('关键词', 'Keywords'))));
+    const search = page.getByRole('combobox', { name: label('关键词', 'Keywords') });
+    await search.waitFor();
+    assert(await focused(search));
     await type('tokio');
-    await link(label(/升级 tokio/, /Upgrade tokio/));
+    await page.getByRole('option', { name: label(/升级 tokio/, /Upgrade tokio/), selected: true }).waitFor();
+    await press('Enter');
     await visible(label('程序核对的事实', 'Verified facts'));
     await visible(label('模型的解释', 'Model’s explanation'));
     // Esc inside search must only close search, never reject the pending request.
     await press('Control+k');
-    await field(label('关键词', 'Keywords')).waitFor();
+    await search.waitFor();
     await press('Escape');
-    await field(label('关键词', 'Keywords')).waitFor({ state: 'hidden' });
+    await search.waitFor({ state: 'hidden' });
     await activate(button(label(/允许一次/, /Allow once/)));
     assert(await button(label(/允许一次/, /Allow once/)).isVisible(), 'Plain Enter must not grant approval');
     await press('Control+Enter');
@@ -89,6 +91,28 @@ async function walkthrough(browser, origin, locale) {
     await button(label(/允许一次/, /Allow once/)).waitFor();
     await press('Escape');
     await visible(label('你拒绝了下载，已停止，没有联网。', 'You denied the download. Stopped without connecting.'));
+
+    await press('Control+k');
+    await search.waitFor();
+    assert(await focused(search));
+    await type('shop');
+    await activate(page.getByRole('dialog').getByRole('button', { name: label('全部会话', 'All sessions') }));
+    const historySearch = page.getByRole('searchbox');
+    await historySearch.waitFor();
+    assert.equal(await historySearch.inputValue(), 'shop');
+    await reach(historySearch);
+    await press('Control+a');
+    await type('login');
+    await activate(page.locator('.history-list tbody a'));
+    await page.waitForURL('**/#/session/login');
+    await activate(page.locator('.project-chooser'));
+    const projectSearch = page.getByRole('dialog').getByRole('combobox');
+    await projectSearch.waitFor();
+    assert(await focused(projectSearch));
+    await type('shop-');
+    await press('ArrowDown');
+    await press('Enter');
+    await page.waitForURL('**/#/?project=shop-admin');
 
     await go('/session/order');
     await activate(page.locator('.inspector-all'));

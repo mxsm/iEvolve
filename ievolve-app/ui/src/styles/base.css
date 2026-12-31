@@ -226,8 +226,6 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 @media (hover: hover) {
   .side-project:not(:hover, :focus-within) button.icon-btn { opacity: 0; width: 0; padding: 0; }
 }
-.side-box { margin-top: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--ws-line); border-radius: 11px; background: var(--ws-bg); }
-.side-box input { border: 0; background: transparent; width: 100%; }
 .side-foot { flex: none; display: flex; align-items: center; gap: 6px; margin: 0 24px; height: 76px; border-top: 1px solid var(--line); }
 .side-foot .icon-btn[aria-current] { background: var(--ws-selected); color: var(--ws-selectink); }
 @container sidebar (width < 268px) {

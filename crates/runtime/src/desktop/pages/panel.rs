@@ -8,6 +8,7 @@ use ievolve_store::redact::redact;
 use ievolve_supervisor::CommandStatus;
 
 pub(in crate::desktop) struct Panel {
+    pub caption: Option<String>,
     pub checks: SessionChecks,
     pub criteria: Vec<Criterion>,
     pub verdict: Option<CheckOutcome>,
@@ -201,7 +202,15 @@ impl SessionPages {
                 })
                 .collect();
             let plan = t.plan.iter().map(|step| redact(step, key)).collect();
+            // Only the first nonblank line of public display input can label a session.
+            // Mask the complete input before truncating a possibly split credential.
+            let caption = t.inputs.first().and_then(|(_, input)| {
+                let text = redact(&input.text, key);
+                let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+                Some(line.chars().take(96).collect())
+            });
             Ok(Panel {
+                caption,
                 checks,
                 criteria,
                 verdict,

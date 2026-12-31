@@ -172,3 +172,21 @@ async fn unavailable_projects_can_be_forgotten_without_recreating_their_state() 
     assert!(!repo.exists());
     Ok(())
 }
+
+#[test]
+fn activity_uses_utc_milliseconds_and_skips_unrepresentable_timestamps() {
+    use std::time::{Duration, SystemTime};
+    let mut session = super::CatalogSession {
+        id: "display".into(),
+        created_at: 0,
+        activity: super::Activity::Stopped,
+        journal_len: 10,
+        journal_modified: SystemTime::UNIX_EPOCH + Duration::from_millis(86_401_007),
+    };
+    assert_eq!(
+        session.last_activity().as_deref(),
+        Some("1970-01-02T00:00:01.007Z")
+    );
+    session.journal_modified = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+    assert!(session.last_activity().is_none());
+}

@@ -222,7 +222,7 @@ export class SampleBackend implements Backend {
     const entry = this.projects.flatMap(p => p.sessions).find(s => s.id === session.id);
     if (entry) {
       entry.status = status;
-      entry.when = status === 'done' ? '刚刚' : undefined;
+      entry.when = new Date().toISOString();
     }
   }
 
@@ -275,7 +275,7 @@ export class SampleBackend implements Backend {
       files: [], commands: [], output: [], log: [], scope: [],
     };
     this.sessions.set(id, session);
-    project.sessions.unshift({ id, name, status: 'now' });
+    project.sessions.unshift({ id, name, status: 'now', when: new Date().toISOString() });
     this.reply(session, text);
     this.changed(id);
     return { kind: 'done', session: id };
@@ -334,7 +334,7 @@ export class SampleBackend implements Backend {
       if (!comparison.candidates.some(c => c.who === who)) return refused('result_missing');
       this.selected = who;
       entry.status = 'done';
-      entry.when = '刚刚';
+      entry.when = new Date().toISOString();
       this.changed(entry.id);
       return { kind: 'done' };
     }
