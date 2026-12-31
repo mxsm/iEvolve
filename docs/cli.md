@@ -468,6 +468,8 @@ Local requests use only `http://127.0.0.1:11434/v1/responses`, with proxies and 
 | `deepseek-v4-pro` | DeepSeek | 1,048,576 | none, low, high, max | No |
 | `qwen3:1.7b` | Local Ollama | 8,192 configured | none | No |
 
+If the selected model supports image input, you can [attach up to two pictures per message](#attach-a-picture) in the terminal. The local profile and `deepseek-v4-pro` accept text only.
+
 The four GPT models default to medium effort. Both DeepSeek profiles default to high. The [native desktop menu](#connect-the-desktop-to-one-model-provider) omits local deployment options.
 
 DeepSeek uses the stateless [Responses API](https://api-docs.deepseek.com/guides/responses_api/).
@@ -506,7 +508,7 @@ Zero spending capacity, missing prices or an oversized context block dispatch.
 Retries use the remaining balance. An interrupted request with uncertain charges
 keeps its reservation.
 
-All five profiles support tools and prefer search-and-replace edits. Image capability describes the model. Profiles that support images accept up to two per message. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
+All listed profiles support tools and prefer search-and-replace edits. On a new session the default is Terra at medium effort. Use `--model` and `--effort` with the interface, `exec`, `resume` or `review`. A resumed session keeps its selection until you explicitly change it. An unavailable model stops the run.
 
 Changing the model or effort starts a fresh segment with a local summary. The new provider receives the task, instructions, summary and the next question. Raw responses, encrypted reasoning and function-call pairs from the earlier segment stay behind. A summary can still contain project text. Switching to OpenAI requires a cloud grant for the current project.
 
