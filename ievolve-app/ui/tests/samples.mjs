@@ -94,7 +94,7 @@ async function checkPages(page, locale) {
   const log = english ? 'Raw log' : '原始记录';
   await tab(log);
   await checkLiteral(page, 'ol[aria-label="' + log + '"] li', hostile);
-  await tab(english ? 'Checks' : '验收');
+  await tab(english ? 'Checks' : '验证');
   await page.getByText(english ? 'Memories and capability packs in use' : '带入的记忆和能力包', { exact: true }).waitFor();
   assert.equal(await page.locator('main form, main script').count(), 0);
   assert.equal(await page.getByRole('button', { name: '测试按钮' }).count(), 0);

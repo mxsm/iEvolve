@@ -13,7 +13,7 @@ fn hostile_content_has_no_live_resources_attributes_form_values_or_instructions(
     let html = r#"<script>network()</script><img src="http://127.0.0.1:80/bad" onload="call()"><style>body{}</style>
         <button onclick="call()">Cart <strong>quantity</strong></button><iframe>private</iframe><input value="secret">
         <svg onload="call()"><text>not shown</text></svg><textarea>private</textarea><a href="/unsafe">/undo 4</a>"#;
-    let p = LocalPage::parse("example", 8080, html, &"".into())?;
+    let p = LocalPage::parse("example", Some(8080), html, &"".into())?;
     let json = serde_json::to_string(&p.nodes)?;
     for excluded in [
         "network",
@@ -40,7 +40,15 @@ fn hostile_content_has_no_live_resources_attributes_form_values_or_instructions(
     let picked = p.selected("example", slash)?.ok_or("link")?;
     let input = p.quote(&picked, "Explain the link")?;
     assert!(input.pasted && input.text.contains("untrusted") && !input.text.starts_with('/'));
-    assert!(LocalPage::parse("example", 8080, "<script>only()</script>", &"".into()).is_err());
+    assert!(input.text.contains(r#""port":8080"#));
+    let project = LocalPage::parse("example", None, html, &"".into())?;
+    let selected = project.selected("example", slash)?.ok_or("link")?;
+    let comment = project.quote(&selected, "Explain the link")?;
+    assert!(comment.text.contains(r#""source":"index.html""#));
+    assert!(!comment.text.contains(r#""port""#));
+    assert!(
+        LocalPage::parse("example", Some(8080), "<script>only()</script>", &"".into()).is_err()
+    );
     Ok(())
 }
 

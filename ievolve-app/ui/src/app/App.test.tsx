@@ -136,12 +136,12 @@ test('preserves sidebar collapse through search and keeps the conversation draft
   await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: '展开侧栏' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '会话面板' }));
-  expect(document.querySelector('.session-inspector')).toBeNull();
+  expect(document.querySelector('.session-panel, .session-inspector')).toBeNull();
   await user.click(screen.getByRole('button', { name: '终端' }));
   expect(await screen.findByRole('tab', { name: '终端', selected: true })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '会话面板' }));
   await user.click(screen.getByRole('button', { name: '会话面板' }));
-  expect(document.querySelector('.session-inspector')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '终端', selected: true })).toBeTruthy();
   expect(screen.getByDisplayValue('保留草稿')).toBe(field);
   await user.keyboard('{Control>}n{/Control}');
   expect(location.hash).toBe('#/');

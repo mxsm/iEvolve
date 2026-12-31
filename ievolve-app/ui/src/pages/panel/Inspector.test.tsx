@@ -16,11 +16,14 @@ test('keyboard focus follows the inspector, returns to its caller and survives c
   render(<BackendContext value={backend}>
     <Workspace session={data} toolbar={document.body}/>
   </BackendContext>);
+  expect(screen.getByRole('tab', { name: '变更', selected: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '查看完整文件' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '会话概览' }));
   expect(screen.getByText(data.note!)).toBeTruthy();
   screen.getByRole('button', { name: '查看全部改动' }).focus();
   await user.keyboard('{Enter}');
-  expect(document.activeElement).toBe(screen.getByRole('tab', { name: '改动', selected: true }));
-  await user.click(screen.getByRole('button', { name: '收起详情' }));
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: '变更', selected: true }));
+  await user.click(screen.getByRole('button', { name: '会话概览' }));
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看全部改动' }));
   await user.keyboard('{Enter}');
   await user.click(screen.getByRole('button', { name: '关闭面板' }));
@@ -36,7 +39,7 @@ test('the compact session summary links to the selected file, checks and command
   expect(screen.getByRole('link', { name: /项目记忆.*2 条/ })).toBeTruthy();
   expect(screen.getByRole('link', { name: /能力包.*1 个/ })).toBeTruthy();
   await user.click(screen.getByText('version.rs'));
-  expect(open).toHaveBeenLastCalledWith('diff:src/message/version.rs');
+  expect(open).toHaveBeenLastCalledWith('review:src/message/version.rs');
   await user.click(screen.getByText('查看全部改动'));
   expect(open).toHaveBeenLastCalledWith('diff');
   await user.click(screen.getByText(data.criteria[0]!.name));

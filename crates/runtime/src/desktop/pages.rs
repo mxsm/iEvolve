@@ -1,6 +1,7 @@
 //! Stable pages from one authenticated session and its immutable snapshots.
 use super::{
-    DiffLine, DiffSign, FileData, FileSummary, LogLine, Page, Sequence, lines::terminal_lines,
+    DiffLine, DiffSign, FileData, FileSummary, FileVersion, LogLine, Page, Sequence,
+    lines::terminal_lines,
 };
 use crate::{CloudAccess, Update, changes::Files, fork::permitted_with_key};
 use ievolve_core::{AgentEvent, RunError, Verdict};
@@ -342,6 +343,16 @@ impl SessionPages {
     }
 
     pub fn diff(&self, file: u32, offset: u32, limit: u32) -> Result<Page<DiffLine>, RunError> {
+        self.file_page(file, offset, limit, None)
+    }
+
+    pub(super) fn file_page(
+        &self,
+        file: u32,
+        offset: u32,
+        limit: u32,
+        source: Option<FileVersion>,
+    ) -> Result<Page<DiffLine>, RunError> {
         let (start, size) = range(offset, limit)?;
         self.read(|key| {
             let (workspace, a, b) = self.comparison()?.ok_or_else(|| error("invalid_page"))?;
@@ -349,6 +360,34 @@ impl SessionPages {
             let file = files
                 .get(file as usize)
                 .ok_or_else(|| error("invalid_page"))?;
+            if let Some(side) = source {
+                let (version, other) = match side {
+                    FileVersion::Before => (a, b),
+                    FileVersion::After => (b, a),
+                };
+                let (total, lines) = workspace
+                    .source_page(version, other, &file.path, start, size, |path, bytes| {
+                        permitted_with_key(path, bytes, key)
+                    })
+                    .map_err(diff_error)?;
+                let rows = lines
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, text)| {
+                        Ok(DiffLine {
+                            n: Some(count(start + i + 1)?),
+                            sign: DiffSign::Context,
+                            text,
+                            note: None,
+                        })
+                    })
+                    .collect::<Result<_, RunError>>()?;
+                return Ok(Page {
+                    rows,
+                    offset,
+                    total: count(total)?,
+                });
+            }
             let page = workspace
                 .patch_page(a, b, &file.path, start, size, |path, bytes| {
                     permitted_with_key(path, bytes, key)

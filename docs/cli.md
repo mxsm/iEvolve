@@ -1405,7 +1405,7 @@ Removing a recent project drops its name and path from the list and preserves it
 
 The [desktop app](../ievolve-app/README.md) lists those projects and sessions. Select a session to read saved replies while the terminal keeps control. The terminal indicator means a different process owns the session. A stopped session makes no claim about whether its checks passed. Use the remove button beside a project to forget it. This also invalidates its desktop session links. With an empty list, open the terminal in your project first.
 
-Use **Ctrl+N** for a new session or **Ctrl+K** to search across recent projects, even when the sidebar is collapsed. The compose button beside a project starts a session in that project. The sidebar keeps recent projects and sessions visible across sections. Choose **Project memory** for memories and capability packs, **Tools & permissions** for executors and connections, or **Back to workspace** in Settings to reopen the previous session. Open the session panel from the title bar to see the project environment, file changes, checks and run history. Select a file for its diff. Collapse the details to return to the summary or close the panel to give the conversation more room.
+Use **Ctrl+N** for a new session or **Ctrl+K** to search across recent projects, even when the sidebar is collapsed. The compose button beside a project starts a session in that project. The sidebar keeps recent projects and sessions visible across sections. Choose **Project memory** for memories and capability packs, **Tools & permissions** for executors and connections, or **Back to workspace** in Settings to reopen the previous session. Open the session panel from the title bar to see the project environment, file changes, checks and run history. Use **Session overview** to return to the environment and summary. Close the panel to focus on the conversation. Reopening it restores the last tab.
 
 Search matches words in the task title, project, executor, status and session ID on this device. Use the arrow keys and **Enter** to open a result or **Esc** to return without touching a pending approval. **All sessions** carries the query into session history, where you can filter by project and status. The list uses local times and the most recent journal update first. When available, the title shows up to 96 characters of the first nonempty line of the first request after masking. Records without that information still have a session ID.
 
@@ -1441,7 +1441,11 @@ The desktop conversation groups consecutive tool calls into one row. It shows co
 
 In the task monitor, use the status menu to narrow the task list. Select a task to inspect its acceptance history. The arrow keys move between points and Home or End jumps to the first or last point. The summary counts still cover all tasks.
 
-Open **Changes** in the desktop side panel. Expand a file to inspect its saved diff. Select an added or removed line and press Ctrl+Enter to send your comment. The conversation includes the relative path and new or old line number. No patch text is copied into the comment. If the diff has changed, review the new version before sending.
+When a session has changed files, the side panel opens on **Changes**. Choose a file to review its patch or **View all changes** to expand several files at once. Use Left and Right to move between tabs. Home and End go to the first and last tab.
+
+**View full file** opens **Files**. Switch between **Before** and **After** to inspect the saved snapshots, 100 lines per page. An added or deleted file can have an empty side. The reader uses the same file token and content checks as the patch. It never opens a path from the renderer or reads unsaved working files. **Back to diff** returns to that file. **Terminal** shows read-only commands and output. **Checks** lists evidence, linked changes and any separate task verdict.
+
+Expand a file in **Changes** to inspect its saved diff. Select an added or removed line and press Ctrl+Enter to send your comment. The conversation includes the relative path and new or old line number. No patch text is copied into the comment. If the diff has changed, review the new version before sending.
 
 For writable desktop turns with checks, the model can suggest one requirement per changed file. Unmatched files appear together. When the task stops, change a link or clear it using the file's list. Your choice stays with this comparison in the local session. Links have no effect on checks or approvals.
 
@@ -1488,7 +1492,7 @@ For an idle native session with **Ask for approval**, request a project preview.
 
 The separate preview window shows static text and structure from UTF-8 HTML up to 256 KiB. It skips scripts, styles, images and form values. For pages that need JavaScript, serve a pre-rendered version. If the server is unreachable, check the port or restart the server. The rest of the session stays available.
 
-Click an element, or focus it and press Enter. Back in the side panel, read the selection and check its text before adding a comment. Sending the comment includes the tag, up to 400 characters of selected text and the port as untrusted external data. The preview itself cannot call application commands or send a message.
+Click an element, or focus it and press Enter. Back in the side panel, read the selection and check its text before adding a comment. Sending the comment includes the tag, up to 400 characters of selected text and the source (port or `index.html`) as untrusted external data. The preview itself cannot call application commands or send a message.
 
 ### Monitor tasks and inspect delivery
 

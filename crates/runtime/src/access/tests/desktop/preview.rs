@@ -68,7 +68,7 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
     desktop.example(record);
     let html =
         "<p>Excluded delivery address</p><button>Cart quantity</button><script>excluded()</script>";
-    let page = LocalPage::parse(&key, 8080, html, &"".into())?;
+    let page = LocalPage::parse(&key, Some(8080), html, &"".into())?;
     let index = (1..page.nodes.len())
         .find(|i| matches!(page.selected(&key,*i),Ok(Some(e)) if e.tag=="button"))
         .ok_or("button")?;
@@ -78,7 +78,7 @@ async fn cart(path: &Path, live: Option<Provider>) -> Result {
         .ok_or("element")?;
     let goal =
         "Reply only with the cart property corresponding to the selected label. Do not use tools.";
-    let replacement = LocalPage::parse(&key, 8080, html, &"".into())?;
+    let replacement = LocalPage::parse(&key, Some(8080), html, &"".into())?;
     assert!(matches!(
         desktop.cite_preview(&id, &replacement, index, &element.revision, goal)?,
         ActionResult::Stale

@@ -11,6 +11,7 @@
   font-size: var(--text-size, 14px);
 }
 .session-inspector :is(.stat, .inspector-meta, h2 button span) { font-variant-numeric: tabular-nums; }
+.session-inspector .inspector-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 0 4px; }
 .session-inspector section { padding-block: 21px 19px; }
 .session-inspector section + section { border-top: 1px solid var(--ws-rule); }
 .session-inspector h2 button {

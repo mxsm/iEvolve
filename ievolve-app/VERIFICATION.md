@@ -32,7 +32,7 @@ Chinese text uses system fonts. Narrow layouts reduce margins and rail width. Wi
 
 ## Keyboard and accessibility
 
-The Edge run uses both languages. It uses Tab, arrows, shortcuts and text entry at 1024×680 to create a task, search sessions, approve or deny, comment on a diff, queue and stop, recover, inspect monitoring and delivery, choose a result, manage sample data, change settings and exercise first run. It also runs every error action and checks the standalone tray and approval entries. Closing search with Escape must leave a pending approval intact.
+The Edge run uses both languages. It uses Tab, arrows, shortcuts and text entry at 1024×680 to create a task, search sessions, approve or deny, comment on a diff, switch between output, source and verification, queue and stop, recover, inspect monitoring and delivery, choose a result, manage sample data, change settings and exercise first run. It also runs every error action and checks the standalone tray and approval entries. Closing search with Escape must leave a pending approval intact.
 
 Axe runs its default rules without exclusions on 41 states per language, theme and size. These include the 30 pictured states, eight contextual error cards and three stress cases. The approval and tray panels also run at their native logical sizes. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for results from all 492 scans, including lower-impact findings and incomplete checks requiring human judgment. Automated checks do not establish how a screen reader speaks the content.
 
@@ -40,7 +40,7 @@ Axe runs its default rules without exclusions on 41 states per language, theme a
 
 Run `npm --prefix ievolve-app/ui run test:session-switch` from the repository root with Edge installed. The check alternates Simplified Chinese and English for 20 rounds. Each visit opens a fresh browser context, waits for home controls and fonts, then runs the [desktop timer](ui/tests/performance.mjs). It changes the hash to `/session/order` and stops at the first animation frame where `.inspector-all` has a layout box.
 
-The focused check prints every sample. It fails if either language's nearest-rank p95 reaches 100 ms. Immediately after timing, it checks the active link, formatted reply, plan, toolbar, inspector, input and scroll position without retries. The full desktop suite still reports timings separately from functional checks.
+The focused check prints every sample. It fails if either language's nearest-rank p95 reaches 100 ms. Immediately after timing, it checks the active link, formatted reply, plan, toolbar, file review panel, input and scroll position without retries. The full desktop suite still reports timings separately from functional checks.
 
 ### Why the first visit was slow
 

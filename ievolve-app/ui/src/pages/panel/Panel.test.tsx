@@ -63,7 +63,7 @@ test('a path selects only the matching file and highlighted Rust stays literal',
 
 test('runtime grouping retains original file and patch indices across comments and edits', async () => {
   const { user, load, act } = setup('diff', diff);
-  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['变更2', '文件']);
   expect(screen.getByText('未关联验收标准')).toBeTruthy();
   expect(screen.getAllByRole('combobox').map(s => (s as HTMLSelectElement).value)).toEqual(['0', '']);
   expect(load).toHaveBeenCalledWith('diff', expect.objectContaining({ file: 1, token: 'matched' }));
@@ -83,15 +83,46 @@ test('a terminal-owned session has no editing controls', async () => {
   expect(screen.queryByTitle('添加行内意见')).toBeNull();
 });
 
+test('review opens the saved source for the exact file and retains it across tabs', async () => {
+  const { user, load, act, container } = setup('review:b/note', { ...diff, tabs: ['diff', 'term', 'check'] });
+  const open = screen.getByRole('button', { name: '查看完整文件' });
+  load.mockResolvedValue({ seq: 1, data: { rows: [{ n: 1, sign: '', text: untrusted }], total: 164, offset: 0 } });
+  await user.click(open);
+  const request = { id: 'demo', scene: 'example', file: 1, token: 'matched', source: 'after', offset: 0, limit: 100 };
+  expect(load).toHaveBeenLastCalledWith('diff', request);
+  expect(screen.getByRole('region', { name: '源文件' }).textContent).toContain(untrusted);
+  expect(container.querySelector('script,form,.diff-line,textarea')).toBeNull();
+  await user.click(screen.getByText('下一页'));
+  expect(load).toHaveBeenLastCalledWith('diff', { ...request, offset: 100 });
+  await user.click(screen.getByText('修改前'));
+  expect(load).toHaveBeenLastCalledWith('diff', { ...request, source: 'before' });
+  await user.click(screen.getByRole('tab', { name: '验证' }));
+  await user.click(screen.getByRole('tab', { name: '文件' }));
+  expect(load).toHaveBeenLastCalledWith('diff', request);
+  await user.selectOptions(screen.getByLabelText('选择文件'), '0');
+  expect(load).toHaveBeenLastCalledWith('diff', { ...request, file: 0, token: 'unmatched' });
+  await user.click(screen.getByText('返回差异'));
+  expect(screen.getByTitle('a/note').getAttribute('aria-pressed')).toBe('true');
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('an obsolete or ambiguous source link does not silently read another file', () => {
+  const { load } = setup('source:note', diff);
+  expect(screen.getByText('此文件已不在变更列表中。')).toBeTruthy();
+  expect(load).not.toHaveBeenCalled();
+});
+
 test('a live plan stays inert and a passed check cannot mask an unverified task', async () => {
   const { user, act, container } = setup('plan', {
     tabs: ['diff','term','check','plan'], plan: [untrusted], canControl: false, verdict: 'notVerified',
+    previewProject: 'shop',
   });
   expect(screen.getByRole('tab', { name: '计划', selected:true })).toBeTruthy();
   expect(screen.getByText(untrusted)).toBeTruthy();
   expect(container.querySelector('script,form')).toBeNull();
-  await user.click(screen.getByRole('tab', { name: '验收' }));
+  await user.click(screen.getByRole('tab', { name: '验证' }));
   expect(screen.getByText('任务未验证')).toBeTruthy();
+  expect(screen.getByRole('link').getAttribute('href')).toBe('#/monitor/delivery?project=demo');
   expect(screen.getByText('可以编译')).toBeTruthy();
   expect(act).not.toHaveBeenCalled();
 });
@@ -112,7 +143,7 @@ test('navigates tabs, reads checks and logs, resizes and closes with the keyboar
   expect(screen.getAllByRole('tab')).toHaveLength(5);
   screen.getByRole('tab', { name: '终端' }).focus();
   await user.keyboard('{ArrowRight}');
-  expect(screen.getByRole('tab', { name: '验收', selected: true })).toBe(document.activeElement);
+  expect(screen.getByRole('tab', { name: '验证', selected: true })).toBe(document.activeElement);
   expect(screen.getByText('可以编译')).toBeTruthy();
   load.mockResolvedValue({ seq: 1, data: { rows: [{ at: '12:11', text: untrusted }], total: 1, offset: 0 } });
   await user.keyboard('{End}');
@@ -208,6 +239,17 @@ test('a local preview cannot request a URL or forward a read-only session', asyn
   await user.type(screen.getByRole('textbox', {name:'Comment on this element'}),'Make it shorter');
   await user.click(screen.getByRole('button', {name:'Add to chat'}));
   expect(act).toHaveBeenLastCalledWith({type:'citePreview',id:'demo',revision:'picked',text:'Make it shorter'});
+});
+
+test('an eligible local project preview opens without entering a server port', async () => {
+  setLanguage('en');
+  const { user, act } = setup('preview', {
+    tabs: ['preview'], canControl: true, previewProject: 'shop', mode: 'each',
+  });
+  await user.click(screen.getByRole('checkbox'));
+  expect(screen.queryByRole('textbox', { name: 'Local port' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Open preview' }));
+  expect(act).toHaveBeenCalledWith({ type: 'openPreview', project: 'shop', port: 0, sourceSession: 'demo' });
 });
 
 test('keeps the original outcome separate from a reviewed specification and file publication', async () => {

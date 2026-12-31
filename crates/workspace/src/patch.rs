@@ -24,18 +24,13 @@ pub struct PatchRow {
 }
 
 impl Workspace {
-    /// Compare two saved versions with three lines of context. Check the entire
-    /// content of each present file before returning even a counts-only page
-    /// (limit zero). An offset past the end returns an empty page.
-    pub fn patch_page(
+    fn checked_versions(
         &self,
         before: Snapshot,
         after: Snapshot,
         relative: &Path,
-        offset: usize,
-        limit: usize,
         permitted: impl Fn(&Path, &[u8]) -> bool,
-    ) -> Result<PatchPage> {
+    ) -> Result<[Option<git2::Blob<'_>>; 2]> {
         if relative.as_os_str().len() > MAX_PATH_BYTES {
             return Err(Error::Invalid);
         }
@@ -56,6 +51,44 @@ impl Workspace {
                 return Err(Error::Rejected);
             }
         }
+        Ok(versions)
+    }
+
+    /// Return the line count and a slice of one saved file. Both versions
+    /// must pass the same checks as the patch, even if this side is absent.
+    pub fn source_page(
+        &self,
+        version: Snapshot,
+        other: Snapshot,
+        relative: &Path,
+        offset: usize,
+        limit: usize,
+        permitted: impl Fn(&Path, &[u8]) -> bool,
+    ) -> Result<(usize, Vec<String>)> {
+        let [selected, _] = self.checked_versions(version, other, relative, permitted)?;
+        let Some(blob) = selected else {
+            return Ok((0, Vec::new()));
+        };
+        let text = std::str::from_utf8(blob.content()).map_err(|_| Error::Rejected)?;
+        let lines = text.lines();
+        let total = lines.clone().count();
+        let rows = lines.skip(offset).take(limit).map(str::to_owned).collect();
+        Ok((total, rows))
+    }
+
+    /// Compare two saved versions with three lines of context. Check the entire
+    /// content of each present file before returning even a counts-only page
+    /// (limit zero). An offset past the end returns an empty page.
+    pub fn patch_page(
+        &self,
+        before: Snapshot,
+        after: Snapshot,
+        relative: &Path,
+        offset: usize,
+        limit: usize,
+        permitted: impl Fn(&Path, &[u8]) -> bool,
+    ) -> Result<PatchPage> {
+        let versions = self.checked_versions(before, after, relative, permitted)?;
         let [old, new] = versions
             .each_ref()
             .map(|v| v.as_ref().map_or(&[][..], git2::Blob::content));
@@ -238,6 +271,36 @@ mod tests {
         let partial = ws.patch_page(a, b, file, 5, 2, allow)?;
         assert_eq!(partial.rows, page.rows[5..7]);
         assert_eq!(ws.patch_page(a, a, file, 0, 5, allow)?.total, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn source_pages_use_saved_lines_and_check_the_opposite_side() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("project");
+        fs::create_dir(&project)?;
+        let mut ws = Workspace::open(&project, &dir.path().join("shadow"))?;
+        let file = Path::new("code");
+        let empty = ws.snapshot()?;
+        fs::write(project.join(file), "first\r\n\r\nlast")?;
+        let a = ws.snapshot()?;
+        fs::write(project.join(file), "changed\n")?;
+        let b = ws.snapshot()?;
+        assert_eq!(ws.source_page(empty, a, file, 0, 1, allow)?, (0, vec![]));
+        assert_eq!(
+            ws.source_page(a, b, file, 1, 3, allow)?,
+            (3, vec![String::new(), "last".into()])
+        );
+        assert_eq!(
+            ws.source_page(b, a, file, usize::MAX, 1, allow)?,
+            (1, vec![])
+        );
+        for version in [a, empty] {
+            assert!(matches!(
+                ws.source_page(version, b, file, 0, 1, |_, bytes| bytes != b"changed\n"),
+                Err(Error::Rejected)
+            ));
+        }
         Ok(())
     }
 
