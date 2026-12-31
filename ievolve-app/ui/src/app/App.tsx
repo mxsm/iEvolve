@@ -1,13 +1,11 @@
 import { lazy, Suspense, useState } from 'react';
 import { useView } from '../backend/context';
 import { useT } from '../i18n';
-import { Atom, Button, IconButton } from '../components/ui';
-import { href, titles, useRoute } from './routes';
-import { WorkspaceTitle } from './Workspace';
+import { Atom, Button } from '../components/ui';
+import { href, useRoute } from './routes';
+import { DesktopFrame } from './DesktopFrame';
 import { SessionPage } from './SessionPage';
 import { Home } from '../pages/home/Home';
-import { Sidebar } from './Sidebar';
-import { useSidebar } from './SidebarLayout';
 import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
 import { ErrorCard } from '../components/ErrorCard';
@@ -38,18 +36,14 @@ const States = import.meta.env.DEV ? lazy(() => import('./States')) : null;
 export function App() {
   const t = useT();
   const route = useRoute();
-  const theme = useTheme();
+  useTheme();
   usePreferences();
   const readOnly = useView('setup', {}).snapshot?.data.readOnly;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const sidebar = useSidebar(route);
   const Management = route.section === 'manage' ? management[route.path as keyof typeof management] : undefined;
   const { snapshot, error } = useView('projects', { scene: Management && route.scene === 'empty' ? undefined : route.scene });
   const projects = snapshot?.data ?? [];
   const project = projects.find(p => route.id ? p.sessions.some(s => s.id === route.id) : p.name === route.project) ?? projects[0];
-  const session = project?.sessions.find(s => s.id === route.id);
-  const heading = session?.name ?? route.title;
-
   if (States && route.path === '/dev/states' && route.scene === 'errors') {
     return <Suspense fallback={t('common.loading')}><States errorsOnly/></Suspense>;
   }
@@ -57,21 +51,12 @@ export function App() {
     <TitleBar/>
     <Setup scene={route.scene}/>
   </div>;
-  return <div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
-    <Sidebar projects={projects} route={route} theme={theme} {...sidebar}/>
-    <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>
-      <TitleBar>
-        {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
-        {route.path === '/' && project ? null : route.section === 'develop' ? <WorkspaceTitle heading={heading} readOnly={readOnly}/> :
-          <div className="crumbs" data-tauri-drag-region>
-            {t(titles[route.section])}<span data-tauri-drag-region>/</span>
-            <span className="clip" data-tauri-drag-region aria-current="page">{heading}</span>
-          </div>}
-        {route.id && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
-        {readOnly && <a className="chip small c-sun" href={href('/setup')}>{t('nav.readOnly')}</a>}
-      </TitleBar>
+  return <DesktopFrame route={route} projects={projects} project={project} toolbar={setToolbar} readOnly={readOnly}
+    actions={readOnly && <a className="chip small c-sun" href={href('/setup')}>{t('nav.readOnly')}</a>}
+    notice={<>
       {route.scene === 'terminal' && <ErrorCard id="terminal" compact/>}
       {route.scene === 'disk' && <ErrorCard id="disk" compact/>}
+    </>}>
       {States && route.path === '/dev/states' ? <Suspense fallback={t('common.loading')}><States/></Suspense> :
         error || !projects.length ? <main className="state-page" role="status">
           <Atom size={84}/>
@@ -85,6 +70,5 @@ export function App() {
         route.path === '/monitor/delivery' ? <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/> :
         route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar} readOnly={readOnly}/> :
         <Settings tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>}
-    </div>
-  </div>;
+  </DesktopFrame>;
 }

@@ -150,7 +150,7 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label('选用 Codex', 'Choose Codex')));
     await visible(label(/已移出待决定列表/, /no longer awaiting a decision/));
 
-    await link(label('管理', 'Manage'));
+    await link(label('项目记忆', 'Project memory'));
     const memories = page.locator('.memory-plot').getByRole('radio');
     const selected = page.getByRole('radio', { checked: true });
     await reach(selected);
@@ -178,6 +178,7 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label(/退款金额复核/, /Refund amount review/)));
     await activate(button(label('启用能力包', 'Enable pack')));
     await button(label('停用能力包', 'Disable pack')).waitFor();
+    await link(label('工具与权限', 'Tools & permissions'));
     await link(label('执行器', 'Executors'));
     await activate(button(label('先跑一次小任务', 'Run trial task')));
     await button(label('切换到新版本', 'Switch versions')).waitFor();

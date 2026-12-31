@@ -3,7 +3,7 @@ import { useT } from '../i18n';
 import type { Route } from './routes';
 
 const minimum = 216;
-const standard = 240;
+const standard = () => innerWidth >= 1280 ? 300 : 240;
 const maximum = 384;
 const step = 8;
 const key = 'sidebarWidth';
@@ -26,14 +26,17 @@ export function useSidebar(route: Route) {
   const drawer = narrow && route.section !== 'develop' || compactHome && route.path === '/';
   const [hidden, hide] = useState(false);
   const [opened, open] = useState(false);
-  useEffect(() => open(false), [route.path, drawer]);
+  useEffect(() => open(false), [route.path, route.project, drawer]);
   const collapse = useCallback((value: boolean) => drawer ? open(!value) : hide(value), [drawer]);
   return { drawer, collapsed: drawer ? !opened : hidden, collapse };
 }
 
 function savedWidth() {
-  const value = Number(localStorage.getItem(key));
-  return value >= minimum && value <= maximum && value % step === 0 ? value : standard;
+  try {
+    const value = Number(localStorage.getItem(key));
+    if (value >= minimum && value <= maximum && value % (step / 2) === 0) return value;
+  } catch { /* The default also works when local storage is disabled. */ }
+  return undefined;
 }
 
 type Props = { drawer: boolean; close: () => void; dismissSearch?: () => void; children: ReactNode };
@@ -43,14 +46,18 @@ export function SidebarLayout({ drawer, close, dismissSearch, children }: Props)
   const nav = useRef<HTMLElement>(null);
   const [preferred, setPreferred] = useState(savedWidth);
   const max = useSyncExternalStore(subscribe, limit);
+  const defaultWidth = useSyncExternalStore(subscribe, standard);
   const [drag, setDrag] = useState<{ start: number; initial: number; width: number }>();
-  const width = drawer ? preferred : Math.min(drag?.width ?? preferred, max);
-  function clamp(value: number) {
+  const width = Math.min(drag?.width ?? preferred ?? defaultWidth, drawer ? maximum : max);
+  function snapDrag(value: number) {
     return Math.max(minimum, Math.min(max, Math.round(value / step) * step));
   }
-  function save(value: number) {
+  function save(value?: number) {
     setPreferred(value);
-    localStorage.setItem(key, String(value));
+    try {
+      if (value === undefined) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(value));
+    } catch { /* The current window retains the chosen width. */ }
   }
   useEffect(() => {
     if (!drawer) return;
@@ -76,16 +83,21 @@ export function SidebarLayout({ drawer, close, dismissSearch, children }: Props)
       {!drawer && <div className="sidebar-divider" role="separator" aria-orientation="vertical"
         aria-label={t('nav.resize')} title={t('nav.resizeHint')} aria-controls="sidebar" tabIndex={0}
         aria-valuemin={minimum} aria-valuemax={max} aria-valuenow={width}
-        data-dragging={!!drag || undefined} onDoubleClick={() => save(standard)}
+        data-dragging={!!drag || undefined} onDoubleClick={() => save()}
         onKeyDown={event => {
-          if (event.key === 'Enter') event.stopPropagation();
-          if (event.altKey || event.ctrlKey || event.metaKey) return;
-          const next: Record<string, number> = { ArrowLeft: width - step, ArrowRight: width + step, Home: minimum, End: max, Enter: standard };
+          if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            save();
+            return;
+          }
+          const next: Record<string, number> = { ArrowLeft: width - step, ArrowRight: width + step, Home: minimum, End: max };
           const requested = next[event.key];
           if (requested === undefined) return;
           event.preventDefault();
-          const value = clamp(requested);
-          if (value !== width || event.key === 'Enter') save(value);
+          const value = Math.max(minimum, Math.min(max, requested));
+          if (value !== width) save(value);
         }}
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return;
@@ -94,7 +106,7 @@ export function SidebarLayout({ drawer, close, dismissSearch, children }: Props)
         }}
         onPointerMove={event => {
           if (!drag || !event.isPrimary) return;
-          const next = clamp(drag.initial + event.clientX - drag.start);
+          const next = snapDrag(drag.initial + event.clientX - drag.start);
           if (drag.width !== next) setDrag({ ...drag, width: next });
         }}
         onPointerUp={event => {

@@ -17,9 +17,10 @@ function LanguageItems({ close }: { close: () => void }) {
   </div>;
 }
 
-export function WorkspaceActions({ home, live, readOnly }: { home?: boolean; live?: boolean; readOnly?: boolean }) {
+export function WorkspaceActions({ home, live, readOnly, project: sessionProject }: { project?: string; home?: boolean; live?: boolean; readOnly?: boolean }) {
   const t = useT();
-  const { project } = useRoute();
+  const route = useRoute();
+  const project = sessionProject ?? route.project;
   const options: Record<string,string> = live && project ? {project} : {};
   return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
     className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>

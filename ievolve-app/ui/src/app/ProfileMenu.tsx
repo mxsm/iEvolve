@@ -9,7 +9,6 @@ import './profile.css';
 const avatars = { initial: '', tiger: '🐯', panda: '🐼', fox: '🦊', penguin: '🐧' };
 type Avatar = keyof typeof avatars;
 type Profile = { name: string; avatar: Avatar };
-type Panel = 'edit' | 'help';
 const key = 'sidebarProfile';
 const defaults: Profile = { name: '', avatar: 'initial' };
 
@@ -25,7 +24,7 @@ function loadProfile(): Profile {
 }
 
 function AvatarIcon({ name, avatar }: Profile) {
-  const symbol = avatars[avatar] || Array.from(name)[0]?.toUpperCase();
+  const symbol = avatars[avatar] || (/^[a-z]{2}/i.test(name) ? name.slice(0, 2) : Array.from(name)[0])?.toUpperCase();
   return <span className="side-avatar" data-avatar={avatar} data-symbol={symbol} aria-hidden="true"/>;
 }
 
@@ -33,12 +32,15 @@ export function ProfileMenu({ project, settings }: { project?: string; settings:
   const t = useT();
   const local = useContext(LocalUser) || t('nav.profile.fallback');
   const [profile, setProfile] = useState(loadProfile);
-  const [panel, setPanel] = useState<Panel>();
+  const [editing, setEditing] = useState(false);
   const name = profile.name || local;
   const options = project ? { project } : undefined;
   const identity = <><AvatarIcon name={name} avatar={profile.avatar}/><bdi className="clip grow">{name}</bdi></>;
   return <div className="side-profile grow">
-    <Menu className="side-user" label={t('nav.profile.menu', { name })} trigger={identity}>
+    <Menu className="side-user" label={t('nav.profile.menu', { name: name + ' ' + t('nav.account') })} trigger={<>
+      <AvatarIcon name={name} avatar={profile.avatar}/>
+      <span className="profile-account grow"><bdi className="clip">{name}</bdi> <small>{t('nav.account')}</small></span>
+    </>}>
       {close => <>
         <div className="profile-heading" aria-hidden="true">
           {identity}<span>{t('nav.profile.device')}</span>
@@ -47,31 +49,24 @@ export function ProfileMenu({ project, settings }: { project?: string; settings:
         <a role="menuitem" href={href('/settings/model', options)} onClick={close}>
           <Icon name="cpu"/>{t('nav.profile.models')}
         </a>
-        <a role="menuitem" href={href('/settings/appearance', options)} onClick={close}>
-          <Icon name="palette"/>{t('nav.profile.personalize')}
-        </a>
-        <button role="menuitem" aria-haspopup="dialog" onClick={() => { close(); setPanel('edit'); }}>
+        <button role="menuitem" aria-haspopup="dialog" onClick={() => { close(); setEditing(true); }}>
           <Icon name="user"/>{t('nav.profile.edit')}
         </button>
         <a role="menuitem" href={settings} onClick={close}>
-          <Icon name="gear"/>{t('nav.settings')}<kbd aria-hidden="true">Ctrl+,</kbd>
+          <Icon name="gear"/>{t('nav.settings')}
         </a>
-        <div role="separator"/>
-        <button role="menuitem" aria-haspopup="dialog" onClick={() => { close(); setPanel('help'); }}>
-          <Icon name="help"/>{t('nav.profile.help')}<Icon name="right" size={15}/>
-        </button>
         {inShell() && <button role="menuitem" onClick={() => { close(); void closeWindow(); }}>
           <Icon name="leave"/>{t('nav.profile.closeWindow')}
         </button>}
       </>}
     </Menu>
-    {panel && <ProfileDialog panel={panel} profile={profile} local={local}
-      dismiss={() => setPanel(undefined)} onSave={setProfile}/>}
+    {editing && <ProfileDialog profile={profile} local={local}
+      dismiss={() => setEditing(false)} onSave={setProfile}/>}
   </div>;
 }
 
-function ProfileDialog({ panel, profile, local, dismiss, onSave }: {
-  panel: Panel; profile: Profile; local: string; dismiss: () => void; onSave: (value: Profile) => void;
+function ProfileDialog({ profile, local, dismiss, onSave }: {
+  profile: Profile; local: string; dismiss: () => void; onSave: (value: Profile) => void;
 }) {
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -83,12 +78,12 @@ function ProfileDialog({ panel, profile, local, dismiss, onSave }: {
     const opener = document.activeElement;
     if (el.showModal) el.showModal();
     else el.open = true;
-    el.querySelector<HTMLElement>(panel === 'edit' ? 'input[type="text"]' : 'button')?.focus();
+    el.querySelector<HTMLElement>('input[type="text"]')?.focus();
     return () => {
       el.close?.();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [panel]);
+  }, []);
   function save() {
     const next = { name: name.trim(), avatar };
     try {
@@ -105,14 +100,10 @@ function ProfileDialog({ panel, profile, local, dismiss, onSave }: {
       if (!e.nativeEvent.isComposing) { e.preventDefault(); dismiss(); }
     }}>
     <header>
-      <h2 className="grow" id="profile-title">{t(panel === 'edit' ? 'nav.profile.edit' : 'nav.profile.shortcuts')}</h2>
+      <h2 className="grow" id="profile-title">{t('nav.profile.edit')}</h2>
       <IconButton icon="close" label={t('nav.close')} onClick={dismiss}/>
     </header>
-    {panel === 'help' ? <dl>
-      {([['nav.newSession', 'Ctrl+N'], ['nav.search', 'Ctrl+K'], ['nav.settings', 'Ctrl+,'],
-        ['nav.close', 'Esc']] as const).map(([label, shortcut]) =>
-        <div key={label}><dt>{t(label)}</dt><dd><kbd>{shortcut}</kbd></dd></div>)}
-    </dl> : <form onSubmit={e => { e.preventDefault(); save(); }}>
+    <form onSubmit={e => { e.preventDefault(); save(); }}>
       <fieldset>
         <legend>{t('nav.profile.avatar')}</legend>
         {(Object.keys(avatars) as Avatar[]).map(id => <label key={id} title={t(`nav.profile.${id}`)}>
@@ -131,6 +122,6 @@ function ProfileDialog({ panel, profile, local, dismiss, onSave }: {
         <button type="button" className="btn" onClick={dismiss}>{t('settings.cancel')}</button>
         <button type="submit" className="btn primary">{t('nav.profile.save')}</button>
       </footer>
-    </form>}
+    </form>
   </dialog>;
 }

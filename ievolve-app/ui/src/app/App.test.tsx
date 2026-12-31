@@ -33,8 +33,10 @@ test('tracks the system until an explicit preference is saved, including across 
   scheme.matches = false;
   act(() => { scheme.dispatchEvent(new Event('change')); });
   expect(document.documentElement.dataset.theme).toBe('light');
-  await userEvent.click(screen.getByRole('button', { name: '切换主题' }));
-  await userEvent.keyboard('{ArrowDown}{Enter}');
+  expect(screen.queryByRole('button', { name: '切换主题' })).toBeNull();
+  await userEvent.click(screen.getByRole('link', { name: '设置' }));
+  await userEvent.click(await screen.findByRole('link', { name: '外观和通知' }));
+  await userEvent.click(await screen.findByRole('button', { name: '深色', pressed: false }));
   cleanup();
   open();
   await screen.findByText('订单消息加上优惠明细');
@@ -82,11 +84,15 @@ test('translates navigation without losing the active search or resetting its qu
   expect(screen.getByText('Sample data')).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.getByRole('link', { name: 'New session in shop-core' })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Change theme' }));
-  const system = screen.getByRole('menuitemradio', { name: 'Use system theme', checked: true });
+  expect(screen.queryByRole('button', { name: 'Change theme' })).toBeNull();
+  await user.keyboard('{Control>},{/Control}');
+  const shortcut = await screen.findByRole('link', { name: 'Keyboard shortcuts' });
+  await user.click(shortcut);
+  await screen.findByRole('heading', { name: 'Keyboard shortcuts' });
+  expect(screen.getByText('Esc')).toBeTruthy();
   act(() => setLanguage('zh-CN'));
-  expect(screen.getByRole('menuitemradio', { name: '跟随系统', checked: true })).toBe(system);
-  expect(document.activeElement).toBe(system);
+  expect(screen.getByRole('link', { name: '键盘快捷键', current: 'page' })).toBe(shortcut);
+  expect(document.activeElement).toBe(shortcut);
 });
 
 test('translates route titles while preserving the path, scene, project and active link', async () => {
@@ -137,4 +143,17 @@ test('reopens the sidebar for search and keeps the conversation draft when switc
   expect(screen.getByDisplayValue('保留草稿')).toBe(field);
   await user.keyboard('{Control>}n{/Control}');
   expect(location.hash).toBe('#/');
+});
+
+test('project history and the current conversation survive navigation to settings', async () => {
+  open('#/session/order');
+  await screen.findByRole('button', { name: '会话面板' });
+  const entry = screen.getByRole('link', { name: /订单消息加上优惠明细/ });
+  await userEvent.click(screen.getByRole('link', { name: '设置' }));
+  const back = await screen.findByRole('link', { name: '返回工作区' });
+  expect(screen.getByRole('link', { name: /订单消息加上优惠明细/ })).toBe(entry);
+  expect(back.getAttribute('href')).toBe('#/session/order');
+  await userEvent.click(back);
+  await screen.findByRole('button', { name: '会话面板' });
+  expect(entry.getAttribute('aria-current')).toBe('page');
 });

@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
-import { Atom, Icon, IconButton } from '../components/ui';
+import { Atom } from '../components/ui';
 import { useT } from '../i18n';
 import { Drafts } from '../pages/home/drafts';
 import { Home } from '../pages/home/Home';
@@ -13,14 +13,13 @@ import { Permissions } from '../pages/manage/Permissions';
 import { Overview } from '../pages/monitor/Overview';
 import { Evidence } from '../pages/monitor/Evidence';
 import { Workers } from '../pages/monitor/Workers';
-import { Workspace, WorkspaceTitle } from './Workspace';
-import { Sidebar } from './Sidebar';
-import { useSidebar } from './SidebarLayout';
+import { Workspace } from './Workspace';
+import { DesktopFrame } from './DesktopFrame';
 import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
 import { href, parse, useRoute, type Route } from './routes';
-import { useTheme, type Theme } from './theme';
+import { useTheme } from './theme';
 
 function History({ id, toolbar, readOnly }: { id: string; toolbar: HTMLElement | null; readOnly: boolean }) {
   const t = useT();
@@ -38,15 +37,13 @@ export function RuntimeApp() {
   const [drafts] = useState(() => new Drafts());
   const alias = address.path === '/manage/access' ? href('/settings/project',address.project ? {project:address.project} : {}) : undefined;
   const requested = alias ? parse(alias) : address;
-  const returnTo = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (alias) history.replaceState(history.state, '', alias);
-    if (requested.section === 'develop' && requested.path !== '/setup') returnTo.current = requested.id;
-  }, [alias, requested.path, requested.section, requested.id]);
+  }, [alias]);
   const prefs = useView('preferences', {}, requested.path);
   const shared = prefs.snapshot?.data;
   const profile = shared?.values;
-  const theme = useTheme(!profile ? undefined : profile.theme === 'dark' || profile.theme === 'light' ? profile.theme : 'system');
+  useTheme(!profile ? undefined : profile.theme === 'dark' || profile.theme === 'light' ? profile.theme : 'system');
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.size = profile?.size === 90 ? 'small' : profile?.size === 110 ? 'large' : profile?.size === 125 ? 'extra' : 'normal';
@@ -58,7 +55,6 @@ export function RuntimeApp() {
   const permissions = requested.path === '/manage/skills';
   const knowledge = requested.section === 'manage';
   const route: Route = requested.id || monitor || knowledge || settings ? requested : { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
-  const sidebar = useSidebar(route);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const { snapshot, error } = useView('projects', {});
@@ -67,11 +63,6 @@ export function RuntimeApp() {
   const selected = available.find(p => p.id === requested.project) ?? available[0];
   const project = projects.find(p => p.sessions.some(s => s.id === route.id));
   const session = project?.sessions.find(s => s.id === route.id);
-  async function changeTheme(value: Theme) {
-    if (!shared || value === theme) return;
-    const result = await backend.act({ type: 'configure', revision: shared.revision, values: { ...shared.values, theme: value } });
-    fail(result.kind !== 'done');
-  }
   async function forget(id: string) {
     const result = await backend.act({ type: 'forgetProject', id });
     fail(result.kind !== 'done');
@@ -89,24 +80,15 @@ export function RuntimeApp() {
         : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;
   }
-  if (settings) return <Shared projects={available} route={route} prefs={shared} error={prefs.error} returnTo={returnTo.current}/>;
-  return <Defaults value={profile}><div className="app" data-screen={route.path} data-workspace={route.section === 'develop' || undefined}>
-    <Sidebar projects={projects} route={route} theme={theme} forget={forget} {...sidebar}
-      onThemeChange={shared && route.section === 'develop' ? changeTheme : undefined}/>
-    <div className="main" inert={sidebar.drawer && !sidebar.collapsed}>
-      <TitleBar live>
-        {sidebar.collapsed && <IconButton data-expand-sidebar label={t('nav.expand')} icon="side" onClick={() => sidebar.collapse(false)}/>}
-        {route.path === '/' && selected ? null : route.section === 'develop' ? <WorkspaceTitle heading={session?.name ?? route.title} live/> :
-          <div className="crumbs" data-tauri-drag-region>
-            <Icon name={knowledge ? 'boxes' : 'pulse'} size={16}/>{route.title}
-          </div>}
-        {session?.status === 'term' && <span className="chip small">{t('nav.terminal')}</span>}
-        {session && <div className="session-tools" data-tauri-drag-region ref={setToolbar}/>}
-        {route.section !== 'develop' && <a className="tool-btn small" href={href('/setup', selected?.id ? {project:selected.id} : {})}>{t('native.setup')}</a>}
-        {route.section !== 'develop' && selected && <LanguageSelector compact/>}
-      </TitleBar>
-      {failed && <p role="alert">{t('common.failed')}</p>}
-      {permissions ? <Permissions projects={available}/> :
+  return <Defaults value={profile}><DesktopFrame route={route} projects={projects} project={project ?? selected}
+    toolbar={setToolbar} forget={forget} readOnly={profile?.startup === 'readOnly'}
+    actions={route.section !== 'develop' && <>
+      <a className="tool-btn small" href={href('/setup', selected?.id ? {project:selected.id} : {})}>{t('native.setup')}</a>
+      {!settings && selected && <LanguageSelector compact/>}
+    </>}
+    notice={failed && <p role="alert">{t('common.failed')}</p>}>
+      {settings ? <Shared projects={available} route={route} prefs={shared} error={prefs.error}/> :
+        permissions ? <Permissions projects={available}/> :
         equipment ? <Equipment projects={available} servers={route.path === '/manage/mcp'}/> :
         knowledge ? <Knowledge projects={available} packs={route.path === '/manage/packs'}/> :
         route.path === '/monitor' ? <Overview revision={JSON.stringify(projects)}/> :
@@ -120,6 +102,5 @@ export function RuntimeApp() {
           {snapshot && <a className="tool-btn" href={href('/setup')}>{t('setup.chooseFolder')}</a>}
           <LanguageSelector compact/>
         </main>}
-    </div>
-  </div></Defaults>;
+  </DesktopFrame></Defaults>;
 }

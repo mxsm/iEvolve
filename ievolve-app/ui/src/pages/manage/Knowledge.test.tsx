@@ -19,6 +19,8 @@ function start(page: string, learning = true) {
     if (command === 'act') return { kind: 'done' };
     const { view } = args.request as { view: string };
     return {seq: 0, data: view === 'projects' ? [{id: 'shop', name: 'Shop', available: true, sessions: []}] :
+      view === 'equipment' ? {revision:'seen', writable:true, exercise:'Inspect the project', model:'local',
+        local:true, executors:[], servers:[]} :
       view === 'knowledge' ? { learning, revision: 'seen', memories: [memory], proposals: [],
         packs: learning ? [pack, {...pack, version: 1, review: null}] : [] } : null };
   });
@@ -46,6 +48,7 @@ test('project memory works with learning absent and no pack operation is offered
     revision: 'seen', change: {op: 'pin', id: '9', pinned: true}}}));
   expect(screen.getByText('Original instruction')).toBeTruthy();
   expect(screen.queryByRole('button', {name: /review trial/i})).toBeNull();
-  expect(screen.getByRole('link', {name: 'Skills'}).getAttribute('href')).toBe('#/manage/skills');
+  await user.click(screen.getByRole('link', {name: 'Tools & permissions'}));
+  expect((await screen.findByRole('link', {name: 'Skills'})).getAttribute('href')).toBe('#/manage/skills?project=shop');
   expect(screen.queryByRole('button', {name: 'Write a skill'})).toBeNull();
 });
