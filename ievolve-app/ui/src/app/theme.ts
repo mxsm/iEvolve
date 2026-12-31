@@ -1,3 +1,4 @@
+import { storedValue } from './display';
 import { useEffect, useSyncExternalStore } from 'react';
 
 export const themes = [
@@ -8,19 +9,22 @@ export const themes = [
 export type Theme = typeof themes[number]['key'];
 
 function read(): Theme {
-  const saved = localStorage.getItem('theme');
+  const saved = storedValue('theme');
   return saved === 'dark' || saved === 'light' ? saved : 'system';
 }
 
 export function setTheme(theme: Theme) {
-  localStorage.setItem('theme', theme);
+  try { localStorage.setItem('theme', theme); }
+  catch { return; }
   window.dispatchEvent(new Event('theme'));
 }
 
 function subscribe(update: () => void) {
   window.addEventListener('theme', update);
   window.addEventListener('storage', update);
+  document.addEventListener('visibilitychange', update);
   return () => {
+    document.removeEventListener('visibilitychange', update);
     window.removeEventListener('theme', update);
     window.removeEventListener('storage', update);
   };

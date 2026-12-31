@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { useStartupAnimation } from '../../app/preferences';
 import type { ExecutorId, SharedPreferences } from '../../domain/generated';
 import { useT } from '../../i18n';
 import { AppearanceLink, MotionPreview, SessionDefaults, Themes } from './Display';
@@ -9,6 +11,8 @@ export function DeviceSettings({ prefs, appearance, project }: Props) {
   const t = useT();
   const { save, saving, notice } = usePreferences(prefs);
   const values = prefs.values;
+  const animation = useStartupAnimation();
+  const [failed, fail] = useState(false);
   function executor(id: string) {
     const executor = id as ExecutorId;
     void save({ executor, mode: executor === 'native' ? values.mode : 'each' });
@@ -26,6 +30,9 @@ export function DeviceSettings({ prefs, appearance, project }: Props) {
           </SelectField>
           <Toggle title={t('settings.reduceMotion')} icon="pulse" note={t('settings.motionHint')} value={values.reduceMotion}
             disabled={saving} change={reduceMotion => void save({ reduceMotion })}/>
+          <Toggle title={t('common.splash')} icon="desk" note={t('settings.startupHint')} value={animation.startup}
+            disabled={saving} change={value => fail(!animation.change(value))}/>
+          {failed && <p role="alert" className="pref-error small">{t('common.failed')}</p>}
         </PreferencesSection>
         <PreferencesSection heading={t('native.alerts')}>
           <Toggle title={t('settings.notifyApproval')} icon="bell" value={values.notifyApproval} disabled={saving}

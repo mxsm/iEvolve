@@ -3,14 +3,13 @@ import en from '../i18n/locales/en/common.json';
 import zh from '../i18n/locales/zh-CN/common.json';
 
 /** Keep the splash independent of React DOM and the full application catalog. */
-export function labelSplash(video: HTMLVideoElement, still: HTMLImageElement) {
+export function labelSplash(status: HTMLElement) {
   function update() {
     const locale = getLocale();
-    const label = (locale === 'en' ? en : zh).splash;
+    const labels = locale === 'en' ? en : zh;
     document.documentElement.lang = locale;
-    document.title = 'iEvolve · ' + label;
-    video.setAttribute('aria-label', label);
-    still.alt = document.title;
+    document.title = 'iEvolve · ' + labels.splash;
+    status.textContent = labels.starting;
   }
   update();
   return subscribeLanguage(update);

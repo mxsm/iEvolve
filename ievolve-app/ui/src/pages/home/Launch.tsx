@@ -7,7 +7,7 @@ import { useT } from '../../i18n';
 import { activity, entries, projectId, useMinute } from '../library/catalog';
 import { ProjectPicker } from '../library/Picker';
 
-export function Targets({ project, projects, live }: { project: string; projects: Project[]; live?: boolean }) {
+export function Targets({ project, projects, live, reading }: { project: string; projects: Project[]; live?: boolean; reading?: boolean }) {
   const t = useT();
   const current = projects.find(p => projectId(p) === project);
   const [switching, show] = useState(false);
@@ -22,6 +22,7 @@ export function Targets({ project, projects, live }: { project: string; projects
       title={t('home.branch', { branch })} onClick={() => show(true)}>
       <Icon name="branch" size={16}/><bdi className="clip">{branch}</bdi>
     </button>}
+    {reading && <span className="home-read-badge"><Icon name="eye" size={15}/>{t('home.read')}</span>}
     {switching && <ProjectPicker current={current} projects={projects} live={!!live} dismiss={() => show(false)}/>}
   </div>;
 }

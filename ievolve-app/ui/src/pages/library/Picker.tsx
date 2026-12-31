@@ -1,11 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { href } from '../../app/routes';
-import { useBackend } from '../../backend/context';
 import { Button, Icon, IconButton, Mark } from '../../components/ui';
 import type { Project, Status } from '../../domain/types';
 import { useT } from '../../i18n';
-import { actionProblem } from '../native/Connections';
+import { useOpenFolder } from '../native/useOpenFolder';
 import { activity, inSession, matches, projectId, statusLabel, useLibrary, useMinute } from './catalog';
 import './library.css';
 
@@ -137,30 +136,13 @@ export function SessionSearch({ projects, dismiss, showAll }: DialogProps & { sh
 
 export function ProjectPicker({ projects, dismiss, current, live }: DialogProps & { current?: Project; live: boolean }) {
   const t = useT();
-  const backend = useBackend();
-  const [error, report] = useState('');
-  const [busy, setBusy] = useState(false);
-  const active = useRef(false);
-  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  async function browse() {
-    if (busy) return;
-    if (!live) { dismiss(); location.hash = href('/setup'); return; }
-    setBusy(true);
-    report('');
-    try {
-      const result = await backend.act({ type: 'chooseProject' });
-      if (!active.current) return;
-      if (result.kind !== 'done') {
-        if (result.kind !== 'refused' || result.reason.code !== 'approval_declined') report(actionProblem(t, result));
-        return;
-      }
-      const [first] = (await backend.load('projects', {})).data;
-      if (!active.current) return;
-      if (!first?.id || !first.available) { report(t('nav.unavailable')); return; }
-      dismiss();
-      location.hash = href('/', { project: first.id });
-    } catch { report(t('common.failed')); }
-    finally { if (active.current) setBusy(false); }
+  const { busy, error, browse } = useOpenFolder(project => {
+    dismiss();
+    location.hash = href('/', { project });
+  });
+  function openFolder() {
+    if (live) void browse();
+    else { dismiss(); location.hash = href('/setup'); }
   }
   const entries = projects.map(p => ({
     id: projectId(p), title: p.name, url: href('/', { project: projectId(p) }),
@@ -171,7 +153,7 @@ export function ProjectPicker({ projects, dismiss, current, live }: DialogProps 
     entries={entries} label={t('nav.recentProjects')} match={(query, entry) => matches(query, entry.title)}
     submit={t('nav.projectOpen')} dismiss={dismiss} empty={t('nav.noRecent')}
     noMatches={t('nav.noProjectMatches')} notice={error} busy={busy}
-    footer={() => <button className="library-link" disabled={busy} onClick={browse}>
+    footer={() => <button className="library-link" disabled={busy} onClick={openFolder}>
       <Icon name="folderplus" size={17}/>{t('nav.browse')}
     </button>}/>;
 }

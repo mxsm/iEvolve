@@ -1,5 +1,7 @@
+import '@fontsource-variable/outfit';
 import '../styles/tokens.css';
 import './splash.css';
+import { readPreferences, storedValue } from '../app/display';
 import { showSplash, splashFinished } from '../platform/shell';
 import { play } from './play';
 import { labelSplash } from './language';
@@ -7,19 +9,18 @@ import { labelSplash } from './language';
 if (import.meta.env.PROD) window.addEventListener('contextmenu', event => event.preventDefault());
 
 async function start() {
-  const video = document.querySelector('video');
-  const still = document.querySelector<HTMLImageElement>('#still');
-  if (!video || !still) return;
-  const theme = localStorage.getItem('theme');
+  const image = document.querySelector<HTMLImageElement>('#orbit');
+  const status = document.querySelector<HTMLElement>('[role=status]');
+  const prefs = readPreferences();
+  if (!image || !status || !prefs.startup) return;
+  const theme = storedValue('theme');
   document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
     ? theme
     : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  const unsubscribe = labelSplash(video, still);
+  document.documentElement.dataset.size = prefs.size;
+  const unsubscribe = labelSplash(status);
   try {
-    const prefs = JSON.parse(localStorage.getItem('appearance') ?? '{}');
-    if (prefs.startup === false) return;
-    const reduced = prefs.calm === true || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    await play(video, still, reduced, showSplash);
+    await play(image, prefs.calm, showSplash);
   } finally { unsubscribe(); }
 }
 

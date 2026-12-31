@@ -601,3 +601,21 @@ test('the verification summary reports real counts, and opening evidence does no
   expect(onOpen).toHaveBeenCalledWith('diff');
   expect(act).not.toHaveBeenCalled();
 });
+
+test('model recovery links to the same project and never retries on mount or navigation', async () => {
+  const { user, act } = setup({ ...idle, problem: {code:'provider_busy',choices:['retry']} });
+  const models = screen.getByRole('link', { name: /模型与服务/ });
+  expect(models.getAttribute('href')).toBe('#/settings/model?project=opaque');
+  expect(act).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name:'重试本轮' }));
+  expect(act).toHaveBeenCalledExactlyOnceWith({type:'recoverTask', id:'a', after:17, choice:'retry'});
+});
+
+test('an interrupted task can open saved changes without requesting a retry', async () => {
+  const { user, onOpen, act } = setup({ ...idle, problem:{code:'interrupted',choices:[]},
+    tabs:['diff'], files:[{name:'draft.ts', dir:'src/', add:2, del:1, why:'', count:3}] });
+  expect(screen.queryByRole('button', { name:'重试本轮' })).toBeNull();
+  await user.click(screen.getByRole('button', { name:'查看变更' }));
+  expect(onOpen).toHaveBeenCalledWith('diff');
+  expect(act).not.toHaveBeenCalled();
+});

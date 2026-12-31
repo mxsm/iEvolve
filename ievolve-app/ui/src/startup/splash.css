@@ -1,20 +1,56 @@
 body {
+  display: grid;
+  place-items: center;
   margin: 0;
+  height: 100vh;
   overflow: hidden;
-  background: var(--ws-bg) url('../pages/home/orbit-dark.webp') center / cover no-repeat;
+  background: var(--ws-rail);
+  font-family: "Segoe UI Variable Text", "Segoe UI", var(--sans);
+  color: var(--ws-text);
   user-select: none;
 }
-:root[data-theme='light'] body { background-image: url('../pages/home/orbit-light.webp'); }
-
-/* Composite the existing black-backed movie and its reduced-motion still identically. */
-video, img {
-  width: 100vw;
-  height: 100vh;
-  object-fit: contain;
-  pointer-events: none;
-  mix-blend-mode: screen;
+main {
+  width: min(576px, 90vw);
+  height: min(404px, 90vh);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: min(22px, 4vh);
+  background: var(--ws-bg);
+  border-radius: min(30px, 4vw);
+  flex-direction: column;
+  box-shadow: var(--ws-drop), var(--ws-railshadow);
 }
-:root[data-theme='light'] :is(video, img) {
-  filter: invert(1) hue-rotate(180deg);
-  mix-blend-mode: multiply;
+img { width: min(96px, 20vh); height: auto; }
+h1 {
+  margin: 0;
+  font: 600 min(48px, 9vh)/1.2 var(--disp);
+  letter-spacing: -.045em;
+}
+p { margin: 0; color: var(--ws-muted); font-size: 16px; }
+:root[data-size=large] p { font-size: 18px; }
+:root[data-size=extra] p { font-size: 20px; }
+:root[data-size=small] p { font-size: 15px; }
+span {
+  width: min(256px, 64%);
+  height: 4px;
+  margin-top: min(16px, 3vh);
+  background: var(--ws-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+span::after {
+  content: "";
+  display: block;
+  width: 60%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ws-blue);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-calm=false] span::after { animation: load 1s ease-in-out infinite alternate; }
+}
+@keyframes load {
+  from { transform: translateX(-25%); }
+  to { transform: translateX(91%); }
 }

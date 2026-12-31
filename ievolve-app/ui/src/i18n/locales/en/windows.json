@@ -21,5 +21,18 @@
   "quit": "Quit",
   "unavailable": "The main window did not respond. Review the request again.",
   "viewInMain": "View this in the main window",
-  "actInMain": "Use the main window for this action"
+  "actInMain": "Use the main window for this action",
+  "pending": "Awaiting review",
+  "expired": "This request has expired",
+  "expiredLabel": "Expired",
+  "staleHint": "The request was answered, withdrawn or changed. Review the latest details before deciding.",
+  "latest": "Review latest request",
+  "disconnected": "Couldn’t sync tasks",
+  "syncHint": "Reconnecting. Pending requests will be checked again when the connection returns.",
+  "reviewCommand": "Request to run a local command",
+  "reviewFile": "Request to edit a file",
+  "reviewPlan": "Waiting for plan confirmation",
+  "reviewConnection": "Request to change a service connection",
+  "reviewAccess": "Request to change project access",
+  "pendingHint": "Review the request before deciding"
 }

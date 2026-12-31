@@ -4,7 +4,7 @@ A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The she
 
 ## Connect a native project
 
-1. Start a packaged build or [use the runtime during development](#set-up). Select **Open a project** and choose a folder in the native picker. You can skip setup to inspect settings.
+1. Start a packaged build or [use the runtime during development](#set-up). Select **Open a folder** and use the system picker. You can draft a read-only chat before connecting a model or skip setup to inspect settings.
 2. Choose **OpenAI** or **DeepSeek**. Check the project and destination before allowing access. If a key is missing, approve the separate import and select a text file containing just that provider's API key. The host checks the key without sending project data.
 3. Review the model, permissions and preview. Send a read-only question when ready. First connection sets the starting model for new chats across projects. Even read-only requests can send project content and incur charges.
 4. Choose **Ask for approval** next to **+** to [review access](../docs/cli.md#connect-the-desktop-to-one-model-provider). You can stay read-only or separately confirm **Review edits only**. Each text change requires a new decision. Those chats keep commands disabled after you enable local execution elsewhere. For new chats, review the project and local access warning before enabling commands. Windows uses Windows PowerShell. Commands can access other files and the network as your account. External workers require Linux.
@@ -75,7 +75,7 @@ The worker checks the staged image digest under a read lock before invoking NSIS
 
 ## Tray and alerts
 
-[Track desktop work](../docs/cli.md#follow-tasks-in-the-tray) from the tray when the main window is hidden. The host requests Windows alerts for approvals and task outcomes. The tray shows live controllers without access to project history. Quitting with active work requires a native decision. Closing the main window leaves active work alone.
+[Track desktop work](../docs/cli.md#follow-tasks-in-the-tray) from the tray when the main window is hidden. The host requests Windows alerts for approvals and task outcomes. The tray shows live controllers without access to project history. A replaced request loses its approval controls until you open the latest request. To adjust text size, motion or startup playback, open **Settings → Appearance & notifications**. Quitting with active work requires a native decision. Closing the main window leaves active work alone.
 
 ## Preview a local page
 

@@ -116,12 +116,15 @@ export function ApprovalCard({ request, onAnswered, inline }: { request: Approva
 
   const heading = turn ? t(turn.plan ? 'approval.confirmPlan' : 'approval.operation')
     : request.live ? t('approval.review') : request.title;
+  const detachedTitle = request.live && onAnswered && !turn?.plan ?
+    t(request.facts.some(row => row.label === 'command') ? 'approval.commandTitle' :
+      request.facts.some(row => row.label === 'write') ? 'approval.fileTitle' : 'approval.requestTitle', { who: request.who }) : undefined;
   const reject = <Button disabled={busy.current} aria-keyshortcuts="Escape" onClick={() => void answer(false)}>
     {t('approval.deny')} <span className="small">Esc</span>
   </Button>;
   return <section ref={card} data-live-approval={request.live || undefined} aria-labelledby={title} className="approval-card card gold">
     <header className="approval-heading">
-      <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{request.who} {heading}</h2>
+      <h2 className="h2 actions" id={title}><Mark kind="ask" size={20}/>{detachedTitle ?? <>{request.who} {heading}</>}</h2>
       {inline && inShell() && <button className="tool-btn" onClick={showApproval}>
         {t('approval.separate')}<Icon name="expand" size={15}/>
       </button>}
@@ -150,11 +153,11 @@ export function ApprovalCard({ request, onAnswered, inline }: { request: Approva
     {request.claim && <div className="claim"><h3>{t(turn?.plan ? 'approval.proposal' : 'approval.claim')}</h3><p>{request.claim}</p></div>}
     {request.live && <details className="mute small"><summary>SHA-256</summary><code>{request.digest}</code></details>}
     <div className="actions approval-choices">
-      {inline && reject}
+      {(inline || onAnswered) && reject}
       <Button variant="primary" disabled={busy.current} aria-keyshortcuts="Control+Enter"
         onKeyDown={e => { if (e.key === 'Enter' && (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) e.preventDefault(); }}
         onClick={() => void answer(true)}>{t(turn?.plan ? 'approval.confirmPlan' : request.live ? 'approval.approve' : 'approval.allow')} <span className="small">Ctrl + Enter</span></Button>
-      {!inline && reject}
+      {!inline && !onAnswered && reject}
       {!inline && !onAnswered && inShell() && <Button onClick={showApproval}>{t('approval.separate')}</Button>}
       <span role="status">{typeof notice === 'string' ? t(notice) : notice && refusalText(t, notice.reason)}</span>
     </div>

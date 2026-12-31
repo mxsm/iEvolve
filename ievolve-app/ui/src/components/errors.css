@@ -37,3 +37,30 @@
 @container (max-width: 1060px) {
   .error-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.chat-content .task-problem {
+  border: 1px solid color-mix(in srgb, var(--ws-red) 32%, transparent);
+  border-radius: 18px;
+  padding: clamp(18px, 3cqi, 28px);
+  background: var(--ws-bg);
+  color: var(--ws-text);
+}
+.chat-content .task-problem:is([data-error=interrupted], [data-error=terminal]) { border-color: var(--ws-line); }
+.task-problem h2 { font-size: calc(var(--text-size, 14px) + 4px); font-weight: 610; }
+.task-problem h2 .icon { color: var(--ws-muted); }
+.task-problem dl { margin-top: 14px; font-size: var(--text-size, 14px); line-height: 1.7; color: var(--ws-sub); }
+.task-problem dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.task-problem .small { margin-top: 10px; color: var(--ws-muted); text-wrap: pretty; }
+.task-problem .problem-model {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 16px;
+  background: var(--ws-control);
+  border-radius: 10px;
+  padding: 13px 16px;
+  color: var(--ws-sub);
+  font-size: var(--small-size, 13px);
+}
+.chat-content .task-problem .actions { justify-content: flex-end; margin-top: 5px; }
+.chat-content .task-problem .btn { border-radius: 10px; min-height: 39px; font-size: var(--text-size, 14px); text-align: center; }

@@ -62,6 +62,11 @@ pub fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     let window = app
         .get_webview_window(label)
         .ok_or(tauri::Error::WindowNotFound)?;
+    // WebView2 can continue polling while its native window is hidden. Start
+    // a new review only on reopen, never when refocusing a visible request.
+    if label == APPROVAL && !window.is_visible()? {
+        window.eval("window.dispatchEvent(new Event('ievolve-panel-open'))")?;
+    }
     window.show()?;
     if label == MAIN {
         window.unminimize()?;

@@ -69,6 +69,7 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
   const projectKey = project?.id ?? project?.name;
   const options: Record<string, string> = projectKey && (forget || project !== projects[0] || route.project)
     ? { project: projectKey } : {};
+  const welcome = !!forget && projects.length === 0 && path === '/';
   const newSession = forget && !projects.some(p => p.available) ? href('/setup') : href('/', options);
   const settings = href('/settings/general', options);
   const shortcuts = href('/settings/shortcuts', options);
@@ -105,31 +106,36 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
     <div className="side-list scroll">
       <div className="side-tabs">
         <a className="side-row" href={newSession} aria-keyshortcuts={bindings.newSession} aria-current={path === '/' ? 'page' : undefined}>
-          <Icon name="compose" size={20}/><span className="grow">{t('nav.newSession')}</span>
+          <Icon name={welcome ? 'folderplus' : 'compose'} size={20}/><span className="grow">{t(welcome ? 'nav.projectOpen' : 'nav.newSession')}</span>
         </a>
-        <button className="side-row" aria-keyshortcuts={bindings.search} aria-haspopup="dialog" onClick={() => openPicker('search')}>
-          <Icon name="search" size={20}/><span className="grow">{t('nav.search')}</span>
-        </button>
-        <a className="side-row" href={href('/monitor', options)} aria-current={section === 'monitor' || undefined}>
-          <Icon name="pulse" size={20}/><span className="grow">{t('nav.taskMonitor')}</span>
-          {waiting > 0 && <span className="badge" aria-label={t('nav.waiting', { count: waiting })}>{formatNumber(waiting)}</span>}
-        </a>
-        <a className="side-row" href={href('/manage/memory', options)} aria-current={memory || undefined}>
-          <Icon name="book" size={19}/>{t('nav.projectMemory')}
-        </a>
-        <a className="side-row" href={href('/manage/executors', options)} aria-current={(section === 'manage' && !memory) || undefined}>
-          <Icon name="boxes" size={20}/>{t('nav.tools')}
-        </a>
+        {welcome
+          ? <a className="side-row" href={settings}><Icon name="settings" size={19}/>{t('nav.general')}</a>
+          : <>
+            <button className="side-row" aria-keyshortcuts={bindings.search} aria-haspopup="dialog" onClick={() => openPicker('search')}>
+              <Icon name="search" size={20}/><span className="grow">{t('nav.search')}</span>
+            </button>
+            <a className="side-row" href={href('/monitor', options)} aria-current={section === 'monitor' || undefined}>
+              <Icon name="pulse" size={20}/><span className="grow">{t('nav.taskMonitor')}</span>
+              {waiting > 0 && <span className="badge" aria-label={t('nav.waiting', { count: waiting })}>{formatNumber(waiting)}</span>}
+            </a>
+            <a className="side-row" href={href('/manage/memory', options)} aria-current={memory || undefined}>
+              <Icon name="book" size={19}/>{t('nav.projectMemory')}
+            </a>
+            <a className="side-row" href={href('/manage/executors', options)} aria-current={(section === 'manage' && !memory) || undefined}>
+              <Icon name="boxes" size={20}/>{t('nav.tools')}
+            </a>
+          </>}
       </div>
       <div className="side-title">
         <h2 className="grow">{t('nav.projects')}</h2>
         <IconButton small icon="folderplus" label={t('nav.projectDialog')} aria-haspopup="dialog" onClick={() => openPicker('projects')}/>
       </div>
       {projects.map(p => <ProjectList key={p.id ?? p.name} project={p} now={now} current={project === p} route={route} forget={forget}/>)}
-      <a className="side-row side-history" title={t('nav.sessions', { count: sessions.length })}
-        href={href('/history', options)} aria-current={path === '/history' ? 'page' : undefined}>
-        <Icon name="clock" size={17}/>{t('nav.allSessions')}
-      </a>
+      {welcome ? <p className="welcome-history small mute">{t('nav.noRecent')}</p> :
+        <a className="side-row side-history" title={t('nav.sessions', { count: sessions.length })}
+          href={href('/history', options)} aria-current={path === '/history' ? 'page' : undefined}>
+          <Icon name="clock" size={17}/>{t('nav.allSessions')}
+        </a>}
     </div>
     <div className="side-foot">
       <ProfileMenu project={options.project} settings={settings}/>

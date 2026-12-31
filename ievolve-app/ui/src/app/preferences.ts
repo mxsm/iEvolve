@@ -1,41 +1,44 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { appearanceKey as key, type Preferences, readPreferences, storedValue } from './display';
 
-const defaults = { size: 'normal', calm: false, startup: true, modifiedEnter: false, queue: false } as const;
-export type Preferences = { size: 'small' | 'normal' | 'large'; calm: boolean; startup: boolean; modifiedEnter: boolean; queue: boolean };
-const key = 'appearance';
+export type { Preferences } from './display';
 
 function subscribe(update: () => void) {
   window.addEventListener(key, update);
   window.addEventListener('storage', update);
+  document.addEventListener('visibilitychange', update);
   return () => {
     window.removeEventListener(key, update);
     window.removeEventListener('storage', update);
+    document.removeEventListener('visibilitychange', update);
   };
 }
 
-export function usePreferences() {
-  const stored = useSyncExternalStore(subscribe, () => localStorage.getItem(key));
-  let prefs: Preferences = defaults;
-  try {
-    const value = JSON.parse(stored ?? '{}');
-    prefs = {
-      size: value.size === 'small' || value.size === 'large' ? value.size : 'normal',
-      calm: value.calm === true,
-      startup: value.startup !== false,
-      modifiedEnter: value.modifiedEnter === true,
-      queue: value.queue === true,
-    };
-  } catch { /* Fall back to defaults for an unreadable preference. */ }
-  const { size, calm } = prefs;
+function read() { return storedValue(key); }
+
+function update(change: Partial<Preferences>) {
+  try { localStorage.setItem(key, JSON.stringify({ ...readPreferences(read()), ...change })); }
+  catch { return false; }
+  window.dispatchEvent(new Event(key));
+  return true;
+}
+
+export function useStartupAnimation() {
+  const { startup } = readPreferences(useSyncExternalStore(subscribe, read));
+  return { startup, change: (startup: boolean) => update({ startup }) };
+}
+
+export function usePreferences(profile?: { size: number; reduceMotion: boolean }) {
+  const prefs = readPreferences(useSyncExternalStore(subscribe, read));
+  const size = !profile ? prefs.size : profile.size === 90 ? 'small' : profile.size === 110 ? 'large' :
+    profile.size === 125 ? 'extra' : 'normal';
+  const calm = profile ? !!profile.reduceMotion : prefs.calm;
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.size = size;
     root.dataset.calm = String(calm);
-  }, [size, calm]);
+    if (prefs.size !== size || prefs.calm !== calm) update({ size, calm });
+  }, [size, calm, prefs.size, prefs.calm]);
 
-  function update(change: Partial<Preferences>) {
-    localStorage.setItem(key, JSON.stringify({ ...prefs, ...change }));
-    window.dispatchEvent(new Event(key));
-  }
-  return { ...prefs, update };
+  return { ...prefs, size, calm, update };
 }

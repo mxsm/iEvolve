@@ -21,5 +21,18 @@
   "quit": "退出",
   "unavailable": "没有收到主窗口的回应，请重新查看请求。",
   "viewInMain": "请在主窗口查看",
-  "actInMain": "请在主窗口操作"
+  "actInMain": "请在主窗口操作",
+  "pending": "待审批",
+  "expired": "这条请求已失效",
+  "expiredLabel": "已失效",
+  "staleHint": "请求已处理、取消或变更。请核对最新内容后再决定。",
+  "latest": "查看最新请求",
+  "disconnected": "暂时无法同步任务",
+  "syncHint": "正在尝试重新连接。连接恢复后会核对当前请求。",
+  "reviewCommand": "请求运行本机命令",
+  "reviewFile": "请求修改文件",
+  "reviewPlan": "等待确认任务计划",
+  "reviewConnection": "请求变更服务连接",
+  "reviewAccess": "请求变更项目权限",
+  "pendingHint": "请核对请求内容后决定"
 }

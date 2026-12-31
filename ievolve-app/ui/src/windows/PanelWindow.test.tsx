@@ -1,6 +1,7 @@
-import { act as update, cleanup, render, screen } from '@testing-library/react';
+import { act as update, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { runtimePanel } from '../backend/runtime-panel';
 import { SampleBackend } from '../backend/mock/sample';
 import { TOKIO_APPROVAL } from '../backend/mock/sessions';
 import { connectPanel, type PanelState } from '../backend/windows';
@@ -123,4 +124,74 @@ test('a resumed panel rechecks the preference and preserves in-memory choices if
     refreshLanguage();
     expect(getLocale()).toBe('zh-CN');
   } finally { client.close(); }
+});
+
+function liveReview() {
+  const request = { ...TOKIO_APPROVAL, live: true, facts: [{ label: 'command', value: 'npm test', code: true }] };
+  let current: typeof request | null = request;
+  let offline = false;
+  const answer = vi.fn().mockResolvedValue({ kind: 'stale' });
+  const panel = runtimePanel(async (cmd, args) => {
+    if (cmd === 'approve') return answer(args.answer);
+    expect(args.request).toEqual({ view: 'approval' });
+    if (offline) throw new Error('disconnected');
+    return { seq: 1, data: current };
+  });
+  render(<PanelWindow kind="approval" panel={panel} live/>);
+  return {
+    request, answer, panel,
+    replace(value: typeof current | null) { current = value; panel.refresh(); },
+    disconnect(value: boolean) { offline = value; panel.refresh(); },
+  };
+}
+
+test('a new digest requires another review before any shortcut can answer it', async () => {
+  const { panel, answer, request, replace } = liveReview();
+  const user = userEvent.setup();
+  try {
+    await screen.findByText('npm test');
+    screen.getByRole('button', { name: /批准/ }).focus();
+    replace({ ...request, digest: 'updated' });
+    const heading = await screen.findByRole('heading', { name: '这条请求已失效' });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.queryByText('npm test')).toBeNull();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(answer).not.toHaveBeenCalled();
+    expect((await panel.backend.act({type:'approve', id:request.session, request:request.id,
+      digest:request.digest, allow:true})).kind).toBe('stale');
+    expect(answer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '查看最新请求' }));
+    await user.click(await screen.findByRole('button', { name: /批准/ }));
+    expect(answer).toHaveBeenCalledExactlyOnceWith({
+      id: request.session, request: request.id, digest: 'updated', allow: true,
+    });
+    await screen.findByRole('heading', { name: '这条请求已失效' });
+    expect(screen.queryByRole('button', { name: '查看最新请求' })).toBeNull();
+    expect(shell.dismiss).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(answer).toHaveBeenCalledOnce();
+    expect(shell.dismiss).toHaveBeenCalledOnce();
+  } finally { panel.close(); }
+});
+
+test('a host outage removes the prompt, and reopening checks the latest request', async () => {
+  const { panel, answer, request, replace, disconnect } = liveReview();
+  try {
+    await screen.findByText('npm test');
+    disconnect(true);
+    await screen.findByText('暂时无法同步任务');
+    expect(screen.queryByText('npm test')).toBeNull();
+    disconnect(false);
+    await screen.findByText('npm test');
+    replace(null);
+    await screen.findByRole('heading', { name: '这条请求已失效' });
+    expect(screen.queryByRole('button', { name: '查看最新请求' })).toBeNull();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    replace({ ...request, id: 'review-2' });
+    hidden.mockReturnValue(false);
+    update(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screen.getByText('review-2')).toBeTruthy());
+    expect(answer).not.toHaveBeenCalled();
+  } finally { panel.close(); }
 });

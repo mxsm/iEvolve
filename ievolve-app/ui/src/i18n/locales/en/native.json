@@ -177,5 +177,12 @@
   "fileReviewActive": "Individual file review is enabled. Commands are disabled.",
   "fileReviewDeclined": "File review was declined. Access is unchanged.",
   "fileReviewHint": "File review only. Commands and checks are disabled for this chat.",
-  "fileReviewOption": "Review edits without running commands"
+  "fileReviewOption": "Review edits without running commands",
+  "workspace": "Set up your workspace",
+  "chooseProject": "Choose a project",
+  "laterSettings": "You can change this in Settings",
+  "reviewBeforeSending": "Review what can be sent before connecting a cloud model.",
+  "folder": "Project folder",
+  "readSession": "Read-only chat",
+  "draftOnly": "Draft a read-only chat"
 }

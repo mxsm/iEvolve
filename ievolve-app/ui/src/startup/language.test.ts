@@ -7,21 +7,20 @@ afterEach(() => {
   setLanguage('system');
 });
 
-test('startup labels and reduced-motion image follow saved and system language', () => {
-  const video = document.createElement('video');
-  const still = new Image();
+test('startup labels and status follow saved and system language', () => {
+  const status = document.createElement('p');
   setLanguage('en');
-  const stop = labelSplash(video, still);
+  const stop = labelSplash(status);
   try {
-    expect(video.getAttribute('aria-label')).toBe('Startup animation');
-    expect(still.alt).toBe('iEvolve · Startup animation');
+    expect(status.textContent).toBe('Loading your local workspace…');
+    expect(document.title).toBe('iEvolve · Startup animation');
     expect(document.documentElement.lang).toBe('en');
     setLanguage('system');
-    expect(video.getAttribute('aria-label')).toBe('开机动画');
-    expect(still.alt).toBe('iEvolve · 开机动画');
+    expect(status.textContent).toBe('正在载入本地工作区…');
+    expect(document.title).toBe('iEvolve · 开机动画');
     expect(document.documentElement.lang).toBe('zh-CN');
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-GB');
     window.dispatchEvent(new Event('languagechange'));
-    expect(video.getAttribute('aria-label')).toBe('Startup animation');
+    expect(status.textContent).toBe('Loading your local workspace…');
   } finally { stop(); }
 });

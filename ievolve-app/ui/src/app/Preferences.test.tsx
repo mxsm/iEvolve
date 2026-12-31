@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../backend/context';
 import { SampleBackend } from '../backend/mock/sample';
 import { App } from './App';
+import { usePreferences, useStartupAnimation } from './preferences';
+import { readPreferences } from './display';
 import { useTheme, type Theme } from './theme';
 
 beforeEach(() => vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false })));
@@ -51,4 +53,27 @@ test('the main window shares the selected appearance with limited windows after 
   expect(localStorage.getItem('theme')).toBe('light');
   rerender({ value: 'system' });
   expect(localStorage.getItem('theme')).toBe('system');
+});
+
+test('the main display choice reaches secondary windows without copying host preferences', () => {
+  localStorage.setItem('appearance', JSON.stringify({ startup: false, queue: true }));
+  const profile = { size: 125, reduceMotion: true, project: '/private', model: 'private' };
+  const main = renderHook(() => usePreferences(profile));
+  expect(JSON.parse(localStorage.getItem('appearance')!)).toEqual({
+    size: 'extra', calm: true, startup: false, queue: true, modifiedEnter: false,
+  });
+  main.unmount();
+  const panel = renderHook(() => usePreferences());
+  expect(panel.result.current).toMatchObject({ size: 'extra', calm: true, startup: false });
+  expect(document.documentElement.dataset).toMatchObject({ size: 'extra', calm: 'true' });
+});
+
+test('startup preferences survive unreadable storage and a rejected write', () => {
+  expect(readPreferences('{')).toMatchObject({ size: 'normal', calm: false, startup: true });
+  expect(readPreferences('null')).toMatchObject({ size: 'normal', calm: false, startup: true });
+  const { result } = renderHook(() => useStartupAnimation());
+  const denied = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  try { expect(result.current.change(false)).toBe(false); }
+  finally { denied.mockRestore(); }
+  expect(result.current.startup).toBe(true);
 });
