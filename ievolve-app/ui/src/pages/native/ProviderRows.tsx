@@ -61,12 +61,12 @@ export function ProviderRows({ connection, disabled = false }: { connection: Con
       const label = providerName[provider];
       return <div className="provider-entry" key={provider}>
         <div className="provider-row">
-          <button disabled={locked} aria-label={[label,t(hint(row)),t(statusText(row))].join(' ')} onClick={() => {
+          <button disabled={locked} onClick={() => {
             if (configured || !row.next) toggle();
             else void run(provider);
           }}>
             <ProviderMark provider={provider}/>
-            <span className="provider-summary"><strong>{label}</strong><small>{t(hint(row))}</small></span>
+            <span className="provider-summary"><strong>{label}</strong>{' '}<small>{t(hint(row))}</small></span>{' '}
             <span className="provider-status" data-configured={configured}>
               <Mark kind={configured ? 'ok' : row.next ? 'idle' : 'bad'} size={15}/>{t(statusText(row))}
             </span>

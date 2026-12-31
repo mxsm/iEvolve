@@ -2,7 +2,9 @@ import { useId, useState, type ReactNode } from 'react';
 import { href, sections } from '../../app/routes';
 import { useBackend, useView } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
-import { LanguageSelector } from '../../components/LanguageSelector';
+import { usePreferences } from '../../app/preferences';
+import { SessionDefaults, AppearanceLink } from './Display';
+import { PageHeading, PreferencesSection } from './Preferences';
 import { Button, Icon, Mark, Options, Switch } from '../../components/ui';
 import type { ModelProfile, SettingsData } from '../../domain/settings';
 import { formatNumber, refusalText, useT } from '../../i18n';
@@ -121,7 +123,7 @@ function Model({ data }: { data: SettingsData }) {
 
 type Preference = keyof SettingsData['preferences'];
 const groups = {
-  general: { heading: 'common.sessions', rows: ['showHints', 'keepDrafts'] },
+  general: { heading: 'native.desktop', rows: ['showHints', 'keepDrafts'] },
   project: { heading: 'settings.checks', rows: ['checkTests', 'checkFormatting'] },
   learning: { heading: 'settings.learning', rows: ['reviewMemory', 'evaluatePacks'] },
   appearance: { heading: 'settings.notifications', rows: ['notifyApproval', 'notifyCompletion'] },
@@ -138,13 +140,12 @@ function Preferences({ data, tab }: { data: SettingsData; tab: string }) {
   const [notice, report] = useState<Refused | { key: Preference; value: boolean; ok: boolean }>();
   if (!Object.hasOwn(groups, tab)) return null;
   const group = groups[tab as keyof typeof groups];
-  return <section className="settings-block">
-    <h2 className="h2">{t(group.heading)}</h2>
-    <p className="small mute">{t('common.demoPreferences')}</p>
+  return <PreferencesSection heading={t(group.heading)} scope={<span className="small mute">{t('common.demoPreferences')}</span>}>
     {group.rows.map(key => {
       const name = preferenceKey(key);
-      return <div className="settings-option" key={key}>
-        <div className="grow"><h3>{t(name)}</h3><p className="small mute">{t(`${name}Description`)}</p></div>
+      return <div className="pref-row" key={key}>
+        <Icon name={tab === 'appearance' ? 'bell' : tab === 'learning' ? 'memory' : 'settings'}/>
+        <span>{t(name)}<small>{t(`${name}Description`)}</small></span>
         <Switch label={t(name)} on={data.preferences[key]} onChange={async value => {
           try {
             const result = await backend.act({ type: 'settings', op: 'preference', key, value });
@@ -158,37 +159,51 @@ function Preferences({ data, tab }: { data: SettingsData; tab: string }) {
         ? t(notice.value ? 'common.preferenceOn' : 'common.preferenceOff', { label: t(preferenceKey(notice.key)) })
         : t('common.preferenceError')}
     </p>}
-  </section>;
+  </PreferencesSection>;
 }
 
-export function Settings({ tab, errorCard }: { tab: string; errorCard?: ReactNode }) {
+function General({ model, project }: { model: string; project?: string }) {
+  const prefs = usePreferences();
+  return <SessionDefaults values={prefs} save={prefs.update} project={project} model={model}/>;
+}
+
+export function Settings({ tab, errorCard, project }: { tab: string; errorCard?: ReactNode; project?: string }) {
   const t = useT();
   const { snapshot, error } = useView('settings', {});
   if (!snapshot) return <main className="state-page" role="status">{t(error ? 'settings.loadFailed' : 'common.loading')}</main>;
   const data = snapshot.data;
-  const title = sections.settings.find(([path]) => path === '/settings/' + tab)?.[1];
-  return <main className="page scroll settings-page" key={tab}>
-    {tab === 'model' ? <Model data={data}/> : <>
-      <header className="page-head"><h1>{title && t(title)}</h1>{tab === 'project' && <span>{data.project}</span>}</header>
-      {tab === 'general' && <LanguageSelector/>}
+  if (tab === 'model') return <main className="page scroll settings-page" data-ready><Model data={data}/></main>;
+  const title = sections.settings.find(([path]) => path === '/settings/' + tab)?.[1] ?? 'nav.settings';
+  const scoped = tab === 'project' || tab === 'learning';
+  const options = project ? { project } : undefined;
+  const detail = tab === 'appearance' ? 'settings.lookDescription' : tab === 'general' ? 'settings.globalDefaults' :
+    tab === 'learning' ? 'native.learningDescription' : tab === 'project' ? 'native.projectDescription' : 'native.dataDescription';
+  return <main className="preferences scroll sample-preferences" data-ready key={tab}>
+    <div className="pref-content">
+      <PageHeading title={t(title)} detail={t(detail)} badge={scoped ? project ?? data.project : undefined}/>
+      {tab === 'general' && <General model={data.current} project={project}/>}
       {tab === 'appearance' && <Appearance/>}
       {tab === 'data' && <>
         {errorCard}
-        <section className="settings-block">
-          <h2 className="h2">{t('settings.localData')}</h2>
-          <p>{t('settings.version', { version: data.version })}</p>
-          <p className="mute">{t('settings.localDataDescription')}</p>
-        </section>
+        <PreferencesSection heading={t('settings.localData')}>
+          <div className="pref-row pref-static"><Icon name="disk"/>
+            <span>{t('settings.version', { version: data.version })}<small>{t('settings.localDataDescription')}</small></span>
+          </div>
+        </PreferencesSection>
       </>}
       <Preferences tab={tab} data={data}/>
-      <div className="actions">
-        {tab === 'general' && <a className="btn" href={href('/setup')}><Icon name="shield"/>{t('common.startupChecks')}</a>}
-        {tab === 'project' && <a className="btn" href={href('/manage/access')}>{t('settings.access')}</a>}
-        {tab === 'learning' && <>
-          <a className="btn" href={href('/manage/memory')}>{t('settings.memory')}</a>
-          <a className="btn" href={href('/manage/packs')}>{t('settings.packs')}</a>
-        </>}
-      </div>
-    </>}
+      {tab === 'general' && <>
+        <AppearanceLink project={project}/>
+        <a className="library-link" href={href('/setup')}><Icon name="shield"/>{t('common.startupChecks')}</a>
+      </>}
+      {tab === 'project' && <a className="pref-related" href={href('/manage/access', options)}><Icon name="shield"/>{t('settings.access')}</a>}
+      {tab === 'learning' && <div className="actions">
+        <a className="btn" href={href('/manage/memory', options)}>{t('settings.memory')}</a>
+        <a className="btn" href={href('/manage/packs', options)}>{t('settings.packs')}</a>
+      </div>}
+      {tab === 'data' && <a className="pref-related" href={href('/history', options)}>
+        <Icon name="clock"/>{t('settings.relatedHistory')}<Icon name="right" size={16}/>
+      </a>}
+    </div>
   </main>;
 }

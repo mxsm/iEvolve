@@ -7,7 +7,7 @@ import { providerName } from '../../domain/native';
 import { useT } from '../../i18n';
 import { NetworkPermissions } from '../manage/Permissions';
 import { actionProblem, ProjectReview, useConnections } from '../native/Connections';
-import { Disclosure, PreferencesSection, Toggle } from './Preferences';
+import { Disclosure, PageHeading, PreferencesSection, Toggle } from './Preferences';
 
 type Props = { page:string; project?:string; name?:string; picker:(busy:boolean) => ReactNode };
 type Change = { busy:boolean; submit:(action:Action) => void };
@@ -35,11 +35,8 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
   const change = {busy,submit};
   return <main className="preferences scroll" data-ready>
     <div className="pref-content">
-      <header className="pref-heading">
-        <div><h1>{t(data ? 'native.data' : learning ? 'native.learning' : 'native.projectAccess')}</h1>
-          <p>{t(`native.${mode}Description`)}</p>
-        </div>
-      </header>
+      <PageHeading title={t(data ? 'nav.data' : learning ? 'nav.learning' : 'nav.projectSettings')}
+        detail={t(`native.${mode}Description`)} badge={data ? undefined : name}/>
       {data && <Storage/>}
       <PreferencesSection heading={t(data ? 'settings.updateHeading' : learning ? 'native.thisProject' : 'native.outgoing')}
         scope={picker(busy)}>
@@ -69,6 +66,12 @@ export function ProjectPreferences({ page, project, name, picker }: Props) {
       {project && <ProjectReview project={project} busy={busy}/>}
       {project && mode === 'project' && <ProjectOptions project={project} name={name} {...change}/>}
       {learning && <div className="pref-inset"><h2>{t('native.evidence')}</h2><p className="small mute">{t('settings.retention')}</p></div>}
+      {data && <a className="pref-related" href={href('/history', project ? {project} : {})}>
+        <Icon name="clock"/>{t('settings.relatedHistory')}<Icon name="right" size={16}/>
+      </a>}
+      {learning && project && <a className="pref-related" href={href('/manage/packs', {project})}>
+        <Icon name="pack"/>{t('nav.packs')}<Icon name="right" size={16}/>
+      </a>}
     </div>
   </main>;
 }

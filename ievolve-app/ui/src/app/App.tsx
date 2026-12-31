@@ -9,6 +9,7 @@ import { Home } from '../pages/home/Home';
 import { TitleBar } from './TitleBar';
 import { useTheme } from './theme';
 import { ErrorCard } from '../components/ErrorCard';
+import { Defaults } from './shared';
 import { usePreferences } from './preferences';
 import { Setup } from '../pages/setup/Setup';
 import { Settings } from '../pages/settings/Settings';
@@ -37,7 +38,7 @@ export function App() {
   const t = useT();
   const route = useRoute();
   useTheme();
-  usePreferences();
+  const { modifiedEnter, queue } = usePreferences();
   const readOnly = useView('setup', {}).snapshot?.data.readOnly;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const Management = route.section === 'manage' ? management[route.path as keyof typeof management] : undefined;
@@ -51,7 +52,7 @@ export function App() {
     <TitleBar/>
     <Setup scene={route.scene}/>
   </div>;
-  return <DesktopFrame route={route} projects={projects} project={project} toolbar={setToolbar} readOnly={readOnly}
+  return <Defaults value={{ modifiedEnter, queue }}><DesktopFrame route={route} projects={projects} project={project} toolbar={setToolbar} readOnly={readOnly}
     actions={readOnly && <a className="chip small c-sun" href={href('/setup')}>{t('nav.readOnly')}</a>}
     notice={<>
       {route.scene === 'terminal' && <ErrorCard id="terminal" compact/>}
@@ -69,6 +70,6 @@ export function App() {
         route.path === '/monitor/compare' ? <Compare/> :
         route.path === '/monitor/delivery' ? <Delivery notice={route.scene === 'conflict' && <ErrorCard id="conflict"/>}/> :
         route.id ? <SessionPage key={route.id} id={route.id} scene={route.scene} toolbar={toolbar} readOnly={readOnly}/> :
-        <Settings tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>}
-  </DesktopFrame>;
+        <Settings project={route.project} tab={route.path.split('/')[2] ?? 'general'} errorCard={route.scene === 'signature' && <ErrorCard id="signature"/>}/>}
+  </DesktopFrame></Defaults>;
 }

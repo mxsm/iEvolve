@@ -6,19 +6,30 @@
   container-type: inline-size;
 }
 .pref-content {
-  max-width: 856px;
+  max-width: 1208px;
   margin: 0 auto;
-  padding: 26px 32px 44px;
+  padding: clamp(30px, 6.4vh, 72px) clamp(24px, 6.5cqi, 80px) 58px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: clamp(22px, 4.4vh, 48px);
+  font-size: var(--text-size, 14px);
 }
-.pref-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-.pref-heading h1 { font-size: var(--heading-size, 27px); font-weight: 650; line-height: 1.35; color: var(--ws-text); }
-.pref-heading p { margin-top: 9px; color: var(--ws-muted); }
-.pref-heading .home-emblem { width: min(36%, 276px); flex: none; }
-.pref-heading .home-nucleus { width: 19%; }
-.pref-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pref-heading { display: grid; gap: clamp(12px, 2.4vh, 26px); }
+.pref-title { display: flex; gap: 10px 20px; flex-wrap: wrap; align-items: center; }
+.pref-heading h1 { flex: 1 1 auto; font-size: 29px; font-weight: 680; line-height: 1.35; color: var(--ws-text); }
+.pref-heading p { color: var(--ws-muted); font-size: calc(var(--text-size, 14px) + 1px); }
+.pref-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  max-width: min(46%, 280px);
+  color: var(--ws-muted);
+  background: var(--ws-control);
+  border-radius: 9px;
+  font-size: var(--small-size, 13px);
+}
+.pref-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(12px, 1.75vh, 20px); }
 .pref-section > header {
   display: flex;
   align-items: center;
@@ -33,26 +44,36 @@
 .pref-saved { color: var(--ws-green); }
 .pref-error { color: var(--ws-red); }
 .pref-list {
-  background: var(--ws-ghost);
+  background: var(--ws-bg);
   border: 1px solid var(--ws-line);
   border-radius: 16px;
-  padding: 0 16px;
+  padding: 0 clamp(10px, 1.8cqi, 22px);
 }
 .pref-list > * + * { border-top: 1px solid var(--ws-rule); }
 .pref-row {
-  min-height: 58px;
-  padding: 10px 6px;
+  min-height: clamp(64px, 7.65vh, 84px);
+  padding: 12px 0;
   display: grid;
-  gap: 14px;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto);
+  gap: 18px;
+  grid-template-columns: 42px minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   text-decoration: none;
   overflow-wrap: anywhere;
   color: var(--ws-text);
-  cursor: pointer;
 }
+a.pref-row, label.pref-row, summary.pref-row { cursor: pointer; }
+.pref-row > :nth-child(2) { font-weight: 520; }
+.pref-row > :nth-child(2) small { font-weight: 400; line-height: 1.55; margin-top: 4px; }
+.pref-row > .icon:first-child {
+  width: 42px;
+  height: 42px;
+  background: var(--ws-control);
+  padding: 11px;
+  border-radius: 12px;
+}
+.pref-row > .pref-end { max-width: 35cqi; }
 .pref-row .icon { color: var(--ws-muted); }
-.pref-row:hover { background: var(--ws-ghost); }
+a.pref-row:hover, summary.pref-row:hover { background: var(--ws-ghost); }
 .pref-select { position: relative; display: flex; align-items: center; min-width: 0; max-width: min(40cqi, 360px); }
 .pref-select select {
   max-width: 100%;
@@ -91,23 +112,22 @@
 .pref-profile dd { text-align: right; overflow-wrap: anywhere; }
 @container (width < 620px) {
   .pref-content { padding: 20px 17px 35px; gap: 17px; }
-  .pref-heading .home-emblem { display: none; }
+  .pref-heading h1 { font-size: 24px; }
   .pref-list { padding-inline: 9px; }
-  .pref-row { gap: 8px; }
+  .pref-row { gap: 10px; grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto); }
+  .pref-row > .icon:first-child { width: 32px; height: 32px; padding: 7px; border-radius: 9px; }
   .pref-profile { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @container (width < 420px) {
-  .pref-row:has(select) { grid-template-columns: 20px minmax(0, 1fr); gap: 3px 10px; }
+  .pref-row:has(select) { grid-template-columns: 32px minmax(0, 1fr); gap: 3px 10px; }
   .pref-select { grid-column: 2; max-width: 100%; }
   .pref-select select { text-align: left; margin: 0; padding-left: 0; flex: 1; }
 }
 
-.pref-content .language-settings { display: grid; gap: 9px; }
-.pref-content .language-row { background: var(--ws-ghost); border: 1px solid var(--ws-line); border-radius: 16px; padding: 15px 21px; }
 .pref-toggle {
   appearance: none;
-  width: 36px;
-  height: 21px;
+  width: 42px;
+  height: 24px;
   border-radius: 999px;
   border: 1px solid var(--ws-edge);
   background: var(--ws-control);
@@ -118,13 +138,14 @@
 .pref-toggle::before {
   content: '';
   display: block;
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   background: var(--ws-muted);
+  transition: transform .16s;
   border-radius: 50%;
 }
-.pref-toggle:checked { background: var(--pri); }
-.pref-toggle:checked::before { transform: translateX(15px); background: var(--priink); }
+.pref-toggle:checked { background: var(--ws-green-solid); }
+.pref-toggle:checked::before { transform: translateX(18px); background: var(--ws-green-on); }
 .pref-toggle:disabled { cursor: default; opacity: .6; }
 @media (forced-colors: active) {
   .pref-toggle { appearance: auto; }
@@ -149,7 +170,7 @@
 .pref-expanded button, .pref-inset button { width: fit-content; height: auto; min-height: 32px; white-space: normal; }
 .pref-value { overflow-wrap: anywhere; padding-inline: 6px; display: grid; gap: 4px; }
 .pref-value > span { display: flex; align-items: center; gap: 6px; }
-.pref-static { cursor: default; grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto); }
+.pref-static { cursor: default; }
 .pref-static:hover { background: transparent; }
 .pref-static > :last-child { display: inline-flex; align-items: center; gap: 6px; color: var(--ws-muted); max-width: 36cqi; }
 .pref-static[data-pass='true'] > :last-child { color: var(--ws-green); }
@@ -157,10 +178,10 @@
 
 .pref-end, .pref-end > span { display: inline-flex; gap: 7px; align-items: center; color: var(--ws-muted); font-size: var(--small-size,13px); }
 .pref-end > .c-ok { color: var(--ws-green); }
-.pref-content .pref-row { font-size: var(--text-size, 14px); }
+.pref-content .pref-row { font-size: calc(var(--text-size, 14px) + 1px); }
 .pref-window .pref-error { padding: 7px 12px; }
 @container (width < 440px) {
-  .pref-expand .pref-row:has(.pref-end > span) { grid-template-columns: 20px minmax(0, 1fr); }
+  .pref-expand .pref-row:has(.pref-end > span) { grid-template-columns: 32px minmax(0, 1fr); }
   .pref-expand .pref-end:has(> span) { grid-column: 2; justify-content: space-between; }
 }
 

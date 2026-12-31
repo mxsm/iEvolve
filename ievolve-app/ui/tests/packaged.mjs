@@ -458,8 +458,8 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   for (const mode of ['light', 'dark', 'system', locale === 'en' ? 'light' : 'dark']) {
     await page.locator('.side-foot a').click();
     await page.locator('.pref-nav a[href^="#/settings/appearance"]').click();
-    const theme = page.getByRole('combobox', {name: /^(Theme|主题)$/});
-    await theme.selectOption(mode);
+    const theme = page.locator(`[data-theme-choice="${mode}"]`);
+    await theme.click();
     await page.waitForFunction(async expected => {
       const result = await window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'preferences' } });
       return result.data.values.theme === expected && (expected === 'system' || document.documentElement.dataset.theme === expected);

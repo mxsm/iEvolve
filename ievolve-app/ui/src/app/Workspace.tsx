@@ -1,9 +1,10 @@
-import { Activity, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { SessionView } from '../backend/contract';
 import { IconButton } from '../components/ui';
 import type { SessionItem } from '../domain/types';
 import { useT } from '../i18n';
+import { canNavigate, chordOf, useBindings } from './shortcuts';
 import { Inspector } from '../pages/panel/Inspector';
 import { Panel } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
@@ -77,6 +78,19 @@ export function Workspace({ session, toolbar, sequence, scene, readOnly, notice,
   const { tabs } = session;
   const plan = tabs.includes('plan') ? 'plan' : 'check';
   const show = target !== '' && view !== 'chat';
+  const bindings = useBindings();
+  const hasTerminal = !live || tabs.includes('term');
+  useEffect(() => {
+    if (!hasTerminal) return;
+    function shortcut(e: KeyboardEvent) {
+      if (!canNavigate(e) || chordOf(e) !== bindings.terminal || document.querySelector('.sidebar-region[data-drawer]')) return;
+      e.preventDefault();
+      switchPanel('term');
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [bindings, hasTerminal, view, target]);
+
   return <main ref={root} className="with-aside" data-ready data-details-only={view === 'details' || undefined}
     onKeyDown={event => {
       if (view !== 'details' || event.key !== 'Escape' || event.defaultPrevented || event.repeat ||
@@ -85,7 +99,7 @@ export function Workspace({ session, toolbar, sequence, scene, readOnly, notice,
       open('');
     }}>
     {toolbar && createPortal(<div className="workspace-tools">
-      {(!live || tabs.includes('term')) && <IconButton icon="terminal" label={t('panel.term')}
+      {hasTerminal && <IconButton icon="terminal" aria-keyshortcuts={bindings.terminal} label={t('panel.term')}
         aria-pressed={show && target === 'term'} onClick={() => open('term')}/>}
       {(!live || tabs.includes(plan)) && <IconButton icon="plan" label={t(`panel.${plan}`)}
         aria-pressed={show && target === plan} onClick={() => open(plan)}/>}

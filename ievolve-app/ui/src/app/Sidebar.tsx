@@ -6,6 +6,7 @@ import { href, type Route } from './routes';
 import { activity, useMinute } from '../pages/library/catalog';
 import { SidebarLayout } from './SidebarLayout';
 import { ProfileMenu } from './ProfileMenu';
+import { canNavigate, chordOf, useBindings } from './shortcuts';
 
 const SessionLink = memo(function SessionLink({ item, current, now }: { item: SessionSummary; current: boolean; now: number }) {
   const t = useT();
@@ -58,6 +59,7 @@ type Props = {
 export const Sidebar = memo(function Sidebar({ projects, route, collapsed, collapse, drawer, forget, openPicker }: Props) {
   const t = useT();
   const now = useMinute();
+  const bindings = useBindings();
   const sessions = projects.flatMap(p => p.sessions);
   const waiting = sessions.filter(s => s.status === 'ask').length;
   const { section, path } = route;
@@ -69,38 +71,43 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
     ? { project: projectKey } : {};
   const newSession = forget && !projects.some(p => p.available) ? href('/setup') : href('/', options);
   const settings = href('/settings/general', options);
+  const shortcuts = href('/settings/shortcuts', options);
   const memory = path === '/manage/memory' || path === '/manage/packs';
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.repeat || e.defaultPrevented || document.querySelector('dialog[open]')) return;
-      if (e.key.toLowerCase() === 'k') {
+      if (!canNavigate(e)) return;
+      const chord = chordOf(e);
+      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        e.preventDefault();
+        location.hash = shortcuts;
+      } else if (chord === bindings.search) {
         e.preventDefault();
         openPicker('search');
-      } else if (e.key.toLowerCase() === 'n') {
+      } else if (chord === bindings.newSession || chord === bindings.settings) {
         e.preventDefault();
-        location.hash = newSession;
+        location.hash = chord === bindings.newSession ? newSession : settings;
         if (drawer) collapse(true);
-      } else if (e.key === ',' || e.code === 'Comma') {
+      } else if (chord === bindings.sidebar) {
         e.preventDefault();
-        location.hash = settings;
+        collapse(!collapsed);
       }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [collapse, drawer, newSession, settings, openPicker]);
+  }, [collapse, collapsed, drawer, newSession, settings, shortcuts, openPicker, bindings]);
   if (collapsed) return null;
   return <SidebarLayout drawer={drawer} close={() => collapse(true)}>
     <div className="brand" data-tauri-drag-region>
       <Logo/><span className="grow" data-tauri-drag-region/>
-      <IconButton icon="side" size={20} label={t('nav.collapse')} onClick={() => collapse(true)}/>
+      <IconButton icon="side" size={20} aria-keyshortcuts={bindings.sidebar} label={t('nav.collapse')} onClick={() => collapse(true)}/>
     </div>
     <div className="side-list scroll">
       <div className="side-tabs">
-        <a className="side-row" href={newSession} aria-keyshortcuts="Control+N" aria-current={path === '/' ? 'page' : undefined}>
+        <a className="side-row" href={newSession} aria-keyshortcuts={bindings.newSession} aria-current={path === '/' ? 'page' : undefined}>
           <Icon name="compose" size={20}/><span className="grow">{t('nav.newSession')}</span>
         </a>
-        <button className="side-row" aria-keyshortcuts="Control+K" aria-haspopup="dialog" onClick={() => openPicker('search')}>
+        <button className="side-row" aria-keyshortcuts={bindings.search} aria-haspopup="dialog" onClick={() => openPicker('search')}>
           <Icon name="search" size={20}/><span className="grow">{t('nav.search')}</span>
         </button>
         <a className="side-row" href={href('/monitor', options)} aria-current={section === 'monitor' || undefined}>
@@ -127,7 +134,7 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
     <div className="side-foot">
       <ProfileMenu project={options.project} settings={settings}/>
       <a className="icon-btn" href={settings} title={t('nav.settings')} aria-label={t('nav.settings')}
-        aria-keyshortcuts="Control+," aria-current={section === 'settings' || undefined}><Icon name="gear" size={19}/></a>
+        aria-keyshortcuts={bindings.settings} aria-current={section === 'settings' || undefined}><Icon name="gear" size={19}/></a>
     </div>
   </SidebarLayout>;
 });

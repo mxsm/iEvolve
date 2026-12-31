@@ -39,9 +39,12 @@ export async function checkLanguage(page) {
   const original = await hints.isChecked();
   const start = await page.evaluate(() => performance.timeOrigin);
   await hints.click();
-  await page.keyboard.press('Shift+Tab');
   const focused = () => page.getByRole('radio', { checked: true }).evaluate(el => el === document.activeElement);
-  assert.ok(await focused(), 'Language must be keyboard reachable before demo preferences');
+  async function reachLanguage() {
+    for (let step = 0; step < 12 && !await focused(); step++) await page.keyboard.press('Shift+Tab');
+    assert.ok(await focused(), 'Language must be keyboard reachable before demo preferences');
+  }
+  await reachLanguage();
 
   async function change(key, locale, choice = locale) {
     await page.keyboard.press(key);
@@ -60,6 +63,7 @@ export async function checkLanguage(page) {
   const restored = await checkView(page, 'en', 'en');
   assert.equal(await restored.isChecked(), original, 'Demo preference persisted across reload');
   await restored.press('Shift+Tab');
+  await reachLanguage();
   assert.equal(await change('ArrowLeft', 'zh-CN'), original);
   console.log('Verified system locale', system, 'and live language changes, focus and persistence');
 }

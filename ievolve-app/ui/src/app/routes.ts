@@ -11,8 +11,9 @@ export const sections = {
     ['/manage/skills', 'nav.skills', 'skill'], ['/manage/access', 'nav.access', 'shield'],
   ],
   settings: [
-    ['/settings/general', 'nav.general', 'settings'], ['/settings/model', 'nav.model', 'cpu'],
-    ['/settings/project', 'nav.project', 'folder'], ['/settings/learning', 'nav.learning', 'memory'],
+    ['/settings/general', 'nav.general', 'settings'], ['/settings/profile', 'nav.profile.edit', 'user'],
+    ['/settings/model', 'nav.model', 'cpu'],
+    ['/settings/project', 'nav.projectSettings', 'folder'], ['/settings/learning', 'nav.learning', 'memory'],
     ['/settings/appearance', 'nav.appearance', 'palette'], ['/settings/shortcuts', 'nav.profile.shortcuts', 'keyboard'],
     ['/settings/data', 'nav.data', 'disk'],
   ],

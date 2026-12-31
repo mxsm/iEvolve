@@ -9,7 +9,7 @@ A Tauri 2 shell in Rust (`src/`) with a React and TypeScript UI (`ui/`). The she
 3. Review the model, permissions and preview. Send a read-only question when ready. First connection sets the starting model for new chats across projects. Even read-only requests can send project content and incur charges.
 4. Choose **Ask for approval** next to **+** to [review access](../docs/cli.md#connect-the-desktop-to-one-model-provider). You can stay read-only or separately confirm **Review edits only**. Each text change requires a new decision. Those chats keep commands disabled after you enable local execution elsewhere. For new chats, review the project and local access warning before enabling commands. Windows uses Windows PowerShell. Commands can access other files and the network as your account. External workers require Linux.
 
-Open **Settings → Native kernel** to connect the other provider, test or replace a key, set defaults and inspect the spending limit. Adding a connection here preserves the default model. **Revoke project access** affects this project only. **Remove key** affects all projects of this user that use the provider. A failed replacement keeps the old key.
+Open **Settings → Models and services** to connect the other provider, test or replace a key, set defaults and inspect the spending limit. Adding a connection here preserves the default model. **Revoke project access** affects this project only. **Remove key** affects all projects of this user that use the provider. A failed replacement keeps the old key.
 
 The new chat menu sets model and effort for one draft. In an existing native chat, select the model in the message box to adjust effort or choose another model from the same provider. Wait for the current task and its queue to finish. Your next message saves the choice for this chat. For a stopped chat, check the original permission and key before retrying. See [connection states](../docs/cli.md#connect-the-desktop-to-one-model-provider) and [migration, recovery and rollback](../docs/cli.md#upgrade-or-roll-back-native-setup).
 
@@ -106,7 +106,7 @@ npm --prefix ievolve-app/ui test
 npm --prefix ievolve-app/ui run test:desktop
 ```
 
-The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 264 candidates and runs 456 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
+The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 360 candidates and runs 492 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
 ### Reproduce the embedded preview trial
 

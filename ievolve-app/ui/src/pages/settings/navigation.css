@@ -17,9 +17,9 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  gap: 24px;
-  width: clamp(232px, 21cqi, 320px);
-  margin: clamp(30px, 6vh, 74px) 0 36px;
+  gap: clamp(20px, 4vh, 42px);
+  width: clamp(244px, 22cqi, 354px);
+  margin: clamp(30px, 6.4vh, 72px) 0 clamp(24px, 7vh, 80px);
   padding: 0 clamp(20px, 2.4cqi, 40px) 0 clamp(18px, 3.8cqi, 66px);
   border-right: 1px solid var(--line);
 }
@@ -65,14 +65,6 @@
 }
 .section-tabs a { flex: none; min-height: 32px; padding: 6px 14px; gap: 7px; border-radius: 8px; }
 .section-tabs a[aria-current] { background: var(--bg); color: var(--ink); box-shadow: var(--ws-lift); font-weight: 550; }
-.shortcut-page { width: min(100%, 960px); padding: 56px clamp(22px, 6cqi, 86px); }
-.shortcut-page section { margin-top: 36px; }
-.shortcut-page h2 { font-size: 15px; font-weight: 600; }
-.shortcut-page dl { margin: 16px 0; padding-inline: 22px; border: 1px solid var(--line); border-radius: 18px; }
-.shortcut-page dl > div { display: flex; align-items: center; gap: 14px; justify-content: space-between; min-height: 60px; }
-.shortcut-page dl > div + div { border-top: 1px solid var(--line); }
-.shortcut-page dd { display: flex; gap: 5px; margin: 0; }
-.shortcut-page kbd { padding: 3px 8px; min-width: 28px; text-align: center; border: 1px solid var(--line2); border-radius: 6px; color: var(--soft); background: var(--panel); font: 500 13px/20px var(--sans); }
 @container main (width < 1050px) {
   .pref-window { flex-direction: column; }
   .pref-nav { width: 100%; padding: 9px 12px; margin: 0; border: 0; border-bottom: 1px solid var(--line); gap: 8px; flex-direction: row-reverse; align-items: center; }

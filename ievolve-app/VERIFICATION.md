@@ -8,7 +8,7 @@ The sample build runs on Windows with WebView2. Run the commands in [the setup g
 
 Run `npm --prefix ievolve-app/ui run test:desktop` and open `ui/test-results/screens/index.html` in the app directory. Use the filters to compare one screen across languages, themes or sizes. Click a candidate to view its full PNG.
 
-The installed Microsoft Edge captures 22 screens in Simplified Chinese and English, each in dark and light themes at 1024×680, 1440×900 and 2560×1392. This produces 264 candidates, including the 88 original Chinese combinations. The test waits for the screen content, fonts and images. It checks the language, theme, dimensions, horizontal overflow and uncaught page errors. English views keep the native name 简体中文 and show source text, command output and logs verbatim.
+The installed Microsoft Edge captures 30 screens in Simplified Chinese and English, each in dark and light themes at 1024×680, 1440×900 and 2560×1392. This produces 360 candidates, including the 88 original Chinese combinations. The test waits for the screen content, fonts and images. It checks the language, theme, dimensions, horizontal overflow and uncaught page errors. English views keep the native name 简体中文 and show source text, command output and logs verbatim.
 
 Keep the candidates separate from reviewed images. The first set still needs maintainer review. Add a complete approved set to `ui/tests/reviewed/` only after review. If that directory exists, the test requires every candidate to match its corresponding PNG byte for byte. Use matching Edge, Windows fonts and display settings when investigating a difference. The test never overwrites the reviewed images.
 
@@ -19,21 +19,22 @@ Keep the candidates separate from reviewed images. The first set still needs mai
 | Home, preflight | The title bar identifies sample data. The plus button inserts a sample task. The project is selectable and the branch is fixed to main. The atom uses a static orbit on the home page. |
 | Development, waiting for approval, preview | The left rail has a numeric waiting count. The transcript opens at the latest message and scrolls independently. A dedicated control can open approval in a separate window. The preview is a local table with selectable columns. |
 | Interrupted execution, crash recovery | Each choice changes the in-memory example. The compact view may require scrolling up for earlier context. The action controls and the message composer remain available. |
+| Session history | Search opens in a dialog, filters carry into the local history page and remain independent of sidebar visibility. |
 | Overview, delivery, comparison | Counts and times follow the sample sessions. Disconnected and recovered work is separate from running work. Timeline points have keyboard focus and descriptions. Unrelated changes move below the evidence on compact layouts. |
 | Memory, packs, executors | The memory header includes a project picker. Compact layouts stack proposals and label the selected point. Evaluations and executor trials use examples. |
 | MCP services, skills, access | Commands, environment variable names, skill effects and connection counts come from the sample records. No environment values or real services are used. Long lists scroll inside the page. |
-| Settings | The screenshot uses the model tab. Keyboard and accessibility tests also cover the five other groups. Language, appearance and animation preferences persist. Model evaluations and system changes are simulated. |
+| Settings | All eight categories have individual screenshots. Exercise account edits, theme previews and keyboard remapping with conflict handling. Language, appearance and animation preferences persist. Model evaluations and system changes are simulated. |
 | First run, project access | The language selector is available before choosing a mode. The sample lets you continue read-only or review local access. |
 | Error cards | The development-only sheet collects all eight notices. At minimum width it becomes a scrollable two-column grid. The packaged checks visit each notice in context. |
 | Approval, tray | The 640×620 and 400×620 panels are centered on each test canvas at their native logical sizes. The desktop positions the tray panel inside the monitor work area. |
 
-Chinese text uses system fonts. Narrow layouts reduce margins and rail width. Wide layouts limit line lengths, center reading areas and allow charts and side panels to use the remaining space. Window controls and sample-state labels stay visible. The separate startup animation is tested at launch and is outside this 22-screen set.
+Chinese text uses system fonts. Narrow layouts reduce margins and rail width. Wide layouts limit line lengths, center reading areas and allow charts and side panels to use the remaining space. Window controls and sample-state labels stay visible. The separate startup animation is tested at launch and is outside this 30-screen set.
 
 ## Keyboard and accessibility
 
 The Edge run uses both languages. It uses Tab, arrows, shortcuts and text entry at 1024×680 to create a task, search sessions, approve or deny, comment on a diff, queue and stop, recover, inspect monitoring and delivery, choose a result, manage sample data, change settings and exercise first run. It also runs every error action and checks the standalone tray and approval entries. Closing search with Escape must leave a pending approval intact.
 
-Axe runs its default rules without exclusions on 38 states per language, theme and size. These include the 22 pictured states, five other settings groups, eight contextual error cards and three stress cases. The approval and tray panels also run at their native logical sizes. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for results from all 456 scans, including lower-impact findings and incomplete checks requiring human judgment. Automated checks do not establish how a screen reader speaks the content.
+Axe runs its default rules without exclusions on 41 states per language, theme and size. These include the 30 pictured states, eight contextual error cards and three stress cases. The approval and tray panels also run at their native logical sizes. Serious or critical violations fail the run. Inspect `ui/test-results/accessibility.json` for results from all 492 scans, including lower-impact findings and incomplete checks requiring human judgment. Automated checks do not establish how a screen reader speaks the content.
 
 ## First switch to the order conversation
 
