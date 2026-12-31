@@ -90,7 +90,7 @@ async fn takeover(path: &Path, live: Option<Provider>) -> Result {
     };
     let mut desktop = Desktop::new(access.clone());
     desktop.example(record);
-    let result=desktop.act(Action::Message{id:id.clone(),text:"Use the read tool once on cart.js. Reply with only the exported function name. Do not use other tools.".into(),queue:false,pasted:None});
+    let result=desktop.act(Action::Message{id:id.clone(),text:"Use the read tool once on cart.js. Reply with only the exported function name. Do not use other tools.".into(),queue:false,pasted:None,model_choice:None,after:None});
     assert!(matches!(result, ActionResult::Done { .. }), "{result:?}");
     await_task(&desktop, &id).await?;
     let events = access.events(&project, &session, 0)?;

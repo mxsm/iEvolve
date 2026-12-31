@@ -166,6 +166,8 @@ async fn exercise(
             .into(),
         queue: false,
         pasted: None,
+        model_choice: None,
+        after: None,
     };
     reopened.guard_window(&follow())?;
     assert!(matches!(reopened.act(follow()), ActionResult::Done { .. }));

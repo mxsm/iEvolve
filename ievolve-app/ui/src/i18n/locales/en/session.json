@@ -1,4 +1,8 @@
 {
+  "nextModel": "Applies from the next message in this conversation only",
+  "resetModel": "Restore this conversation’s model and effort",
+  "modelLocked": "Available when the task ends and the queue is empty",
+  "modelUnavailable": "No models available to switch to in this conversation",
   "worker": {
     "read": "Tool {{value}} · Read",
     "search": "Tool {{value}} · Search",

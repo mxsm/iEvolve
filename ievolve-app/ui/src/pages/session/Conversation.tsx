@@ -7,8 +7,10 @@ import { useBackend } from '../../backend/context';
 import type { Refused } from '../../backend/refusal';
 import type { Action, SessionView } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
+import { ModelPicker } from '../../components/ModelPicker';
 import { TaskProblem } from '../../components/TaskProblem';
 import { Atom, Icon, IconButton, Menu } from '../../components/ui';
+import type { ModelChoice } from '../../domain/generated';
 import type { SessionItem } from '../../domain/types';
 import { formatNumber, refusalText, useT } from '../../i18n';
 import { editsAt, EditSummary, Step, TaskPlan, WorkerStep } from './Activity';
@@ -72,6 +74,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const executors = { native: t('home.native'), codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
   const [draft, setDraft] = useState('');
+  const [choice, setChoice] = useState<{ modelChoice: ModelChoice; after: number }>();
   const [error, setError] = useState<'session.stale' | 'session.failed' | Refused>();
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -86,6 +89,11 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const control = running && session.who === 'native' ? session.runControl : undefined;
   const token = session.queueToken ? { token: session.queueToken } : {};
   const awaiting = items.some(item => item.kind === 'approval' || item.kind === 'question');
+  const saved = session.who === 'native' ? session.modelChoice : undefined;
+  const canSwitch = saved && session.canControl && session.previewProject && sequence !== undefined &&
+    !running && !queued && !session.queueCount && !awaiting;
+  // Never carry a pending change over to another turn or a message sent to a live worker.
+  const override = canSwitch && choice?.after === sequence ? choice : undefined;
   const last = items.at(-1);
   const current = last?.kind === 'step' && last.icon === 'now' ? last : undefined;
   const count = current ? items.length - 1 : items.length;
@@ -132,6 +140,8 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     try {
       const result = await backend.act(action);
       if (result.kind !== 'done') {
+        if (action.type === 'message' && action.modelChoice && result.kind === 'refused' &&
+            result.reason.code === 'images_unsupported') setChoice(undefined);
         setError(result.kind === 'refused' ? result : 'session.stale');
       } else if ((action.type === 'message' || action.type === 'undo') && submitted === revision.current) {
         pasted.current = false;
@@ -177,7 +187,8 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
       void act({ type: 'undo', id, message: Number(number), after: sequence });
       return;
     }
-    void act({ type: 'message', id, queue, text, ...(session.canControl && pasted.current && { pasted: true }) });
+    void act({ type: 'message', id, queue, text, ...(!queue && override),
+      ...(session.canControl && pasted.current && { pasted: true }) });
   }
 
   function renderItem(item: SessionItem, index: number) {
@@ -347,6 +358,11 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
               if (!e.repeat) send(e.key === 'Tab' ? !queueFirst : queueFirst);
             }
           }}/>
+        {saved && <ModelPicker session={{ saved, project: session.previewProject }} fallback={saved.model}
+          selection={override?.modelChoice ?? saved} disabled={busy || !canSwitch}
+          onChange={modelChoice => setChoice(modelChoice && sequence !== undefined &&
+            (modelChoice.model !== saved.model || modelChoice.effort !== saved.effort)
+            ? { modelChoice, after: sequence } : undefined)}/>}
         <IconButton label={t('session.execution')} icon="sliders" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
         {(active || (running && awaiting)) && <button type="button" className="chat-stop" aria-label={t('session.interrupt')}
           title={awaiting ? t('approval.stopHint') : t('session.interrupt') + ' · Esc'} disabled={busy} onClick={() => act({ type: 'interrupt', id })}/>}

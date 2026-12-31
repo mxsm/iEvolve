@@ -15,6 +15,7 @@
   "codes": {
     "unsupported_model": "This model is unavailable. Choose another model.",
     "unsupported_effort": "Choose a reasoning effort supported by this model.",
+    "images_unsupported": "This conversation contains an image. Choose a model that supports images.",
     "preview_port": "Enter a port from 1 to 65535.",
     "preview_unavailable": "Could not reach the preview. Check the local server or sandbox and try again.",
     "preview_changed": "The preview changed. Reopen the page and select an element.",

@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { Backend, SessionView } from '../../backend/contract';
 import { BackendContext } from '../../backend/context';
 import { setLanguage } from '../../i18n';
+import { cloudProfile, connections, status } from '../native/fixtures';
 import { Conversation, Reply } from './Conversation';
 
 afterEach(() => {
@@ -13,7 +14,8 @@ afterEach(() => {
 
 function setup(props: Partial<SessionView> = {}) {
   const act = vi.fn<Backend['act']>().mockResolvedValue({ kind: 'done' });
-  const backend: Backend = { act, load: vi.fn(), follow: vi.fn(), onChanged: vi.fn() };
+  const load = vi.fn();
+  const backend: Backend = { act, load, follow: vi.fn(), onChanged: () => vi.fn() };
   const session: SessionView = {
     id: 'a', project: 'demo', name: '检查修改', who: 'native', mode: 'each',
     running: true, items: [], hint: '接着说', usage: '', tabs: [], panelOpen: false,
@@ -21,9 +23,108 @@ function setup(props: Partial<SessionView> = {}) {
     carried: [], scope: [], ...props,
   };
   const onOpen = vi.fn();
-  render(<BackendContext value={backend}><Conversation session={session} onOpen={onOpen} sequence={17}/></BackendContext>);
-  return { act, onOpen, user: userEvent.setup(), input: screen.getByRole('textbox', { name: '追加消息' }) };
+  const view = (sequence: number) => <BackendContext value={backend}>
+    <Conversation session={session} onOpen={onOpen} sequence={sequence}/>
+  </BackendContext>;
+  const { rerender } = render(view(17));
+  return { act, load, onOpen, user: userEvent.setup(), input: screen.getByRole('textbox', { name: '追加消息' }),
+    advance: () => rerender(view(18)) };
 }
+
+const idle = { running: false, canControl: true, previewProject: 'opaque',
+  modelChoice: { model: 'gpt-6.1-terra', effort: 'none' } };
+const profiles = [cloudProfile('gpt-6.1-terra'), { ...cloudProfile('gpt-6.3-astra'), efforts: ['low', 'medium', 'max'] },
+  cloudProfile('deepseek-flash', 'deepseek')];
+
+test('a follow-up uses the selected model and supported effort with the displayed sequence', async () => {
+  const { act, load, input, user } = setup(idle);
+  load.mockResolvedValue({ seq: 0, data: connections('opaque', profiles) });
+  await user.type(input, 'continue');
+  const button = screen.getByRole('button', { name: '模型与推理强度 · GPT-6.1 Terra 关闭' });
+  expect(load).not.toHaveBeenCalled();
+  await user.click(button);
+  expect(load).toHaveBeenCalledExactlyOnceWith('nativeConnections', { project: 'opaque' });
+  expect(document.activeElement).toBe(await screen.findByRole('slider'));
+  await user.click(screen.getByRole('button', { name: /选择模型/ }));
+  expect(screen.getAllByRole('radio')).toHaveLength(2);
+  expect(screen.queryByText('DeepSeek Flash')).toBeNull();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('中等');
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(button);
+  expect(button.textContent).toContain('GPT-6.3 Astra最高');
+  expect(act).not.toHaveBeenCalled();
+  act.mockResolvedValueOnce({ kind: 'stale' });
+  await user.click(input);
+  await user.keyboard('{Enter}');
+  expect((input as HTMLTextAreaElement).value).toBe('continue');
+  expect(screen.getByRole('alert').textContent).toContain('会话已变更');
+  await user.keyboard('{Enter}');
+  const message = { type: 'message', id: 'a', text: 'continue', queue: false, after: 17,
+    modelChoice: { model: 'gpt-6.3-astra', effort: 'max' } };
+  expect(act.mock.calls).toEqual([[message], [message]]);
+});
+
+test('restore and a newer snapshot both discard a draft effort without changing the message', async () => {
+  const { act, load, input, user, advance } = setup(idle);
+  load.mockResolvedValue({ seq: 0, data: connections('opaque', profiles) });
+  const button = screen.getByRole('button', { name: /模型与推理强度/ });
+  await user.type(input, 'hello');
+  await user.click(button);
+  await user.click(await screen.findByRole('button', { name: '设为最高推理强度' }));
+  expect(button.textContent).toContain('最高');
+  await user.click(screen.getByRole('button', { name: /恢复当前会话/ }));
+  expect(button.textContent).toContain('关闭');
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
+  expect(button.textContent).toContain('中等');
+  await user.click(input);
+  expect(screen.queryByRole('slider')).toBeNull();
+  advance();
+  expect(button.textContent).toContain('关闭');
+  await user.keyboard('{Enter}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'message', id: 'a', text: 'hello', queue: false });
+});
+
+test('live and queued tasks show the saved selection without opening the catalog', async () => {
+  for (const state of [{ running: true }, { queueCount: 1, queued: 'later' }]) {
+    const { user, load } = setup({ ...idle, ...state });
+    const button = screen.getByRole('button', { name: /GPT-6.1 Terra/ });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    await user.click(button);
+    expect(load).not.toHaveBeenCalled();
+    cleanup();
+  }
+  setup({ ...idle, who: 'codex' });
+  expect(screen.queryByRole('button', { name: /模型与推理强度/ })).toBeNull();
+});
+
+test('a revoked grant never offers another provider in a conversation', async () => {
+  const { user, load } = setup(idle);
+  load.mockResolvedValue({ seq: 0, data: connections('opaque', profiles, [status('openai', false), status('deepseek')]) });
+  await user.click(screen.getByRole('button', { name: /GPT-6.1 Terra/ }));
+  expect(await screen.findByText('当前会话没有可切换的模型')).toBeTruthy();
+  expect(screen.queryByRole('slider')).toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
+});
+
+test('an incompatible image restores the saved model and leaves the draft editable', async () => {
+  const { act, load, user, input } = setup({ ...idle, modelChoice: { model: 'deepseek-flash', effort: 'high' } });
+  const pro = { ...cloudProfile('deepseek-v4-pro', 'deepseek'), images: false };
+  load.mockResolvedValue({ seq: 0, data: connections('opaque', [...profiles, pro]) });
+  act.mockResolvedValueOnce({ kind: 'refused', reason: { code: 'images_unsupported', details: {} } });
+  await user.type(input, 'check @photo.png');
+  const button = screen.getByRole('button', { name: /DeepSeek Flash/ });
+  await user.click(button);
+  await user.click(await screen.findByRole('button', { name: /选择模型/ }));
+  await user.click(screen.getByRole('radio', { name: 'DeepSeek V4 Pro' }));
+  expect(button.textContent).toContain('DeepSeek V4 Pro');
+  await user.click(input);
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('alert').textContent).toContain('请选择支持图片的模型');
+  expect(button.textContent).toContain('DeepSeek Flash');
+  expect((input as HTMLTextAreaElement).value).toBe('check @photo.png');
+});
 
 test('worker updates stay advisory and keep exact token totals when switching languages', () => {
   const { act } = setup({ who: 'dsh', items: [
