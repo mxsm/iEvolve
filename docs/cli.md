@@ -1420,6 +1420,8 @@ Send to open the conversation. Switch sessions while the reply streams, then ret
 
 In a native conversation, the message box shows the saved model and reasoning effort. When the task is idle and its queue is empty, open that button to adjust effort. Select the model name to choose another model from the same provider. If the new model lacks the current effort, the picker selects its default. The reset arrow restores the saved pair before you send. Sending the next message applies your choice to this conversation, including future follow-ups after reopening it. Global defaults and project permissions stay unchanged. To use another provider, start a new conversation.
 
+The desktop conversation groups consecutive tool calls into one row. It shows counts by action, or a total in narrow windows. Select the row or press Enter or Space to inspect the calls in order and follow the available terminal and file links. A reply, approval request or failure starts a new section. Counts describe calls, including attempts that may have failed.
+
 In the task monitor, use the status menu to narrow the task list. Select a task to inspect its acceptance history. The arrow keys move between points and Home or End jumps to the first or last point. The summary counts still cover all tasks.
 
 Open **Changes** in the desktop side panel. Expand a file to inspect its saved diff. Select an added or removed line and press Ctrl+Enter to send your comment. The conversation includes the relative path and new or old line number. No patch text is copied into the comment. If the diff has changed, review the new version before sending.

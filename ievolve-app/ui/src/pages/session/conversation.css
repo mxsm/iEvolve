@@ -62,6 +62,34 @@
 .step-line .c-ok { color: var(--ws-green); }
 .step-line .c-bad { color: var(--ws-red); }
 .chat-edits .chat-step { margin: 7px 0 0 25px; }
+.chat-activity > button {
+  min-height: 30px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-activity > button .icon { flex: none; }
+.chat-activity > button[aria-expanded="true"] { color: var(--ws-sub); }
+.activity-total { display: none; }
+.activity-details {
+  margin: 5px 0 6px 8px;
+  padding: 2px 8px 2px 17px;
+  border-left: 1px solid var(--ws-line);
+  max-height: min(38vh, 300px);
+}
+.activity-details:focus-visible { outline-offset: -2px; }
+.activity-details .step-line {
+  flex-wrap: nowrap;
+  min-height: 28px;
+  font-size: var(--text-size, 14px);
+}
+.activity-details .chat-step .step-line > :nth-child(2) { flex: 0 1 auto; }
+.activity-details .step-line > .icon { flex: none; }
+.activity-details button { border-radius: 5px; }
+@container (width < 440px) {
+  .chat-activity > button.step-line { flex-wrap: nowrap; gap: 7px; }
+  .chat-activity .clip:has(+ .activity-total) { display: none; }
+  .chat-activity .activity-total { display: block; }
+}
 .chat-step[data-step="now"] .step-line { color: var(--ws-sub); gap: 10px; }
 .chat-content > .chat-step { margin-top: 23px; }
 .step-time { color: var(--ws-faint); font-variant-numeric: tabular-nums; }

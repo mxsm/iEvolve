@@ -3,6 +3,14 @@
   "resetModel": "恢复当前会话的模型与强度",
   "modelLocked": "当前任务结束且队列清空后可更改",
   "modelUnavailable": "当前会话没有可切换的模型",
+  "activity": {
+    "command_other": "{{count, number}} 条命令",
+    "search_other": "{{count, number}} 次搜索",
+    "read_other": "{{count, number}} 次读取",
+    "edit_other": "{{count, number}} 次编辑",
+    "tool_other": "{{count, number}} 次其他调用",
+    "total_other": "{{count, number}} 次工具调用"
+  },
   "worker": {
     "read": "工具 {{value}} · 读取",
     "search": "工具 {{value}} · 搜索",

@@ -3,6 +3,20 @@
   "resetModel": "Restore this conversation’s model and effort",
   "modelLocked": "Available when the task ends and the queue is empty",
   "modelUnavailable": "No models available to switch to in this conversation",
+  "activity": {
+    "command_one": "{{count, number}} command",
+    "command_other": "{{count, number}} commands",
+    "search_one": "{{count, number}} search",
+    "search_other": "{{count, number}} searches",
+    "read_one": "{{count, number}} read",
+    "read_other": "{{count, number}} reads",
+    "edit_one": "{{count, number}} edit",
+    "edit_other": "{{count, number}} edits",
+    "tool_one": "{{count, number}} other call",
+    "tool_other": "{{count, number}} other calls",
+    "total_one": "{{count, number}} tool call",
+    "total_other": "{{count, number}} tool calls"
+  },
   "worker": {
     "read": "Tool {{value}} · Read",
     "search": "Tool {{value}} · Search",

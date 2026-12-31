@@ -258,6 +258,88 @@ test('actions use the current session and explain refusals without erasing draft
   expect(screen.getByDisplayValue('保留')).toBe(input);
 });
 
+function nativeCall(text: string, open?: string) {
+  return { kind: 'step', icon: 'eye', text, open } as const;
+}
+
+test('an execution phase opens from the keyboard with the original order and terminal links', async () => {
+  const calls = [nativeCall('shell', 'term'), nativeCall('shell', 'term'),
+    ...Array.from({ length: 5 }, () => nativeCall('search')),
+    ...Array.from({ length: 10 }, () => nativeCall('search_scope')),
+    nativeCall('read'), nativeCall('read_range'), nativeCall('read')];
+  const { user, act, onOpen } = setup({ running: false, items: [
+    { kind: 'user', text: '检查文件' }, ...calls, { kind: 'text', text: '检查结果' },
+  ] });
+  const summary = screen.getByRole('button', { name: /2 条命令.*15 次搜索.*3 次读取/, expanded: false });
+  expect(screen.queryByText('search_scope')).toBeNull();
+  expect(screen.getByText('检查结果')).toBeTruthy();
+  summary.focus();
+  await user.keyboard('{Enter}');
+  update(() => setLanguage('en'));
+  expect(screen.getByRole('button', { name: /2 commands.*15 searches.*3 reads/, expanded: true })).toBe(summary);
+  const steps = screen.getByRole('log').querySelectorAll('.chat-step');
+  expect(Array.from(steps, step => step.textContent)).toEqual(calls.map(call => call.text));
+  await user.click(screen.getAllByRole('button', { name: 'shell' })[1]!);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('term');
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('each phase opens independently and keeps failures, rich steps and approvals visible', async () => {
+  const { user, onOpen, act } = setup({ items: [
+    nativeCall('process', 'term'), nativeCall('run_check', 'term'),
+    { kind: 'step', icon: 'bad', text: '检查失败' },
+    nativeCall('search'), nativeCall('search_scope'),
+    { kind: 'text', text: '准备修改' },
+    nativeCall('edit', 'diff'), nativeCall('write', 'diff'),
+    { ...nativeCall('read'), detail: ['<button>literal</button>'] },
+    nativeCall('shell', 'term'),
+    { kind: 'approval', request: { id: 'r', session: 'a', digest: 'original', who: 'iEvolve',
+      task: '修改', title: '访问请求', short: '确认', facts: [], claim: '' } },
+  ] });
+  expect(screen.getByText('检查失败')).toBeTruthy();
+  expect(screen.getByText('准备修改')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: /访问请求/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'shell' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /2 条命令/ }));
+  await user.click(screen.getByRole('button', { name: 'read' }));
+  expect(screen.getByText('<button>literal</button>')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'literal' })).toBeNull();
+  expect(screen.getByRole('button', { name: /2 次搜索/, expanded: false })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /2 次编辑/ }));
+  await user.click(screen.getByRole('button', { name: 'write' }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('diff');
+  expect(screen.getByRole('button', { name: 'run_check' })).toBeTruthy();
+  expect(act).not.toHaveBeenCalled();
+});
+
+test('worker status updates do not inflate call totals or hide failure and cancellation', async () => {
+  const { user } = setup({ who: 'dsh', items: [
+    { kind: 'progress', seq: 1, step: { action: 'command', value: 7 } },
+    { kind: 'progress', seq: 2, step: { action: 'running', value: 7 } },
+    { kind: 'progress', seq: 3, step: { action: 'completed', value: 7 } },
+    { kind: 'progress', seq: 4, step: { action: 'command', value: 8 } },
+    { kind: 'progress', seq: 5, step: { action: 'failed', value: 8 } },
+    { kind: 'progress', seq: 6, step: { action: 'read', value: 9 } },
+    { kind: 'progress', seq: 7, step: { action: 'cancelled', value: 9 } },
+  ] });
+  expect(screen.getByText('工具 8 · 失败')).toBeTruthy();
+  expect(screen.getByText('工具 9 · 已取消')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: /2 条命令/, expanded: false }));
+  expect(screen.getByText('工具 7 · 运行中')).toBeTruthy();
+  expect(screen.getByText('工具 7 · 已完成')).toBeTruthy();
+});
+
+test('grouping precedes virtualization and leaves memory actions indexed by the original transcript', async () => {
+  const { user, act } = setup({ items: [
+    ...Array.from({ length: 125 }, () => nativeCall('read')),
+    { kind: 'memory', text: '记忆内容', used: '应用原因', skipped: '已忽略' },
+  ] });
+  expect(screen.getByRole('button', { name: /125 次读取/, expanded: false })).toBeTruthy();
+  expect(screen.queryByText('read')).toBeNull();
+  await user.click(screen.getByText('这次不适用'));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'skipMemory', id: 'a', index: 125 });
+});
+
 test('an edit summary preserves the individual files and the original memory index', async () => {
   const { user, onOpen, act } = setup({ items: [
     { kind: 'step', icon: 'edit', text: '文件 A', open: 'diff:a.rs', add: 3, del: 1 },
