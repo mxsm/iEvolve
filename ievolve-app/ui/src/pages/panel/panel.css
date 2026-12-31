@@ -142,7 +142,7 @@
 .review-list .stat { gap: 21px; }
 .review-list .icon, .change-file .file-head .icon + .icon, .source-path > .icon { color: var(--ws-blue); }
 .review-list button:hover, .review-checks:hover, .version-bar button:hover { background: var(--hover); }
-.review-list button[aria-pressed=true] { background: var(--ws-bubble); font-weight: 560; }
+.review-list button[aria-pressed=true] { background: var(--ws-bubble); font-weight: var(--ws-emphasis-weight); }
 .review-list button[aria-pressed=true] .mute { font-weight: 400; }
 .review-link { gap: 4px; color: var(--ws-blue); padding-block: 5px; }
 .review-link:hover { text-decoration: underline; }

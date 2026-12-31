@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
+import { checkStillPreview } from './display.mjs';
 import { errors as errorScenes } from './scenes.mjs';
 
 // Follow the actual tab order, including native radio groups and roving tab stops.
 // Never move focus with a locator, even when the target starts outside the viewport.
-export async function keyboard(browser, origin) {
+export async function keyboard(browser, origin, display = { width: 1024, height: 680, scale: 1 }) {
   for (const locale of ['en-US', 'zh-CN']) {
-    await walkthrough(browser, origin, locale);
+    await walkthrough(browser, origin, locale, display);
     console.log('Keyboard walkthrough passed in ' + locale);
   }
 }
 
-async function walkthrough(browser, origin, locale) {
+async function walkthrough(browser, origin, locale, { width, height, scale }) {
   // Keep expectations independent of the app's own translation resources.
   const label = (zh, en) => locale === 'zh-CN' ? zh : en;
-  const context = await browser.newContext({ locale, viewport: { width: 1024, height: 680 } });
+  const context = await browser.newContext({ locale, viewport: { width, height }, deviceScaleFactor: scale });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -286,6 +287,8 @@ async function walkthrough(browser, origin, locale) {
     await activate(button(label('浅色', 'Light')));
     await activate(button(label('大', 'Large')));
     await page.locator('html[data-theme="light"][data-size="large"][data-calm="true"]').waitFor();
+    await activate(button(label('预览动态效果', 'Preview motion')));
+    await checkStillPreview(page);
     await link(label('模型与服务', 'Models and services'));
     await reach(page.getByRole('radio', { checked: true }));
     await press('ArrowDown');

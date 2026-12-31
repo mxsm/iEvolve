@@ -12,6 +12,19 @@ The installed Microsoft Edge captures 30 screens in Simplified Chinese and Engli
 
 Keep the candidates separate from reviewed images. The first set still needs maintainer review. Add a complete approved set to `ui/tests/reviewed/` only after review. If that directory exists, the test requires every candidate to match its corresponding PNG byte for byte. Use matching Edge, Windows fonts and display settings when investigating a difference. The test never overwrites the reviewed images.
 
+### 4K display and interaction check
+
+Run `npm --prefix ievolve-app/ui run test:4k` with Microsoft Edge installed. Open `ui/test-results/4k/index.html` to filter by page, language, theme and display scale. These files and any separately reviewed images under `ui/tests/reviewed-4k/` are independent of the ordinary desktop set.
+
+| Display scale | CSS viewport | Device scale factor | PNG pixels |
+| --- | --- | --- | --- |
+| 100% | 3840×2160 | 1 | 3840×2160 |
+| 200% | 1920×1080 | 2 | 3840×2160 |
+
+For each scale, both languages and both themes run the 30 pictured screens and 11 extra checks. Each PNG must have the expected width and height. The 240 images include the auxiliary windows on a review canvas. Their accessibility scans use native logical panel sizes. Inspect `ui/test-results/4k/accessibility.json` for all 328 reports. The full keyboard walkthrough runs once per language at each scale. It also checks that opening motion preview with reduced motion and large text reveals the entire still illustration and keeps focus on the close control.
+
+The sample build uses in-memory data. To check native startup, the composer with a selected file, the file-review consent dialog and appearance settings, set `IEVOLVE_TEST_UHD=1` before `test:packaged` or `test:installer`. The test driver applies each viewport to the main WebView2, checks logical dimensions, overflow and physical pixels, then clears the override. It captures the emulated surface directly to avoid applying the host display scale twice. Paths are masked. Only `IEVOLVE_TEST_NATIVE_SCREENSHOTS` enables writing these captures. This verifies rendering on one host. Moving windows between physical monitors and testing a clean installation on another machine remain manual checks.
+
 ### What to compare
 
 | Screens | Expected behavior and intentional differences |
@@ -20,7 +33,7 @@ Keep the candidates separate from reviewed images. The first set still needs mai
 | Development, waiting for approval, preview | The left rail has a numeric waiting count. The transcript opens at the latest message and scrolls independently. Check counts follow the session. Esc on active work asks for confirmation. Cancelling preserves the queue and returns focus. A dedicated control can open approval in a separate window. The preview is a local table with selectable columns. |
 | Interrupted execution, crash recovery | Each choice changes the in-memory example. The compact view may require scrolling up for earlier context. The action controls and the message composer remain available. |
 | Session history | Search opens in a dialog, filters carry into the local history page and remain independent of sidebar visibility. |
-| Overview, delivery, comparison | Counts and times follow the sample sessions. Disconnected and recovered work is separate from running work. Timeline points have keyboard focus and descriptions. Unrelated changes move below the evidence on compact layouts. |
+| Overview, delivery, comparison | Counts and times follow the sample sessions. The section heading, links and local time share a named region. Disconnected and recovered work is separate from running work. Timeline points have keyboard focus and descriptions. Unrelated changes move below the evidence on compact layouts. |
 | Memory, packs, executors | The memory header includes a project picker. Compact layouts stack proposals and label the selected point. Evaluations and executor trials use examples. |
 | MCP services, skills, access | Commands, environment variable names, skill effects and connection counts come from the sample records. No environment values or real services are used. Long lists scroll inside the page. |
 | Settings | All eight categories have individual screenshots. Exercise account edits, theme previews and keyboard remapping with conflict handling. Language, appearance and animation preferences persist. Model evaluations and system changes are simulated. |
@@ -62,6 +75,25 @@ Windows and Edge 159.0.4402.78 ran the Vite sample with the same timer on both r
 | English | Fixed | 63.4 | 85.6 | 120.5 | 38/40 |
 
 The focused check failed on the control and passed in both batches after the fix. Individual visits can still exceed 100 ms. The full `test:desktop` run measured 89.9 ms on the first Chinese switch and 27.3 ms on repeat. English took 62.6 and 29.7 ms. Home and fonts were ready after 387.8 ms in Chinese and 373.5 ms in English. The worst frame interval was 16.9 ms for both the 5,000-line diff and the 1,000-message conversation, with no long tasks. A separate first switch to `/monitor` in Chinese took 100.9 ms.
+
+### Results for #619
+
+The sidebar, page titles, conversation steps and inspector share more font sizes and weights. Branch labels use the bundled monospace font. Unchanged icons can skip a React render. The timer, threshold, Markdown rendering and list virtualization are unchanged.
+
+Two consecutive runs on Windows with Edge 159.0.4402.78 used 20 fresh contexts per language per run. All times are in milliseconds.
+
+| Language | Run | First p50 | First p95 | Maximum | Under 100 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chinese | 1 | 71.9 | 84.6 | 84.9 | 20/20 |
+| Chinese | 2 | 70.5 | 86.6 | 116.5 | 19/20 |
+| English | 1 | 62.3 | 66.1 | 235.9 | 19/20 |
+| English | 2 | 62.5 | 67.8 | 72.4 | 20/20 |
+
+Both runs passed. Across 40 samples per language the p95 was 84.9 ms in Chinese and 67.8 ms in English. Two visits took longer than 100 ms. In the separate desktop walkthrough the first and repeat switches took 74.5 and 31.6 ms in Chinese and 61.7 and 15.0 ms in English. The 5,000-line diff and 1,000-message chat had no long tasks. The longest frame interval was 16.9 ms.
+
+The desktop walkthrough covered 39 page states and eight error cards in each language. The regular suite produced 360 images and 492 axe reports. The 4K suite produced 240 images and 328 reports. Neither suite reported violations. Axe left contrast checks incomplete in 36 regular and 28 UHD reports. We spot-checked chart labels, text over gradients and diff punctuation against their rendered backgrounds. A separate assertion checks the selected task count at every size. It measured 4.82:1 in the light theme and 5.54:1 in the dark theme. These are review candidates. No visual baseline was approved.
+
+The unsigned x64 release and the separately identified installer passed the packaged walkthrough with disposable projects and profiles. Each produced 14 UHD captures. With debugging attached, the regular release showed the project screen and bundled fonts after 1,943 and 1,790 ms in its two launches. Page requests and NetLog URLs showed no external loads. WebView2 logged UDP connection attempts. This check did not capture packets, use paid models or exercise a signed update. Uninstalling the verification copy preserved the shared data and an unrelated file.
 
 ## Packaged release checklist
 

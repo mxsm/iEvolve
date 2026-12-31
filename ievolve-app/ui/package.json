@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:desktop": "node tests/desktop.mjs",
+    "test:4k": "node tests/desktop.mjs --4k",
     "test:session-switch": "node tests/session-switch.mjs",
     "test:packaged": "node tests/packaged.mjs",
     "test:installer": "node ../packaging/smoke.mjs",

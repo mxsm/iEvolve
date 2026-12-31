@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import './section-frame.css';
 
 type Props = {
@@ -11,15 +11,18 @@ type Props = {
 };
 
 export function SectionFrame({ page, title, action, navigation, aside, children }: Props) {
+  const heading = useId();
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [page]);
   return <div ref={scroll} className="section-window scroll">
     <div className="section-wrap">
-      <div className="section-heading">
-        <h1>{title}</h1>
-        {action}
-      </div>
-      <div className="section-links">{navigation}{aside}</div>
+      <section aria-labelledby={heading}>
+        <div className="section-heading">
+          <h1 id={heading}>{title}</h1>
+          {action}
+        </div>
+        <div className="section-links">{navigation}{aside}</div>
+      </section>
       {children}
     </div>
   </div>;

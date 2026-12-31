@@ -4,6 +4,7 @@ import { build, createServer } from 'vite';
 import { checkSamples } from './samples.mjs';
 import { keyboard } from './keyboard.mjs';
 import { checkLanguage } from './language.mjs';
+import { uhdDisplays } from './display.mjs';
 import { screenshots } from './screens.mjs';
 import { checkResizing } from './resize.mjs';
 
@@ -45,10 +46,18 @@ try {
       assert.deepEqual(errors, []);
       await page.close();
     }
-    await screenshots(browser, origin);
-    await checkResizing(browser, origin);
-    await keyboard(browser, origin);
-    await checkSamples(browser, origin);
+    const uhd = process.argv.includes('--4k');
+    await screenshots(browser, origin, uhd);
+    if (uhd) {
+      for (const display of uhdDisplays) {
+        console.log('4K keyboard check at', display.scale * 100 + '%');
+        await keyboard(browser, origin, display);
+      }
+    } else {
+      await checkResizing(browser, origin);
+      await keyboard(browser, origin);
+      await checkSamples(browser, origin);
+    }
   } finally {
     await browser.close();
   }

@@ -11,6 +11,8 @@ import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { checkOverflow, checkPixels, checkStillPreview, uhdDisplays } from './display.mjs';
+
 const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
 const installed = process.env.IEVOLVE_TEST_INSTALL;
 const exe = installed ? join(installed, 'ievolve-app.exe')
@@ -332,8 +334,29 @@ async function checkPreview(page, project, tray, pid) {
 // credential picker or include the contents of the system credential store.
 async function captureNative(page, locale, name) {
   const output = process.env.IEVOLVE_TEST_NATIVE_SCREENSHOTS;
-  if (!output) return;
-  await mkdir(output, { recursive: true });
+  const uhd = process.env.IEVOLVE_TEST_UHD === '1' && ['setup', 'home-chip', 'review-files', 'appearance'].includes(name);
+  if (output) {
+    await mkdir(output, { recursive: true });
+    await snapshot(page, output, name + '-' + locale);
+  }
+  if (!uhd) return;
+
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (const display of uhdDisplays) {
+      const { width, height, scale } = display;
+      await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+      const label = `${name}-${locale}-4k-${scale * 100}`;
+      await snapshot(page, output, label, display, session);
+      console.log('WebView2 checked', label, 'at 3840x2160');
+    }
+  } finally {
+    try { await session.send('Emulation.clearDeviceMetricsOverride'); }
+    finally { await session.detach(); }
+  }
+}
+
+async function snapshot(page, output, label, display, session) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -345,9 +368,38 @@ async function captureNative(page, locale, name) {
     node.closest('details:not([open]) > :not(summary)') ||
     [...node.childNodes].every(child => child.nodeType !== Node.TEXT_NODE || !/[A-Za-z]:[\\/]/.test(child.textContent))
   ), privateFields), 'Unexpected path in a native capture');
-  const mask = [page.locator(privateFields)];
-  const image = await page.screenshot({ mask, maskColor: '#77777e', scale: 'css', animations: 'disabled' });
-  await writeFile(join(output, name + '-' + locale + '.png'), image);
+  if (display) {
+    // WebView2 can report fractional device scales, even at 100%.
+    const measured = await page.evaluate(() => [
+      innerWidth, innerHeight, Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio),
+    ]);
+    assert.deepEqual(measured, [display.width, display.height, 3840, 2160], label);
+    await checkOverflow(page, label);
+  }
+  const mask = page.locator(privateFields);
+  const image = display ? await captureSurface(page, session, privateFields)
+    : await page.screenshot({ mask: [mask], maskColor: '#77777e', scale: 'css', animations: 'disabled' });
+  if (display) checkPixels(image, display, label);
+  if (output) await writeFile(join(output, label + '.png'), image);
+}
+
+// Playwright's default clip also applies the host monitor's scaling in WebView2.
+// Read the emulated surface directly and keep the same fields private.
+async function captureSurface(page, session, privateFields) {
+  const restore = await page.evaluateHandle(selector => {
+    const nodes = [...document.querySelectorAll(selector)];
+    const previous = nodes.map(node => node.style.opacity);
+    for (const node of nodes) node.style.opacity = '0';
+    return () => nodes.forEach((node, i) => { node.style.opacity = previous[i]; });
+  }, privateFields);
+  try {
+    assert.ok(await page.locator(privateFields).evaluateAll(nodes => nodes.every(node => getComputedStyle(node).opacity === '0')));
+    const { data } = await session.send('Page.captureScreenshot', { format: 'png' });
+    return Buffer.from(data, 'base64');
+  } finally {
+    await restore.evaluate(undo => undo());
+    await restore.dispose();
+  }
 }
 
 async function declineProvider(page, tray, id, provider, locale) {
@@ -647,6 +699,10 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
         const actual = document.documentElement.dataset;
         return actual.size === size && actual.calm === String(calm);
       }, [size, calm], { polling: 100 });
+    }
+    if (calm) {
+      await page.locator('.motion-demo button').press('Enter');
+      await checkStillPreview(page);
     }
   }
   console.log('Startup toggle, font size and reduced motion reached the expected windows');

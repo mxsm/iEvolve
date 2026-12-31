@@ -20,7 +20,7 @@ export function Targets({ project, projects, live, reading }: { project: string;
     </button>
     {branch && <button type="button" aria-label={t('home.branch', { branch })} aria-haspopup="dialog"
       title={t('home.branch', { branch })} onClick={() => show(true)}>
-      <Icon name="branch" size={16}/><bdi className="clip">{branch}</bdi>
+      <Icon name="branch" size={16}/><bdi className="clip home-branch">{branch}</bdi>
     </button>}
     {reading && <span className="home-read-badge"><Icon name="eye" size={15}/>{t('home.read')}</span>}
     {switching && <ProjectPicker current={current} projects={projects} live={!!live} dismiss={() => show(false)}/>}

@@ -108,6 +108,8 @@ npm --prefix ievolve-app/ui run test:desktop
 
 The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 360 candidates and runs 492 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
+Run `npm --prefix ievolve-app/ui run test:4k` for a separate review at 3840×2160. It checks 100% and 200% scaling in both languages and themes, including the keyboard walkthrough at each scale. Open `ievolve-app/ui/test-results/4k/index.html` for 240 candidates and `ievolve-app/ui/test-results/4k/accessibility.json` for the 328 accessibility reports.
+
 ### Reproduce the embedded preview trial
 
 On Windows, run `cargo run --locked --release -p ievolve-app --example preview_trial --features preview-trial,learning`. The opt-in example enables Tauri's experimental child webviews for this trial. It has its own identifier, bundled menu fixture, two temporary profiles and a disposable loopback server. It does not load user projects. The handler behind the real command permissions returns an inert marker for any admitted call. The example uses the command list included by `build.rs` from `app-commands.in`.
@@ -123,6 +125,8 @@ npm --prefix ievolve-app/ui exec -- tauri build
 The program is written to `target/release/ievolve-app.exe`, and an unsigned installer to `target/release/bundle/nsis/`.
 
 To test only the executable, use `npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked`. The [native verification report](../docs/experiments/native-desktop.md) lists the exact builds, offline provider tests, opt-in paid checks and packaged window coverage. For masked screenshots, point `IEVOLVE_TEST_NATIVE_SCREENSHOTS` at a new private directory before running the packaged check. Review the files before sharing them.
+
+Set `IEVOLVE_TEST_UHD=1` for the packaged or installer check to exercise the same two scales on real WebView2 surfaces. This step emulates display metrics in the test window and restores them afterward. It verifies the pixels in memory even if screenshot output is off.
 
 Close any running iEvolve instance, including the tray, and run this local Windows check against the release executable.
 

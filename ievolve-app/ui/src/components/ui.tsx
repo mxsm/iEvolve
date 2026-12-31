@@ -1,16 +1,16 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import atomLarge from '../assets/atom.webp';
 import atomSmall from '../assets/atom-small.webp';
 import { formatNumber, useT } from '../i18n';
 import { ICONS, type IconName } from './icon-paths';
 
-export function Icon({ name, size = 18, width = 1.7 }: { name: IconName; size?: number; width?: number }) {
+export const Icon = memo(function Icon({ name, size = 18, width = 1.7 }: { name: IconName; size?: number; width?: number }) {
   return (
     <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={ICONS[name]} />
     </svg>
   );
-}
+});
 
 /** One set of shapes for steps, trails and checks, so status never depends on color alone. */
 export type MarkKind = 'you' | 'mem' | 'write' | 'ok' | 'bad' | 'now' | 'ask' | 'idle';

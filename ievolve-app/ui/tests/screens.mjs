@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { checkBadge, checkOverflow, checkPixels, uhdDisplays } from './display.mjs';
 import { accessibility } from './accessibility.mjs';
 import { errors as errorScenes } from './scenes.mjs';
 
@@ -64,13 +65,9 @@ const englishMarkers = {
   setup: '.setup h1:has-text("Set up your workspace")',
 };
 
-const sizes = [[1024, 680], [1440, 900], [2560, 1392]];
+const regular = [[1024, 680], [1440, 900], [2560, 1392]].map(([width, height]) => ({ width, height, scale: 1 }));
 const themes = ['dark', 'light'];
 const languages = ['zh-CN', 'en'];
-// Preserve the original Chinese filenames and pair each with its English counterpart.
-const variants = sizes.flatMap(([width, height]) => themes.flatMap(theme => languages.map(language => ({
-  theme, language, width, height, key: (language === 'en' ? 'en-' : '') + theme + '-' + width + 'x' + height,
-}))));
 
 async function checkEnglish(page, label) {
   const untranslated = await page.evaluate(() => {
@@ -132,14 +129,6 @@ async function openScreen(page, origin, [name, , path, marker, panelWidth], vari
   if (language === 'en') await checkEnglish(page, label);
 }
 
-async function checkOverflow(page, file) {
-  const overflow = await page.evaluate(() =>
-    [...document.querySelectorAll('html,body,#root,.app,.main,.titlebar,.sidebar,main,.page,.panel-window')]
-      .filter(node => node.scrollWidth > node.clientWidth + 1)
-      .map(node => [node.className || node.tagName, node.clientWidth, node.scrollWidth]));
-  assert.deepEqual(overflow, [], 'Horizontal overflow in ' + file);
-}
-
 async function capture(page, origin, screen, variant, output, file) {
   const { width, height } = variant;
   const panelWidth = screen[4];
@@ -173,6 +162,9 @@ async function capture(page, origin, screen, variant, output, file) {
     await page.emulateMedia({ reducedMotion: null });
   }
   if (screen[0] === 'monitor') {
+    await checkBadge(page, file);
+    const heading = await page.locator('.section-heading h1').innerText();
+    assert.equal(await page.getByRole('region', { name: heading, exact: true }).locator('time').count(), 1, file);
     const sidebar = await page.locator('.sidebar').boundingBox();
     assert.ok(sidebar && sidebar.x === 0 && sidebar.y === 0 && sidebar.height === height,
       'Sidebar must touch the left, top and bottom window edges in ' + file);
@@ -190,7 +182,7 @@ async function capture(page, origin, screen, variant, output, file) {
     }, file);
   }
   const png = await page.screenshot({ path: join(output, file), animations: 'disabled', caret: 'hide' });
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], file);
+  checkPixels(png, variant, file);
   if (panelWidth) {
     // The screenshot uses a review canvas. Run axe with the actual panel viewport.
     await page.setViewportSize({ width: panelWidth, height: 620 });
@@ -203,22 +195,27 @@ async function capture(page, origin, screen, variant, output, file) {
   return png;
 }
 
-export async function screenshots(browser, origin) {
-  const output = 'test-results/screens';
-  const baseline = 'tests/reviewed';
+export async function screenshots(browser, origin, uhd = false) {
+  const displays = uhd ? uhdDisplays : regular;
+  const variants = displays.flatMap(display => themes.flatMap(theme => languages.map(language => ({
+    ...display, theme, language,
+    key: (language === 'en' ? 'en-' : '') + theme + '-' + display.width + 'x' + display.height,
+  }))));
+  const output = uhd ? 'test-results/4k' : 'test-results/screens';
+  const baseline = uhd ? 'tests/reviewed-4k' : 'tests/reviewed';
   const compare = existsSync(baseline);
   const differences = [];
   const errors = [];
   const reports = {};
   assert.equal(new Set(screens.map(([name]) => name)).size, 30);
-  assert.equal(screens.length * variants.length, 360);
-  assert.equal((screens.length + additionalChecks.length) * variants.length, 492);
+  assert.equal(variants.length, uhd ? 8 : 12);
+  assert.equal(additionalChecks.length, 11);
   await mkdir(output, { recursive: true });
   async function run(variant) {
     const { theme, language, width, height, key } = variant;
     // A separate context per variant isolates storage, permissions and BroadcastChannel traffic.
     const page = await browser.newPage({
-      locale: language === 'en' ? 'en-GB' : 'zh-CN', viewport: { width, height }, colorScheme: theme,
+      locale: language === 'en' ? 'en-GB' : 'zh-CN', viewport: { width, height }, deviceScaleFactor: variant.scale, colorScheme: theme,
     });
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push([key, page.url(), error.message]));
@@ -241,33 +238,36 @@ export async function screenshots(browser, origin) {
   async function worker() {
     for (const variant of queue) await run(variant);
   }
-  const workers = await Promise.allSettled(Array.from({ length: 4 }, worker));
+  const workers = await Promise.allSettled(Array.from({ length: uhd ? 2 : 4 }, worker));
   const failures = workers.filter(result => result.status === 'rejected').map(result => result.reason);
   if (failures.length) throw new AggregateError(failures, 'Desktop review failed');
   const labels = Object.keys(reports).sort();
-  assert.equal(labels.filter(label => label.endsWith('.png')).length, 360);
-  assert.equal(labels.length, 492);
+  const count = screens.length * variants.length;
+  assert.equal(labels.filter(label => label.endsWith('.png')).length, count);
+  assert.equal(labels.length, count + additionalChecks.length * variants.length);
   const ordered = Object.fromEntries(labels.map(label => [label, reports[label]]));
-  await writeFile('test-results/accessibility.json', JSON.stringify(ordered, null, 2));
-  await writeFile(join(output, 'index.html'), gallery());
+  await writeFile(uhd ? join(output, 'accessibility.json') : 'test-results/accessibility.json', JSON.stringify(ordered, null, 2));
+  await writeFile(join(output, 'index.html'), gallery(displays, variants, count, uhd));
   assert.deepEqual(errors, [], 'Uncaught page errors');
-  assert.deepEqual(differences, [], 'Changed screenshots. Check test-results/screens before updating reviewed files.');
-  console.log('360 screenshots,', labels.length, 'axe scans.',
+  assert.deepEqual(differences, [], `Changed screenshots. Check ${output} before updating reviewed files.`);
+  console.log(count, 'screenshots,', labels.length, 'axe scans.',
     compare ? 'Reviewed screenshots matched.' : 'First set pending maintainer review. No baseline comparison.');
 }
 
-function gallery() {
+function gallery(displays, variants, count, uhd) {
+  const sizeLabel = ({ width, height, scale }) => uhd ? `3840 × 2160 · ${scale * 100}%` : `${width} × ${height}`;
   const titles = screens.map(([id, zh]) => `<option value="${id}">${zh} · ${englishTitles[id]}</option>`).join('');
-  const dimensions = sizes.map(([w, h]) => `<option value="${w}">${w} × ${h}</option>`).join('');
+  const dimensions = displays.map(display => `<option value="${display.width}">${sizeLabel(display)}</option>`).join('');
   const rows = screens.map(([name, title]) => {
-    const images = variants.map(({ key, theme, language, width, height }) => {
+    const images = variants.map(variant => {
+      const { key, theme, language, width, height } = variant;
       const src = name + '-' + key + '.png';
       const dark = theme === 'dark';
       const label = language === 'en' ? 'English · ' + (dark ? 'Dark' : 'Light') : '简体中文 · ' + (dark ? '深色' : '浅色');
       return `<a href="${src}" data-screen="${name}" data-language="${language}" data-theme="${theme}" data-width="${width}"
         lang="${language}" target="_blank" rel="noopener">
         <img loading="lazy" src="${src}" width="${width}" height="${height}" alt="${language === 'en' ? englishTitles[name] : title}">
-        <span>${label}</span> <span>${width} × ${height} ↗</span>
+        <span>${label}</span> <span>${sizeLabel(variant)} ↗</span>
       </a>`;
     }).join('');
     return `<section><h2>${title} <span lang="en">${englishTitles[name]}</span></h2>${images}</section>`;
@@ -297,8 +297,8 @@ function gallery() {
       @media(max-width:720px){section{grid-template-columns:minmax(0,1fr)}label:first-child{flex-basis:100%}}
     </style></head><body>
     <header><h1>iEvolve · 截图审阅 <span lang="en">/ Screenshot review</span></h1>
-      <p>30 个画面，360 张候选截图。点击图片在新标签页查看原图。<br>
-      <span lang="en">30 screens, 360 candidates. Open an image in a new tab to review it at full size.</span></p></header>
+      <p>30 个画面，${count} 张候选截图。点击图片在新标签页查看原图。<br>
+      <span lang="en">30 screens, ${count} candidates. Open an image in a new tab to review it at full size.</span></p></header>
     <form>
       <label>画面 · Screen<select name="screen"><option value="">全部画面 · All screens</option>${titles}</select></label>
       <label>语言 · Language<select name="language"><option value="">全部 · Both</option>
@@ -306,7 +306,7 @@ function gallery() {
       <label>主题 · Theme<select name="theme"><option value="">全部 · Both</option>
         <option value="dark">深色 · Dark</option><option value="light">浅色 · Light</option></select></label>
       <label>尺寸 · Size<select name="width"><option value="">全部 · All</option>${dimensions}</select></label>
-      <button type="reset">重置 · Reset</button><output aria-label="显示数量 · Images shown">360 / 360</output>
+      <button type="reset">重置 · Reset</button><output aria-label="显示数量 · Images shown">${count} / ${count}</output>
     </form>
     <main>${rows}</main>
     <script>
