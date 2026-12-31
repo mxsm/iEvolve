@@ -7,7 +7,8 @@ export const sections = {
     ['/monitor/delivery', 'nav.delivery', 'task'], ['/monitor/compare', 'nav.compare', 'fork'],
   ],
   manage: [
-    ['/manage/memory', 'nav.memory', 'memory'], ['/manage/packs', 'nav.packs', 'pack'],
+    ['/manage/memory', 'nav.memory', 'memory'], ['/manage/suggestions', 'nav.suggestions', 'clock'],
+    ['/manage/packs', 'nav.packs', 'pack'],
     ['/manage/executors', 'nav.executors', 'agent'], ['/manage/mcp', 'nav.mcp', 'plug'],
     ['/manage/skills', 'nav.skills', 'skill'], ['/manage/access', 'nav.access', 'shield'],
   ],
@@ -19,6 +20,9 @@ export const sections = {
     ['/settings/data', 'nav.data', 'disk'],
   ],
 } as const;
+export const knowledgePages = sections.manage.slice(0, 3);
+export const toolPages = sections.manage.slice(3);
+export const isKnowledge = (path: string) => knowledgePages.some(([url]) => url === path);
 export const titles = { monitor: 'nav.monitor', manage: 'nav.manage', settings: 'nav.settings', develop: 'nav.develop' } as const;
 export type Section = keyof typeof titles;
 export type Path = '/' | '/history' | '/setup' | '/dev/states' | `/session/${string}` | (typeof sections)[keyof typeof sections][number][0];

@@ -39,15 +39,15 @@ export function Subtasks({ initial, revision }: { initial?: string; revision?: s
   if (!current) return <main className="state-page"><Icon name="stack" size={32}/>{t('monitor.noRecords')}</main>;
   const readers = current.readers ?? [];
   return <main className="page reader-page">
-    <div className="task-layout">
+    <div className="record-layout">
       <TaskRail title={t('monitor.localTasks')} selected={current.id} select={select}
         entries={tasks.map(task => ({ ...task, task: task.caption || task.name,
           hint: task.readers?.length ? t('monitor.readerCount', { value: task.readers.length }) : task.project }))}/>
-      <section key={current.id} className="task-report">
-        <div className="task-heading">
+      <section key={current.id} className="record-details">
+        <div className="record-heading">
           <h2>{current.caption || current.name}</h2><TaskPill status={current.status}/>
         </div>
-        <p className="task-origin">{[current.project, current.who, t('monitor.readerHeading')].filter(Boolean).join('  ·  ')}</p>
+        <p className="record-origin">{[current.project, current.who, t('monitor.readerHeading')].filter(Boolean).join('  ·  ')}</p>
         <h3>{t('monitor.readerActivity')}</h3>
         {readers.length === 0 && <p className="reader-empty mute"><Icon name="stack" size={26}/>{t('monitor.readerEmpty')}</p>}
         {readers.map((reader, index) => {
@@ -67,8 +67,8 @@ export function Subtasks({ initial, revision }: { initial?: string; revision?: s
           <Usage readers={readers}/>
           <p className="small mute">{t('monitor.readerTip')}</p>
         </>}
-        <div className="monitor-actions">
-          <a href={href('/monitor')} className="monitor-link">{t('monitor.backOverview')}<Icon name="right" size={16}/></a>
+        <div className="section-actions">
+          <a href={href('/monitor')} className="section-link">{t('monitor.backOverview')}<Icon name="right" size={16}/></a>
           <a className="btn primary" href={href(current.route)}>{t('monitor.openTask')}</a>
         </div>
       </section>

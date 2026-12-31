@@ -28,7 +28,7 @@ function Candidate({ result, total, selected, busy, choose }: {
       <span className="small mute">{t('monitor.requests', { count: result.requests, tokens: result.tokens ?? '—' })}</span>
     </div>
     <div className="candidate-meter"><span style={{ width: 100 * passed / Math.max(1, total) + '%' }}/></div>
-    <a className="monitor-link" href={href('/monitor/delivery', { project: result.session })}>
+    <a className="section-link" href={href('/monitor/delivery', { project: result.session })}>
       {t('monitor.evidence')}<Icon name="right" size={15}/>
     </a>
     {!result.changes.length && <p className="mute">{t('monitor.unchanged')}</p>}
@@ -88,7 +88,7 @@ export function Results({ run, project, busy, submit, refresh }: Controls & { ru
           <p><Mark kind="now"/>{t('monitor.workerPending')}</p>
         </article>)}
     </section>
-    <div className="worker-decision monitor-actions" ref={confirm} data-phase={phase}>
+    <div className="worker-decision section-actions" ref={confirm} data-phase={phase}>
       <div role="status">
         <p><Mark size={19} kind={running || phase === 'applying' ? 'now' : ready ? 'ask' :
           phase === 'applied' ? 'ok' : phase === 'conflict' ? 'bad' : 'idle'}/>

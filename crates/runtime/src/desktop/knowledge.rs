@@ -35,6 +35,9 @@ pub struct ProjectMemory {
     pub source: String,
     pub details: String,
     pub evidence: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub sessions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,12 +47,47 @@ pub struct MemoryProposal {
     pub summary: String,
     pub text: String,
     pub evidence: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub sessions: Option<Vec<String>>,
     pub editable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PackComparison {
+    pub observed: u32,
+    pub planned: u32,
+    pub baseline: u32,
+    pub candidate: u32,
+    pub behavior: PackBehavior,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum PackBehavior {
+    Verified,
+    Failed,
+    Insufficient,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PackProgress {
+    pub triggered: u32,
+    pub required: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ProjectPack {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub comparison: Option<PackComparison>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub trial: Option<PackProgress>,
     pub id: String,
     pub title: String,
     pub version: u32,
@@ -133,7 +171,10 @@ use ievolve_store::{
 };
 use secrecy::SecretString;
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 fn memory_error(e: StoreError) -> Refusal {
     reason(store_error(e))
@@ -154,16 +195,51 @@ impl Drop for Review<'_> {
     }
 }
 
-fn memories(store: &Store, key: &SecretString) -> Result<Vec<ProjectMemory>> {
+#[derive(Default)]
+struct Sources {
+    evidence: Vec<ievolve_store::evidence::Evidence>,
+    routes: BTreeMap<i64, String>,
+}
+
+impl Sources {
+    fn load(store: &Store, root: &Path, project: &str, key: &SecretString) -> Result<Self> {
+        let evidence = store.evidence(None).map_err(memory_error)?;
+        // The journal catalog, not evidence text, decides which sources can be opened.
+        let listed: BTreeSet<_> = Store::listed_sessions(root)
+            .map_err(memory_error)?
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        let mut routes = BTreeMap::new();
+        for item in &evidence {
+            if listed.contains(&item.session) {
+                let route = format!("{project}-{}", item.session);
+                if super::client::route(&route).is_ok() && redact(&route, key) == route {
+                    routes.insert(item.id, route);
+                }
+            }
+        }
+        Ok(Self { evidence, routes })
+    }
+
+    fn linked(&self, ids: impl Iterator<Item = i64>) -> Option<Vec<String>> {
+        let unique = ids
+            .filter_map(|id| self.routes.get(&id))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        (!unique.is_empty()).then(|| unique.into_iter().collect())
+    }
+}
+
+fn memories(
+    store: &Store,
+    entries: Vec<ievolve_store::memory::Entry>,
+    sources: &Sources,
+    key: &SecretString,
+) -> Result<Vec<ProjectMemory>> {
     let rank = store
         .recall("", Audience::Local, Recall::Start, &[])
         .map_err(memory_error)?;
-    let entries = store.entries().map_err(memory_error)?;
-    let evidence = if entries.iter().any(|e| !e.evidence.is_empty()) {
-        store.evidence(None).map_err(memory_error)?
-    } else {
-        vec![]
-    };
     entries
         .into_iter()
         .map(|entry| {
@@ -193,7 +269,9 @@ fn memories(store: &Store, key: &SecretString) -> Result<Vec<ProjectMemory>> {
                         .unwrap_or_default()
                 )),
                 details: mask(&details),
-                evidence: evidence
+                sessions: sources.linked(entry.evidence.iter().copied()),
+                evidence: sources
+                    .evidence
                     .iter()
                     .filter(|item| entry.evidence.contains(&item.id))
                     .map(|item| {
@@ -209,11 +287,13 @@ fn memories(store: &Store, key: &SecretString) -> Result<Vec<ProjectMemory>> {
 }
 
 #[cfg(feature = "learning")]
-fn proposals(store: &Store, key: &SecretString) -> Result<Vec<MemoryProposal>> {
+fn proposals(
+    items: Vec<ievolve_store::consolidation::Candidate>,
+    sources: &Sources,
+    key: &SecretString,
+) -> Vec<MemoryProposal> {
     use ievolve_store::consolidation::Action;
-    Ok(store
-        .candidates()
-        .map_err(memory_error)?
+    items
         .into_iter()
         .map(|item| {
             let p = item.proposal;
@@ -228,6 +308,7 @@ fn proposals(store: &Store, key: &SecretString) -> Result<Vec<MemoryProposal>> {
                     key,
                 ),
                 text: redact(&p.draft.text, key),
+                sessions: sources.linked(p.quotes.iter().map(|q| q.id)),
                 evidence: p
                     .quotes
                     .iter()
@@ -235,7 +316,7 @@ fn proposals(store: &Store, key: &SecretString) -> Result<Vec<MemoryProposal>> {
                     .collect(),
             }
         })
-        .collect())
+        .collect()
 }
 
 impl Desktop {
@@ -280,10 +361,21 @@ impl Desktop {
             let store = self.access.project_store(&path).map_err(reason)?;
             let entries = store.entries().map_err(memory_error)?;
             crate::memory::check::recheck(&path, &store, &entries).map_err(reason)?;
-            view.memories = memories(&store, &key)?;
+            let entries = store.entries().map_err(memory_error)?;
+            let linked = entries.iter().any(|e| !e.evidence.is_empty());
+            #[cfg(feature = "learning")]
+            let items = store.candidates().map_err(memory_error)?;
+            #[cfg(feature = "learning")]
+            let linked = linked || items.iter().any(|item| !item.proposal.quotes.is_empty());
+            let sources = if linked {
+                Sources::load(&store, &root, project, &key)?
+            } else {
+                Sources::default()
+            };
+            view.memories = memories(&store, entries, &sources, &key)?;
             #[cfg(feature = "learning")]
             {
-                view.proposals = proposals(&store, &key)?;
+                view.proposals = proposals(items, &sources, &key);
                 view.packs = self.access.desktop_packs(&store, &key).map_err(refused)?;
             }
         }

@@ -134,5 +134,7 @@
   "historyState": "Filter by status",
   "unavailableSession": "This project is unavailable. Its sessions cannot be opened.",
   "noProjectMatches": "No matching projects",
-  "subtasks": "Subtasks"
+  "subtasks": "Subtasks",
+  "confirmed": "Confirmed",
+  "suggestions": "To review"
 }

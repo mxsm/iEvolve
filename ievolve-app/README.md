@@ -19,7 +19,7 @@ The [executor menu](../docs/cli.md#choose-a-desktop-executor) lists the native k
 
 The sidebar opens saved conversations with their queues. Type `/undo N` at an idle checkpoint to rewind. Open the side panel to review changes, adjust requirement links and send comments on added or removed lines. Use Terminal for read-only command history, Checks for individual results and the overall verdict, and Plan for the proposal or saved steps. A session controlled by the terminal updates in read-only mode. When the terminal exits, [take over the session](../docs/cli.md#take-over-a-terminal-session) and review any uncertain operation before continuing. If a task stops, [review the error card](../docs/cli.md#recover-a-stopped-desktop-task) before taking another action. Removing a recent entry leaves the project and history intact.
 
-Use [Monitor and Delivery](../docs/cli.md#monitor-tasks-and-inspect-delivery) to follow verification across recent projects and inspect a task's recorded evidence. [Compare results](../docs/cli.md#compare-desktop-executors) runs configured external workers against shared requirements. Each launch and publication needs a separate decision. Use [Manage](../docs/cli.md#manage-project-memory-and-packs) to inspect source evidence, correct memory and review capability packs. Pack decisions need a build with the optional `learning` feature. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
+Use [Monitor and Delivery](../docs/cli.md#monitor-tasks-and-inspect-delivery) to follow verification across recent projects and inspect a task's recorded evidence. [Compare results](../docs/cli.md#compare-desktop-executors) runs configured external workers against shared requirements. Each launch and publication needs a separate decision. Open [Project memory](../docs/cli.md#manage-project-memory-and-packs) to inspect a confirmed requirement and its source session, review suggestions and conflicts, or examine independent results and trial counts for a capability pack. Pack decisions need a build with the optional `learning` feature. Pages without runtime support stay hidden. Display language, appearance and startup preferences are stored locally.
 
 Development is only tested on Windows 11.
 
@@ -49,7 +49,7 @@ $env:VITE_IEVOLVE_DATA = 'runtime'
 npm --prefix ievolve-app/ui exec -- tauri dev
 ```
 
-The production build always uses the runtime, rejects sample modules and ignores scene selectors. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
+The production build always uses the runtime and rejects sample modules. Navigation can open a recorded review, a verification report or an access prompt. A scene parameter cannot load sample data. Tauri builds enable the Cargo feature `learning`. The setting remains off by default.
 
 ## Build a Windows installer
 

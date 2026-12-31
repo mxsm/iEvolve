@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { Icon, IconButton, Logo, Mark } from '../components/ui';
 import type { Project, SessionSummary } from '../domain/types';
 import { formatNumber, useT } from '../i18n';
-import { href, type Route } from './routes';
+import { isKnowledge, href, type Route } from './routes';
 import { activity, useMinute } from '../pages/library/catalog';
 import { SidebarLayout } from './SidebarLayout';
 import { ProfileMenu } from './ProfileMenu';
@@ -72,7 +72,7 @@ export const Sidebar = memo(function Sidebar({ projects, route, collapsed, colla
   const newSession = forget && !projects.some(p => p.available) ? href('/setup') : href('/', options);
   const settings = href('/settings/general', options);
   const shortcuts = href('/settings/shortcuts', options);
-  const memory = path === '/manage/memory' || path === '/manage/packs';
+  const memory = isKnowledge(path);
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {

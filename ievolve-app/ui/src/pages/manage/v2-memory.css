@@ -89,9 +89,6 @@
   .memory-detail li .mute { font-size: var(--small-size, 13px); }
   .memory-detail > .actions { border-top: 1px solid var(--ws-rule); padding-top: 14px; }
   .memory-detail .chip { background: var(--ws-bubble); border-radius: 8px; }
-  .memory-columns { grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
-  .memory-columns > section { gap: 16px; }
-  .memory-columns > section select { width: 100%; }
   .knowledge-record.card { gap: 16px; padding: 22px; border: 1px solid var(--ws-line); border-radius: 19px; background: var(--ws-panel); }
   .knowledge-record dl { padding-block: 14px; border-block: 1px solid var(--ws-rule); gap: 10px 15px; grid-template-columns: minmax(70px, auto) minmax(0, 1fr); }
   .knowledge-record summary { color: var(--ws-muted); cursor: pointer; }
@@ -99,7 +96,6 @@
   [data-memory-empty], .memory-page .state-page { margin: auto; padding-block: clamp(42px, 12vh, 140px); color: var(--ws-muted); text-align: center; }
 
   @container (width < 805px) {
-    .memory-columns { grid-template-columns: minmax(0, 1fr); }
     .memory-proposals { grid-template-columns: minmax(0, 1fr); gap: 9px; }
     .memory-proposal.card { padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
     .memory-proposal .actions { grid-area: 1 / 2 / 3; align-self: center; margin: 0; padding: 0; }
