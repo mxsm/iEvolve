@@ -55,5 +55,6 @@
   "approvalWindow": "审批窗",
   "tray": "托盘小窗",
   "splash": "开机动画",
-  "commands": "本机命令未启动"
+  "commands": "本机命令未启动",
+  "starting": "正在载入本地工作区…"
 }

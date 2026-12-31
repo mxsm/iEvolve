@@ -114,6 +114,7 @@ fn open_panel(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()
     // Change monitors first, then use the destination DPI for the actual size.
     panel.set_position(position)?;
     panel.set_size(size)?;
+    panel.eval("window.dispatchEvent(new Event('ievolve-panel-open'))")?;
     panel.show()?;
     panel.set_focus()
 }

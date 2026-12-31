@@ -208,6 +208,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
   const context = t('home.includes', {
     memories: t('home.memories', { count: memories }), packs: t('home.packs', { count: packs }),
   });
+  const reading = live && readOnly;
   const projectOptions = projects.map(({ name, id }) => ({ key: live && id ? id : name, name }));
   const chooseProject = (name: string) => { location.hash = href('/', { project: name }); };
 
@@ -223,13 +224,13 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
       </div> : <div className="home-intro">
         <HomeEmblem/>
         <h1>
-          <Trans i18nKey="home.headline" components={{
+          {reading ? t('home.readTitle') : <Trans i18nKey="home.headline" components={{
             project: <ChoiceMenu inline placement="down" className="home-target" label={projectName}
               options={projectOptions} value={project} onChange={chooseProject}
               showValue={<span className="clip" title={projectName}>{projectName}</span>}/>,
-          }}/>
+          }}/>}
         </h1>
-        <Targets project={project} projects={projects} live={live}/>
+        <Targets project={project} projects={projects} live={live} reading={reading}/>
       </div>}
 
       <div className="home-composer">
@@ -255,7 +256,7 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
           {mentions.menu}
           <textarea ref={input} aria-label={t('home.description')} readOnly={busy} value={text}
             aria-autocomplete="list" aria-controls={mentions.controls} aria-activedescendant={mentions.active}
-            placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : source.native ? 'home.hint' : 'home.workerHint')}
+            placeholder={t(defaults?.modifiedEnter ? 'settings.modifiedHint' : reading ? 'home.readHint' : source.native ? 'home.hint' : 'home.workerHint')}
             onBlur={mentions.close} onPointerDown={mentions.close}
             onPaste={() => { pasted.current = true; }} onDrop={() => { pasted.current = true; }}
             onChange={event => {
@@ -370,12 +371,15 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
       </div>
       {!expanded && <>
         <div className="home-suggestions">
-          <button disabled={busy} onClick={() => suggest(t('home.bugPrompt'))}><Icon name="bug" size={15}/>{t('home.bug')}</button>
+          {reading
+            ? <button disabled={busy} onClick={() => suggest(t('home.outlinePrompt'))}><Icon name="book" size={15}/>{t('home.readOutline')}</button>
+            : <button disabled={busy} onClick={() => suggest(t('home.bugPrompt'))}><Icon name="bug" size={15}/>{t('home.bug')}</button>}
           <button disabled={busy} onClick={() => suggest(t('home.reviewPrompt'))}><Icon name="review" size={15}/>{t('home.review')}</button>
-          {source.native && <button disabled={busy} onClick={() => pick('skills')}>
+          {source.native && !reading && <button disabled={busy} onClick={() => pick('skills')}>
             <Icon name="doc" size={15}/>{t('home.browseSkills')}
           </button>}
         </div>
+        {reading && <p className="home-read-note small"><Icon name="eye" size={16}/>{t('home.readSafety')}</p>}
         <Resume current={projects.find(row => projectId(row) === project)}/>
       </>}
     </div>

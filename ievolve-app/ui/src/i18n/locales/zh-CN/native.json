@@ -177,5 +177,12 @@
   "fileReviewActive": "已启用逐次文件审批，命令仍关闭。",
   "fileReviewDeclined": "已拒绝文件审批，现有权限不变。",
   "fileReviewHint": "本会话仅允许逐次审批文件修改，命令和验收已关闭。",
-  "fileReviewOption": "只审批修改，不运行命令"
+  "fileReviewOption": "只审批修改，不运行命令",
+  "workspace": "设置本地工作区",
+  "chooseProject": "选择项目",
+  "laterSettings": "稍后可在设置中调整",
+  "reviewBeforeSending": "首次使用云模型时再决定是否发送项目内容。",
+  "folder": "项目文件夹",
+  "readSession": "只读会话",
+  "draftOnly": "先起草只读会话"
 }

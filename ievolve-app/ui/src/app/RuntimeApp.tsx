@@ -1,7 +1,7 @@
-import { useLayoutEffect, useState } from 'react';
+import { useState } from 'react';
 import { useBackend, useView } from '../backend/context';
 import { LanguageSelector } from '../components/LanguageSelector';
-import { Atom } from '../components/ui';
+import { ProjectWelcome } from '../pages/setup/ProjectWelcome';
 import { useT } from '../i18n';
 import { Drafts } from '../pages/home/drafts';
 import { Home } from '../pages/home/Home';
@@ -20,6 +20,7 @@ import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
 import { href, useRoute, type Route } from './routes';
+import { usePreferences } from './preferences';
 import { useTheme } from './theme';
 
 function History({ id, toolbar, readOnly, panel }: { id: string; panel?: string; toolbar: HTMLElement | null; readOnly: boolean }) {
@@ -41,23 +42,21 @@ export function RuntimeApp() {
   const shared = prefs.snapshot?.data;
   const profile = shared?.values;
   useTheme(!profile ? undefined : profile.theme === 'dark' || profile.theme === 'light' ? profile.theme : 'system');
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.dataset.size = profile?.size === 90 ? 'small' : profile?.size === 110 ? 'large' : profile?.size === 125 ? 'extra' : 'normal';
-    root.dataset.calm = String(!!profile?.reduceMotion);
-  }, [profile]);
+  usePreferences(profile);
   const readDraft = requested.path === '/' && requested.scene === 'readonly';
   const settings = requested.section === 'settings' || requested.path === '/manage/access';
   const monitor = requested.section === 'monitor';
   const equipment = requested.path === '/manage/executors' || requested.path === '/manage/mcp';
   const permissions = requested.path === '/manage/skills';
   const knowledge = requested.section === 'manage';
+  const [attempt, retry] = useState(0);
+  const { snapshot, error } = useView('projects', {}, String(attempt));
+  const projects = snapshot?.data ?? [];
   const route: Route = requested.id || requested.path === '/history' || monitor || knowledge || settings ? requested :
-    { section: 'develop', path: '/', project: requested.project, title: t('nav.newSession') };
+    { section: 'develop', path: '/', project: requested.project, title: t(!projects.length ? 'nav.projectOpen' :
+      readDraft || profile?.startup === 'readOnly' ? 'native.readSession' : 'nav.newSession') };
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
-  const { snapshot, error } = useView('projects', {});
-  const projects = snapshot?.data ?? [];
   const available = projects.filter(p => p.id && p.available);
   const scoped = settings || requested.section === 'manage' || readDraft;
   const selected = available.find(p => p.id === requested.project) ?? (scoped && requested.project ? undefined :
@@ -78,7 +77,7 @@ export function RuntimeApp() {
       {profile?.startup !== 'initial' && requested.scene === 'access'
         ? <AccessSetup key={requested.project} projects={available} prefs={shared} route={requested}
           enabled={id => drafts.enableEditing(id)}/>
-        : <FirstRun projects={available} prefs={shared} initial={requested.project}/>}
+        : <FirstRun key={requested.project} projects={available} prefs={shared} initial={requested.project}/>}
     </div></div>;
   }
   return <Defaults value={profile}><DesktopFrame route={route} projects={projects} project={project ?? selected}
@@ -98,11 +97,7 @@ export function RuntimeApp() {
         route.path === '/monitor/delivery' ? <Evidence key={requested.project} projects={projects} initial={requested.project} error={error}/> :
         session ? <History key={session.id} panel={route.scene} id={session.id} toolbar={toolbar} readOnly={profile?.startup === 'readOnly'}/> :
         selected?.id ? <Home live drafts={drafts} filesOnly={profile?.startup === 'fileReview'} readOnly={profile?.startup === 'readOnly' || readDraft} key={selected.id} project={selected.id} projects={available}/> :
-        <main className="state-page" role="status" data-ready={snapshot || error ? true : undefined}>
-          <Atom size={84}/>
-          <h1 className="h2">{t(error ? 'nav.loadFailed' : !snapshot ? 'common.loading' : readDraft && route.project ? 'memory.noneSelected' : projects.length ? 'nav.projects' : 'nav.noProjects')}</h1>
-          {snapshot && <a className="tool-btn" href={href('/setup')}>{t('setup.chooseFolder')}</a>}
-          <LanguageSelector compact/>
-        </main>}
+        <ProjectWelcome key={route.project} failed={!!error} loading={!snapshot && !error}
+          unavailable={!!(readDraft && route.project) || !!projects.length} retry={() => retry(value => value + 1)}/>}
   </DesktopFrame></Defaults>;
 }

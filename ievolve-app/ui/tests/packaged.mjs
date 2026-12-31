@@ -361,7 +361,17 @@ async function declineProvider(page, tray, id, provider, locale) {
   assert.match(previous.native.project, /recent-folder/);
   assert.equal(previous.session, 'knowledge-' + id);
   await captureNative(page, locale, 'grant-' + provider);
-  await page.keyboard.press('Escape');
+  if (provider === 'openai') {
+    const panel = await findWindow(page.context(), 'approval');
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_approval'));
+    await panel.locator('[data-live-approval]').filter({ hasText: previous.native.host }).waitFor();
+    // A decision made in the main window must immediately retire the detached controls.
+    await dialog.locator('button[aria-keyshortcuts=Escape]').click();
+    await panel.locator('.expired-review').waitFor();
+    assert.equal(await panel.locator('[data-live-approval]').count(), 0);
+    await panel.locator('header button').click();
+    console.log('A decision in the main window retired the separate prompt', locale);
+  } else await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   const duplicate = await tray.evaluate(answer =>
     window.__TAURI_INTERNALS__.invoke('approve', { answer }), {
@@ -438,7 +448,7 @@ async function checkLocalChoice(page, project, locale) {
   console.log('Verified separate file review and local command decisions, and retained draft', locale);
 }
 
-async function checkCatalog(page, profile, locale, tray, pid) {
+async function checkCatalog(page, profile, locale, tray, pid, approval) {
   const project = join(profile, 'recent-folder');
   await mkdir(join(project, '.git'), { recursive: true });
   await writeFile(join(project, '.git', 'HEAD'), 'ref: refs/heads/verify/home\n');
@@ -617,8 +627,29 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await page.locator('.pref-nav a[href^="#/settings/appearance"]').first().click();
   await settings.waitFor();
   const notification = settings.locator('input[type=checkbox]').last();
-  assert.equal(await settings.locator('input[type=checkbox]').count(), 4);
+  assert.equal(await settings.locator('input[type=checkbox]').count(), 5);
   await captureNative(page, locale, 'appearance');
+  const startup = settings.getByRole('checkbox', { name: /^(Startup animation|开机动画)$/ });
+  assert.ok(await startup.isChecked());
+  for (const enabled of [false, true]) {
+    await startup.click();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('appearance')).startup), enabled);
+  }
+  const motionSetting = settings.getByRole('checkbox', { name: /^(Reduce motion|减少动画)$/ });
+  const scale = settings.locator('select').first();
+  for (const [percent, size, calm] of [['125', 'extra', true], ['100', 'normal', false]]) {
+    await scale.selectOption(percent);
+    await page.waitForFunction(expected => document.documentElement.dataset.size === expected, size);
+    assert.notEqual(await motionSetting.isChecked(), calm);
+    await motionSetting.click();
+    for (const panel of [page, tray, approval]) {
+      await panel.waitForFunction(([size, calm]) => {
+        const actual = document.documentElement.dataset;
+        return actual.size === size && actual.calm === String(calm);
+      }, [size, calm], { polling: 100 });
+    }
+  }
+  console.log('Startup toggle, font size and reduced motion reached the expected windows');
   const notify = !await notification.isChecked();
   // The host owns the checked value. Wait for the committed snapshot after clicking.
   await notification.click();
@@ -639,7 +670,7 @@ async function checkCatalog(page, profile, locale, tray, pid) {
   await writeFile(prefsFile, JSON.stringify({ ...saved, modifiedEnter: previous === 'modified' }));
   await page.locator('a[href^="#/settings/general"]').first().click();
   await page.waitForFunction(value => document.querySelector('main [data-settings-form] select')?.value === value, previous);
-  console.log('All six settings pages loaded. File and UI edits used the same defaults.');
+  console.log('Settings loaded. File and UI edits used the same defaults.');
   await page.locator('.pref-back').click();
   await page.locator('a[href^="#/monitor"]').click();
   await page.locator('a[href^="#/monitor/delivery"]').click();
@@ -706,17 +737,19 @@ async function checkShutdown(child, exit, profile) {
 }
 
 async function checkSplash(page, relaunch) {
-  await page.locator('video[aria-label]:not([aria-label="iEvolve"])').waitFor({ state: 'attached' });
+  await page.locator('main [role=status]:not(:empty)').waitFor({ state: 'attached' });
   const actual = await page.evaluate(() => ({
     lang: document.documentElement.lang, title: document.title, system: navigator.language,
-    video: document.querySelector('video').ariaLabel, still: document.querySelector('#still').alt,
+    status: document.querySelector('[role=status]').textContent,
+    orbit: document.querySelector('#orbit').getAttribute('src'),
+    calm: document.documentElement.dataset.calm,
   }));
   const expected = relaunch || /^en(-|$)/i.test(actual.system) ? 'en' : 'zh-CN';
   const label = expected === 'en' ? 'Startup animation' : '开机动画';
   assert.equal(actual.lang, expected);
-  assert.equal(actual.video, label);
+  assert.equal(actual.status, expected === 'en' ? 'Loading your local workspace…' : '正在载入本地工作区…');
+  assert.match(actual.orbit, actual.calm === 'true' ? /atom[-.]/ : /core-orbit[-.]/);
   assert.equal(actual.title, 'iEvolve · ' + label);
-  assert.equal(actual.still, actual.title);
   console.log('Startup language', actual.lang, actual.title);
 }
 
@@ -872,11 +905,14 @@ async function run(profile, locale) {
     await checkPolicy(main);
     await maximize(main, locale);
     await checkSidebarUser(main);
-    await checkCatalog(main, profile, locale, tray, child.pid);
+    await checkCatalog(main, profile, locale, tray, child.pid, approval);
     await main.evaluate(() => { location.hash = '/session/order?scene=unsafe'; });
     await main.getByRole('heading', { name: relaunch ? 'No projects yet' : '还没有项目' }).waitFor();
     assert.equal(await main.locator('.reply,.approval-card,.home-shortcuts').count(), 0);
     await checkReply(main);
+    // A preview request may already have opened the approval window and
+    // expired when the main window answered. Explicitly reopen the panel.
+    await approval.evaluate(() => window.__TAURI_INTERNALS__.invoke('dismiss'));
     await main.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_approval'));
     await checkPanels(child.pid, approval, tray, locale, true);
     const next = relaunch ? 'zh-CN' : 'en';

@@ -333,6 +333,8 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         {notice}
       </div>
       {session.problem && <div className="chat-content"><TaskProblem problem={session.problem} model={session.who === 'native' ? session.hint : undefined}
+        project={session.previewProject}
+        changes={session.files.length && session.tabs.includes('diff') && onOpen ? () => onOpen('diff') : undefined}
         busy={busy} review={session.tabs.includes('check') && onOpen ? () => onOpen('check') : undefined}
         respond={sequence === undefined ? undefined : choice =>
           void act({ type: 'recoverTask', id, after: sequence, choice })}/></div>}

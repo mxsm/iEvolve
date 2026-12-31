@@ -302,3 +302,22 @@
   .home-meta button { padding-inline: 7px; }
   .home-resume small { display: none; }
 }
+
+.home-read-note, .home-read-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--ws-muted);
+}
+.home-read-badge {
+  flex: none;
+  border-radius: 9px;
+  padding: 5px 10px;
+  font-size: var(--small-size, 13px);
+  background: var(--ws-ghost);
+}
+.home-read-note { text-wrap: pretty; margin-top: clamp(16px, 3.6vh, 45px); }
+@container (width < 570px) {
+  .home-meta:has(.home-read-badge) { flex-wrap: wrap; }
+}

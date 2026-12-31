@@ -37,5 +37,8 @@
   "retryModel": "重试会将上一条消息再次发送给 {{model}}，可能产生费用。",
   "stopHint": "停止本轮会取消待处理的请求，已完成的改动会保留。",
   "expired": "这条请求已失效，请查看最新请求。",
-  "localWarning": "程序以你的身份运行，可访问项目外的文件和网络。"
+  "localWarning": "程序以你的身份运行，可访问项目外的文件和网络。",
+  "commandTitle": "允许 {{who}} 运行本机命令？",
+  "fileTitle": "允许 {{who}} 修改文件？",
+  "requestTitle": "核对 {{who}} 的请求"
 }

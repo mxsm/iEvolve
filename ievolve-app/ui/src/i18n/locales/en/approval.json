@@ -37,5 +37,8 @@
   "retryModel": "Retry sends the last message to {{model}} again. It may incur a charge.",
   "stopHint": "Stop ends the turn and cancels the pending request. Completed changes remain.",
   "expired": "This request has expired. Review the current request before replying.",
-  "localWarning": "This program runs as you. It can access files outside the project and use the network."
+  "localWarning": "This program runs as you. It can access files outside the project and use the network.",
+  "commandTitle": "Allow {{who}} to run a local command?",
+  "fileTitle": "Allow {{who}} to edit files?",
+  "requestTitle": "Review a request from {{who}}"
 }

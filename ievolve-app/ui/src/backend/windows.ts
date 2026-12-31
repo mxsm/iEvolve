@@ -8,6 +8,8 @@ import { refused } from './refusal';
 export interface PanelState {
   tasks: Array<SessionSummary & { project: string }>;
   request?: ApprovalRequest;
+  expired?: { session: string; id: string; latest: boolean };
+  unavailable?: boolean;
   readOnly: boolean;
 }
 

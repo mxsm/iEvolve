@@ -73,5 +73,10 @@
   "done": "完成",
   "image": "图片 {{name}}",
   "imageHint": "将附上图片，最多两张。",
-  "remove": "移除 {{name}}"
+  "remove": "移除 {{name}}",
+  "readTitle": "想了解项目的哪一部分？",
+  "readHint": "询问代码逻辑或项目结构，输入 @ 添加文件…",
+  "readOutline": "介绍项目结构",
+  "outlinePrompt": "介绍项目的主要目录、入口文件和重要模块，注明对应的文件路径。",
+  "readSafety": "只读会话可以查看项目文件。不会修改文件或运行本机命令。"
 }

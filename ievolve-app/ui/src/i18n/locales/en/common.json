@@ -56,5 +56,6 @@
   "approvalWindow": "Approval window",
   "tray": "Tray panel",
   "splash": "Startup animation",
-  "commands": "Local command did not start"
+  "commands": "Local command did not start",
+  "starting": "Loading your local workspace…"
 }

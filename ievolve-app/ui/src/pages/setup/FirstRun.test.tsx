@@ -144,3 +144,26 @@ test('a skipped provider cannot send from the keyboard or the button', async () 
   await userEvent.click(send);
   expect(actions).toEqual([]);
 });
+
+test('choosing a folder from an empty workspace never grants model or command access', async () => {
+  const { actions } = open(status('openai'), { empty:true, startup:'readOnly', route:'#/' });
+  await userEvent.click(await screen.findByRole('button', { name:/Open a folder/ }));
+  await screen.findByRole('textbox', { name:'Task description' });
+  expect(actions).toEqual([{type:'chooseProject'}]);
+});
+
+test('drafting from first run leaves project access read-only without sending anything', async () => {
+  const { actions } = open(status('openai',false,false));
+  await userEvent.click(await screen.findByRole('button', { name:'Draft a read-only chat' }));
+  expect(actions).toEqual([{type:'finishSetup',readOnly:true,project:'cart',revision:'prefs'}]);
+  expect(location.hash).toContain('scene=readonly');
+});
+
+test('an absent setup project is never replaced silently with the most recent folder', async () => {
+  const { actions } = open(status('openai'), { route:'#/setup?project=missing' });
+  const picker = await screen.findByRole('combobox', { name: 'Project' });
+  expect(screen.queryByRole('button',{name:/^OpenAI/})).toBeNull();
+  await userEvent.selectOptions(picker, 'cart');
+  await screen.findByRole('button',{name:/^OpenAI/});
+  expect(actions).toEqual([]);
+});

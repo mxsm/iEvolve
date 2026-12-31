@@ -75,5 +75,10 @@
   "done": "Done",
   "image": "Image {{name}}",
   "imageHint": "Images will be attached, up to two.",
-  "remove": "Remove {{name}}"
+  "remove": "Remove {{name}}",
+  "readTitle": "What would you like to explore?",
+  "readHint": "Ask about the code or project structure. Type @ to add a file…",
+  "readOutline": "Explain the project",
+  "outlinePrompt": "Describe the main directories, entry points and important modules. Include the relevant file paths.",
+  "readSafety": "Read-only chats can inspect project files. File edits and local commands stay off."
 }
