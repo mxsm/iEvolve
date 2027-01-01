@@ -108,7 +108,13 @@ npm --prefix ievolve-app/ui run test:desktop
 
 The Edge run starts its own local Vite server. It exercises both languages with the keyboard, captures 360 candidates and runs 492 accessibility scans. Open `ievolve-app/ui/test-results/screens/index.html` to inspect the candidates. See [desktop verification](VERIFICATION.md) for the screen list, review process and release checklist.
 
-Run `npm --prefix ievolve-app/ui run test:4k` for a separate review at 3840×2160. It checks 100% and 200% scaling in both languages and themes, including the keyboard walkthrough at each scale. Open `ievolve-app/ui/test-results/4k/index.html` for 240 candidates and `ievolve-app/ui/test-results/4k/accessibility.json` for the 328 accessibility reports.
+Run `npm --prefix ievolve-app/ui run test:4k` for a separate review at 3840×2160. It checks 100%, 150% and 200% scaling in both languages and themes, including the keyboard walkthrough at each scale. Open `ievolve-app/ui/test-results/4k/index.html` for 360 candidates and `ievolve-app/ui/test-results/4k/accessibility.json` for the 492 accessibility reports.
+
+### Test the sidebar browser
+
+The [sidebar browser](../docs/cli.md#browse-beside-a-conversation) uses a separate temporary Microsoft Edge profile. The main webview receives images and navigation metadata through a main-only command. It never loads the remote document, and its network and navigation rules remain in effect. The static local preview retains its separate window and permission model.
+
+On Windows, set `IEVOLVE_TEST_BROWSER=1` when running `test:packaged` to exercise a loopback form, clicks, typing, history and draft retention with the installed Edge browser. Run `cargo test -p ievolve-app private_edge_profile -- --ignored` to verify a temporary Edge profile is removed after the pane closes.
 
 ### Reproduce the embedded preview trial
 
@@ -126,7 +132,7 @@ The program is written to `target/release/ievolve-app.exe`, and an unsigned inst
 
 To test only the executable, use `npm --prefix ievolve-app/ui exec -- tauri build --no-bundle -- --locked`. The [native verification report](../docs/experiments/native-desktop.md) lists the exact builds, offline provider tests, opt-in paid checks and packaged window coverage. For masked screenshots, point `IEVOLVE_TEST_NATIVE_SCREENSHOTS` at a new private directory before running the packaged check. Review the files before sharing them.
 
-Set `IEVOLVE_TEST_UHD=1` for the packaged or installer check to exercise the same two scales on real WebView2 surfaces. This step emulates display metrics in the test window and restores them afterward. It verifies the pixels in memory even if screenshot output is off.
+Set `IEVOLVE_TEST_UHD=1` for the packaged or installer check to exercise the same three scales on real WebView2 surfaces. This step emulates display metrics in the test window and restores them afterward. It verifies the pixels in memory even if screenshot output is off.
 
 Close any running iEvolve instance, including the tray, and run this local Windows check against the release executable.
 

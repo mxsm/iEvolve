@@ -7,6 +7,7 @@ import { checkLanguage } from './language.mjs';
 import { uhdDisplays } from './display.mjs';
 import { screenshots } from './screens.mjs';
 import { checkResizing } from './resize.mjs';
+import { checkWorkspace } from './workspace.mjs';
 
 // Check the production build itself and deliberately introduce a sample import.
 const options = { build: { write: false }, logLevel: 'silent' };
@@ -54,6 +55,7 @@ try {
         await keyboard(browser, origin, display);
       }
     } else {
+      await checkWorkspace(browser, origin);
       await checkResizing(browser, origin);
       await keyboard(browser, origin);
       await checkSamples(browser, origin);

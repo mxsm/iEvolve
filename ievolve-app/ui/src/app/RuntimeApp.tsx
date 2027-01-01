@@ -19,7 +19,7 @@ import { DesktopFrame } from './DesktopFrame';
 import { TitleBar } from './TitleBar';
 import { Defaults } from './shared';
 import { Shared } from '../pages/settings/Shared';
-import { href, useRoute, type Route } from './routes';
+import { href, isDestination, useRoute, type Route } from './routes';
 import { usePreferences } from './preferences';
 import { useTheme } from './theme';
 
@@ -51,14 +51,24 @@ export function RuntimeApp() {
   const knowledge = requested.section === 'manage';
   const [attempt, retry] = useState(0);
   const { snapshot, error } = useView('projects', {}, String(attempt));
-  const projects = snapshot?.data ?? [];
-  const route: Route = requested.id || requested.path === '/history' || monitor || knowledge || settings ? requested :
+  const raw = snapshot?.data ?? [];
+  // The fast catalogue uses opaque journal IDs. The overview already supplies
+  // the redacted first line. Never persist a copy of the user's prompt.
+  const ids = raw.flatMap(p => p.sessions.filter(s => /^[a-f0-9]{24,}$/i.test(s.name) && s.id.endsWith(s.name)).map(s => s.id));
+  const titles = useView('overview', ids.length ? {} : undefined, JSON.stringify(ids));
+  const names = new Map(titles.snapshot?.data?.tasks.map(row => [row.id,row.caption]));
+  const projects = ids.length ? raw.map(p => ({...p, sessions:p.sessions.map(s => {
+    const caption = names.get(s.id);
+    return caption && s.id.endsWith(s.name) ? {...s,name:caption} : s;
+  })})) : raw;
+  const destination = isDestination(requested.path);
+  const route: Route = requested.id || requested.path === '/history' || destination || monitor || knowledge || settings ? requested :
     { section: 'develop', path: '/', project: requested.project, title: t(!projects.length ? 'nav.projectOpen' :
       readDraft || profile?.startup === 'readOnly' ? 'native.readSession' : 'nav.newSession') };
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [failed, fail] = useState(false);
   const available = projects.filter(p => p.id && p.available);
-  const scoped = settings || requested.section === 'manage' || readDraft;
+  const scoped = settings || destination || requested.section === 'manage' || readDraft;
   const selected = available.find(p => p.id === requested.project) ?? (scoped && requested.project ? undefined :
     (monitor && available.find(p => p.sessions.some(s => s.id === requested.project)) || available[0]));
   const project = projects.find(p => p.sessions.some(s => s.id === route.id));

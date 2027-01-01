@@ -40,7 +40,7 @@ const MARK_SHAPES = {
 export function Mark({ kind, size = 16, label }: { kind: MarkKind; size?: number; label?: boolean }) {
   const t = useT();
   return (
-    <svg className="mark" width={size} height={size} viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': t(MARK_LABEL[kind]) } : { 'aria-hidden': true })}>
+    <svg className="mark" data-kind={kind} width={size} height={size} viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': t(MARK_LABEL[kind]) } : { 'aria-hidden': true })}>
       {MARK_SHAPES[kind]}
     </svg>
   );

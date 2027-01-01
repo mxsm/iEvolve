@@ -15,6 +15,7 @@
     "allow-load-view",
     "allow-act",
     "allow-follow-session",
+    "allow-side-browser",
     "allow-approve"
   ]
 }

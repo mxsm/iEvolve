@@ -85,7 +85,9 @@ test('surfaces storage failures, closes key capture without side effects and fil
   expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toContain('Unable to save');
   await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(action);
+  await user.keyboard('{Control>}b{/Control}');
   expect(screen.getByRole('button', { name: 'Search sessions' }).getAttribute('aria-keyshortcuts')).toBe('Control+K');
+  await user.keyboard('{Control>}b{/Control}');
   await user.clear(field);
   await user.type(field, 'unmatched');
   expect(screen.getByText('No matching shortcuts')).toBeTruthy();
@@ -105,7 +107,8 @@ test('Ctrl+B preserves the draft and a modal blocks terminal, navigation and F1'
   await user.keyboard('{F1}{Control>}b{/Control}');
   expect(location.hash).toBe('#/session/order');
   expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull();
-  expect(screen.getByRole('tab', { name: 'Changes', selected: true })).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: 'Summary' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Changes' })).toBeTruthy();
   expect(screen.queryByRole('tab', { name: 'Terminal', selected: true })).toBeNull();
   await user.keyboard('{Escape}');
   expect(screen.getByDisplayValue('Draft')).toBe(field);

@@ -1,3 +1,4 @@
+import { VoiceHelp } from '../../components/VoiceHelp';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { sendShortcut, useDefaults } from '../../app/shared';
@@ -328,10 +329,6 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
                   }}><Icon name={icon} size={16}/>{name}</button>)}
               </>}
             </Menu>
-            {native ? <ModelPicker catalog={catalog} selection={selection} disabled={busy} fallback={model}
-              onChange={(value, connect) => void selectModel(value, connect)}/> : live ?
-              <span className="home-model clip" title={model} role="status">{executor} · {model}</span> :
-              <ModelLink project={project}/>}
             {live && plan && native && <button type="button" className="plan-active" disabled={busy}
               title={t('native.planOn')} aria-label={t('native.planOn')} onClick={() => update({plan:false})}>
               <Icon name="plan" size={15}/>{t('native.plan')}<Icon name="close" size={12}/>
@@ -346,9 +343,14 @@ export function Home({ drafts, filesOnly, readOnly, live, project, projects, sce
               }}/> : readOnly ? <span className="actions small" title={t('home.readonly')}>
                 <Icon name="lock"/><span>{t('home.readonly')}</span><span className="home-read">{t('home.read')}</span>
               </span> :
-                <ChoiceMenu align="right" label={t('home.grant', { name: grant })} options={modes} value={mode}
+                <ChoiceMenu align="left" label={t('home.grant', { name: grant })} options={modes} value={mode}
                   onChange={next => update({mode:next})}
                   showValue={<><Icon name="shield" size={16}/><span className="home-grant">{grant}</span></>}/>}
+              {native ? <ModelPicker catalog={catalog} selection={selection} disabled={busy} fallback={model}
+                onChange={(value, connect) => void selectModel(value, connect)}/> : live ?
+                <span className="home-model clip" title={model} role="status">{executor} · {model}</span> :
+                <ModelLink project={project}/>}
+              <VoiceHelp input={input}/>
               <button className="send" aria-label={t('home.send')} disabled={!canSend} onClick={send}>
                 <Icon name="up" size={20} width={2.5}/>
               </button>

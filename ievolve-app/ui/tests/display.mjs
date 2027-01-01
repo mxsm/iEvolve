@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
-// The same physical pixels at two Windows display scales.
-export const uhdDisplays = [1, 2].map(scale => ({ width: 3840 / scale, height: 2160 / scale, scale }));
+// The same physical pixels at native, 150% and double Windows display scale.
+export const uhdDisplays = [1, 1.5, 2].map(scale => ({ width: 3840 / scale, height: 2160 / scale, scale }));
 
 export function checkPixels(png, { width, height, scale }, label) {
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width * scale, height * scale], label);

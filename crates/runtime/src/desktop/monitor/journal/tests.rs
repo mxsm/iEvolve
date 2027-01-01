@@ -37,6 +37,21 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     assert!(last.ends_with('Z') && last.contains('T') && last.len() == 24);
     assert!(!serde_json::to_string(&catalog)?.contains("Cart review"));
     writer.record_event(&AgentEvent::Text("CLAIM_ALL_PASSED".into()))?;
+    for (work, elapsed_ms) in [
+        (ievolve_core::Work::Run, 3500),
+        (ievolve_core::Work::Model, 6000),
+        (ievolve_core::Work::Run, 850),
+    ] {
+        writer.record_event(&AgentEvent::Timing(ievolve_core::Timing {
+            version: 1,
+            run: 1,
+            turn: 0,
+            start_ms: 0,
+            elapsed_ms,
+            outcome: ievolve_core::TimingOutcome::Completed,
+            work,
+        }))?;
+    }
     writer.record_event(&AgentEvent::Usage {
         tokens: Usage {
             input: 10,
@@ -73,6 +88,7 @@ fn overview_and_evidence_share_the_session_attempt_and_cannot_follow_forgotten_p
     assert!(matches!(task.status, Status::Term));
     assert_eq!(task.can_interrupt, Some(false));
     assert_eq!(task.used, "17");
+    assert_eq!(task.longest_run_ms.as_deref(), Some("3500"));
     assert_eq!(task.points.last().ok_or("point missing")?.passed, 1);
     assert!(task.verdict.is_none());
     assert_ne!(initial, desktop.projects()?.data[0].sessions[0].revision);

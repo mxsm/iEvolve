@@ -135,6 +135,10 @@ pub struct ReaderSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MonitorTask {
+    /// Longest recorded run, excluding nested tool and model timings.
+    #[serde(rename = "longestRunMs", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub longest_run_ms: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,

@@ -1,0 +1,73 @@
+/* Only in-flight work animates. The step text remains a single accessible label. */
+.sidebar .side-status .mark { width: 13px; height: 13px; }
+.side-status .mark[data-kind=now] { --run: var(--desk-label); }
+.main .chat-running {
+  width: 13px; height: 13px; background: transparent; border-radius: 50%;
+  border: 1.6px solid var(--ws-edge); border-top-color: var(--desk-label); border-right-color: var(--desk-label);
+}
+.main .chat-activity .step-line, .main .chat-step .step-line, .main .chat-edits .step-line {
+  border-radius: 6px; gap: 8px; line-height: 1.64;
+}
+.main .chat-step pre { margin-left: 8px; border-radius: 0; border-left: 1px solid var(--ws-rule); background: transparent; padding: 4px 15px; }
+.main .step-line > svg.icon { width: 15px; height: 15px; }
+.main .step-line[aria-expanded] .icon:last-child { height: 13px; width: 13px; }
+.main .step-line:hover { color: var(--ws-text); }
+.main .run-status[data-phase=active] h2 { color: var(--desk-sub); }
+.main .run-status[data-phase=active] { --run: var(--desk-label); margin-top: 34px; }
+.main .run-status[data-phase=active] header { gap: 8px; }
+.main .run-status[data-phase=active] .run-badge { color: var(--desk-dim); font-weight: 400; }
+.main .run-status[data-phase=active]:not([data-live-step]) .run-badge { order: -1; }
+.main .run-status[data-phase=active] .mark { width: 14px; height: 14px; }
+.main .run-status[data-phase=active][data-live-step] .run-badge .mark { display: none; }
+.main .run-status[data-phase=active][data-live-step] header { order: 1; padding-left: 21px; }
+.main .run-status[data-phase=active] progress { order: 2; height: 1px; max-width: 180px; }
+.main .run-status[data-phase=active] footer { order: 3; }
+@media (hover:hover) {
+  .main .run-status[data-phase=active]:not(:hover,:focus-within) :is(progress,footer) { opacity: 0; }
+}
+.main .run-status[data-phase=active] progress::-webkit-progress-value { background: var(--desk-dim); }
+.main .chat-content { position: relative; }
+.main .chat-entry { position: relative; }
+.main .chat-entry[data-match] { outline: 2px solid var(--ws-sun); outline-offset: 4px; border-radius: 9px; }
+.thread-find {
+  display: flex; align-items: center; gap: 4px; position: absolute; right: 14px; top: 8px; z-index: 3;
+  padding: 5px 6px 5px 12px; color: var(--desk-sub); border: 1px solid var(--ws-edge);
+  max-width: calc(100% - 28px); border-radius: 12px; background: var(--ws-floating); box-shadow: var(--ws-drop);
+}
+.thread-find input { color: var(--ws-text); min-width: 0; padding: 4px 7px; width: 178px; }
+.thread-find output { font-size: var(--small-size,13px); font-variant-numeric: tabular-nums; }
+.key-tools .library-link[aria-pressed=true] { color: var(--ws-sun); background: var(--ws-hover); }
+.message-copy { position: absolute; right: 0; bottom: -26px; z-index: 1; display: flex; align-items: center; gap: 6px; color: var(--desk-sub); }
+.message-copy .icon-btn { color: var(--desk-dim); width: 24px; height: 24px; border-radius: 6px; }
+.message-copy .icon-btn:hover { background: var(--ws-hover); }
+.chat-entry:not(:hover,:focus-within) .message-copy:not(:has([role=status])) { opacity: 0; pointer-events: none; }
+.thread-index { position: absolute; z-index: 1; left: 9px; top: 50%; transform: translateY(-50%); display: grid; gap: 0; }
+.thread-index button { width: 22px; height: 10px; display: grid; place-items: center; color: var(--desk-label); }
+.thread-index button::before { content: ''; width: 6px; height: 2px; background: currentColor; opacity: .3; }
+.thread-index button:is(:hover,:focus-visible)::before { opacity: 1; width: 12px; }
+.thread-index button:last-child::before { opacity: .8; }
+.thread-index button span { display: none; position: absolute; left: 23px; max-width: 270px; padding: 6px 11px; background: var(--ws-floating); border: 1px solid var(--ws-rule); border-radius: 9px; box-shadow: var(--ws-drop); }
+.thread-index button:is(:hover,:focus-visible) span { display: block; }
+.thread-index button span::before { content: attr(data-preview); }
+@container (width < 824px) { .thread-index { display: none; } }
+@keyframes turn-ring { to { transform: rotate(360deg); } }
+@keyframes turn-shine { 0% { background-position: 94% 0; } 78%,100% { background-position: 6% 0; } }
+@keyframes step-show { from { opacity: 0; transform: translateY(3px); } }
+@keyframes reveal-menu { from { opacity: 0; scale: .985; } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-calm=true]) .app :is(.side-status .mark[data-kind=now],.run-status[data-phase=active] .chat-running,.run-badge .mark[data-kind=now]) { animation: turn-ring 1.15s linear infinite; }
+  :root:not([data-calm=true]) .app .run-status[data-phase=active]:not([data-live-step]) h2 span,
+  :root:not([data-calm=true]) .app .run-status[data-phase=active] .chat-step[data-step=now] .step-line > :nth-child(2) {
+    color: transparent; background: linear-gradient(105deg,var(--desk-dim) 38%,var(--ws-text) 49%,var(--desk-dim) 60%);
+    background-size: 290% 100%; background-clip: text;
+    animation: turn-shine 2.05s linear infinite;
+  }
+  :root:not([data-calm=true]) .app :is(.activity-details,.chat-step pre,.chat-edits > .chat-step,.summary-body,.chat-settings,.jump-latest .icon-btn,.chat-content > .chat-entry:last-child) { animation: step-show .18s ease-out; }
+  :root:not([data-calm=true]) .app :is(.menu,.model-popover,.context-suggestions) { animation: reveal-menu .12s ease-out; }
+  :root:not([data-calm=true]) .app :is(.message-copy,.side-row,.thread-index button::before,.step-line,.side-project > .icon-btn) { transition: opacity .13s, background-color .13s, color .13s, width .13s; }
+  :root:not([data-calm=true]) .app .run-status[data-phase=active] :is(footer,progress) { transition: opacity .14s; }
+  :root:not([data-calm=true]) .app .run-status .chat-step[data-step=now] { animation: step-show .2s ease-out; }
+}
+@media (forced-colors: active) {
+  .run-status h2 span, .chat-step .step-line > :nth-child(2) { color: CanvasText !important; }
+}

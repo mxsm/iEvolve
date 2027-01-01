@@ -94,6 +94,7 @@ winsafe = { version = "=0.0.29", features = ["kernel"] }
 rfd = {version = "0.15.4", default-features = false}
 tauri = "2.13.1"
 tauri-build = "2.8.1"
+tungstenite = "0.30.0"
 tauri-plugin-single-instance = "2.5.5"
 
 [workspace.lints.rust]

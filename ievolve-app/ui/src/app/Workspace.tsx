@@ -1,12 +1,14 @@
-import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChatOptions } from './ChatActions';
+import { BrowserDock } from './BrowserDock';
 import { createPortal } from 'react-dom';
 import type { SessionView } from '../backend/contract';
-import { IconButton } from '../components/ui';
+import { Icon, IconButton, Menu } from '../components/ui';
 import type { SessionItem } from '../domain/types';
 import { useT } from '../i18n';
 import { canNavigate, chordOf, useBindings } from './shortcuts';
 import { Inspector } from '../pages/panel/Inspector';
-import { Panel } from '../pages/panel/Panel';
+import { Panel, sessionTabs } from '../pages/panel/Panel';
 import { Conversation } from '../pages/session/Conversation';
 
 type Props = {
@@ -20,12 +22,44 @@ type Props = {
   extra?: (item: SessionItem, open: (tab: string) => void) => ReactNode;
 };
 
+function ShareChat({ session }: {session:SessionView}) {
+  const t = useT();
+  const title = useContext(ChatOptions).get(session.id)?.alias ?? session.name;
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(''), 2000);
+    return () => clearTimeout(timer);
+  }, [status]);
+  async function copy(titleOnly: boolean) {
+    const content = titleOnly ? title : session.items.flatMap(item =>
+      item.kind === 'user' || item.kind === 'text' ? [item.text] : []).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(content);
+      setStatus(t('nav.copiedText'));
+    } catch { setStatus(t('nav.copyFailed')); }
+  }
+  return <div className="chat-share">
+    {status && <span role="status" className="small">{status}</span>}
+    <Menu label={t('nav.share')} className="icon-btn" trigger={<Icon name="share" size={16}/>} placement="down" align="right">
+      {close => <>
+        <button role="menuitem" onClick={() => { close(); void copy(true); }}>{t('nav.copyTitle')}</button>
+        <button role="menuitem" disabled={!session.items.some(item => item.kind === 'text' || item.kind === 'user')}
+          onClick={() => { close(); void copy(false); }}>{t('nav.copyChat')}</button>
+      </>}
+    </Menu>
+  </div>;
+}
+
 export function Workspace({ session, toolbar, sequence, scene, initialPanel, readOnly, notice, extra }: Props) {
   const t = useT();
+  const browser = useContext(BrowserDock);
   // A preview or a focused diff should open directly in its detail view.
-  const requested = initialPanel && session.tabs.includes(initialPanel === 'review' ? 'diff' : 'check') ? initialPanel : undefined;
-  const initial = requested ? requested : session.preview ? 'preview' : scene === 'large' || scene === 'unsafe' ? 'diff'
-    : session.files.length && (session.canControl === undefined || session.tabs.includes('diff')) ? 'review' : 'summary';
+  const requested = initialPanel && sessionTabs(session).includes(initialPanel === 'review' ? 'diff' : 'check') ? initialPanel : undefined;
+  const initial = requested ?? (session.preview && sequence === undefined ? 'preview' :
+    scene === 'large' || scene === 'unsafe' ? 'diff' : 'summary');
+  const [details, setDetails] = useState(false);
+  const [attach, setAttach] = useState(0);
   const [target, setTarget] = useState(initial);
   const lastPanel = useRef(initial);
   const [view, setView] = useState<'split' | 'chat' | 'details'>('split');
@@ -55,6 +89,7 @@ export function Workspace({ session, toolbar, sequence, scene, initialPanel, rea
     return () => observer.disconnect();
   }, [toolbar]);
   function open(next: string) {
+    if (browser?.open) browser.close();
     if (next) lastPanel.current = next;
     if (view !== 'split') {
       if (view === 'chat' || !next) panelFocus.current = true;
@@ -89,21 +124,26 @@ export function Workspace({ session, toolbar, sequence, scene, initialPanel, rea
   const live = sequence !== undefined;
   const { tabs } = session;
   const plan = tabs.includes('plan') ? 'plan' : 'check';
-  const show = target !== '' && view !== 'chat';
+  const show = !browser?.open && target !== '' && view !== 'chat';
   const bindings = useBindings();
   const hasTerminal = !live || tabs.includes('term');
   useEffect(() => {
-    if (!hasTerminal) return;
     function shortcut(e: KeyboardEvent) {
-      if (!canNavigate(e) || chordOf(e) !== bindings.terminal || document.querySelector('.sidebar-region[data-drawer]')) return;
+      if (!canNavigate(e) || document.querySelector('.sidebar-region[data-drawer]')) return;
+      const quick = e.ctrlKey && !e.metaKey;
+      const review = quick && e.shiftKey && !e.altKey && e.code === 'KeyG' && sessionTabs(session).includes('diff');
+      const toggle = quick && !e.shiftKey && e.altKey && e.code === 'KeyB';
+      const terminal = hasTerminal && chordOf(e) === bindings.terminal;
+      if (!review && !toggle && !terminal) return;
       e.preventDefault();
-      switchPanel('term');
+      if (toggle) open(show ? '' : lastPanel.current);
+      else switchPanel(review ? 'diff' : 'term');
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [bindings, hasTerminal, view, target]);
+  }, [bindings, hasTerminal, view, target, session, show]);
 
-  return <main ref={root} className="with-aside" data-ready data-details-only={view === 'details' || undefined}
+  return <main ref={root} className="with-aside" data-ready data-summary={show && target === 'summary' && view === 'split' || undefined} data-details-only={show && view === 'details' || undefined}
     onKeyDown={event => {
       if (view !== 'details' || event.key !== 'Escape' || event.defaultPrevented || event.repeat ||
           event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -115,16 +155,21 @@ export function Workspace({ session, toolbar, sequence, scene, initialPanel, rea
         aria-pressed={show && target === 'term'} onClick={() => open('term')}/>}
       {(!live || tabs.includes(plan)) && <IconButton icon="plan" label={t(`panel.${plan}`)}
         aria-pressed={show && target === plan} onClick={() => open(plan)}/>}
+      <ShareChat session={session}/>
       <IconButton data-panel-toggle icon="panel" label={t('session.panel')} aria-pressed={show} onClick={() => open(show ? '' : target || lastPanel.current)}/>
     </div>, toolbar)}
     <h1 className="sr">{session.name}</h1>
     {/* Suspend keyboard handlers for hidden approvals and running tasks. */}
-    <Activity mode={view === 'details' ? 'hidden' : 'visible'}>
-      <Conversation session={session} readOnly={live ? !session.canControl : scene === 'terminal'}
+    <Activity mode={show && view === 'details' ? 'hidden' : 'visible'}>
+      <Conversation session={session} attach={attach} readOnly={live ? !session.canControl : scene === 'terminal'}
         sequence={sequence} onOpen={open} notice={notice} extra={extra && (item => extra(item, open))}/>
     </Activity>
-    <Activity mode={view === 'chat' ? 'hidden' : 'visible'}>
-      {target === 'summary' ? <Inspector session={session} readOnly={readOnly} onOpen={switchPanel}/> :
+    <Activity mode={show ? 'visible' : 'hidden'}>
+      {target === 'summary' ? <Inspector session={session} readOnly={readOnly} onOpen={switchPanel}
+        details={details} toggleDetails={() => setDetails(!details)}
+        onAdd={(!live || (session.canControl && session.previewProject)) && scene !== 'terminal' &&
+          !session.items.some(item => item.kind === 'question' || item.kind === 'approval') ?
+          () => { if (view === 'details') open(''); setAttach(value => value + 1); } : undefined}/> :
         target && <Panel session={session} sequence={sequence} scene={scene} target={target} onOpen={open} onNavigate={switchPanel}
           compact={view === 'details'} onCollapse={() => switchPanel('summary')} onClose={() => switchPanel('')}/>}
     </Activity>

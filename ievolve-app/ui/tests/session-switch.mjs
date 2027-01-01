@@ -24,7 +24,7 @@ async function firstSwitch(browser, origin, locale) {
         active: document.querySelector('.side-row.sm[aria-current="page"]')?.hash,
         transcript: visible('.chat-entry .reply strong') && visible('.chat-plan'),
         composer: visible('.conversation textarea'),
-        toolbar: visible('.session-tools [data-panel-toggle]'),
+        toolbar: visible('.session-tools .chat-share button') && visible('.inspector-head button'),
         inspector: visible('.inspector-all'),
         bottom: !!log && Math.abs(log.scrollHeight - log.scrollTop - log.clientHeight) < 2,
       };

@@ -22,7 +22,7 @@ export function WorkspaceActions({ home, live, readOnly, project: sessionProject
   const route = useRoute();
   const project = sessionProject ?? route.project;
   const options: Record<string,string> = live && project ? {project} : {};
-  return <Menu label={t('nav.workspaceActions')} trigger={<Icon name="more" size={17} width={3}/>}
+  return <Menu label={t('nav.workspaceActions')} trigger={home ? <Icon name="more" size={17} width={3}/> : <Icon name="down" size={13}/>}
     className={home ? 'icon-btn' : 'icon-btn s'} placement={home ? 'up' : 'down'}>
     {close => <>
       <a role="menuitem" href={href('/setup', live ? {...options,scene:'access'} : {})} onClick={close}>

@@ -1,4 +1,4 @@
-import { act, isInaccessible, cleanup, render, screen } from '@testing-library/react';
+import { act, isInaccessible, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BackendContext } from '../../backend/context';
 import { RuntimeBackend } from '../../backend/runtime';
@@ -74,7 +74,7 @@ test('a new journal revision refreshes an unchanged terminal owner', async () =>
 
 test('a missing candidate link never reads a different session', async () => {
   const invoke = open('#/monitor/delivery?project=gone');
-  await screen.findByRole('button', { name: /Cart/ });
+  await within(await screen.findByRole('main')).findByRole('button', { name: /Cart/ });
   expect(screen.queryByText('Task not verified')).toBeNull();
   expect(invoke.mock.calls.some(([, args]) => (args.request as { view: string }).view === 'evidence')).toBe(false);
 });

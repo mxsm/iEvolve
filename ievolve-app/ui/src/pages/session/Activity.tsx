@@ -33,7 +33,7 @@ export function Step({ item, onOpen, command }: { item: Event; command?: string 
   const content = <>
     {icon === 'now' ? <span className="chat-running" role="img" aria-label={t('common.statusNow')}/>
       : icon === 'ok' ? <Mark kind="ok" label/>
-      : <Icon name={icon === 'edit' || open === 'diff' ? 'file'
+      : <Icon name={icon === 'edit' || open === 'diff' ? 'edit'
         : icon === 'bad' || open === 'term' ? 'terminal' : 'eye'} size={17}/>}
     {command ? <code>{command}</code> : <span>{item.text.split(/(`[^`]+`)/).map((part, i) =>
       i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part)}</span>}
@@ -60,7 +60,7 @@ export function ActivitySummary({ activity, expanded, toggle, onOpen }: Open & {
   const label = Array.from(counts, ([kind, count]) => t(`session.activity.${kind}`, { count })).join(' · ');
   const total = Array.from(counts.values()).reduce((sum, count) => sum + count, 0);
   const icon = counts.has('command') ? 'terminal' : counts.has('search') ? 'search'
-    : counts.has('edit') ? 'file' : 'eye';
+    : counts.has('edit') ? 'edit' : 'eye';
   return <div className="chat-activity">
     <button type="button" className="step-line" aria-expanded={expanded} onClick={event => toggle(event.currentTarget)}
       aria-controls={expanded ? id : undefined} aria-label={label} title={label}>
@@ -82,7 +82,7 @@ export function EditSummary({ edits, onOpen }: { edits: Event[] } & Open) {
   const [expanded, setExpanded] = useState(false);
   return <div className="chat-edits">
     <button className="step-line" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Icon name="file" size={17}/>
+      <Icon name="edit" size={17}/>
       {t('session.edited', { count: edits.length })}
       <LineCounts add={edits.reduce((sum, item) => sum + (item.add ?? 0), 0)}
         del={edits.reduce((sum, item) => sum + (item.del ?? 0), 0)}/>

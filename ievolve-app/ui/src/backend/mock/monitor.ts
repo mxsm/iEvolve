@@ -94,7 +94,7 @@ function activity({ status, id }: SessionSummary, session?: Session) {
   return '正在处理任务';
 }
 
-const usage: Record<string, string> = { tokio: '9 万', recon: '93 万以上', order: '28 万', pay: '没说', flag: '12 万' };
+const usage: Record<string, string> = { tokio: '90000', recon: '93 万以上', order: '280000', pay: '没说', flag: '120000' };
 const executors = { native: '原生内核', codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: '原生内核、Codex 和 DSH' };
 const rank: Record<Status, number> = { ask: 0, now: 1, bad: 2, term: 3, done: 4, idle: 5 };
 
@@ -106,6 +106,7 @@ function task(entry: SessionSummary, session?: Session): MonitorTask {
   const kind = status === 'term' ? 'ask' : status === 'done' ? 'ok' : status;
   return {
     id, name, status, doing, project: session?.project, when: entry.when,
+    longestRunMs: id === 'order' ? '224000' : undefined,
     readers: id === 'order' ? [
       { state: 'completed', requests: 2, input: '4082', output: '498', usdMicros: '1200' },
       { state: status === 'now' ? 'running' : 'interrupted', requests: 1, input: '2260', output: '192', usdMicros: '780' },

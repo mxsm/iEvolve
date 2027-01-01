@@ -18,6 +18,17 @@ use crate::{
     tray,
 };
 
+#[tauri::command]
+pub async fn side_browser(
+    state: State<'_, crate::browser::State>,
+    request: crate::browser::Request,
+) -> Result<Option<crate::browser::Frame>, &'static str> {
+    let browser = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || browser.handle(request))
+        .await
+        .map_err(|_| "failed")?
+}
+
 // The environment supplies a display label only. Never use it to authorize actions.
 fn sidebar_name(value: &str) -> Option<String> {
     let name = value.trim();

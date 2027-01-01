@@ -139,8 +139,8 @@ export function ModelPicker({ catalog: home, selection, disabled, fallback, onCh
         focus(current?.name ?? models[0]?.profile.name);
         show(open ? undefined : session ? 'effort' : 'models');
       }}>
-      <Icon name="cpu" size={17}/>
-      <span className="clip">{name}</span><Icon name="down" size={13}/>
+      <Icon name="bolt" size={14}/>
+      <span className="clip">{name}</span>
       {level && <strong><Icon name="effort" size={16}/>{' '}{level}</strong>}
     </button>
     {open && <div className="model-popover" role="dialog" id={id} aria-label={t('home.picker')}>

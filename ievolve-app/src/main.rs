@@ -1,6 +1,7 @@
 // Do not open a console window next to the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser;
 mod commands;
 mod main_window;
 mod notifications;
@@ -23,6 +24,7 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
         .manage(commands::Dispatch::default())
         .manage(commands::Approvals::default())
         .manage(preview::State::default())
+        .manage(browser::State::default())
         .invoke_handler(tauri::generate_handler![
             commands::ui_ready,
             commands::show_splash,
@@ -34,6 +36,7 @@ fn configure<R: Runtime>(builder: Builder<R>, exit: fn(&AppHandle<R>)) -> Builde
             commands::load_view,
             commands::act,
             commands::follow_session,
+            commands::side_browser,
             commands::approve,
         ])
 }
@@ -83,7 +86,13 @@ fn main() -> Result<(), tauri::Error> {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<browser::State>().shutdown();
+            }
+        });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -196,6 +205,7 @@ mod tests {
                 ("quit", &["tray"]),
                 ("load_view", &["main", "approval", "tray"]),
                 ("follow_session", &["main"]),
+                ("side_browser", &["main"]),
                 ("act", &["main"]),
                 ("approve", &["main", "approval", "tray"]),
                 ("plugin:window|show", &[]),
@@ -206,6 +216,7 @@ mod tests {
                     let body = match cmd {
                         "load_view" => serde_json::json!({"request":{"view":"approval"}}),
                         "follow_session" => serde_json::json!({"id":"invalid", "after":0}),
+                        "side_browser" => serde_json::json!({"request":{"kind":"close","id":42}}),
                         "act" => serde_json::json!({"action":{"type":"interrupt","id":"unknown"}}),
                         "approve" => {
                             serde_json::json!({"answer":{"id":"s","request":"r","digest":"d","allow":true}})

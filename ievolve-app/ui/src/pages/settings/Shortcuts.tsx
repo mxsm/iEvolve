@@ -85,16 +85,28 @@ export function Shortcuts({ project }: { project?: string }) {
   const bindings = useBindings();
   const modified = useDefaults()?.modifiedEnter;
   const [query, search] = useState('');
+  const [recording, record] = useState(false);
   const [editing, change] = useState<Binding>();
   const [saved, report] = useState<boolean>();
   const navigation = (id: Binding): Row => [t(labels[id]), bindings[id], id];
   const groups: [string, Row[]][] = [
     [t('settings.keyInput'), [
       navigation('newSession'), navigation('search'),
+      [t('nav.commandMenu'),'Control+Shift+P'], [t('nav.findInChat'),'Control+F'],
+      [t('nav.nextMatch'),'Control+G'], [t('nav.previousMatch'),'Shift+Enter'],
       [t('settings.sendAction'), modified ? 'Control+Enter' : 'Enter', 'send'], [t('settings.lineAction'), 'Shift+Enter'],
     ]],
     [t('settings.keyWindow'), [
       navigation('sidebar'), navigation('terminal'), navigation('settings'),
+      [t('nav.projectDialog'), 'Control+O'], [t('nav.profile.shortcuts'), 'Control+/'],
+      [t('nav.backward'), 'Control+['], [t('nav.forward'), 'Control+]'],
+      [t('nav.zoomIn'), 'Control+='], [t('nav.zoomOut'), 'Control+-'], [t('nav.zoomReset'), 'Control+0'],
+      [t('nav.pinChat'), 'Control+Alt+P'], [t('nav.renameChat'), 'Control+Alt+R'],
+      [t('nav.archiveChat'),'Control+Shift+A'], [t('nav.unreadChat'),'Control+Shift+U'],
+      [t('nav.chatByNumber'),'Control+1–9'], [t('nav.attentionChat'),'Control+Alt+A'],
+      [t('nav.switchPanel'),'Control+Alt+B'], [t('nav.reviewOpen'),'Control+Shift+G'],
+      [t('nav.browserOpen'),'Control+T'], [t('nav.browserAddress'),'Control+L'],
+      [t('nav.browserReload'),'Control+R'], [t('nav.browserClose'),'Control+W'],
       [t('nav.dismiss'), 'Esc'], [t('settings.keyPanel'), 'F1'],
     ]],
     [t('nav.sidebar'), [
@@ -102,16 +114,30 @@ export function Shortcuts({ project }: { project?: string }) {
     ]],
   ];
   const visible = groups.map(([title, rows]) => ({
-    title, items: rows.filter(([label, keys]) => matches(query, title, label, keys, keys.replace('Control', 'Ctrl'))),
+    title, items: rows.filter(([label, keys]) => matches(query, recording ? '' : title, recording ? '' : label, keys, keys.replace('Control', 'Ctrl'))),
   })).filter(({ items }) => items.length);
   return <main className="preferences scroll" data-ready>
     <div className="pref-content shortcut-page">
       <PageHeading title={t('nav.profile.shortcuts')} detail={t('settings.keyNotes')} platform="Windows"/>
       <div className="key-tools">
         <label className="library-input"><Icon name="search" size={17}/>
-          <input type="search" aria-label={t('settings.keyFilter')} placeholder={t('settings.keyFilter')}
+          <input type="search" aria-label={t('settings.keyFilter')} placeholder={t(recording?'nav.recordKeys':'settings.keyFilter')}
+            onKeyDown={e => {
+              if (!recording || e.key === 'Tab' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'Escape') { record(false); search(''); return; }
+              if (e.key === 'Backspace') { search(''); return; }
+              if (['Shift','Control','Alt','Meta'].includes(e.key)) return;
+              const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+              search([e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+'));
+            }}
             value={query} onChange={e => search(e.target.value)}/>
         </label>
+        <button className="library-link" aria-pressed={recording} title={t('nav.recordKeys')} aria-label={t('nav.recordKeys')}
+          onClick={e => { record(!recording); search(''); e.currentTarget.parentElement?.querySelector('input')?.focus(); }}>
+          <Icon name="keyboard" size={16}/>
+        </button>
         <button className="library-link" onClick={() => report(storeBindings(defaults))}>
           <Icon name="undo" size={16}/>{t('settings.keyReset')}
         </button>

@@ -190,6 +190,7 @@ async function walkthrough(browser, origin, locale, { width, height, scale }) {
 
     // Reset the sample tasks so the order timeline still has a running task.
     await page.reload();
+    await activate(page.locator('.side-tabs button[aria-expanded=false]'));
     await link(label(/^任务监控/, /^Monitor/));
     await activate(button(label(/^正在做 订单消息加上优惠明细/, /^Running Add discount details to order messages/)));
     const points = page.locator('.timeline-point');
@@ -268,6 +269,7 @@ async function walkthrough(browser, origin, locale, { width, height, scale }) {
     await activate(button(label('确认收回', 'Confirm revocation')));
     await visible(label('代码会发给 1 家厂商', '1 provider can receive code'));
 
+    await press('Control+b');
     await link(label('设置', 'Settings'));
     await cycleLanguages();
     for (const [tab, name] of [

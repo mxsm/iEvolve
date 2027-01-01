@@ -116,7 +116,21 @@
 /* Main window materials and document colors. */
 :root,
 :root[data-theme='dark'] {
-  --ws-bg: #1a1a1c;
+  --ws-bg: #1a1717;
+  --desk-bar: #1f1a1c;
+  --desk-side: #201b1e;
+  --desk-active: #312c2f;
+  --desk-label: #cdc8ca;
+  --desk-sub: #ada8aa;
+  --desk-dim: #999496;
+  --desk-edge: #322d30;
+  --desk-user: #173e76;
+  --desk-quote: #b1c8e7;
+  --desk-message: #f3f7ff;
+  --desk-input: #383535;
+  --desk-input-edge: #454142;
+  --desk-send: #fff;
+  --desk-on-send: #2b2728;
   --ws-panel: #1e1e20;
   --ws-text: #f1f1f3;
   --ws-ink: #e6e6e9;
@@ -162,6 +176,20 @@
 
 :root[data-theme='light'] {
   --ws-bg: #fff;
+  --desk-bar: #f6f6f6;
+  --desk-side: #f6f6f6;
+  --desk-active: #e5e5e5;
+  --desk-label: #414142;
+  --desk-sub: #606062;
+  --desk-dim: #68686b;
+  --desk-edge: #e5e4e4;
+  --desk-user: #e1edff;
+  --desk-quote: #38577a;
+  --desk-message: #13294a;
+  --desk-input: #f3f3f3;
+  --desk-input-edge: #e2e2e2;
+  --desk-send: #212121;
+  --desk-on-send: #fff;
   --ws-panel: #fbfbfc;
   --ws-text: #1d1d20;
   --ws-ink: #28282b;

@@ -142,23 +142,16 @@ async function capture(page, origin, screen, variant, output, file) {
     const emblem = page.locator('.home-emblem');
     const logo = page.locator('.home-emblem img');
     const motion = () => emblem.evaluate(node => node.getAnimations({ subtree: true }).map(a => a.animationName));
-    const names = await motion();
     await page.locator('.home-nucleus img[src*="core-orbit"]').waitFor();
     assert(await logo.evaluate(el => el.decode().then(() => el.naturalWidth >= 192)), 'Orbit must decode in ' + file);
-    assert(names.includes('wave-light') && names.includes('wave-particle'),
-      'Expected motion on the atom and waves in ' + file);
-    // The highlight reaches its rightmost position at the end of the first sweep.
-    await emblem.evaluate(node => {
-      const light = node.getAnimations({ subtree: true }).find(a => a.animationName === 'wave-light');
-      light.pause();
-      light.currentTime = light.effect.getTiming().duration;
-    });
-    await checkOverflow(page, file + ' at the end of the wave sweep');
+    const icon = await logo.boundingBox();
+    assert.equal(icon.width, 44);
+    assert.ok(Math.abs(icon.x + icon.width / 2 - input.x - input.width / 2) < 1, 'Center the icon on the composer');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.locator('.home-nucleus img:not([src*="core-orbit"])').waitFor();
     assert.deepEqual(await motion(), [], 'Reduced motion must stop all decorative animation in ' + file);
-    assert(await logo.isVisible() && await emblem.evaluate(node => getComputedStyle(node).backgroundImage.includes('orbit-')),
-      'Reduced motion must keep the full illustration in ' + file);
+    assert(await logo.isVisible() && await logo.evaluate(el => el.decode().then(() => el.naturalWidth > 0)),
+      'Reduced motion must keep the still app icon in ' + file);
     await page.emulateMedia({ reducedMotion: null });
   }
   if (screen[0] === 'monitor') {
@@ -166,8 +159,8 @@ async function capture(page, origin, screen, variant, output, file) {
     const heading = await page.locator('.section-heading h1').innerText();
     assert.equal(await page.getByRole('region', { name: heading, exact: true }).locator('time').count(), 1, file);
     const sidebar = await page.locator('.sidebar').boundingBox();
-    assert.ok(sidebar && sidebar.x === 0 && sidebar.y === 0 && sidebar.height === height,
-      'Sidebar must touch the left, top and bottom window edges in ' + file);
+    assert.ok(sidebar && sidebar.x === 0 && sidebar.y === 33 && sidebar.height + sidebar.y === height,
+      'Sidebar must fill the left edge below the window menu in ' + file);
   }
   if (screen[0] === 'memory' && variant.language === 'en') {
     const chart = await page.locator('.memory-plot svg').boundingBox();
@@ -208,7 +201,7 @@ export async function screenshots(browser, origin, uhd = false) {
   const errors = [];
   const reports = {};
   assert.equal(new Set(screens.map(([name]) => name)).size, 30);
-  assert.equal(variants.length, uhd ? 8 : 12);
+  assert.equal(variants.length, 12);
   assert.equal(additionalChecks.length, 11);
   await mkdir(output, { recursive: true });
   async function run(variant) {

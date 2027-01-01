@@ -9,6 +9,24 @@ export const invokeRuntime: Invoke = (command, args) => invoke(command, args);
 
 export const inShell = isTauri;
 
+export type BrowserInput =
+  | {kind:'navigate'; url:string}
+  | {kind:'reload'|'back'|'forward'}
+  | {kind:'pointer'; action:'move'|'down'|'up'; x:number; y:number; count:number; pressed:boolean}
+  | {kind:'wheel'; x:number; y:number; dx:number; dy:number}
+  | {kind:'type'; text:string}
+  | {kind:'key'; key:string; code:string; vk:number; modifiers:number};
+
+export type Viewport = {width:number; height:number; scale:number};
+export type Frame = {url:string; title:string; back:boolean; forward:boolean; pixels:string};
+export function renderPage(id:number, viewport:Viewport, events:BrowserInput[]) {
+  if (!isTauri()) return Promise.reject('unavailable');
+  return invoke<Frame>('side_browser',{request:{kind:'frame',id,...viewport,events}});
+}
+export function closePage(id:number) {
+  if (isTauri()) void invoke('side_browser',{request:{kind:'close',id}}).catch(() => undefined);
+}
+
 async function command(name: string): Promise<void> {
   if (isTauri()) await invoke(name);
 }
