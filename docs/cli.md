@@ -174,6 +174,8 @@ You can start from an empty recent list. You do not need to open a terminal firs
 3. Follow the missing steps below. Check the project and the destination, `api.openai.com` or `api.deepseek.com`. Even read-only questions can send project instructions, messages and file contents to that provider and incur charges.
 4. Review the model and permissions in the composer. Try a question such as “Where does this project define its main entry point?” Review the preview and send when ready. Completing setup never submits the draft.
 
+On Windows, the project row in provider and access approvals shows drive paths as `C:\Work\Example` and network shares as `\\server\share\Example`. Choose **Review request details** to see the original request, which may include the extended path prefix `\\?\`.
+
 | Project permission | Key saved for this user | What to do |
 | --- | --- | --- |
 | No | No | Choose **Allow this project**, then approve the separate key import. |

@@ -5,7 +5,7 @@ import type { ApprovalRequest } from '../domain/types';
 import { refusalText, useT } from '../i18n';
 import { inShell, showApproval } from '../platform/shell';
 import { providerName } from '../domain/native';
-import { NativeReviewBody } from './NativeReviewBody';
+import { NativeReviewBody, ReviewProject } from './NativeReviewBody';
 import { Button, Icon, Mark } from './ui';
 import './approval.css';
 
@@ -87,9 +87,7 @@ export function ApprovalCard({ request, onAnswered, inline }: { request: Approva
       {access ? <>
         <p className="small mute">{t(access.filesOnly ? 'native.fileReviewLabel' : 'native.accessReviewLabel')}</p>
         <h2 className="h2" id={title}>{t(access.filesOnly ? 'native.fileReviewTitle' : 'native.accessTitle')}</h2>
-        <dl>
-          <div><dt><Icon name="folder" size={17}/>{t('nav.project')}</dt><dd><bdi>{access.project}</bdi></dd></div>
-        </dl>
+        <dl><ReviewProject project={access.project}/></dl>
         <p>{t(access.filesOnly ? 'native.fileReviewBody' : 'native.accessOnly')}</p>
         <p>{t(access.setDefault ? 'native.accessDefaults' : 'native.accessUnchanged')}</p>
         <p>{t(access.filesOnly ? 'native.fileReviewSticky' : 'native.askNote')}</p>

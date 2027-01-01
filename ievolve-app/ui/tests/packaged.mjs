@@ -402,6 +402,12 @@ async function captureSurface(page, session, privateFields) {
   }
 }
 
+async function checkProjectRow(scope, canonical) {
+  const label = await scope.locator('.native-approval dd bdi').textContent();
+  assert.ok(label && !label.startsWith('\\\\?\\') && toNamespacedPath(label) === canonical,
+    'The project row should identify the exact folder without a Windows namespace prefix');
+}
+
 async function declineProvider(page, tray, id, provider, locale) {
   const dialog = page.locator('dialog.connection-review');
   await dialog.waitFor();
@@ -412,11 +418,15 @@ async function declineProvider(page, tray, id, provider, locale) {
   assert.equal(previous.native.host, 'api.' + provider + '.com');
   assert.match(previous.native.project, /recent-folder/);
   assert.equal(previous.session, 'knowledge-' + id);
+  await checkProjectRow(dialog, previous.native.project);
   await captureNative(page, locale, 'grant-' + provider);
   if (provider === 'openai') {
     const panel = await findWindow(page.context(), 'approval');
+    // A previous prompt can stay pinned if the main window lost focus. Reopen to review this one.
+    await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke('dismiss'));
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('show_approval'));
     await panel.locator('[data-live-approval]').filter({ hasText: previous.native.host }).waitFor();
+    await checkProjectRow(panel, previous.native.project);
     // A decision made in the main window must immediately retire the detached controls.
     await dialog.locator('button[aria-keyshortcuts=Escape]').click();
     await panel.locator('.expired-review').waitFor();
@@ -440,7 +450,7 @@ async function declineProvider(page, tray, id, provider, locale) {
   console.log('Declined', provider, 'and rejected a second decision from the tray', locale);
 }
 
-async function checkLocalChoice(page, project, locale) {
+async function checkLocalChoice(page, project, locale, canonical) {
   const permission = page.locator('button.draft-permission');
   const editor = page.locator('.home textarea');
   const inspect = page.locator('main.access-setup');
@@ -458,7 +468,7 @@ async function checkLocalChoice(page, project, locale) {
   await page.locator('[data-enable-access]').click();
   const prompt = page.locator('dialog.connection-review');
   await prompt.waitFor();
-  assert.match(await prompt.innerText(), /recent-folder/);
+  await checkProjectRow(prompt, canonical);
   await page.keyboard.press('Enter');
   assert.ok(await prompt.isVisible());
   await page.keyboard.press('Escape');
@@ -467,7 +477,7 @@ async function checkLocalChoice(page, project, locale) {
   const files = page.locator('[data-review-files]');
   await files.click();
   await prompt.waitFor();
-  assert.match(await prompt.innerText(), /recent-folder/);
+  await checkProjectRow(prompt, canonical);
   assert.match(await prompt.innerText(), /keep commands disabled|一直禁用命令/);
   await captureNative(page, locale, 'review-files');
   await page.keyboard.press('Escape');
@@ -546,7 +556,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
     assert.equal(await draft.inputValue(), 'Read the greeting');
   }
   console.log('Switched light, dark and system themes without losing the new task');
-  await checkLocalChoice(page, id, locale);
+  await checkLocalChoice(page, id, locale, path);
   const model = page.locator('button.home-model');
   const defaults = await model.innerText();
   await model.click();
