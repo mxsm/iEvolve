@@ -1,12 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useBackend } from '../../backend/context';
 import type { Result } from '../../backend/contract';
-import { Icon } from '../../components/ui';
+import { Icon, SelectValue } from '../../components/ui';
 import type { IconName } from '../../components/icon-paths';
 import type { SharedPreferences, UserPreferences } from '../../domain/generated';
 import { useT } from '../../i18n';
 import { actionProblem } from '../native/Connections';
 import './preferences.css';
+import './pickers.css';
 import './personal.css';
 
 export function PageHeading({ title, detail, badge, notice, platform, control }: {
@@ -41,6 +42,7 @@ export function SelectField({ title, icon, disabled, value, change, children, no
     <Icon name={icon}/><span>{title}{note && <small>{note}</small>}</span>
     <span className="pref-select">
       <select aria-label={title} disabled={disabled} value={value} onChange={event => change(event.target.value)}>
+        <SelectValue/>
         {children}
       </select>
       <Icon name="down" size={15}/>

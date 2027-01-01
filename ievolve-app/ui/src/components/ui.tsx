@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createElement, memo, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import atomLarge from '../assets/atom.webp';
 import atomSmall from '../assets/atom-small.webp';
 import { formatNumber, useT } from '../i18n';
@@ -11,6 +11,12 @@ export const Icon = memo(function Icon({ name, size = 18, width = 1.7 }: { name:
     </svg>
   );
 });
+
+// The browser mirrors the selected option inside this inert button.
+export function SelectValue() {
+  if (!('HTMLSelectedContentElement' in window)) return null;
+  return <button type="button">{createElement('selectedcontent', { className: 'clip' })}</button>;
+}
 
 /** One set of shapes for steps, trails and checks, so status never depends on color alone. */
 export type MarkKind = 'you' | 'mem' | 'write' | 'ok' | 'bad' | 'now' | 'ask' | 'idle';
