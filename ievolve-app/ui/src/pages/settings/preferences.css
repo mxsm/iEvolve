@@ -75,28 +75,6 @@ a.pref-row, label.pref-row, summary.pref-row { cursor: pointer; }
 .pref-row > .pref-end { max-width: 35cqi; }
 .pref-row .icon { color: var(--ws-muted); }
 a.pref-row:hover, summary.pref-row:hover { background: var(--ws-ghost); }
-.pref-select { position: relative; display: flex; align-items: center; min-width: 0; max-width: min(40cqi, 360px); }
-.pref-select select {
-  max-width: 100%;
-  width: fit-content;
-  min-width: 74px;
-  margin-left: auto;
-  text-align: right;
-  text-overflow: ellipsis;
-  padding: 6px 25px 6px 7px;
-  font: inherit;
-  field-sizing: content;
-  border: 0;
-  border-radius: 7px;
-  appearance: none;
-  cursor: pointer;
-  background: transparent;
-  color: var(--ws-sub);
-}
-.pref-select select:disabled { cursor: default; opacity: .72; }
-.pref-select select:enabled:hover { background: var(--ws-hover); }
-.pref-select :is(option, optgroup) { color: var(--ws-text); background: var(--ws-floating); }
-.pref-select .icon { position: absolute; right: 3px; pointer-events: none; }
 .pref-help { margin: -9px 4px 0; display: flex; gap: 9px; align-items: baseline; color: var(--ws-muted); }
 .pref-help .icon { transform: translateY(2px); }
 .pref-note { padding: 13px 6px; color: var(--ws-muted); }
@@ -121,8 +99,6 @@ a.pref-row:hover, summary.pref-row:hover { background: var(--ws-ghost); }
 }
 @container (width < 420px) {
   .pref-row:has(select) { grid-template-columns: 32px minmax(0, 1fr); gap: 3px 10px; }
-  .pref-select { grid-column: 2; max-width: 100%; }
-  .pref-select select { text-align: left; margin: 0; padding-left: 0; flex: 1; }
 }
 
 .pref-toggle {

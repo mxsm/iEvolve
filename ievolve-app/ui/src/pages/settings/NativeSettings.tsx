@@ -51,10 +51,19 @@ export function NativeSettings({ prefs, project, projectName, picker }: Props) {
           disabled={busy || !data} change={selectModel}>
           {!current && <option disabled value="">{t('settings.choose')}</option>}
           {providers.map(row => <optgroup label={providerName[row.provider]} key={row.provider}>
-            {profiles.filter(p => p.destination === row.provider).map(p =>
-              <option key={p.name} value={p.name} disabled={!row.configured && !row.next}>
-                {displayName(p.name)}{!row.configured && p.name !== current?.name ? ' · ' + t('native.connect') : ''}
-              </option>)}
+            <legend data-provider={row.provider}>
+              <Icon name={row.provider === 'openai' ? 'cloud' : 'depth'} size={16}/>
+              {providerName[row.provider]}
+            </legend>
+            {profiles.filter(p => p.destination === row.provider).map(p => {
+              const name = displayName(p.name);
+              const hint = !row.configured && p.name !== current?.name
+                ? t(row.next ? 'native.connect' : 'tools.unavailable') : undefined;
+              return <option key={p.name} value={p.name} disabled={!row.configured && !row.next}
+                aria-label={hint && `${name} · ${hint}`}>
+                {name}{hint && <span className="pref-model-hint"> {hint}</span>}
+              </option>;
+            })}
           </optgroup>)}
           {!data && current && <option value={current.name}>{displayName(current.name)}</option>}
         </SelectField>

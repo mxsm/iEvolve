@@ -217,7 +217,7 @@ Open **Settings → Models and services**. Pick the project at the top. Defaults
 
 The other provider's key and permissions stay unchanged. Closing a project or removing it from the recent list leaves its permissions intact.
 
-Choose **Default model**, **Reasoning effort** or **Permissions** to save a default for new conversations across projects. Changing to an unconfigured model requests the missing steps first. Cancelling leaves the old selection intact.
+Choose **Default model**, **Reasoning effort** or **Permissions** to save a default for new conversations across projects. The model menu groups models by provider and marks the current model with a check. A **Connect** label means the app will ask for the missing connection steps before saving the change. Unavailable models are disabled. Press Escape to dismiss the menu. Cancelling a connection leaves the old selection intact.
 The new model keeps the previous effort if supported and otherwise starts at its own default. A saved terminal-only model is never silently converted.
 If another window changes settings, check the reloaded values and try the change again.
 

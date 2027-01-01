@@ -510,6 +510,29 @@ async function checkLocalChoice(page, project, locale, canonical) {
   console.log('Verified separate file review and local command decisions, and retained draft', locale);
 }
 
+async function checkDefaultModelPicker(page) {
+  const select = page.locator('.pref-select select:has(optgroup)');
+  const previous = await select.inputValue();
+  if (!await page.evaluate(() => CSS.supports('appearance: base-select'))) return;
+  await select.press('Space');
+  await page.locator('.pref-select select:open option:checked').waitFor();
+  await select.evaluate(async control => {
+    await Promise.all(control.getAnimations({ subtree: true }).map(animation => animation.finished));
+  });
+  const trigger = await select.boundingBox();
+  const selected = await select.locator('option:checked').boundingBox();
+  assert.ok(selected.y >= trigger.y + trigger.height || selected.y + selected.height <= trigger.y,
+    'The open menu must leave its trigger visible');
+  assert.ok(Math.abs(selected.x + selected.width - trigger.x - trigger.width) < 16,
+    'The selected row ends just inside the right edge of the control');
+  await page.keyboard.press('End');
+  assert.equal(await select.inputValue(), previous);
+  await page.keyboard.press('Escape');
+  assert.ok(await select.evaluate(control => !control.matches(':open') && document.activeElement === control));
+  assert.equal(await select.inputValue(), previous);
+  console.log('Checked model menu alignment, keyboard navigation and dismissal');
+}
+
 async function checkCatalog(page, profile, locale, tray, pid, approval) {
   const project = join(profile, 'recent-folder');
   await mkdir(join(project, '.git'), { recursive: true });
@@ -674,6 +697,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
   assert.equal(await page.locator('.provider-row [data-configured="true"]').count(), 0);
   assert.equal(await page.locator('input[type=file], input[type=password]').count(), 0);
   await captureNative(page, locale, 'native');
+  await checkDefaultModelPicker(page);
   const openai = page.locator('.provider-row button').getByText('OpenAI', { exact: true });
   await openai.click();
   await declineProvider(page, tray, id, 'openai', locale);

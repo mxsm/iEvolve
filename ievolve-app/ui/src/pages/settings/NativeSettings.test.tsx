@@ -82,9 +82,21 @@ test('connecting a second provider never changes the default. Host operations ha
   expect((await model()).value).toBe(terra);
 });
 
+test('the model menu groups providers and only offers Connect when a connection can start', async () => {
+  const actions = open({second:{...status('deepseek',false,false),next:null,operations:[]}});
+  const menu = within(await model());
+  expect(menu.getAllByRole('group').map(group => group.getAttribute('label'))).toEqual(['OpenAI','DeepSeek']);
+  expect(menu.getByRole<HTMLOptionElement>('option',{name:'GPT-6.1 Terra'}).selected).toBe(true);
+  const disabled = menu.getByRole<HTMLOptionElement>('option',{name:'DeepSeek Flash · Unavailable'});
+  expect(disabled.disabled).toBe(true);
+  expect(menu.queryByText('Connect')).toBeNull();
+  expect(actions).toEqual([]);
+});
+
 test('explicit model selection connects first and saves only after success. Effort follows model support', async () => {
   const actions = open({checked:true});
-  await userEvent.selectOptions(await model(),flash);
+  const picker = await model();
+  await userEvent.selectOptions(picker,within(picker).getByRole('option',{name:'DeepSeek Flash · Connect'}));
   await waitFor(() => expect(effort().value).toBe('high'));
   expect(actions.map(a=>a.type)).toEqual(['nativeConnection','nativeConnection','configure']);
   expect(actions[2]).toMatchObject({values:{model:flash,effort:'high',notifyApproval:false}});

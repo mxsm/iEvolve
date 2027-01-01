@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { useBackend, useView } from '../../backend/context';
 import type { Result } from '../../backend/contract';
 import { ApprovalCard } from '../../components/ApprovalCard';
-import { Button, Icon } from '../../components/ui';
+import { Button, Icon, SelectValue } from '../../components/ui';
 import type { ApprovalRequest, ConnectionOperation, NativeConnections, NativeProvider, Project, ProviderStatus } from '../../domain/generated';
 import { refusalText, useT } from '../../i18n';
 import './connections.css';
@@ -31,6 +31,7 @@ export function ProjectPicker({ projects, project, choose, disabled, open }: {
     <Icon name="folder" size={17}/>
     <select disabled={disabled} aria-label={t('nav.project')} value={project ?? '-'} onChange={e =>
       e.target.value ? choose(e.target.value) : open()}>
+      <SelectValue/>
       {!project && <option value="-" disabled>{t('native.pickProject')}</option>}
       {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       <option value="">{t('setup.chooseFolder')}…</option>
