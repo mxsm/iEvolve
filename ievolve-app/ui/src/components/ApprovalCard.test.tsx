@@ -97,6 +97,37 @@ test('live facts and plan text are inert and an offscreen prompt cannot take a k
   });
 });
 
+test.each([
+  ['\\\\?\\C:\\Work\\项目 甲', 'C:\\Work\\项目 甲'],
+  ['\\\\?\\d:\\', 'd:\\'],
+  ['\\\\?\\UNC\\files\\shared\\项目', '\\\\files\\shared\\项目'],
+  ['\\\\?\\Volume{example}\\work', '\\\\?\\Volume{example}\\work'],
+  ['\\\\?\\C:relative', '\\\\?\\C:relative'],
+  ['\\\\server\\share', '\\\\server\\share'],
+  ['/home/user/project', '/home/user/project'],
+])('provider review displays %s without changing the host request', (project, expected) => {
+  const request = { ...TOKIO_APPROVAL, live: true,
+    native: { op: 'grant', provider: 'openai', host: 'api.openai.com', project } as const,
+    facts: [{ label: 'request', value: 'Project ' + project }] };
+  const { container } = render(<BackendContext value={new SampleBackend()}><ApprovalCard request={request}/></BackendContext>);
+  expect(container.querySelector('dd bdi')?.textContent).toBe(expected);
+  expect(container.querySelector('details p')?.textContent).toBe('Project ' + project);
+  expect(request.native.project).toBe(project);
+});
+
+test('access review keeps the original approval identifiers when showing a drive path', async () => {
+  const backend = new SampleBackend();
+  const act = vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'done' });
+  const request = { ...TOKIO_APPROVAL, live: true,
+    access: { project: '\\\\?\\C:\\Work\\项目', filesOnly: true, setDefault: false } };
+  const { container } = render(<BackendContext value={backend}><ApprovalCard request={request}/></BackendContext>);
+  expect(container.querySelector('dd bdi')?.textContent).toBe('C:\\Work\\项目');
+  await userEvent.keyboard('{Escape}');
+  expect(act).toHaveBeenCalledExactlyOnceWith({
+    type: 'approve', id: request.session, request: request.id, digest: request.digest, allow: false,
+  });
+});
+
 test('a live plan identifies the project, session and request without granting a tool permission', async () => {
   const backend = new SampleBackend();
   const act = vi.spyOn(backend, 'act').mockResolvedValue({ kind: 'stale' });
