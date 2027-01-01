@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { accessibility } from './accessibility.mjs';
 
+async function checkTitleBar(page) {
+  const bar = page.locator('.titlebar');
+  const box = await bar.boundingBox();
+  const controls = await bar.locator('.win-controls').boundingBox();
+  const title = await bar.locator('[aria-current=page]').boundingBox();
+  assert.equal(controls.x + controls.width, box.x + box.width, 'Window controls must stay on the right');
+  assert.equal(controls.y, box.y);
+  if (box.width < 560 && await bar.locator('.session-tools').count()) {
+    assert.ok(title.y >= controls.y + controls.height, 'Narrow sessions have a separate toolbar row');
+    return;
+  }
+  assert.equal(box.height, 44);
+  assert.equal(controls.height, box.height);
+  assert.ok(title.x + title.width <= controls.x);
+  const brand = page.locator('.brand');
+  if (await brand.count()) assert.equal((await brand.boundingBox()).height, box.height);
+}
+
 export async function checkResizing(browser, origin) {
   const page = await browser.newPage({ locale: 'en', viewport: { width: 1100, height: 870 } });
   page.setDefaultTimeout(5000);
@@ -38,6 +56,7 @@ export async function checkResizing(browser, origin) {
     await resize(480, 600);
     await page.locator('[data-expand-sidebar]').waitFor();
     await divider.waitFor({ state: 'hidden' });
+    await checkTitleBar(page);
     assert((await draft.boundingBox()).width > 380, 'Keep a readable composer when the sidebar becomes a drawer');
     await inspector.waitFor({ state: 'hidden' });
     await toggle.click();
@@ -49,6 +68,7 @@ export async function checkResizing(browser, origin) {
     await accessibility(page, 'compact conversation');
     await resize(1440, 900);
     await expectWidth(384);
+    await checkTitleBar(page);
     await drag(65);
     await expectWidth(216);
     await divider.press('ArrowRight');
@@ -88,6 +108,7 @@ export async function checkResizing(browser, origin) {
     await page.locator('.sidebar-region[data-drawer] .side-foot a').click();
     await page.locator('.pref-window').waitFor();
     await expand.waitFor();
+    await checkTitleBar(page);
     await expand.focus();
     await page.keyboard.press('Control+k');
     assert.equal(await page.locator('.sidebar-region[data-drawer]').count(), 0);
@@ -100,6 +121,12 @@ export async function checkResizing(browser, origin) {
     await page.keyboard.press('Escape');
     await expand.waitFor();
     assert(await expand.evaluate(el => document.activeElement === el));
+    await page.goto(origin + '/#/');
+    await page.locator('.home textarea').waitFor();
+    await checkTitleBar(page);
+    await resize(1440, 900);
+    await expectWidth(300);
+    await checkTitleBar(page);
     await page.goto(origin + '/#/monitor');
     await page.locator('.monitor-task').first().waitFor();
     for (const width of [880, 1024, 1320, 1750]) {

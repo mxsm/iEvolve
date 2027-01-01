@@ -69,34 +69,40 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .h2 { font-size: 17px; line-height: 26px; font-weight: 700; }
 .label { margin-bottom: 8px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--faint); }
 
+.app[data-screen] { --workspace-header-height: 44px; }
 .app[data-workspace] { background: var(--ws-bg); color: var(--ws-text); }
+.app[data-screen] .titlebar {
+  position: relative;
+  height: var(--workspace-header-height);
+  padding-left: 20px;
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--ws-rule);
+}
 .workspace-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  font-size: var(--ws-reading-size);
+  font-size: calc(var(--text-size, 14px) + 1px);
   font-weight: var(--ws-emphasis-weight);
   letter-spacing: -.24px;
 }
 .workspace-title > .clip { min-width: 0; }
 .workspace-title .menu { width: max-content; min-width: 195px; font-size: 14px; font-weight: 400; letter-spacing: normal; }
-.app[data-screen] .titlebar { position: relative; height: 66px; padding-left: 32px; }
-.workspace-title { gap: 14px; }
 .workspace-title > [aria-current] { font-weight: var(--ws-emphasis-weight); }
 .workspace-project {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   max-width: 43%;
   min-width: 0;
   color: var(--soft);
-  font: 500 calc(var(--text-size, 14px) + 1px)/1.5 var(--disp);
+  font: 500 var(--text-size, 14px)/1.5 var(--disp);
   letter-spacing: normal;
 }
 .workspace-project .icon { color: var(--mute); flex: none; pointer-events: none; }
 .app[data-screen] .win-controls { margin-left: auto; }
-.app[data-screen] .win-controls::before { height: 24px; background: var(--line); }
+.app[data-screen] .win-controls::before { height: 16px; }
 .session-tools { display: flex; flex: none; justify-content: flex-end; }
 .workspace-tools { display: flex; align-items: center; gap: 6px; }
 .workspace-tools .icon-btn { width: 36px; height: 34px; border-radius: 8px; color: var(--soft); }
@@ -138,10 +144,10 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .sidebar-divider:focus-visible { outline: none; }
 .sidebar-divider:is(:focus-visible, [data-dragging])::after { background: var(--ws-accent); }
 .app:has(.sidebar-divider[data-dragging]) { cursor: col-resize; user-select: none; }
-.brand { flex: none; display: flex; align-items: center; height: 70px; padding: 0 21px 0 25px; }
+.brand { flex: none; display: flex; align-items: center; height: var(--workspace-header-height); padding: 0 21px 0 25px; }
 .logo { display: flex; align-items: center; gap: 10px; font: 600 21px/30px var(--disp); letter-spacing: -.01em; }
-.brand .logo { pointer-events: none; font: 610 22.5px/1.1 var(--disp); letter-spacing: -.6px; }
-.brand .logo .atom { width: 34px; height: 34px; }
+.brand .logo { pointer-events: none; gap: 8px; font: 610 20px/1.1 var(--disp); letter-spacing: -.6px; }
+.brand .logo .atom { width: 28px; height: 28px; }
 .sidebar a { text-decoration: none; }
 .sidebar .menu { width: 190px; }
 .sidebar .icon-btn { color: var(--soft); border-radius: 8px; }
@@ -236,7 +242,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   .side-row, .side-row.sm { gap: 7px; padding-inline: 8px; }
 }
 @media (max-height: 760px) {
-  .brand { padding: 0 8px 0 14px; height: 52px; }
+  .brand { padding: 0 8px 0 14px; }
   .side-list { padding: 2px 7px; }
   .side-row, .side-row.sm { gap: 7px; padding-inline: 8px; min-height: 33px; font-size: var(--text-size, 14px); }
   .project-tree:has([aria-expanded="true"]) { margin-bottom: 8px; }
@@ -246,7 +252,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   .side-foot { height: 50px; margin-inline: 9px; }
 }
 @media (max-width: 1280px), (max-height: 760px) {
-  .app[data-screen] .titlebar, .app[data-workspace] .titlebar { padding-left: 14px; height: 52px; }
+  .app[data-screen] .titlebar { padding-left: 14px; }
   .app .page { padding-inline: 18px; }
 }
 @container main (width < 700px) {
@@ -281,7 +287,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
     flex-basis: 100%;
   }
   .titlebar:has(.session-tools) .win-controls { height: 36px; }
-  .workspace-title { flex: 1; order: 2; gap: 3px; }
+  .titlebar:has(.session-tools) .workspace-title { order: 2; gap: 3px; }
   .workspace-title .menu-wrap { position: static; }
   .workspace-title .menu { left: 6px; max-width: calc(100% - 12px); }
   .session-tools { order: 3; flex: none; height: 42px; align-items: center; margin-right: 7px; }

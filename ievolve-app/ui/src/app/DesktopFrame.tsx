@@ -64,9 +64,9 @@ export function DesktopFrame({ route, projects, project, toolbar, readOnly, forg
           {project && <span className="workspace-project" data-tauri-drag-region>
             <button className="project-chooser" aria-haspopup="dialog" aria-label={t('nav.projectDialog') + ' ' + project.name}
               onClick={() => setPicker('projects')}>
-              <Icon name="folder" size={19}/><bdi className="clip" title={project.name}>{project.name}</bdi>
+              <Icon name="folder" size={17}/><bdi className="clip" title={project.name}>{project.name}</bdi>
             </button>
-            <Icon name="right" size={14}/>
+            <Icon name="right" size={12}/>
           </span>}
           <bdi className="clip" data-tauri-drag-region aria-current="page" title={heading}>{heading}</bdi>
           {id && <WorkspaceActions live={live} readOnly={readOnly} project={project?.id}/>}
