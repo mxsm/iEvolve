@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { href } from '../../app/routes';
 import type { SessionView } from '../../backend/contract';
 import { Icon, IconButton, Mark } from '../../components/ui';
@@ -25,6 +25,9 @@ function Section({ label, count, children }: { label: string; count?: string; ch
 type Props = {
   session: SessionView;
   readOnly?: boolean;
+  onAdd?: () => void;
+  details?: boolean;
+  toggleDetails?: () => void;
   onOpen: (target: string) => void;
 };
 
@@ -79,15 +82,67 @@ function Commands({ session, onOpen }: Props) {
   </Section>;
 }
 
-export function Inspector({ session, readOnly, onOpen }: Props) {
+function References({ session, onOpen, onAdd }: Props) {
+  const t = useT();
+  const [all, expand] = useState(false);
+  const diff = sessionTabs(session).includes('diff');
+  const { pulls, sources } = useMemo(() => {
+    const pulls = new Set<string>();
+    const sources = new Map<string, { name:string; target?:string }>();
+    for (const item of session.items) {
+      if (item.kind !== 'user' && item.kind !== 'text') continue;
+      // Mentions are inert. Text from a model is never a remote status or an instruction to fetch.
+      for (const match of item.text.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\b/gi)) pulls.add(match[0]);
+      if (item.kind === 'user' && item.quote) sources.set(item.quote.label, {name:item.quote.label});
+    }
+    for (const file of session.files) {
+      const path = file.dir + file.name;
+      sources.set(path, {name:file.name, target:diff ? 'source:' + path : undefined});
+    }
+    for (const item of session.carried) sources.set(item.text, {name:item.text});
+    return {pulls:[...pulls], sources:[...sources]};
+  }, [session.items, session.files, session.carried, diff]);
+  return <div className="summary-body">
+    {diff ? <button className="summary-row inspector-all" data-inspect="diff" onClick={() => onOpen('diff')}>
+      {t('nav.changesLabel')}<Icon name="right" size={14}/>
+    </button> : <div className="summary-row">{t('nav.changesLabel')}<small>{t('nav.noChanges')}</small></div>}
+    <h2 className="summary-row">{t('nav.pullRequests')}</h2>
+    {pulls.length ? pulls.map(url => <details key={url}>
+      <summary className="summary-row"><Icon name="branch" size={16}/><bdi className="clip">{url.slice(19).replace('/pull/', ' #')}</bdi><Icon name="right" size={14}/></summary>
+      <p className="summary-url">{t('nav.mentioned')} · <bdi>{url}</bdi></p>
+    </details>) : <div className="summary-row summary-empty"><Icon name="branch" size={16}/>{t('nav.noPullRequests')}</div>}
+    <div className="summary-row summary-sources">
+      <h2 className="grow">{t('nav.sources')}</h2>
+      {onAdd && <IconButton small icon="plus" label={t('nav.addSource')} onClick={onAdd}/>}
+    </div>
+    {!sources.length && <p className="summary-row summary-empty">{t('nav.noSources')}</p>}
+    {sources.slice(0,all ? undefined : 3).map(([path,source]) => {
+      const row = <><Icon name={/\.(png|webp|jpe?g|gif)$/i.test(source.name) ? 'image':'file'} size={17}/>
+        <bdi className="clip">{source.name}</bdi></>;
+      const target = source.target;
+      return target ? <button key={path} className="summary-row" title={path} data-inspect={target}
+        onClick={() => onOpen(target)}>{row}</button> :
+        <details key={path}><summary className="summary-row" title={path}>{row}</summary><p className="summary-url">{path}</p></details>;
+    })}
+    {sources.length > 3 && <button className="summary-row summary-more" aria-expanded={all} onClick={() => expand(!all)}>
+      <Icon name="trail" size={16}/>{t(all ? 'nav.fewer':'nav.seeAll')}
+    </button>}
+  </div>;
+}
+
+export function Inspector({ session, readOnly, onOpen, onAdd, details, toggleDetails }: Props) {
   const t = useT();
   const tabs = sessionTabs(session);
   const { files, checks, criteria } = session;
-  return <aside className="session-inspector scroll" aria-label={t('panel.details')}>
+  const title = t(details ? 'panel.details' : 'nav.summary');
+  return <aside className="session-inspector scroll" aria-label={title}>
     <div className="inspector-head">
-      <strong>{t('panel.details')}</strong>
-      <IconButton icon="close" label={t('panel.close')} size={17} onClick={() => onOpen('')}/>
+      <strong className="grow">{title}</strong>
+      <IconButton icon="list" size={16} label={t(details ? 'nav.openSummary' : 'nav.showDetails')}
+        aria-pressed={!details} onClick={toggleDetails}/>
+      <IconButton icon="panel" label={t('panel.close')} size={17} onClick={() => onOpen('')}/>
     </div>
+    {!details ? <References session={session} onOpen={onOpen} onAdd={onAdd}/> : <>
     <Environment session={session} readOnly={readOnly}/>
     {tabs.includes('diff') && <Section label={t('panel.changedFiles')} count={formatNumber(files.length)}>
       {files.slice(0, previewLimit).map(file =>
@@ -118,5 +173,6 @@ export function Inspector({ session, readOnly, onOpen }: Props) {
       </button>}
     </Section>}
     {tabs.includes('term') && <Commands session={session} onOpen={onOpen}/>}
+    </>}
   </aside>;
 }

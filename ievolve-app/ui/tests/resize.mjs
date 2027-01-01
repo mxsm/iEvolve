@@ -5,18 +5,17 @@ async function checkTitleBar(page) {
   const bar = page.locator('.titlebar');
   const box = await bar.boundingBox();
   const controls = await bar.locator('.win-controls').boundingBox();
-  const title = await bar.locator('[aria-current=page]').boundingBox();
+  const header = page.locator('.workspace-header');
+  const title = await header.locator('[aria-current=page]').boundingBox();
   assert.equal(controls.x + controls.width, box.x + box.width, 'Window controls must stay on the right');
   assert.equal(controls.y, box.y);
-  if (box.width < 560 && await bar.locator('.session-tools').count()) {
-    assert.ok(title.y >= controls.y + controls.height, 'Narrow sessions have a separate toolbar row');
-    return;
-  }
-  assert.equal(box.height, 44);
+  assert.equal(box.height, 33);
+  assert.equal((await header.boundingBox()).height, 47);
+  assert.ok(title.y >= controls.y + controls.height, 'The workspace title has its own row');
   assert.equal(controls.height, box.height);
-  assert.ok(title.x + title.width <= controls.x);
+  assert.ok(title.x + title.width <= box.width);
   const brand = page.locator('.brand');
-  if (await brand.count()) assert.equal((await brand.boundingBox()).height, box.height);
+  if (await brand.count()) assert.equal((await brand.boundingBox()).height, 47);
 }
 
 export async function checkResizing(browser, origin) {
@@ -29,7 +28,7 @@ export async function checkResizing(browser, origin) {
   async function expectWidth(value) {
     await page.locator(`.sidebar-divider[aria-valuenow="${value}"]`).waitFor();
     const box = await page.locator('.sidebar').boundingBox();
-    assert.deepEqual(box, { x: 0, y: 0, width: value, height: page.viewportSize().height });
+    assert.deepEqual(box, { x: 0, y: 33, width: value, height: page.viewportSize().height - 33 });
     assert.equal((await page.locator('.main').boundingBox()).x, value);
   }
   async function drag(to) {
@@ -79,21 +78,21 @@ export async function checkResizing(browser, origin) {
     await page.reload();
     await expectWidth(224);
     await divider.dblclick();
-    await expectWidth(300);
+    await expectWidth(240);
     await divider.press('ArrowRight');
-    await expectWidth(308);
+    await expectWidth(248);
     await divider.press('Enter');
-    await expectWidth(300);
+    await expectWidth(240);
     await page.goto(origin + '/#/session/tokio');
     const approval = page.locator('.conversation .approval-card');
     await approval.waitFor();
-    await page.mouse.move(300, 220);
+    await page.mouse.move(240, 220);
     await page.mouse.down();
     await page.mouse.move(360, 220);
     await expectWidth(360);
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    await expectWidth(300);
+    await expectWidth(240);
     await page.keyboard.press('Control+k');
     await page.locator('.library-picker input').waitFor();
     await page.keyboard.press('Escape');
@@ -125,7 +124,7 @@ export async function checkResizing(browser, origin) {
     await page.locator('.home textarea').waitFor();
     await checkTitleBar(page);
     await resize(1440, 900);
-    await expectWidth(300);
+    await expectWidth(240);
     await checkTitleBar(page);
     await page.goto(origin + '/#/monitor');
     await page.locator('.monitor-task').first().waitFor();

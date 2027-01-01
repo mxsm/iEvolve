@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDefaults } from '../../app/shared';
+import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -13,6 +14,7 @@ import { Atom, Icon, IconButton } from '../../components/ui';
 import { contextPrompt, type ComposerContents } from '../home/Context';
 import { StopTurn } from './StopTurn';
 import { RunStatus } from './RunStatus';
+import { ThreadFind } from './ThreadFind';
 import { FollowUp } from './FollowUp';
 import type { ModelChoice } from '../../domain/generated';
 import type { SessionItem } from '../../domain/types';
@@ -24,6 +26,27 @@ import './run.css';
 
 const elements = ['p', 'strong', 'em', 'pre', 'code', 'ul', 'ol', 'li', 'br', 'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td'];
+
+// Keep drafts in this window only. Attachment references must never cross sessions.
+export const TurnSlot = createContext<HTMLDivElement | null>(null);
+export const ThreadDrafts = createContext<Map<string,ComposerContents> | null>(null);
+
+function CopyMessage({ text }: {text:string}) {
+  const t = useT();
+  const [feedback, set] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => set(''), 1500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  return <div className="message-copy">
+    {feedback && <span className="small" role="status">{feedback}</span>}
+    <IconButton small icon="copy" size={14} label={t('nav.copyResponse')} onClick={async () => {
+      try { await navigator.clipboard.writeText(text); set(t('nav.copiedText')); }
+      catch { set(t('nav.copyFailed')); }
+    }}/>
+  </div>;
+}
 
 // Keep raw HTML as visible text. Links are inert even when the target looks local.
 export const Reply = memo(function Reply({ text }: { text: string }) {
@@ -39,6 +62,7 @@ export const Reply = memo(function Reply({ text }: { text: string }) {
 
 type Props = {
   session: SessionView;
+  attach?: number;
   sequence?: number;
   onOpen?: (target: string) => void;
   notice?: ReactNode;
@@ -74,11 +98,18 @@ function Usage({ text }: { text: string }) {
     : <span>{text}</span>;
 }
 
-export function Conversation({ session, onOpen, extra, notice, readOnly, sequence }: Props) {
+export function Conversation({ session, attach, onOpen, extra, notice, readOnly, sequence }: Props) {
   const t = useT();
   const executors = { native: t('home.native'), codex: 'Codex', pi: 'Pi', dsh: 'DSH', all: t('nav.compare') };
   const backend = useBackend();
-  const [draft, setDraft] = useState<ComposerContents>({});
+  const drafts = useContext(ThreadDrafts);
+  const draftKey = JSON.stringify([session.previewProject ?? session.project,session.id]);
+  const [draft, setDraft] = useState<ComposerContents>(() => drafts?.get(draftKey) ?? {});
+  useLayoutEffect(() => {
+    if (!drafts) return;
+    if (draft.text || draft.files?.length) drafts.set(draftKey,draft);
+    else drafts.delete(draftKey);
+  }, [draft, drafts, draftKey]);
   const [stopping, stop] = useState(false);
   const [choice, setChoice] = useState<{ modelChoice: ModelChoice; after: number }>();
   const [error, setError] = useState<'session.stale' | 'session.failed' | 'session.undoFiles' | Refused>();
@@ -90,6 +121,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const revision = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const [away, setAway] = useState(false);
   const disclosure = useRef<HTMLElement | null>(null);
   const { id, items, running, queued } = session;
   const control = running && session.who === 'native' ? session.runControl : undefined;
@@ -103,6 +135,19 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const last = items.at(-1);
   const current = running && !awaiting && !session.problem && last?.kind === 'step' && last.icon === 'now' ? last : undefined;
   const rows = useMemo(() => historyRows(items, current ? items.length - 1 : items.length), [items, current]);
+  const [match, setMatch] = useState<number>();
+  const messages = useMemo(() => rows.map(row => {
+    const item = items[row.index];
+    return item?.kind === 'user' || item?.kind === 'text' ? item.text : '';
+  }), [items,rows]);
+  const turns = useMemo(() => {
+    const questions = rows.flatMap((row,i) => {
+      const item = items[row.index];
+      return item?.kind === 'user' ? [{i, text:item.text.slice(0,90)}] : [];
+    });
+    if (questions.length <= 27) return questions;
+    return Array.from({length:27}, (_,i) => questions[Math.round((questions.length - 1) * i / 26)]!);
+  }, [rows,items]);
   // Keep disclosures open when scrolling unmounts a virtual row.
   const [expanded, setExpanded] = useState(() => new Set<string | number>());
   const long = rows.length > 100;
@@ -119,6 +164,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   });
   const measuredHeight = long ? virtual.getTotalSize() : 0;
   const active = running && !awaiting && !readOnly;
+  const turnSlot = useContext(TurnSlot);
   const defaults = useDefaults();
   const queueFirst = active && !!defaults?.queue;
   const key = defaults?.modifiedEnter ? 'Ctrl+Enter' : 'Enter';
@@ -262,7 +308,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
     if (kind === 'user' || kind === 'earlier' || kind === 'by') return null;
     const previous = items[index - 1];
     if (previous && previous.kind !== 'user' && previous.kind !== 'earlier') return null;
-    return <div className="chat-author">
+    return <div className="chat-author sr">
       {session.who === 'native' ? <><Atom size={25}/>iEvolve</> : <><Icon name="agent" size={23}/>{executors[session.who]}</>}
     </div>;
   }
@@ -278,22 +324,25 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   }
 
   function renderRow({ index, key, activity, edits }: typeof rows[number]) {
+    const item = items[index]!;
     return <>
       {author(index)}
       {activity ? <ActivitySummary activity={activity} onOpen={onOpen}
         expanded={expanded.has(key)} toggle={button => toggleActivity(key, button)}/>
-        : edits ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(items[index]!, index)}
+        : edits ? <EditSummary edits={edits} onOpen={onOpen}/> : renderItem(item, index)}
+      {(item.kind === 'text' || item.kind === 'user') && <CopyMessage text={item.text}/>}
     </>;
   }
 
   function history() {
     if (long) return <div style={{ position: 'relative', height: measuredHeight }}>
       {virtual.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtual.measureElement}
-        className="chat-entry" style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
+        data-match={match === row.index || undefined}
+        className={'chat-entry entry-' + items[rows[row.index]!.index]!.kind} style={{ position: 'absolute', top: 0, width: '100%', marginTop: 0, transform: `translateY(${row.start}px)` }}>
         {renderRow(rows[row.index]!)}
       </div>)}
     </div>;
-    return rows.map(row => <div className={'chat-entry entry-' + items[row.index]!.kind} key={row.key}>
+    return rows.map((row,i) => <div className={'chat-entry entry-' + items[row.index]!.kind} key={row.key} data-match={match === i || undefined}>
       {renderRow(row)}
     </div>);
   }
@@ -305,12 +354,42 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
   const showUndo = session.canControl && !running && !!session.checkpoint;
 
   return <section className="conversation" aria-label={t('nav.session')}>
+    {turnSlot && active && createPortal(<>
+      <IconButton icon="memory" size={13} label={t('session.activeTask')} onClick={() => {
+        if (list.current) list.current.scrollTop = list.current.scrollHeight;
+        list.current?.focus({preventScroll:true});
+      }}/>
+      <IconButton icon="stop" size={15} label={t('session.interrupt') + ' · Esc'} disabled={busy}
+        aria-haspopup="dialog" onClick={() => stop(true)}/>
+    </>,turnSlot)}
+    <ThreadFind messages={messages} locate={i => {
+      setMatch(i);
+      if (i === undefined) return;
+      pinned.current = false;
+      if (long) virtual.scrollToIndex(i,{align:'center'});
+      else list.current?.querySelectorAll('.chat-entry')[i]?.scrollIntoView({block:'center'});
+    }}/>
+    {turns.length > 2 && <div className="thread-index">
+      {turns.map(({i,text},at) => <button key={i} tabIndex={at === 0 ? 0 : -1} aria-label={text || t('nav.chats')}
+        onKeyDown={e => {
+          if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+          e.preventDefault();
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? turns.length - 1 : at + (e.key === 'ArrowDown' ? 1 : -1);
+          e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+        }}
+        onClick={() => {
+          pinned.current = false;
+          if (long) virtual.scrollToIndex(i,{align:'start'});
+          else list.current?.querySelectorAll('.chat-entry')[i]?.scrollIntoView({block:'start'});
+        }}><span className="clip" data-preview={text}/></button>)}
+    </div>}
     {stopping && (running || session.canInterrupt) && <StopTurn task={session.name} cancel={() => stop(false)}
       confirm={() => { stop(false); void act({ type: 'interrupt', id }); }}/>}
     <div ref={list} className="chat-log scroll" role="log" aria-label={t('session.history')} tabIndex={0}
       onScroll={e => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+        setAway(!pinned.current);
       }}>
       <div className="chat-content">
         {history()}
@@ -339,6 +418,12 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         respond={sequence === undefined ? undefined : choice =>
           void act({ type: 'recoverTask', id, after: sequence, choice })}/></div>}
     </div>
+    {away && <div className="jump-latest">
+      <IconButton icon="down" label={t('nav.jumpBottom')} onClick={() => {
+        if (list.current) list.current.scrollTop = list.current.scrollHeight;
+        list.current?.focus({preventScroll:true});
+      }}/>
+    </div>}
     {readOnly && session.canTakeOver && sequence !== undefined && !running && <div className="chat-bottom">
       {error && <p role="alert" className="small c-bad">{typeof error === 'string' ? t(error) : refusalText(t, error.reason)}</p>}
       <TakeOver key={id} busy={busy} submit={mode => void act({ type: 'takeOver', id, after: sequence, mode })}/>
@@ -359,17 +444,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
         {session.usage && <p>{session.usage}</p>}
         <p>{help}</p>
       </section>}
-      {(session.planning || showUndo) && <div className="chat-actions actions">
-        {session.planning && <span className="chip small">{t('home.task')}</span>}
-        {showUndo && <button className="tool-btn" disabled={busy}
-          onClick={() => {
-            revision.current++;
-            setDraft({ text: '/undo ' + session.checkpoint });
-            input.current?.focus();
-          }}>
-          /undo {session.checkpoint}
-        </button>}
-      </div>}
+      {session.planning && <div className="chat-actions actions"><span className="chip small">{t('home.task')}</span></div>}
       {queued && <div className="chat-queue small">
         <Icon name="clock" size={15}/>
         <span className="mute">{t('session.queued')} {!!session.queueCount && formatNumber(session.queueCount)}</span><span className="grow scroll" tabIndex={0}>{queued}</span>
@@ -386,7 +461,12 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
           {t(control.phase === 'running' ? 'session.pauseRun' : 'session.resumeRun')}
         </button>}
       </div>}
-      <FollowUp session={session} live={sequence !== undefined} input={input} composing={composing}
+      <FollowUp session={session} attach={attach} live={sequence !== undefined} input={input} composing={composing}
+        undo={showUndo ? () => {
+          revision.current++;
+          setDraft({ text: '/undo ' + session.checkpoint });
+          input.current?.focus();
+        } : undefined}
         busy={busy} awaiting={awaiting} queueFirst={queueFirst} settings={settings}
         hint={t(hint, { key })} help={help} executor={executors[session.who]} onOpen={onOpen}
         toggle={() => setSettings(!settings)} stop={() => stop(true)} submit={send}
@@ -397,7 +477,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
             (modelChoice.model !== saved.model || modelChoice.effort !== saved.effort)
             ? { modelChoice, after: sequence } : undefined)}/>}/>
       <span id="chat-help" className="sr">{help}</span>
-      <div className="chat-meta">
+      {settings && <div className="chat-meta">
         <span className="chat-project" title={session.project}><Icon name="folder" size={16}/><span className="clip">{session.project}</span></span>
         <span className="chat-local"><Icon name="desk" size={16}/>{t('session.local')}</span>
         <span className="chat-runtime">
@@ -406,7 +486,7 @@ export function Conversation({ session, onOpen, extra, notice, readOnly, sequenc
           </button>
           {session.usage && <><Usage text={session.usage}/><span className="clip">{session.usage}</span></>}
         </span>
-      </div>
+      </div>}
     </div>}
   </section>;
 }

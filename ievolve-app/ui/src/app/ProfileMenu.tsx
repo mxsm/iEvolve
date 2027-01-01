@@ -13,15 +13,15 @@ export function ProfileMenu({ project, settings }: { project?: string; settings:
   const profile = useProfile();
   const name = profile.name || local;
   const options = project ? { project } : undefined;
-  const identity = <><AvatarIcon name={name} avatar={profile.avatar}/><bdi className="clip grow">{name}</bdi></>;
+  const identity = <><AvatarIcon {...profile} name={name}/><bdi className="clip grow">{name}</bdi></>;
   return <div className="side-profile grow">
     <Menu className="side-user" label={t('nav.profile.menu', { name: name + ' ' + t('nav.account') })} trigger={<>
-      <AvatarIcon name={name} avatar={profile.avatar}/>
+      <AvatarIcon {...profile} name={name}/>
       <span className="profile-account grow"><bdi className="clip">{name}</bdi> <small>{t('nav.account')}</small></span>
     </>}>
       {close => <>
         <div className="profile-heading" aria-hidden="true">
-          {identity}<span>{t('nav.profile.device')}</span>
+          {identity}<span className="clip">{profile.username ? '@' + profile.username : t('nav.profile.device')}</span>
         </div>
         <div role="separator"/>
         <a role="menuitem" href={href('/settings/model', options)} onClick={close}>

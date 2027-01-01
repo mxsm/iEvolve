@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ZoomControl } from '../../app/Zoom';
+import { ThemeEditor } from './ThemeEditor';
 import { useStartupAnimation } from '../../app/preferences';
 import type { ExecutorId, SharedPreferences } from '../../domain/generated';
 import { useT } from '../../i18n';
@@ -23,7 +25,9 @@ export function DeviceSettings({ prefs, appearance, project }: Props) {
         detail={t(appearance ? 'settings.lookDescription' : 'settings.globalDefaults')} notice={notice}/>
       {appearance ? <>
         <Themes current={values.theme} busy={saving} change={theme => void save({ theme })}/>
+        <ThemeEditor/>
         <PreferencesSection heading={t('native.look')}>
+          <ZoomControl/>
           <SelectField title={t('settings.textSize')} icon="doc" note={t('settings.fontNote')}
             value={String(values.size)} disabled={saving} change={size => void save({ size: Number(size) })}>
             {[90,100,110,125].map(n => <option value={n} key={n}>{n}%</option>)}

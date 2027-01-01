@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 const labels = {
   'zh-CN': {
     heading: '常用', group: '界面语言', system: '跟随系统', hints: '显示快捷键提示',
-    sidebar: '侧栏', settings: '设置', collapse: '收起侧栏', sample: '示例数据', close: '关闭',
+    sidebar: '侧栏', settings: '设置', expand: '展开侧栏', collapse: '收起侧栏', sample: '示例数据', close: '关闭',
   },
   en: {
     heading: 'General', group: 'Display language', system: 'System', hints: 'Show keyboard shortcuts',
-    sidebar: 'Sidebar', settings: 'Settings', collapse: 'Collapse sidebar', sample: 'Sample data', close: 'Close',
+    sidebar: 'Sidebar', settings: 'Settings', expand: 'Expand sidebar', collapse: 'Collapse sidebar', sample: 'Sample data', close: 'Close',
   },
 };
 
@@ -18,10 +18,10 @@ export async function checkView(page, locale, choice) {
   const title = page.locator('.titlebar');
   await title.getByText(text.sample, { exact: true }).waitFor();
   await title.getByRole('button', { name: text.close, exact: true }).waitFor();
+  await title.getByRole('button', { name: text.expand }).waitFor();
   const sidebar = page.getByRole('navigation', { name: text.sidebar });
-  await sidebar.getByRole('link', { name: text.settings, exact: true }).waitFor();
+  await sidebar.waitFor({state:'hidden'});
   await page.locator('.pref-nav').getByRole('link', { name: text.heading, exact: true }).waitFor();
-  await sidebar.getByRole('button', { name: text.collapse }).waitFor();
   const group = page.getByRole('radiogroup', { name: text.group, exact: true });
   for (const [value, name] of [['system', text.system], ['zh-CN', '简体中文'], ['en', 'English']]) {
     await group.getByRole('radio', { name, exact: true, checked: choice === value }).waitFor();
@@ -36,6 +36,12 @@ export async function checkLanguage(page) {
   const system = await page.evaluate(() => navigator.language);
   const initial = /^en(-|$)/i.test(system) ? 'en' : 'zh-CN';
   const hints = await checkView(page, initial, 'system');
+  await page.keyboard.press('Control+b');
+  const sidebar = page.getByRole('navigation', { name: labels[initial].sidebar });
+  await sidebar.getByRole('link', { name: labels[initial].settings, exact: true }).waitFor();
+  await sidebar.getByRole('button', { name: labels[initial].collapse }).waitFor();
+  await page.keyboard.press('Control+b');
+  await sidebar.waitFor({state:'hidden'});
   const original = await hints.isChecked();
   const start = await page.evaluate(() => performance.timeOrigin);
   await hints.click();

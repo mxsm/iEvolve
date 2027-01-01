@@ -71,6 +71,7 @@ test('translates navigation without losing the active search or resetting its qu
   open();
   const user = userEvent.setup();
   await screen.findByText('升级 tokio 到新版本');
+  await user.click(screen.getByRole('button', { name: /更多/ }));
   await user.keyboard('{Control>}k{/Control}tokio');
   const search = screen.getByRole('combobox', { name: '关键词' });
   expect(document.activeElement).toBe(search);
@@ -151,11 +152,15 @@ test('project history and the current conversation survive navigation to setting
   open('#/session/order');
   await screen.findByRole('button', { name: '会话面板' });
   const entry = screen.getByRole('link', { name: /订单消息加上优惠明细/ });
+  const task = entry.getAttribute('href');
   await userEvent.click(screen.getByRole('link', { name: '设置' }));
   const back = await screen.findByRole('link', { name: '返回工作区' });
-  expect(screen.getByRole('link', { name: /订单消息加上优惠明细/ })).toBe(entry);
+  expect(screen.queryByRole('navigation', { name: '侧栏' })).toBeNull();
+  await userEvent.keyboard('{Control>}b{/Control}');
+  expect(screen.getByRole('link', { name: /订单消息加上优惠明细/ }).getAttribute('href')).toBe(task);
+  await userEvent.keyboard('{Escape}');
   expect(back.getAttribute('href')).toBe('#/session/order');
   await userEvent.click(back);
   await screen.findByRole('button', { name: '会话面板' });
-  expect(entry.getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('link', { name: /订单消息加上优惠明细/ }).getAttribute('aria-current')).toBe('page');
 });

@@ -1,0 +1,46 @@
+/* New chat and the project tools use plain, compact desktop surfaces. */
+.main .home-body:not([data-review]) { padding-top: clamp(32px, 36vh - 165px, 420px); }
+.main .home-intro { padding-bottom: 20px; }
+.main .home-intro h1 { margin: 0 0 9px; font-size: calc(var(--text-size,14px) + 9px); font-weight: 550; }
+.main .home-intro .home-target { font: inherit; }
+.main .home-meta { gap: 4px; }
+.main .home-meta :is(button,.chip), .main .home-suggestions button {
+  background: transparent; border: 0; border-radius: 8px; color: var(--desk-sub); font-weight: 400;
+  font-size: var(--small-size,13px); height: 29px; padding-inline: 8px; gap: 6px;
+}
+.main :is(.home-meta,.home-suggestions) button:enabled:hover { background: var(--ws-hover); color: var(--ws-text); }
+.main .home-suggestions { gap: 6px; margin-top: 14px; }
+.main .home-suggestions button { border: 1px solid var(--ws-rule); border-radius: 20px; height: 32px; padding-inline: 12px; }
+.main .home-resume {
+  border: 0; border-top: 1px solid var(--ws-rule); background: none; border-radius: 0;
+  padding: 14px 0; margin: 24px auto 0; color: var(--desk-sub); gap: 9px;
+}
+.main .home-resume > .icon { width: 16px; height: 16px; color: var(--desk-dim); }
+.main .home-resume > div { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; gap: 6px 14px; }
+.main .home-resume b { font-weight: 500; font-size: var(--small-size,13px); }
+.main .home-resume > div span { color: var(--ws-sub); min-width: 0; max-width: 100%; }
+.main .home-resume:hover { color: var(--ws-text); }
+.main .home-tools .home-shortcuts { border: 0; }
+.main .draft-footer { margin-top: 5px; }
+.main .home-tools .home-dispatch > .menu-wrap:first-child .tool-btn { padding-inline: 1px; }
+.main .home-tools .home-dispatch > .menu-wrap:first-child .tool-btn:not(:disabled) { color: var(--ws-accent); }
+.desktop-body[data-preferences] .main { border-left: 0; border-radius: 0; }
+.desktop-body[data-preferences] .pref-window { width: 100%; }
+.desktop-body[data-preferences] .pref-nav { background: var(--desk-side); }
+.desktop-body[data-preferences] .workspace-header { background: var(--desk-side); }
+.desktop-body[data-preferences] .pref-nav h2 { display: none; }
+.app[data-screen] :is(.menu,.model-popover,.context-suggestions) { background: var(--ws-floating); border-radius: 13px; border-color: var(--ws-line); box-shadow: var(--ws-drop); }
+.app[data-screen] .menu :is([role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]) { min-height: 32px; border-radius: 7px; font-size: var(--small-size,13px); padding-block: 5px; }
+.main .page { padding: 17px clamp(16px,3cqi,38px) 24px; gap: 17px; }
+.main .page-head h1, .main .section-heading h1 { font-size: calc(var(--text-size,14px) + 7px); line-height: 1.4; font-weight: 600; }
+.main .section-tabs { background: transparent; margin: 0 12px; border-radius: 0; border-block-end: 1px solid var(--ws-rule); padding: 5px 0 8px; }
+.main .section-tabs a[aria-current] { background: var(--desk-active); color: var(--ws-text); box-shadow: none; }
+.main .card { border-radius: 12px; border-color: var(--ws-rule); }
+@container main (width >= 1050px) {
+  .desktop-body[data-preferences] .pref-nav { padding-top: 8px; width: clamp(226px, 16.05cqi, 354px); }
+  .desktop-body[data-preferences] .pref-nav .pref-back { order: -1; }
+  .desktop-body[data-preferences] .pref-nav .scroll { padding: 0 4px; }
+}
+@media (max-height: 650px) {
+  .main .home-body:not([data-review]) { padding-top: 20px; }
+}

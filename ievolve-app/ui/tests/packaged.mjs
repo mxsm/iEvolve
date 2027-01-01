@@ -16,6 +16,7 @@ import { checkOverflow, checkPixels, checkStillPreview, uhdDisplays } from './di
 const app = process.env.IEVOLVE_ISOLATED_BUILD === '1' ? 'ievolve-verification' : 'ievolve-app';
 const installed = process.env.IEVOLVE_TEST_INSTALL;
 const exe = installed ? join(installed, 'ievolve-app.exe')
+  : process.env.CARGO_TARGET_DIR ? join(process.env.CARGO_TARGET_DIR, 'release', app + '.exe')
   : fileURLToPath(new URL(`../../../target/release/${app}.exe`, import.meta.url));
 if (installed) {
   const marker = await readFile(join(installed, 'ievolve.install'), 'utf8');
@@ -26,7 +27,7 @@ if (installed) {
 const grants = {
   preview: [],
   main: [
-    'load_view', 'act', 'follow_session', 'approve',
+    'load_view', 'act', 'follow_session', 'approve', 'side_browser',
     'ui_ready', 'show_approval', 'plugin:window|close', 'plugin:window|minimize',
     'plugin:window|is_maximized', 'plugin:window|start_dragging',
     'plugin:window|toggle_maximize', 'plugin:window|internal_toggle_maximize',
@@ -253,12 +254,14 @@ async function checkLocale(page, locale) {
   const english = locale === 'en';
   await page.locator('html[lang="' + locale + '"]').waitFor({ state: 'attached' });
   await page.getByRole('radio', { name: english ? 'English' : '简体中文', checked: true }).waitFor();
-  await page.getByRole('navigation', { name: english ? 'Sidebar' : '侧栏' }).waitFor();
+  const settings = await page.locator('.pref-nav').isVisible();
+  await page.getByRole('navigation', { name: settings ? (english ? 'Settings' : '设置') : (english ? 'Sidebar' : '侧栏') }).waitFor();
   await page.locator('.titlebar').getByRole('button', { name: english ? 'Close' : '关闭', exact: true }).waitFor();
   assert.equal(await page.getByText(/^(Sample data|示例数据)$/).count(), 0);
 }
 
 async function checkSidebarUser(page) {
+  if (await page.locator('.pref-back').isVisible()) await page.locator('.pref-back').click();
   const user = page.locator('button.side-user').filter({ hasText: sidebarUser });
   const menu = page.locator('.side-profile [role="menu"]');
   await user.click();
@@ -334,7 +337,7 @@ async function checkPreview(page, project, tray, pid) {
 // credential picker or include the contents of the system credential store.
 async function captureNative(page, locale, name) {
   const output = process.env.IEVOLVE_TEST_NATIVE_SCREENSHOTS;
-  const uhd = process.env.IEVOLVE_TEST_UHD === '1' && ['setup', 'home-chip', 'review-files', 'appearance'].includes(name);
+  const uhd = process.env.IEVOLVE_TEST_UHD === '1' && ['setup', 'home-chip', 'review-files', 'appearance', 'profile', 'browser'].includes(name);
   if (output) {
     await mkdir(output, { recursive: true });
     await snapshot(page, output, name + '-' + locale);
@@ -347,6 +350,11 @@ async function captureNative(page, locale, name) {
       const { width, height, scale } = display;
       await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
       const label = `${name}-${locale}-4k-${scale * 100}`;
+      if (name === 'browser') await page.waitForFunction(() => {
+        const canvas = document.querySelector('.browser-stage canvas');
+        return Math.abs(canvas.width - canvas.clientWidth * devicePixelRatio) < 3 &&
+          Math.abs(canvas.height - canvas.clientHeight * devicePixelRatio) < 3;
+      });
       await snapshot(page, output, label, display, session);
       console.log('WebView2 checked', label, 'at 3840x2160');
     }
@@ -510,7 +518,7 @@ async function checkLocalChoice(page, project, locale, canonical) {
   console.log('Verified separate file review and local command decisions, and retained draft', locale);
 }
 
-async function checkDefaultModelPicker(page) {
+async function checkDefaultModelPicker(page, locale) {
   const select = page.locator('.pref-select select:has(optgroup)');
   const previous = await select.inputValue();
   if (!await page.evaluate(() => CSS.supports('appearance: base-select'))) return;
@@ -521,6 +529,7 @@ async function checkDefaultModelPicker(page) {
   });
   const trigger = await select.boundingBox();
   const selected = await select.locator('option:checked').boundingBox();
+  await captureNative(page, locale, 'default-model');
   assert.ok(selected.y >= trigger.y + trigger.height || selected.y + selected.height <= trigger.y,
     'The open menu must leave its trigger visible');
   assert.ok(Math.abs(selected.x + selected.width - trigger.x - trigger.width) < 16,
@@ -531,6 +540,66 @@ async function checkDefaultModelPicker(page) {
   assert.ok(await select.evaluate(control => !control.matches(':open') && document.activeElement === control));
   assert.equal(await select.inputValue(), previous);
   console.log('Checked model menu alignment, keyboard navigation and dismissal');
+}
+
+// Exercise a real, separate Edge profile. The fixture must not inherit Tauri,
+// and opening the side pane must not navigate away from an unfinished draft.
+async function checkBrowser(page, locale) {
+  const server = createServer((request,response) => {
+    const submitted = request.url === '/?tokens=12500';
+    response.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
+    response.end(`<!doctype html><meta charset="utf-8"><title>${submitted ? 'Total' : 'Calculator'}</title>
+      <style>
+        *{box-sizing:border-box}body{margin:0;color:#f2f2f3;background:#131519;font:15px system-ui}
+        form{display:flex;padding:20px;gap:8px;border-bottom:1px solid #353639}
+        input,button{border:1px solid #414449;background:#212328;color:inherit;font:inherit;
+          border-radius:9px;height:38px;padding-inline:14px}input{min-width:0;width:160px}
+        button{background:#eee;color:#151619;cursor:pointer}main{padding:36px}
+        h1{font-size:25px;font-weight:550}p{color:#9da1ac}strong{font-size:40px;font-weight:500}
+        section{background:#1d2025;border:1px solid #303239;padding:24px;border-radius:18px;margin:28px 0}
+        div{background:linear-gradient(to right,#84aef5 0 70%,#bfa3fc 70%);height:10px;border-radius:8px;margin:32px 0 16px}
+      </style>
+      <form><input name="tokens" placeholder="Tokens" value="${submitted ? '12500' : ''}"><button>计算</button></form>
+      <main><h1>Token 费用估算</h1><p>本地示例 · 每百万 Token 计价</p>
+      <section><p>本次预估费用</p><strong>${submitted ? '$0.125' : '—'}</strong>
+      <div></div>输入 70%　 ·　 输出 30%</section></main>
+      <script>if(window.__TAURI_INTERNALS__) document.title='Unexpected host bindings';</script>`);
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try {
+    const start = 'http://127.0.0.1:' + server.address().port + '/';
+    await page.keyboard.press('Control+t');
+    const input = page.locator('.browser-url input');
+    await input.fill('file:///not-allowed');
+    await input.press('Enter');
+    await page.locator('.browser-empty').filter({hasText:'HTTP'}).waitFor();
+    await input.fill(start);
+    await input.press('Enter');
+    const canvas = page.locator('.browser-stage canvas');
+    async function ready(title) {
+      await page.waitForFunction(title =>
+        document.querySelector('.browser-stage canvas')?.getAttribute('aria-label') === title ||
+        !!document.querySelector('.browser-empty button'), title, {timeout:18000});
+      assert.equal(await canvas.getAttribute('aria-label'),title, await page.locator('.browser-stage').innerText());
+    }
+    await ready('Calculator');
+    await canvas.click({position:{x:77,y:38}});
+    await page.keyboard.type('12500');
+    await canvas.click({position:{x:211,y:38}});
+    await ready('Total');
+    await captureNative(page,locale,'browser');
+    await page.locator('.browser-bar > button').first().click();
+    await ready('Calculator');
+    await page.locator('.browser-bar > button').nth(1).click();
+    await ready('Total');
+    await page.keyboard.press('Control+w');
+    await page.locator('.side-browser').waitFor({state:'detached'});
+    console.log('Sidebar Edge page confirmed typed input, mouse clicks, history and host isolation',locale);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 }
 
 async function checkCatalog(page, profile, locale, tray, pid, approval) {
@@ -584,7 +653,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
   const defaults = await model.innerText();
   await model.click();
   const picker = page.locator('.model-popover');
-  assert.equal(await model.locator('svg[aria-hidden=true]').count(), 3);
+  assert.equal(await model.locator('svg[aria-hidden=true]').count(), 2);
   assert.equal(await picker.getByRole('radio').count(), 6);
   await page.keyboard.press('End');
   assert.ok(await picker.getByRole('radio', { name: 'DeepSeek V4 Pro' }).evaluate(el => el === document.activeElement));
@@ -643,6 +712,25 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
     window.__TAURI_INTERNALS__.invoke('load_view', { request: { view: 'projects' } }));
   assert.deepEqual(after.data, projects.data);
   console.log('An unapproved project kept its draft and created no session');
+  if (process.env.IEVOLVE_TEST_BROWSER === '1') {
+    await checkBrowser(page,locale);
+    assert.equal(await draft.inputValue(),'Read the greeting');
+  }
+  for (const path of ['spaces','reviews','plugins']) {
+    await page.locator('.side-tabs a[href^="#/'+path+'"]').click();
+    await page.locator('.app[data-screen="/'+path+'"] .desktop-destination h1').waitFor();
+    if (path === 'spaces') await page.locator('.space-list').getByText('recent-folder', {exact:true}).first().waitFor();
+    if (path === 'reviews') assert.equal(await page.locator('.review-rows article').count(), 0);
+    if (path === 'plugins') assert.equal(await page.locator('.desktop-plugins a').count(), 4);
+  }
+  await page.locator('.side-tabs a[href^="#/settings/profile"]').click();
+  await page.locator('.profile-stats').waitFor();
+  assert.equal(await page.locator('.stats-body dd').first().textContent(), '0');
+  await captureNative(page, locale, 'profile');
+  await page.locator('.pref-back').click();
+  assert.equal(await draft.inputValue(), 'Read the greeting');
+  console.log('Runtime destinations and local activity used only the temporary project');
+  await page.locator('.side-tabs button[aria-expanded=false]').click();
   await page.locator('a[href^="#/monitor"]').click();
   await page.locator('main.overview').waitFor();
   assert.equal(await page.locator('.monitor-task').count(), 0);
@@ -675,7 +763,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
   await page.locator('[data-server-form]').waitFor();
   assert.equal(await page.locator('[data-mcp-service]').count(), 0);
   console.log('Management loaded an empty temporary project without example data or an unapproved trial');
-  await page.locator('.side-foot a[href^="#/settings/general"]').click();
+  await page.locator('.pref-nav a[href^="#/settings/general"]').click();
   const settings = page.locator('main [data-settings-form]');
   const choice = settings.locator('select').first();
   const previous = await choice.inputValue();
@@ -697,7 +785,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
   assert.equal(await page.locator('.provider-row [data-configured="true"]').count(), 0);
   assert.equal(await page.locator('input[type=file], input[type=password]').count(), 0);
   await captureNative(page, locale, 'native');
-  await checkDefaultModelPicker(page);
+  await checkDefaultModelPicker(page, locale);
   const openai = page.locator('.provider-row button').getByText('OpenAI', { exact: true });
   await openai.click();
   await declineProvider(page, tray, id, 'openai', locale);
@@ -713,7 +801,8 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
   await page.locator('.pref-nav a[href^="#/settings/appearance"]').first().click();
   await settings.waitFor();
   const notification = settings.locator('input[type=checkbox]').last();
-  assert.equal(await settings.locator('input[type=checkbox]').count(), 5);
+  assert.equal(await settings.locator('input[type=checkbox]:not(.look-editor *)').count(), 5);
+  assert.equal(await settings.locator('.look-editor input[type=checkbox]').count(), 2);
   await captureNative(page, locale, 'appearance');
   const startup = settings.getByRole('checkbox', { name: /^(Startup animation|开机动画)$/ });
   assert.ok(await startup.isChecked());
@@ -722,7 +811,7 @@ async function checkCatalog(page, profile, locale, tray, pid, approval) {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('appearance')).startup), enabled);
   }
   const motionSetting = settings.getByRole('checkbox', { name: /^(Reduce motion|减少动画)$/ });
-  const scale = settings.locator('select').first();
+  const scale = settings.locator('select').filter({has:page.locator('option[value="125"]')});
   for (const [percent, size, calm] of [['125', 'extra', true], ['100', 'normal', false]]) {
     await scale.selectOption(percent);
     await page.waitForFunction(expected => document.documentElement.dataset.size === expected, size);

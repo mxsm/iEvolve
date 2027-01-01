@@ -32,6 +32,28 @@ function page<T>(rows: T[], { offset, limit }: { offset: number; limit: number }
 }
 
 function summary({ files, output: _output, log: _log, ...session }: Session, scene?: string) {
+  if ((scene === 'desktop' || scene === 'thinking') && session.id === 'order') {
+    // A scrollable multi-turn conversation for desktop and DPI reviews.
+    session.queued = undefined;
+    session.criteria = [];
+    session.modelChoice = { model: 'local-coder-30b', effort: 'high' };
+    session.items = [
+      { kind: 'user', text: say('检查一下订单消息里优惠明细的格式。老版本的客户端还在使用，先确认兼容性。', 'Review the discount breakdown in order events. Check compatibility with older clients first.') },
+      { kind: 'step', icon: 'eye', text: say('已读取 3 个文件', 'Read 3 files'), detail: ['order_created.rs','version.rs','messages.md'] },
+      { kind: 'text', text: say('目前订单消息只带优惠总额，消费者还不能区分优惠券和活动折扣。版本判断已经集中在 `version.rs`，可以在这里处理新老客户端的差异。', 'Order events only include the total discount. The version check in `version.rs` can distinguish older clients.') },
+      { kind: 'user', text: say('如果同时有优惠券和活动折扣，怎么区分？', 'How do we distinguish coupons from promotions?') },
+      { kind: 'text', text: say('每笔优惠单独记录类型、来源和金额。同一笔订单可以有多条明细，金额继续用整数分表示，这样就能直接核对它们的合计。', 'Keep the type, source, and amount for each discount. Use integer cents to compare the sum with the total.') },
+      { kind: 'step', icon: 'eye', text: say('已查看兼容性测试', 'Inspected compatibility tests'), open: 'check' },
+      { kind: 'user', text: say('先保留原来的总额，确保对账逻辑也能正常用。', 'Keep the existing total for reconciliation.') },
+      { kind: 'text', text: say('会保留原有总额。我会补一条同时使用两种优惠的测试，再让两个版本的客户端各读一次消息。', 'I’ll keep the total, add a test combining the two discount types, and read the event with both client versions.') },
+      ...session.items.filter(item => item.kind !== 'memory'),
+    ];
+    if (scene === 'thinking') {
+      session.items = session.items.slice(0,4);
+      session.commands = [];
+      session.checks = { ...session.checks, running:0, total:0, passed:0 };
+    }
+  }
   if (scene === 'unsafe') {
     session.items = [...session.items, { kind: 'text', text: unsafeText }];
     if (!session.tabs.includes('log')) session.tabs = [...session.tabs, 'log'];

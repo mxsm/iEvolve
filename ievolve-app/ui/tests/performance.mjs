@@ -108,7 +108,7 @@ export async function measure(page, readyMs) {
   await switchPage(page, ['/', '.home-shortcuts']);
   await scroll(page, 'long', '.chat-log', 1000);
   const log = page.locator('.chat-log');
-  const panel = page.locator('[data-panel-toggle]');
+  const panel = page.locator('[data-panel-toggle]:visible, .inspector-head button:last-child:visible');
   const anchor = () => log.evaluate(async node => {
     for (let i = 0; i < 6; i++) await new Promise(resolve => requestAnimationFrame(resolve));
     const top = node.getBoundingClientRect().top;

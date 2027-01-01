@@ -18,19 +18,19 @@ export function RunStatus({ session, children, onOpen }: Props) {
   if (!status) return null;
   const done = status === 'passed';
   const phase = status === 'active'
-    ? (session.planning ? 'session.planning' : checks.running ? 'session.verifying' : 'session.inProgress')
+    ? (session.planning ? 'session.planning' : checks.running ? 'session.verifying' : children ? 'session.inProgress' : 'nav.thinking')
     : status === 'paused' ? runControl?.phase === 'requested' ? 'session.pausing' : 'session.onPause'
     : done ? 'session.verified' : status === 'failed' ? 'session.checkFailed' : 'session.unverified';
   const view = tabs.includes('check') ? 'check' : tabs.includes('diff') ? 'diff' : undefined;
   const trail = !running && status === 'failed' && tabs.includes('term') ? 'term' : view;
   const label = t('session.passed', { passed: checks.passed, total: checks.total });
-  return <section className="run-status" data-phase={status}>
+  return <section className="run-status" data-phase={status} data-live-step={!!children || undefined}>
     <header>
       <h2><span>{t(phase)}</span></h2>
       <span className="run-badge">
         {waiting && running ? <Icon name="pause" size={16}/> :
           <Mark kind={running ? 'now' : done ? 'ok' : status === 'failed' ? 'bad' : 'idle'} size={16}/>}
-        {checks.total > 0 ? label : t(running ? 'session.activeTask' : 'session.noChecks')}
+        {checks.total > 0 ? label : <span className={status === 'active' ? 'sr' : undefined}>{t(running ? 'session.activeTask' : 'session.noChecks')}</span>}
       </span>
     </header>
     {children}

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { href } from '../../app/routes';
+import { destinations, href, sections, type Path } from '../../app/routes';
 import { Button, Icon, IconButton, Mark } from '../../components/ui';
 import type { Project, Status } from '../../domain/types';
 import { useT } from '../../i18n';
@@ -114,7 +114,9 @@ export function Picker({ title, search, hint, label, submit, empty, noMatches, e
 
 type DialogProps = { projects: Project[]; dismiss: () => void };
 
-export function SessionSearch({ projects, dismiss, showAll }: DialogProps & { showAll: (query: string) => void }) {
+export function SessionSearch({ projects, dismiss, showAll, commands, project }: DialogProps & {
+  showAll: (query: string) => void; commands?: boolean; project?:string;
+}) {
   const t = useT();
   const { rows, partial } = useLibrary(projects);
   const now = useMinute();
@@ -125,8 +127,18 @@ export function SessionSearch({ projects, dismiss, showAll }: DialogProps & { sh
     side: activity(row.session.when, now),
   }));
   const byId = new Map(rows.map(row => [row.id, row]));
-  return <Picker title={t('nav.search')} hint={t('nav.findSession')} search={t('nav.keywords')}
-    label={t('nav.recentSessions')} entries={entries} match={(query, entry) => inSession(byId.get(entry.id)!, query)}
+  const actions:Choice[] = commands ? ([
+    ['/', 'nav.newChat'], ...Object.entries(destinations),
+    ...sections.settings, ...sections.monitor, ...sections.manage,
+  ] as const).map(([path,label]) => ({
+    id:'go:'+path, title:t(label), detail:t('nav.commandMenu'), icon:'skill',
+    url:href(path as Path,project ? {project}:{}),
+  })) : [];
+  return <Picker title={t(commands?'nav.commandMenu':'nav.search')} hint={t(commands?'nav.chooseCommand':'nav.findSession')} search={t('nav.keywords')}
+    label={t('nav.recentSessions')} entries={[...actions,...entries]} match={(query, entry) => {
+      const row = byId.get(entry.id);
+      return row ? inSession(row,query) : matches(query,entry.title);
+    }}
     submit={t('nav.openSession')} dismiss={dismiss} empty={t('nav.nothingSaved')} noMatches={t('nav.noMatches')}
     notice={partial ? t('nav.catalogPartial') : undefined}
     footer={query => <button className="library-link" onClick={() => showAll(query)}>

@@ -99,11 +99,17 @@ impl Progress {
             _ => "iEvolve",
         };
         let mut usage = None;
+        let mut longest_run = None;
         // Child IDs and snapshots stay in the journal. A reader's ordinal
         // follows first appearance, even when several finish out of order.
         let mut ordinals = BTreeMap::new();
         let mut readers = Vec::new();
         for (_, event) in &transcript.events {
+            if let AgentEvent::Timing(timing) = event
+                && matches!(timing.work, ievolve_core::Work::Run)
+            {
+                longest_run = longest_run.max(Some(timing.elapsed_ms));
+            }
             if let AgentEvent::Child(child) = event {
                 let state = match child.state {
                     ChildState::Running if active(&status) => ReaderState::Running,
@@ -136,6 +142,7 @@ impl Progress {
             }
         }
         let mut task = MonitorTask {
+            longest_run_ms: longest_run.map(|ms| ms.to_string()),
             project: Some(project.to_owned()),
             when: row.when,
             readers: (!readers.is_empty()).then_some(readers),

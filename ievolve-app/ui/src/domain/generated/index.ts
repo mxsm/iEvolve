@@ -166,7 +166,11 @@ export type MonitorEvent = { time: string, mark: EventMark, text: string, };
 
 export type MonitorRoute = "/monitor/compare" | `/session/${string}`;
 
-export type MonitorTask = { project?: string, when?: string, readers?: Array<ReaderSummary>, caption?: string, canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
+export type MonitorTask = {
+/**
+ * Longest recorded run, excluding nested tool and model timings.
+ */
+longestRunMs?: string, project?: string, when?: string, readers?: Array<ReaderSummary>, caption?: string, canInterrupt?: boolean, verdict?: CheckOutcome, id: string, name: string, who: string, route: MonitorRoute, status: Status, doing: string, used: string, total: number, points: Array<TrailPoint>, };
 
 export type NativeConnections = { project: string, revision: string, providers: Array<ProviderStatus>, profiles: Array<ModelDetails>, };
 

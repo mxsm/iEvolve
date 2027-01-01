@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Workspace } from '../../app/Workspace';
@@ -16,6 +16,8 @@ test('keyboard focus follows the inspector, returns to its caller and survives c
   render(<BackendContext value={backend}>
     <Workspace session={data} toolbar={document.body}/>
   </BackendContext>);
+  await user.click(screen.getByRole('button', { name: '显示任务详情' }));
+  await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: /version.rs/ }));
   expect(screen.getByRole('tab', { name: '变更', selected: true })).toBeTruthy();
   expect(screen.getByRole('button', { name: '查看完整文件' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '会话概览' }));
@@ -34,7 +36,7 @@ test('the compact session summary links to the selected file, checks and command
   const user = userEvent.setup();
   const { data } = await new SampleBackend().load('session', { id: 'order' });
   const open = vi.fn();
-  render(<Inspector session={data} readOnly={false} onOpen={open}/>);
+  render(<Inspector details session={data} readOnly={false} onOpen={open}/>);
   expect(screen.getByRole('link', { name: /本机权限.*已启用/ }).getAttribute('href')).toBe('#/setup');
   expect(screen.getByRole('link', { name: /项目记忆.*2 条/ })).toBeTruthy();
   expect(screen.getByRole('link', { name: /能力包.*1 个/ })).toBeTruthy();
@@ -60,7 +62,7 @@ test('the inspector respects available tabs, project identity and unverified res
   const { data } = await new SampleBackend().load('session', { id: 'order' });
   const open = vi.fn();
   const input = '<img src="project">';
-  const { container } = render(<Inspector readOnly session={{
+  const { container } = render(<Inspector details readOnly session={{
     ...data, project: input, previewProject: 'another&project', canControl: false, tabs: ['check'],
     verdict: 'notVerified', criteria: [{ name: input, state: 'idle', from: 'session' }],
   }} onOpen={open}/>);

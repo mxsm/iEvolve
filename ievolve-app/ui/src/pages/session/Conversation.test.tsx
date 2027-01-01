@@ -382,13 +382,13 @@ test('context and execution controls preserve the draft and never interrupt on m
     ],
   });
   expect(screen.getByRole('button', { name: /完成标准 1 \/ 2/, expanded: true })).toBeTruthy();
-  expect(screen.getByRole('img', { name: '已用 9%' })).toBeTruthy();
   await user.type(input, '保存这句话');
   await user.click(screen.getByRole('button', { name: '任务上下文' }));
   expect(screen.getAllByRole('menuitem')).toHaveLength(1);
   await user.click(screen.getByRole('menuitem', { name: '验收' }));
   expect(onOpen).toHaveBeenCalledExactlyOnceWith('check');
   await user.click(screen.getByRole('button', { name: /^执行设置/ }));
+  expect(screen.getByRole('img', { name: '已用 9%' })).toBeTruthy();
   expect(screen.getByText('当前项目')).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.queryByText('当前项目')).toBeNull();

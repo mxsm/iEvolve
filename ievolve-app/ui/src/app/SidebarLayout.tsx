@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useT } from '../i18n';
-import type { Route } from './routes';
+import { isKnowledge, type Route } from './routes';
 
 const minimum = 216;
-const standard = () => innerWidth >= 1280 ? 300 : 240;
+const scale = () => Number(document.documentElement.style.zoom) || 1;
+const viewport = () => innerWidth / scale();
+const standard = () => Math.max(240, Math.min(416, Math.round(viewport() * .1605)));
 const maximum = 384;
 const step = 8;
 const key = 'sidebarWidth';
@@ -16,14 +18,15 @@ function subscribe(update: () => void) {
 // The conversation needs at least 240 logical pixels. More complex pages
 // use a drawer when a full sidebar could leave them less than 480.
 function limit() {
-  return Math.max(minimum, Math.min(maximum, Math.floor((innerWidth - 240) / step) * step));
+  return Math.max(minimum, Math.min(Math.max(maximum, Math.ceil(standard() / step) * step), Math.floor((viewport() - 240) / step) * step));
 }
 
 export function useSidebar(route: Route) {
-  const narrow = useSyncExternalStore(subscribe, () => innerWidth < maximum + 480);
+  const narrow = useSyncExternalStore(subscribe, () => viewport() < maximum + 480);
   // Leave room for the model and effort controls in both composers.
-  const compact = useSyncExternalStore(subscribe, () => innerWidth < maximum + 380);
-  const drawer = narrow && (route.section !== 'develop' || route.path === '/history') || compact;
+  const compact = useSyncExternalStore(subscribe, () => viewport() < maximum + 380);
+  const settings = route.section === 'settings' || (route.section === 'manage' && !isKnowledge(route.path));
+  const drawer = settings || narrow && (route.section !== 'develop' || route.path === '/history') || compact;
   const [hidden, hide] = useState(false);
   const [opened, open] = useState(false);
   useEffect(() => open(false), [route.path, route.project, drawer]);
@@ -34,7 +37,7 @@ export function useSidebar(route: Route) {
 function savedWidth() {
   try {
     const value = Number(localStorage.getItem(key));
-    if (value >= minimum && value <= maximum && value % (step / 2) === 0) return value;
+    if (value >= minimum && value <= 416 && value % (step / 2) === 0) return value;
   } catch { /* The default also works when local storage is disabled. */ }
   return undefined;
 }
@@ -91,7 +94,7 @@ export function SidebarLayout({ drawer, close, children }: Props) {
             save();
             return;
           }
-          const next: Record<string, number> = { ArrowLeft: width - step, ArrowRight: width + step, Home: minimum, End: max };
+          const next: Record<string, number> = { ArrowLeft: snapDrag(width - step), ArrowRight: snapDrag(width + step), Home: minimum, End: max };
           const requested = next[event.key];
           if (requested === undefined) return;
           event.preventDefault();
@@ -105,7 +108,7 @@ export function SidebarLayout({ drawer, close, children }: Props) {
         }}
         onPointerMove={event => {
           if (!drag || !event.isPrimary) return;
-          const next = snapDrag(drag.initial + event.clientX - drag.start);
+          const next = snapDrag(drag.initial + (event.clientX - drag.start) / scale());
           if (drag.width !== next) setDrag({ ...drag, width: next });
         }}
         onPointerUp={event => {

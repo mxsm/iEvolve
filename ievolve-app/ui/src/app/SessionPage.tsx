@@ -11,6 +11,7 @@ export function SessionPage({ id, scene, toolbar, readOnly }: Props) {
   const { snapshot, error } = useView('session', { id, scene });
   if (!snapshot) return <main className="state-page" role="status">{error ?? t('common.loading')}</main>;
   return <Workspace key={scene} session={snapshot.data} toolbar={toolbar} readOnly={readOnly} scene={scene}
+    initialPanel={scene === 'review' || scene === 'check' ? scene : undefined}
     notice={scene && ['model', 'timeout', 'commands'].includes(scene) && <ErrorCard id={scene}/>}
     extra={(item, open) => <Resolution item={item} id={id} onLog={() => open('log')}/>}/>;
 }

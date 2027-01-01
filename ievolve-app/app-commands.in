@@ -9,5 +9,6 @@
     "load_view",
     "act",
     "follow_session",
+    "side_browser",
     "approve",
 ]
